@@ -1,6 +1,6 @@
 package views
 
-// ⑤ Structure, the New fold task: what to fold (input), how (advanced
+// ⑤ Structure, the Setup: what to fold (input), how (advanced
 // settings, folded away but always summarised), a check of the fold before
 // it runs (what, evidence, time, memory and its limits, with every reason
 // it cannot run yet), its status in place (queued, running, done, failed
@@ -665,11 +665,7 @@ func (p *structurePage) sourceField(c *ui.Context, pl foldPlan) {
 			current = labels[i]
 		}
 	}
-	title := "Sequence source"
-	if p.src.kind != stSourceReference {
-		title = "4  Sequence source" // instead of the RNA to fold
-	}
-	Field(c, title, func() {
+	Field(c, "Sequence source", func() {
 		if ui.Select(c.Key("st-source"), &current, labels).FillWidth().Label("Sequence source").Changed() {
 			for i, l := range labels {
 				if l == current {
@@ -757,13 +753,60 @@ func (pl foldPlan) span() string {
 	return strings.Join(parts, " + ") + " nt"
 }
 
-// ---- the form
+// ---- the setup
 
-func (p *structurePage) form(c *ui.Context) {
+// setupCard is the Setup card, as the web's Setup panel: the form, then
+// across the card the check; Run fold is pinned below the page while the
+// card is open (runBar). While a result is shown it can fold to the setup
+// in one line, as it does when a fold started here arrives.
+func (p *structurePage) setupCard(c *ui.Context) {
 	t := c.Theme()
 	p.syncWorkflow()
+	foldable, open := p.viewA != "", p.setupOpen()
+	card := Card(c, "", func() {
+		ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "Setup").FontSize(FontTitle).Bold()
+			if open {
+				ui.Spacer(c)
+			} else {
+				line := p.setupLine(p.plan())
+				ui.Text(c, line).FontSize(FontSmall).TextColor(t.TextMuted).SingleLine().
+					Grow(1).Shrink(1).MinWidth(0).Tooltip(line)
+			}
+			if foldable {
+				label := map[bool]string{true: "Hide setup", false: "Edit setup"}[open]
+				if ui.Button(c.Key("st-setup-toggle"), label).Expanded(open).Clicked() {
+					p.setupHidden = open
+				}
+			}
+		})
+		if !open {
+			// the fold started here stays in view until it succeeds
+			if task, ok := p.a.Tasks[p.lastTask]; p.starting || p.startErr != "" || ok && task.Status != "succeeded" {
+				p.status(c)
+			}
+			return
+		}
+		p.form(c)
+		ui.Divider(c)
+		p.check(c, p.plan()) // after the form, whose controls may have changed it
+	})
+	// Cmd+Enter (Ctrl+Enter) runs the fold from anywhere in the setup.
+	card.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+		if len(p.plan().problems) == 0 {
+			p.runFold()
+		}
+	})
+}
+
+// form is the setup's form: in a wide window Sequence, with Options under
+// it, beside Method; in a narrow one the three in the web's order,
+// Sequence, Method, Options.
+func (p *structurePage) form(c *ui.Context) {
+	t := c.Theme()
 	pl := p.plan()
-	card := Card(c, "New fold", func() {
+	w, _ := p.a.ContentSize()
+	ui.Column(c).Gap(Space3).Children(func() {
 		intro := "Predict the secondary structure of one RNA"
 		if p.twoRegionsForm() {
 			intro = "Fold two regions, of one RNA or of two RNAs"
@@ -773,52 +816,88 @@ func (p *structurePage) form(c *ui.Context) {
 		} else {
 			intro += ", from the sequence alone."
 		}
-		ui.Text(c, intro).
-			FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, intro).FontSize(FontSmall).TextColor(t.TextMuted)
 		if p.prefillNote != "" {
 			Notice(c, p.prefillNote, t.Accent)
 		}
-		p.workflowField(c)
-		p.stepFields(c)
-		p.inputs(c, pl)
-		p.previewPanel(c, pl)
-		switch {
-		case p.engine == engineIRIS:
-			p.irisAdvanced(c)
-		case stCPL(p.engine):
-			p.advanced(c)
-		default:
-			p.viennaAdvanced(c)
+		sequence := func() {
+			stColumnTitle(c, "Sequence")
+			p.inputs(c, pl)
+			p.previewPanel(c, pl)
 		}
-	})
-	// Cmd+Enter (Ctrl+Enter) runs the fold from anywhere in the form.
-	card.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
-		if len(p.plan().problems) == 0 {
-			p.runFold()
+		method := func() {
+			stColumnTitle(c, "Method")
+			p.workflowField(c)
+			p.stepFields(c)
+			p.samplesField(c, pl)
 		}
-	})
-}
-
-// runPanel: the check before running, Run fold and the status of the fold
-// started here, pinned below the scrolling form so they stay in view.
-func (p *structurePage) runPanel(c *ui.Context) {
-	t := c.Theme()
-	pl := p.plan()
-	// At most about half the page, so the form and results keep room; a
-	// longer check (a failure explained) scrolls inside.
-	_, height := p.a.ContentSize()
-	ui.Scroll(c.Key("st-run")).MaxHeight(clampF(height*0.55, 260, 560)).Margin(0, stScrollGutter, 0, 0).Radius(RadiusLarge).
-		Background(t.Background).Border(1, t.Border).Children(func() {
-		// the padding, gap and title of Card
-		ui.Column(c).Gap(Space3).Padding(Space4).Children(func() {
-			p.check(c, pl)
-			p.status(c)
+		options := func() {
+			stColumnTitle(c, "Options")
+			p.topologyField(c)
+			switch {
+			case p.engine == engineIRIS:
+				p.irisAdvanced(c)
+			case stCPL(p.engine):
+				p.advanced(c)
+			default:
+				p.viennaAdvanced(c)
+			}
+		}
+		if w < stWideMin {
+			sequence()
+			ui.Divider(c)
+			method()
+			ui.Divider(c)
+			options()
+			return
+		}
+		ui.Row(c).Gap(Space6).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(Space3).Children(func() {
+				sequence()
+				ui.Divider(c)
+				options()
+			})
+			ui.Divider(c)
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(Space3).Children(method)
 		})
 	})
 }
 
-// inputs: the sequence source (sequence only), the RNA or two regions, the
-// samples and what to fold.
+// setupOpen: the setup shows its form, as it does until a result is
+// shown and again after Edit setup.
+func (p *structurePage) setupOpen() bool { return p.viewA == "" || !p.setupHidden }
+
+// stColumnTitle heads a column of the setup, as the web's SEQUENCE, METHOD
+// and OPTIONS.
+func stColumnTitle(c *ui.Context, title string) {
+	ui.Text(c, strings.ToUpper(title)).FontSize(11).Bold().TextColor(c.Theme().TextMuted)
+}
+
+// setupLine is the setup in one line, for the folded card, as the web's
+// structureSetupSummary: the algorithm, what it folds and the evidence.
+func (p *structurePage) setupLine(pl foldPlan) string {
+	algorithm, _, _ := strings.Cut(stAlgorithmLabels[p.engine], " · ")
+	parts := []string{algorithm}
+	if p.src.kind == stSourceReference && pl.gene != "" {
+		parts = append(parts, pl.gene)
+	}
+	if len(pl.lengths) > 0 {
+		parts = append(parts, pl.what+", "+pl.span())
+	}
+	switch {
+	case !stGuidedEngine(p.engine):
+		parts = append(parts, "sequence only")
+	case pl.evidence != "":
+		parts = append(parts, "evidence "+pl.evidence)
+	}
+	if stCPL(p.engine) {
+		parts = append(parts, map[bool]string{true: "pseudoknots allowed", false: "secondary only"}[p.pseudoknot])
+	}
+	return strings.Join(parts, " · ")
+}
+
+// inputs: the sequence source (sequence only), the RNA or two regions and
+// what to fold.
 func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 	a := p.a
 	t := c.Theme()
@@ -853,29 +932,66 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 			}
 		}
 	}
-	cofold, guided, twoRegions := p.engine == engineCPLcofold, stGuidedEngine(p.engine), p.twoRegionsForm()
-	first := "4  RNA to fold"
+	guided, twoRegions := stGuidedEngine(p.engine), p.twoRegionsForm()
+	first := "RNA" // as the web
 	if twoRegions {
-		first = "4  Region 1 (strand A)"
+		first = "Region 1 (strand A)"
 	}
 	if !guided {
 		p.sourceField(c, pl) // the chimeras guide only the fold of a reference region
 	}
-	reference := p.src.kind == stSourceReference
-	if reference {
-		Field(c, first, func() {
-			ui.Select(c.Key("st-gene"), &current, geneLabels).FillWidth().Label("RNA to fold").Tooltip(current).
-				OnChange(func() { p.gene, p.referenceID = names[current].name, names[current].reference })
-			if pl.length > 0 {
-				// The full name, which the select may cut.
-				ui.Text(c, current).FontSize(FontSmall).TextColor(t.TextMuted)
+	if p.src.kind != stSourceReference {
+		return // a pasted or record sequence is folded whole
+	}
+	width, _ := a.ContentSize()
+	column := stSetupColumn(width)
+	Field(c, first, func() {
+		ui.Select(c.Key("st-gene"), &current, geneLabels).FillWidth().Label("RNA to fold").Tooltip(current).
+			OnChange(func() { p.gene, p.referenceID = names[current].name, names[current].reference })
+		stFullName(c, current, column)
+		if twoRegions {
+			ui.TextInput(c.Key("st-region1"), &p.region1).Placeholder("start-end, e.g. 1-45").Label("Region 1")
+		}
+	})
+	region2 := func(label string) {
+		Field(c, label, func() {
+			ui.Select(c.Key("st-gene2"), &second, geneLabels).FillWidth().Label("Region 2 RNA").Tooltip(second).
+				OnChange(func() { p.gene2, p.referenceID2 = names[second].name, names[second].reference })
+			stFullName(c, second, column)
+			ui.TextInput(c.Key("st-region2"), &p.region2).Placeholder("start-end, e.g. 1086-1134").Label("Region 2")
+			note := "The same RNA as region 1: an intramolecular interaction. Another RNA: an intermolecular one."
+			if p.engine == engineComrades {
+				note += " The same region twice, with homodimer proxies only (COMRADES settings): a homodimer."
 			}
-			if twoRegions {
-				ui.TextInput(c.Key("st-region1"), &p.region1).Placeholder("start-end, e.g. 1-45").Label("Region 1")
+			if len(pl.lengths) == 2 {
+				note = pl.span() + " · " + note
 			}
+			ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
 		})
 	}
-	options := a.SelectionOptions()
+	if twoRegions {
+		region2("Region 2 (strand B)")
+	} else {
+		p.whatToFold(c, pl)
+	}
+}
+
+// stFullName shows label in full under its select, width w, when the
+// select cuts it.
+func stFullName(c *ui.Context, label string, w float32) {
+	t := c.Theme()
+	// the select's padding, gap and chevron (mygo's styleButton and chevron)
+	chrome := 2*t.Space(3.5) + t.Space(1.5) + t.Space(2.5) + 2
+	if tw, _ := c.MeasureText(0, ui.Span{Text: label, Size: t.FontSize}); label != "" && tw+chrome > w {
+		ui.Text(c, label).FontSize(FontSmall).TextColor(t.TextMuted)
+	}
+}
+
+// samplesField: the samples whose chimeric reads guide the fold, or whose
+// reference a sequence-only fold reads.
+func (p *structurePage) samplesField(c *ui.Context, pl foldPlan) {
+	t := c.Theme()
+	options := p.a.SelectionOptions()
 	// unique labels: two samples of one label and condition stay apart
 	evLabels := SelectionLabels(options)
 	keys := map[string]string{}
@@ -886,12 +1002,12 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 			currentEv = evLabels[i]
 		}
 	}
-	evidenceLabel := "5  Samples: their chimeric reads guide the fold"
+	evidenceLabel := "Samples: their chimeric reads guide the fold"
 	switch {
-	case !guided && !reference:
-		evidenceLabel = "5  Samples (their chimeric reads are not used)"
-	case !guided:
-		evidenceLabel = "5  Samples (their reference is folded)"
+	case !stGuidedEngine(p.engine) && p.src.kind != stSourceReference:
+		evidenceLabel = "Samples (their chimeric reads are not used)"
+	case !stGuidedEngine(p.engine):
+		evidenceLabel = "Samples (their reference is folded)"
 	}
 	Field(c, evidenceLabel, func() {
 		if len(evLabels) == 0 {
@@ -913,39 +1029,12 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 			ui.Text(c, "Samples: "+p.sampleNames(pl.ids)).FontSize(FontSmall).TextColor(t.TextMuted)
 		}
 	})
-	if !reference {
-		return // a pasted or record sequence is folded whole
-	}
-	region2 := func(label string) {
-		Field(c, label, func() {
-			ui.Select(c.Key("st-gene2"), &second, geneLabels).FillWidth().Label("Region 2 RNA").Tooltip(second).
-				OnChange(func() { p.gene2, p.referenceID2 = names[second].name, names[second].reference })
-			ui.TextInput(c.Key("st-region2"), &p.region2).Placeholder("start-end, e.g. 1086-1134").Label("Region 2")
-			note := "The same RNA as region 1: an intramolecular interaction. Another RNA: an intermolecular one."
-			if p.engine == engineComrades {
-				note += " The same region twice, with homodimer proxies only (COMRADES settings): a homodimer."
-			}
-			if len(pl.lengths) == 2 {
-				note = pl.span() + " · " + note
-			}
-			ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
-			if cofold {
-				ui.Checkbox(c.Key("st-pk"), &p.pseudoknot, "Allow pseudoknots")
-			}
-		})
-	}
-	if twoRegions {
-		region2("6  Region 2 (strand B)")
-	} else {
-		p.whatToFold(c, pl)
-	}
-	p.topologyField(c)
 }
 
 // whatToFold: the whole RNA or windows of one region.
 func (p *structurePage) whatToFold(c *ui.Context, pl foldPlan) {
 	t := c.Theme()
-	Field(c, "6  What to fold", func() {
+	Field(c, "What to fold", func() {
 		ui.RadioGroup(c.Key("st-mode"), func() {
 			ui.Radio(c, &p.mode, "genome", "The whole RNA")
 			ui.Radio(c, &p.mode, "windows", "Regions (windows)")
@@ -966,9 +1055,10 @@ func (p *structurePage) whatToFold(c *ui.Context, pl foldPlan) {
 	}
 }
 
-// topologyField: CPLfold's choice of pseudoknots for one region.
+// topologyField: CPLfold's and CPLcofold's choice of pseudoknots, under
+// Options as on the web.
 func (p *structurePage) topologyField(c *ui.Context) {
-	if p.engine != engineCPLfold {
+	if !stCPL(p.engine) {
 		return
 	}
 	Field(c, "Structure topology", func() {
@@ -982,7 +1072,11 @@ func (p *structurePage) topologyField(c *ui.Context) {
 		}).Label("Structure topology")
 		p.pseudoknot = p.topology == "pseudoknot"
 		p.lastPK = p.pseudoknot
-		ui.Text(c, "CPLfold can search crossing pairs. ViennaRNA remains pseudoknot-free.").FontSize(FontSmall).TextColor(c.Theme().TextMuted)
+		note := "CPLfold can search crossing pairs. ViennaRNA remains pseudoknot-free."
+		if p.engine == engineCPLcofold {
+			note = "CPLcofold can search crossing pairs. RNAcofold remains pseudoknot-free."
+		}
+		ui.Text(c, note).FontSize(FontSmall).TextColor(c.Theme().TextMuted)
 	})
 }
 
@@ -1057,13 +1151,13 @@ func (p *structurePage) stepFields(c *ui.Context) {
 	t := c.Theme()
 	guided, two := stGuidedEngine(p.engine), p.twoRegionsForm()
 	evidence, regions := map[bool]string{true: "guided", false: "sequence"}[guided], map[bool]string{true: "two", false: "one"}[two]
-	Field(c, "1  Evidence", func() {
+	Field(c, "Evidence", func() {
 		ui.RadioGroup(c.Key("st-step-evidence"), func() {
 			ui.Radio(c, &evidence, "guided", "Guided by HYB chimeras").OnChange(func() { p.setSteps(true, two) })
 			ui.Radio(c, &evidence, "sequence", "Sequence only").OnChange(func() { p.setSteps(false, two) })
 		}).Label("Evidence")
 	})
-	Field(c, "2  Regions", func() {
+	Field(c, "Regions", func() {
 		ui.RadioGroup(c.Key("st-step-regions"), func() {
 			ui.Radio(c, &regions, "one", "One region").OnChange(func() { p.setSteps(guided, false) })
 			ui.Radio(c, &regions, "two", "Two regions").OnChange(func() { p.setSteps(guided, true) })
@@ -1071,7 +1165,7 @@ func (p *structurePage) stepFields(c *ui.Context) {
 		ui.Text(c, "One region: the whole RNA or windows of it. Two regions: of one RNA or of two RNAs.").
 			FontSize(FontSmall).TextColor(t.TextMuted)
 	})
-	Field(c, "3  Algorithm", func() {
+	Field(c, "Algorithm", func() {
 		ui.RadioGroup(c.Key("st-engine"), func() {
 			for _, engine := range stAlgorithms(guided, two) {
 				ui.Radio(c, &p.engine, engine, stAlgorithmLabels[engine]).OnChange(func() { p.setSteps(guided, two) })
@@ -1171,74 +1265,18 @@ func (p *structurePage) advanced(c *ui.Context) {
 	ui.Text(c, summary).FontSize(FontSmall).TextColor(color)
 }
 
-// check: the fold to run, its cost and limits, and Run fold — disabled,
-// with the reasons, until it can run.
+// check: the fold to run, its cost and limits, and every reason it cannot
+// run yet. Run fold is in the run bar pinned below the page (runBar).
 func (p *structurePage) check(c *ui.Context, pl foldPlan) {
 	t := c.Theme()
 	p.estimate(pl)
 	ui.Column(c.Key("st-check")).Gap(Space2).Children(func() {
 		ui.Text(c, "Check before running").FontSize(FontTitle).Bold()
-		line := func(label, value string) {
+		for _, l := range p.checkLines(pl) {
 			ui.Row(c).Gap(Space2).Children(func() {
-				ui.Text(c, label).FontSize(FontSmall).TextColor(t.TextMuted).Width(70)
-				ui.Text(c, value).FontSize(FontSmall).Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(c, l[0]).FontSize(FontSmall).TextColor(t.TextMuted).Width(70)
+				ui.Text(c, l[1]).FontSize(FontSmall).Grow(1).Shrink(1).MinWidth(0)
 			})
-		}
-		if pl.length > 0 && len(pl.lengths) > 0 {
-			what := pl.what + ", " + pl.span()
-			if pl.what == "whole RNA" {
-				what = "the whole RNA, " + pl.span() + ", without pseudoknots"
-				if pl.pk {
-					what = "the whole RNA, " + pl.span() + ", pseudoknots allowed"
-				}
-			} else if pl.pk {
-				what += ", pseudoknots allowed"
-			}
-			line("Fold", what)
-		}
-		if len(pl.ids) > 0 {
-			evidence := pl.evidence
-			if !stGuidedEngine(p.engine) {
-				evidence = "none: sequence only"
-			}
-			line("Evidence", evidence)
-		}
-		mfeTime := func(lengths []int) {
-			line("Time", "about "+FormatDuration(viennaSeconds(lengths))+" (rough: MFE time grows with about the 2.5th power of the length)")
-		}
-		if p.engine == engineVienna && len(pl.lengths) > 0 {
-			line("Algorithm", fmt.Sprintf("ViennaRNA MFE, %g °C, minimum loop %d", p.temperature, int(p.minLoop)))
-			mfeTime(pl.lengths)
-		}
-		if p.engine == engineRNAcofold && len(pl.lengths) == 2 {
-			line("Algorithm", fmt.Sprintf("RNAcofold, %g °C, minimum loop %d", p.temperature, int(p.minLoop)))
-			mfeTime([]int{pl.lengths[0] + pl.lengths[1]}) // folded joined
-		}
-		if p.engine == engineComrades && len(pl.lengths) > 0 {
-			lengths := pl.lengths
-			if p.mode == "paired" && len(lengths) == 2 {
-				lengths = []int{lengths[0] + stSpacerNT + lengths[1]} // folded joined
-			}
-			line("Algorithm", fmt.Sprintf("%s, %g °C, minimum loop %d", p.comradesName(), p.temperature, int(p.minLoop)))
-			line("Time", "up to about "+FormatDuration(p.comradesSeconds(lengths))+" (one "+p.comradesProgramName()+" fold per stem tried, per order)")
-		}
-		if p.engine == engineIRIS && len(pl.lengths) > 0 {
-			p.irisCheckLines(line, pl)
-		}
-		if p.est != nil && (p.engine == engineCPLfold || p.engine == engineCPLcofold) {
-			time := "about " + FormatDuration(p.est.Seconds) + " (measured on this computer)"
-			if !p.est.Measured {
-				time = "about " + FormatDuration(p.est.Seconds) + " (rough; the first fold after installing also " +
-					"prepares the folding engine, about 2–4 min more)"
-			}
-			line("Time", time)
-		}
-		if pl.memMB > 0 {
-			mem := fmt.Sprintf("about %.1f GB", float64(pl.memMB)/1024)
-			if p.budgetMB > 0 {
-				mem += fmt.Sprintf(" of the %.1f GB tasks may use", float64(p.budgetMB)/1024)
-			}
-			line("Memory", mem)
 		}
 		for _, l := range pl.limits {
 			ui.Text(c, "• "+l).FontSize(FontSmall).TextColor(t.TextMuted)
@@ -1250,21 +1288,127 @@ func (p *structurePage) check(c *ui.Context, pl foldPlan) {
 			}
 		}
 		p.irisRecovery(c, pl)
-		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Shortcut: "+cmdName()+"+Enter").FontSize(FontSmall).TextColor(t.TextMuted).Grow(1)
-			busy := p.running()
-			label := "Run fold"
-			if p.engine == engineIRIS {
-				label = "Predict IRIS ensemble"
+	})
+}
+
+// checkLines are the check's lines, label and value: the fold, its
+// evidence, algorithm, time and memory.
+func (p *structurePage) checkLines(pl foldPlan) [][2]string {
+	var lines [][2]string
+	line := func(label, value string) { lines = append(lines, [2]string{label, value}) }
+	if pl.length > 0 && len(pl.lengths) > 0 {
+		what := pl.what + ", " + pl.span()
+		if pl.what == "whole RNA" {
+			what = "the whole RNA, " + pl.span() + ", without pseudoknots"
+			if pl.pk {
+				what = "the whole RNA, " + pl.span() + ", pseudoknots allowed"
 			}
-			if busy {
-				label = "Fold running…"
-			}
-			if ui.PrimaryButton(c, label).Disabled(len(pl.problems) > 0 || busy).Clicked() {
-				p.runFold()
-			}
+		} else if pl.pk {
+			what += ", pseudoknots allowed"
+		}
+		line("Fold", what)
+	}
+	if len(pl.ids) > 0 {
+		evidence := pl.evidence
+		if !stGuidedEngine(p.engine) {
+			evidence = "none: sequence only"
+		}
+		line("Evidence", evidence)
+	}
+	mfeTime := func(lengths []int) {
+		line("Time", "about "+FormatDuration(viennaSeconds(lengths))+" (rough: MFE time grows with about the 2.5th power of the length)")
+	}
+	if p.engine == engineVienna && len(pl.lengths) > 0 {
+		line("Algorithm", fmt.Sprintf("ViennaRNA MFE, %g °C, minimum loop %d", p.temperature, int(p.minLoop)))
+		mfeTime(pl.lengths)
+	}
+	if p.engine == engineRNAcofold && len(pl.lengths) == 2 {
+		line("Algorithm", fmt.Sprintf("RNAcofold, %g °C, minimum loop %d", p.temperature, int(p.minLoop)))
+		mfeTime([]int{pl.lengths[0] + pl.lengths[1]}) // folded joined
+	}
+	if p.engine == engineComrades && len(pl.lengths) > 0 {
+		lengths := pl.lengths
+		if p.mode == "paired" && len(lengths) == 2 {
+			lengths = []int{lengths[0] + stSpacerNT + lengths[1]} // folded joined
+		}
+		line("Algorithm", fmt.Sprintf("%s, %g °C, minimum loop %d", p.comradesName(), p.temperature, int(p.minLoop)))
+		line("Time", "up to about "+FormatDuration(p.comradesSeconds(lengths))+" (one "+p.comradesProgramName()+" fold per stem tried, per order)")
+	}
+	if p.engine == engineIRIS && len(pl.lengths) > 0 {
+		p.irisCheckLines(line, pl)
+	}
+	if p.est != nil && (p.engine == engineCPLfold || p.engine == engineCPLcofold) {
+		time := "about " + FormatDuration(p.est.Seconds) + " (measured on this computer)"
+		if !p.est.Measured {
+			time = "about " + FormatDuration(p.est.Seconds) + " (rough; the first fold after installing also " +
+				"prepares the folding engine, about 2–4 min more)"
+		}
+		line("Time", time)
+	}
+	if pl.memMB > 0 {
+		mem := fmt.Sprintf("about %.1f GB", float64(pl.memMB)/1024)
+		if p.budgetMB > 0 {
+			mem += fmt.Sprintf(" of the %.1f GB tasks may use", float64(p.budgetMB)/1024)
+		}
+		line("Memory", mem)
+	}
+	return lines
+}
+
+// runBar is Run fold, pinned below the page while the setup is open, with
+// the check in one line and the status of the fold started here. It takes
+// at most about two fifths of the page height h: a longer status (a
+// failure explained) scrolls inside.
+func (p *structurePage) runBar(c *ui.Context, h float32) {
+	t := c.Theme()
+	pl := p.plan()
+	ui.Scroll(c.Key("st-run")).MaxHeight(clampF(h*0.4, 120, 360)).Margin(0, stScrollGutter, 0, 0).Radius(RadiusLarge).
+		Background(t.Background).Border(1, t.Border).Children(func() {
+		ui.Column(c).Gap(Space3).Padding(Space3, Space4).Children(func() {
+			// Run fold at the left, clear of the toasts in the bottom right corner
+			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
+				busy := p.running()
+				label := "Run fold"
+				if p.engine == engineIRIS {
+					label = "Predict IRIS ensemble"
+				}
+				if busy {
+					label = "Fold running…"
+				}
+				if ui.PrimaryButton(c, label).Disabled(len(pl.problems) > 0 || busy).Clicked() {
+					p.runFold()
+				}
+				color := t.TextMuted
+				if len(pl.problems) > 0 {
+					color = t.Danger
+				}
+				line := p.runLine(pl)
+				ui.Text(c, line).FontSize(FontSmall).TextColor(color).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(line)
+				ui.Text(c, "Shortcut: "+cmdName()+"+Enter").FontSize(FontSmall).TextColor(t.TextMuted)
+			})
+			p.status(c)
 		})
 	})
+}
+
+// runLine is the check in one line: why the fold cannot run yet, or what
+// it folds, its time and memory.
+func (p *structurePage) runLine(pl foldPlan) string {
+	if n := len(pl.problems); n > 0 {
+		line := "Cannot run yet: " + pl.problems[0]
+		if n > 1 {
+			line += fmt.Sprintf(" (and %d more under Check before running)", n-1)
+		}
+		return line
+	}
+	var parts []string
+	for _, l := range p.checkLines(pl) {
+		if l[0] == "Fold" || l[0] == "Time" || l[0] == "Memory" {
+			value, _, _ := strings.Cut(l[1], " (") // without the explanation
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func cmdName() string {
@@ -1618,7 +1762,9 @@ func stEntrySource(e *structureEntry) string {
 	return what
 }
 
-func (p *structurePage) list(c *ui.Context) {
+// list is the project's Results, newest first. A long list scrolls inside
+// the card, which stays within about the height h of the page.
+func (p *structurePage) list(c *ui.Context, h float32) {
 	t := c.Theme()
 	Card(c, "", func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
@@ -1648,68 +1794,71 @@ func (p *structurePage) list(c *ui.Context) {
 			}
 			return
 		}
-		for i := range p.structures {
-			e := &p.structures[i]
-			isA, isB := p.viewA == e.ID, p.viewB == e.ID
-			item := ui.Column(c.Key("st-"+e.ID)).Gap(3).Padding(Space2, Space3).Radius(RadiusSmall).Border(1, t.Border)
-			if isA || isB {
-				item.Background(t.Accent.Alpha(0.10)).BorderColor(t.Accent)
-			}
-			item.Children(func() {
-				// The whole RNA name, on up to two lines.
-				ui.Text(c, e.GeneID).Bold().MaxLines(2).Tooltip(e.GeneID)
-				ui.Text(c, stWhat(e)).FontSize(FontSmall)
-				if s := stSummaryText(e); s != "" {
-					ui.Text(c, s).FontSize(FontSmall)
+		// a long list scrolls in the card, which stays within the page
+		ui.Scroll(c.Key("st-results")).MaxHeight(clampF(h*0.6, 280, 720)).Gap(Space3).Children(func() {
+			for i := range p.structures {
+				e := &p.structures[i]
+				isA, isB := p.viewA == e.ID, p.viewB == e.ID
+				item := ui.Column(c.Key("st-"+e.ID)).Gap(3).Padding(Space2, Space3).Radius(RadiusSmall).Border(1, t.Border)
+				if isA || isB {
+					item.Background(t.Accent.Alpha(0.10)).BorderColor(t.Accent)
 				}
-				meta := "Evidence: " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
-				alone := e.Parameters["engine"] == "ViennaRNA" || e.Parameters["engine"] == "RNAcofold"
-				switch {
-				case stEntrySource(e) != "" && (alone || e.Parameters["evidence"] == "none"):
-					// a pasted or record sequence folded alone: the samples gave nothing
-					engine, _ := e.Parameters["engine"].(string)
-					meta = nameOr(engine, "CPLfold") + " · sequence only · " + FormatTime(e.CreatedAt)
-				case e.Parameters["engine"] == "ViennaRNA":
-					meta = "ViennaRNA MFE · reference of " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
-				case e.Parameters["engine"] == "RNAcofold":
-					meta = "RNAcofold · reference of " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
-				case e.Parameters["evidence"] == "none": // an earlier sequence-only CPLfold or CPLcofold
-					engine, _ := e.Parameters["engine"].(string)
-					meta = nameOr(engine, "CPLfold") + " · sequence only · reference of " +
-						nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
-				case e.Parameters["engine"] == "IRIS":
-					meta = "IRIS ensemble · evidence: " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
-				case e.Parameters["engine"] == "CPLcofold":
-					meta = "CPLcofold · evidence: " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
-				}
-				ui.Text(c, meta).FontSize(FontSmall).TextColor(t.TextMuted)
-				if e.Available != nil && !*e.Available {
-					ui.Text(c, "Its files are missing from the project folder; it cannot be shown. Run the fold again to recreate it.").
-						FontSize(12).TextColor(t.Danger)
-					return
-				}
-				ui.Row(c).Gap(Space2).Children(func() {
-					if isA {
-						ui.Badge(c, "A · shown").Background(cmpRed.Alpha(0.15)).TextColor(cmpRed)
-					} else if ui.Button(c, "Show").Clicked() {
-						p.show(e.ID)
+				item.Children(func() {
+					// The whole RNA name, on up to two lines.
+					ui.Text(c, e.GeneID).Bold().MaxLines(2).Tooltip(e.GeneID)
+					ui.Text(c, stWhat(e)).FontSize(FontSmall)
+					if s := stSummaryText(e); s != "" {
+						ui.Text(c, s).FontSize(FontSmall)
 					}
-					if isB {
-						ui.Badge(c, "B · compared").Background(cmpBlue.Alpha(0.15)).TextColor(cmpBlue)
-					} else if p.viewA != "" && !isA {
-						// A+B indices line up only with a fold of the same two regions
-						why, tip := p.compareAsBBlock(e), "Overlay this result below A and compare their pairs"
-						if why != "" {
-							tip = "Not comparable with A: " + why
-						}
-						if ui.Button(c, "Compare as B").Disabled(why != "").Tooltip(tip).Clicked() {
-							p.viewB = e.ID
-							p.ensureRead(e.ID)
-						}
+					meta := "Evidence: " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
+					alone := e.Parameters["engine"] == "ViennaRNA" || e.Parameters["engine"] == "RNAcofold"
+					switch {
+					case stEntrySource(e) != "" && (alone || e.Parameters["evidence"] == "none"):
+						// a pasted or record sequence folded alone: the samples gave nothing
+						engine, _ := e.Parameters["engine"].(string)
+						meta = nameOr(engine, "CPLfold") + " · sequence only · " + FormatTime(e.CreatedAt)
+					case e.Parameters["engine"] == "ViennaRNA":
+						meta = "ViennaRNA MFE · reference of " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
+					case e.Parameters["engine"] == "RNAcofold":
+						meta = "RNAcofold · reference of " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
+					case e.Parameters["evidence"] == "none": // an earlier sequence-only CPLfold or CPLcofold
+						engine, _ := e.Parameters["engine"].(string)
+						meta = nameOr(engine, "CPLfold") + " · sequence only · reference of " +
+							nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
+					case e.Parameters["engine"] == "IRIS":
+						meta = "IRIS ensemble · evidence: " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
+					case e.Parameters["engine"] == "CPLcofold":
+						meta = "CPLcofold · evidence: " + nameOr(p.evidenceNames(e), "—") + " · " + FormatTime(e.CreatedAt)
 					}
+					ui.Text(c, meta).FontSize(FontSmall).TextColor(t.TextMuted)
+					if e.Available != nil && !*e.Available {
+						ui.Text(c, "Its files are missing from the project folder; it cannot be shown. Run the fold again to recreate it.").
+							FontSize(12).TextColor(t.Danger)
+						return
+					}
+					ui.Row(c).Gap(Space2).Children(func() {
+						if isA {
+							ui.Badge(c, "A · shown").Background(cmpRed.Alpha(0.15)).TextColor(cmpRed)
+						} else if ui.Button(c, "Show").Clicked() {
+							p.show(e.ID)
+						}
+						if isB {
+							ui.Badge(c, "B · compared").Background(cmpBlue.Alpha(0.15)).TextColor(cmpBlue)
+						} else if p.viewA != "" && !isA {
+							// A+B indices line up only with a fold of the same two regions
+							why, tip := p.compareAsBBlock(e), "Overlay this result below A and compare their pairs"
+							if why != "" {
+								tip = "Not comparable with A: " + why
+							}
+							if ui.Button(c, "Compare as B").Disabled(why != "").Tooltip(tip).Clicked() {
+								p.viewB = e.ID
+								p.ensureRead(e.ID)
+							}
+						}
+					})
 				})
-			})
-		}
+			}
+		})
 	})
 }
 

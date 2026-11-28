@@ -334,7 +334,7 @@ func (p *comparePage) regionsCard(c *ui.Context, e *comparisonEntry, ctx cmpCont
 		ui.Text(c, fmt.Sprintf("For each direction, the most significant interaction that the enriched lineage's own whole-RNA fold forms (a base pair within the reach of both arms), cut from both lineages' folds: windows = those pairs ± flank, joined by a %d-nt linker for the layout only.", 3)).
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		if s.foldsLoaded && len(s.folds) < 2 {
-			ui.Text(c, "Fold the whole RNA of each lineage on the Structure page (New fold → whole RNA) to draw the regions.").TextColor(t.TextMuted)
+			ui.Text(c, "Fold the whole RNA of each lineage on the Structure page (Setup → The whole RNA) to draw the regions.").TextColor(t.TextMuted)
 			return
 		}
 		filterGrid(c, p.cardWidth(), 5, 1, func() {

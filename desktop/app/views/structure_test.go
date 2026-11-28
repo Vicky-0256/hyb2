@@ -58,7 +58,7 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	readB, listAB, removed := stFixtureB(t)
 	f.structures[structB] = readB
 	f.ops["list_structures"] = listAB
-	tt := ui.NewTester(a.View, 1100, 2400) // tall: Results sits under the longer form
+	tt := ui.NewTester(a.View, 1100, 2400) // tall: the viewer's tables under its drawing
 	// The tasks drawer's "View structure".
 	a.Navigate("structure", map[string]any{"structureId": structA})
 	csSettle(a, tt)
@@ -72,7 +72,7 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	}
 	p.view = "Arc"
 	tt.Frame()
-	for _, text := range []string{"New fold", "Results", "1 window · 3,060 nt (3,170–6,229)", "1,055 base pairs · -452.0 kcal/mol", "Evidence: AFR_REP1 + AFR_REP2 · " + FormatTime("2026-10-14T15:07:24Z"),
+	for _, text := range []string{"Setup", "Results", "1 window · 3,060 nt (3,170–6,229)", "1,055 base pairs · -452.0 kcal/mol", "Evidence: AFR_REP1 + AFR_REP2 · " + FormatTime("2026-10-14T15:07:24Z"),
 		"Viewer", "Predicted structure · above", "phase 1", "Base pairs", "1,055", "Unpaired bases", "of 3,060 nt", "-452.02", "Sequence / dot-bracket", "Base-pair list (1,055)"} {
 		if !tt.HasText(text) {
 			t.Fatalf("structure page lacks %q: %q", text, tt.Texts())
@@ -81,7 +81,10 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	if len(p.arcs.A) != 1055 || p.arcs.Start != 3170 || p.arcs.End != 6229 || p.arcs.Length != 10807 {
 		t.Fatalf("arcs %d pairs, %v-%v of %d", len(p.arcs.A), p.arcs.Start, p.arcs.End, p.arcs.Length)
 	}
-	// The form estimates the whole-RNA fold (built-in rate, no history).
+	// The setup, folded away for the result asked for, estimates the
+	// whole-RNA fold (built-in rate, no history).
+	mustClick(t, tt, "Edit setup")
+	csSettle(a, tt)
 	for _, text := range []string{"the whole RNA, 10,807 nt, without pseudoknots", "about 54 s (rough; the first fold after installing also prepares the folding engine, about 2–4 min more)",
 		"about 16.7 GB of the 24.0 GB tasks may use"} {
 		if !tt.HasText(text) {
@@ -105,6 +108,7 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	tt.Frame()
 	waitFlush(a)
 	tt.Frame()
+	mustClick(t, tt, "Hide setup")
 	snapshot(t, tt, "structure")
 	// Copy the dot-bracket: the web's "Copy dot-bracket" copies the structure alone
 	if err := tt.Click("Copy dot-bracket"); err != nil {
@@ -248,13 +252,13 @@ func TestStructureFormPrefillAndRun(t *testing.T) {
 	if !ok {
 		t.Fatal("no window field")
 	}
-	// The form scrolls above the pinned check: bring the window list into view.
-	if check, ok := tt.Find("Check before running"); ok && r.Y+r.H+40 > check.Y {
-		// scroll over the form, above the pinned check
-		tt.Scroll(r.X+20, min(r.Y, check.Y-40), 0, r.Y+r.H+40-check.Y+60)
+	// The page scrolls above the pinned Run fold: bring the window list into view.
+	if run, ok := tt.Find("Run fold"); ok && r.Y+r.H+40 > run.Y {
+		// scroll over the page, above the pinned Run fold
+		tt.Scroll(r.X+20, min(r.Y, run.Y-40), 0, r.Y+r.H+40-run.Y+60)
 		tt.Frame()
-		if r, ok = tt.Find(windowField); !ok || r.Y+r.H+40 > check.Y {
-			t.Fatalf("window list still hidden: %+v below %+v", r, check)
+		if r, ok = tt.Find(windowField); !ok || r.Y+r.H+40 > run.Y {
+			t.Fatalf("window list still hidden: %+v below %+v", r, run)
 		}
 	}
 	tt.ClickAt(r.X+20, r.Y+r.H+20)
@@ -653,6 +657,7 @@ func TestStructureShadeByChimeraSupport(t *testing.T) {
 	p.cache[id] = &result
 	p.show(id)
 	tt.Frame()
+	mustClick(t, tt, "Hide setup") // the viewer under the setup comes into view
 	if len(p.arcs.WeightA) != len(p.arcs.A) || len(p.arcs.A) == 0 {
 		t.Fatalf("weights %d for %d arcs", len(p.arcs.WeightA), len(p.arcs.A))
 	}
@@ -828,7 +833,7 @@ func TestStructureCofoldForm(t *testing.T) {
 	if p.engine != engineCPLcofold || p.region1 != "1-45" || p.region2 != "1086-1134" || p.gene2 != africaGene {
 		t.Fatalf("prefill %q %q %q %q", p.engine, p.region1, p.region2, p.gene2)
 	}
-	for _, text := range []string{"2  Regions", "CPLcofold · Hyb2", "COMRADES · for comparison", "Region 1 (strand A)", "Region 2 (strand B)",
+	for _, text := range []string{"Regions", "CPLcofold · Hyb2", "COMRADES · for comparison", "Region 1 (strand A)", "Region 2 (strand B)",
 		"2 regions as two strands, 45 + 49 nt",
 		"• Chimeras with one arm in each region join the strands; chimeras with both arms in one region are evidence within it."} {
 		if !tt.HasText(text) {

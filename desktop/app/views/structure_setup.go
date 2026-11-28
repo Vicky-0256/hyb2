@@ -520,16 +520,12 @@ func (p *structurePage) previewPanel(c *ui.Context, pl foldPlan) {
 }
 
 // previewPerLine is how many nucleotides a line of the preview holds: the
-// web's 50 when the form is wide enough (View sizes it), else 40 or 30, in
-// whole groups of 10.
+// web's 50 when the setup's column is wide enough, else 40 or 30, in whole
+// groups of 10.
 func (p *structurePage) previewPerLine(length int) int {
 	w, _ := p.a.ContentSize()
-	form := clampF(w*0.3, 354, 460)
-	if w < 860 {
-		form = w - 48
-	}
-	// the card's and the block's padding; 11 px monospace is ~6.7 px a character
-	chars := int((form - 80) / 6.7)
+	// the block's padding; 11 px monospace is ~6.7 px a character
+	chars := int((stSetupColumn(w) - 48) / 6.7)
 	digits := len(strconv.Itoa(max(length, 1)))
 	for _, n := range []int{50, 40, 30, 20} {
 		if digits+2+n+n/10 <= chars {

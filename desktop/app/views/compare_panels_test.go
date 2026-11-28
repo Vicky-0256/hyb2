@@ -187,7 +187,7 @@ func TestComparePanelsWithoutFolds(t *testing.T) {
 	tt := ui.NewTester(a.View, 1100, 3600)
 	a.Navigate("compare", nil)
 	csSettle(a, tt)
-	for _, text := range []string{"Fold the whole RNA of each lineage on the Structure page (New fold → whole RNA) to draw the regions.",
+	for _, text := range []string{"Fold the whole RNA of each lineage on the Structure page (Setup → The whole RNA) to draw the regions.",
 		"Not computed for this test yet.", "Compute"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())

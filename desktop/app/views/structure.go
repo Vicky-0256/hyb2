@@ -633,6 +633,9 @@ type structurePage struct {
 	budgetMB     uint64
 	advancedOpen bool
 	errorOpen    bool
+	// setupHidden folds the Setup card to one line while a result is shown
+	// (setupCard, structure_fold.go).
+	setupHidden bool
 	// the fold started here: starting, why it did not start, its task.
 	starting bool
 	startErr string
@@ -713,7 +716,7 @@ func (p *structurePage) reset() {
 	p.src = stSource{}
 	p.gene2, p.region1, p.region2 = "", "", ""
 	p.resetFoldSettings()
-	p.prefillNote, p.startErr, p.lastTask, p.starting = "", "", "", false
+	p.prefillNote, p.startErr, p.lastTask, p.starting, p.setupHidden = "", "", "", false, false
 	p.structures, p.listErr, p.loading = nil, "", false
 	p.viewA, p.viewB, p.record = "", "", "all"
 	p.view, p.layouts, p.sv = stViewLabels[0], map[string]stLayout{}, stViewState{}
@@ -843,9 +846,11 @@ func (p *structurePage) applyOptions(opts map[string]any) {
 			}
 			p.prefillNote = "Prefilled from " + source + ". Check the window, then press Run fold below."
 		}
+		p.setupHidden = false // the prefilled setup, to check
 	}
 	if id, _ := opts["structureId"].(string); id != "" {
 		p.show(id)
+		p.setupHidden = true // the result asked for, with the setup folded away
 	}
 	if raw, ok := opts["pair"]; ok {
 		var pair, labels []string
@@ -854,6 +859,7 @@ func (p *structurePage) applyOptions(opts map[string]any) {
 			_ = model.Decode(opts["pairLabels"], &labels)
 			p.pairLabels = labels
 			p.viewA, p.viewB, p.record = "", "", "all"
+			p.setupHidden = true
 		}
 	}
 }
@@ -928,6 +934,7 @@ func (p *structurePage) resolvePair() {
 	if p.pendingShow != "" && p.entry(p.pendingShow) != nil {
 		p.show(p.pendingShow)
 		p.focusResult, p.pendingShow = p.pendingShow, ""
+		p.setupHidden = true // as the web's, the setup folds away for the new result
 	}
 	if len(p.pendingPair) != 2 {
 		return
@@ -1017,52 +1024,60 @@ func (p *structurePage) View(c *ui.Context) {
 	PageRoot(c).Children(func() {
 		PageHeader(c, "Structure", "Fold one region or two: guided by your samples' chimeric reads with CPLfold or CPLcofold "+
 			"(COMRADES and IRIS for comparison), or from the sequence alone with ViennaRNA MFE or RNAcofold. Then compare the structures.")
-		// The form takes two fifths of a wide window. A narrow window
-		// puts it above the viewer in one scroll; a short one scrolls the
-		// check and Run fold with the form, which pinned below it would
-		// leave the form a few lines.
+		// As the web's RNA Structure page: the setup across the page, in
+		// two columns, folded to one line once a result is shown; below
+		// it the viewer, beside the project's Results in a wide window and
+		// under them in a narrow one. One scroll holds them all; Run fold
+		// is pinned below it while the setup is open.
 		w, h := p.a.ContentSize()
-		side := stSideWidth(w)
-		pinned := h >= 700
-		if w < 860 {
-			ui.Scroll(c.Key("st-stack")).Grow(1).Gap(Space4).Children(func() {
-				p.form(c)
-				p.list(c)
-				p.runPanel(c)
+		ui.Scroll(c.Key("st-page")).Grow(1).Padding(0, stScrollGutter, 0, 0).Gap(Space4).Children(func() {
+			p.setupCard(c)
+			if w < stWideMin {
+				p.list(c, h)
 				p.viewer(c)
 				p.research.View(c, p.researchTarget())
-			})
-			return
-		}
-		ui.Row(c).Grow(1).Gap(Space4).AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c).Width(side).Gap(Space3).Children(func() {
-				ui.Scroll(c.Key("st-side")).Grow(1).Padding(0, stScrollGutter, 0, 0).Gap(Space4).Children(func() {
-					p.form(c)
-					p.list(c)
-					if !pinned {
-						p.runPanel(c)
-					}
+				return
+			}
+			ui.Row(c).Gap(Space4).AlignItems(ui.Start).Children(func() {
+				ui.Column(c).Width(stListWidth(w)).Shrink(0).Children(func() { p.list(c, h) })
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(Space4).Children(func() {
+					p.viewer(c)
+					p.research.View(c, p.researchTarget())
 				})
-				if pinned {
-					p.runPanel(c)
-				}
-			})
-			ui.Scroll(c.Key("st-main")).Grow(1).Gap(Space4).Children(func() {
-				p.viewer(c)
-				p.research.View(c, p.researchTarget())
 			})
 		})
+		if p.setupOpen() {
+			p.runBar(c, h)
+		}
 	})
 }
 
-// stScrollGutter keeps the side column's cards clear of its scroll bar.
+// stScrollGutter keeps the page's cards clear of its scroll bar.
 const stScrollGutter float32 = 14
 
-// stSideWidth is the width of the form column beside the viewer: two
-// fifths of the content, so the form's labels and choices do not wrap
-// line by line, and the rest for the viewer, which needs about 450 to
-// keep the 50-nt sequence rows and the candidate table on one line.
-func stSideWidth(w float32) float32 { return clampF(w*0.4, 360, 500) }
+// stWideMin is the narrowest content with the setup in two columns and the
+// Results beside the viewer: a setup column of about 360, which holds an
+// RNA's name and length in its select, and a viewer of about 450, which
+// keeps the 50-nt sequence rows and the candidate table on one line.
+const stWideMin float32 = 860
+
+// stListWidth is the width of the Results column beside the viewer: at
+// least 320, which holds a viral genome's name on one line.
+func stListWidth(w float32) float32 { return clampF(w*0.3, 320, 360) }
+
+// stSetupColumn is the width of a column of the setup: half the card in a
+// wide window (stSetupGap between them), all of it in a narrow one.
+func stSetupColumn(w float32) float32 {
+	inner := w - 2*Space6 - stScrollGutter - 2*Space4 // the page and card padding, a scroll bar
+	if w < stWideMin {
+		return inner
+	}
+	return (inner - stSetupGap) / 2
+}
+
+// stSetupGap is the room between the setup's columns: a gap either side
+// of their rule.
+const stSetupGap = 2*Space6 + 1
 
 // tileColumns is how many columns of n stat tiles fit the viewer card: all
 // in one row when they fit, otherwise two (or one) so the rows line up.
@@ -1071,11 +1086,11 @@ func (p *structurePage) tileColumns(n int) int {
 	if p.a != nil {
 		w, _ = p.a.ContentSize()
 	}
-	inner := w - 2*Space6 // the page padding
-	if w >= 860 {
-		inner -= stSideWidth(w) + Space4
+	inner := w - 2*Space6 - stScrollGutter // the page padding and a scroll bar
+	if w >= stWideMin {
+		inner -= stListWidth(w) + Space4
 	}
-	inner -= 2*Space4 + stScrollGutter // the card padding and a scroll bar
+	inner -= 2 * Space4 // the card padding
 	fit := max(int((inner+Space2)/(140+Space2)), 1)
 	switch {
 	case n <= fit:

@@ -60,7 +60,7 @@ func stTaskState(a *App, tt *ui.Tester, task model.Task) {
 	csSettle(a, tt)
 }
 
-// TestStructureStateSnapshots renders each state of the New fold task. It
+// TestStructureStateSnapshots renders each state of the Setup. It
 // asserts nothing so it also runs against earlier versions of the page for
 // before/after comparisons (HYB2_SNAPSHOT_DIR).
 func TestStructureStateSnapshots(t *testing.T) {

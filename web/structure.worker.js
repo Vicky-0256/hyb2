@@ -480,6 +480,8 @@ async function fitConstraintOrder(engine, comrades, sequence, orderedConstraints
 
 function annotateComradesCandidate(fitted, comrades, evidence, run, randomised) {
   const score = comrades.scoreStructurePairs(fitted.result.pairs, evidence, fitted.result.dotBracket.length);
+  // Match native COMRADES energy precision before ranking and exporting candidates.
+  fitted.result.energy = Number(fitted.result.energy.toFixed(2));
   fitted.result.pairs = score.pairs;
   fitted.result.nucleotideSupport = score.nucleotideSupport;
   fitted.result.maximumNucleotideSupport = score.maximumNucleotideSupport;

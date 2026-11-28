@@ -462,10 +462,27 @@ async function verifyU2MatchesOriginal(worker) {
     assert.equal(reply.type, "complete", reply.message);
     const result = reply.result;
     assert.equal(result.dotBracket, structure, run); // two regions: with the spacer, as the original's
+    assert.equal(result.energy, Number(energy), run);
     assert.equal(result.energy.toFixed(2), Number(energy).toFixed(2), run);
     assert.deepEqual(result.acceptedStemConstraints.map(stem => [stem.left, stem.right, stem.length]), stems, run);
     assert.deepEqual(new Map(result.evidence.scoredEvidencePairs.map(
       pair => [Math.min(pair.one, pair.two) + ":" + Math.max(pair.one, pair.two), pair.count])), counts, run);
+
+    if (regions.length === 2) {
+      // The same seeded ensemble as test_comrades.py: native energies and
+      // ranking, including equal-score/energy runs ordered by run number.
+      const shuffled = await waitForTerminal(worker, [], { type: "comrades-fold", sequence: assembly.sequence,
+        evidenceArms: assembly.evidenceArms, randomFoldCount: 3, seed: "u2" });
+      assert.equal(shuffled.type, "complete", shuffled.message);
+      assert.equal(shuffled.result.dotBracket, structure);
+      assert.equal(shuffled.result.energy, Number(energy));
+      assert.equal(shuffled.result.randomisation.selectedRun, 0);
+      assert.deepEqual(shuffled.result.randomisation.structures.map(member =>
+        [member.run, member.energy, member.comradesScore, member.matchedEvidencePairs]), [
+        [0, -63.3, 13880, 14], [1, -63.3, 13880, 14],
+        [3, -63.3, 13880, 14], [2, -62.1, 78, 13]
+      ]);
+    }
   }
   process.stdout.write("structure-worker-u2-original-hyb2-fold: ok\n");
 }

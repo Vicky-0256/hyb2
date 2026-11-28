@@ -37,6 +37,8 @@ The defaults are the web and desktop apps' ([`engine_parameters.py`](../pipeline
 
 The JSON gives the engine and its version, the effective parameters, the regions, the folded `sequence` with its `structure` (dot-bracket) and `energy` (kcal/mol), `pairs` and `constraints`. Each item of `pairs` is `[i, j, n]`: a base pair and its RNAcofold observations. `constraints` lists the base pairs of the accepted stems. `evidence` holds the counts behind them: the HYB rows used, the pair observations, the strongest evidence pairs (`selectedEvidencePairs`, at most 1,001, each with up to 20 HYB read IDs), and the accepted and rejected stem constraints. `randomisation` lists every fit, and `skipped` counts the HYB rows that were not used, by reason. Positions in `pairs`, `constraints` and `evidence` are 1-based in `sequence`. Without `-o`, JSON goes to stdout; with `-o`, the destination must not already exist.
 
+For COMRADES with ViennaRNA, the CLI, Web and Desktop round each candidate's energy to two decimal places before ranking. Both `energy` and `randomisation.structures[].energy` use these values as JSON numbers, without requiring trailing zeros. This reporting convention does not change the folding calculation or the COMRADES score.
+
 With two regions, `sequence` is region 1, the spacer and region 2, as folded, and `energy` is the energy of that sequence. `withoutSpacer` gives the two regions as two strands, as the desktop app stores them: the sequence and structure with `&` between the regions, as RNAcofold writes them, and the pairs and constraints numbered along region 1 and then region 2, not counting the `&`. Its `spacerPairsLeftOut` counts the pairs that used a spacer base.
 
 ## Comparison with the original hyb2_fold

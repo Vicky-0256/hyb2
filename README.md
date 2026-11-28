@@ -1,4 +1,16 @@
-# Hyb2
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/assets/hyb2-logo-dark.png">
+    <img src="web/assets/hyb2-logo.png" alt="HYB2" width="147" height="67">
+  </picture>
+</h1>
+
+<p align="center">
+  <b>Three ways to run Hyb2:</b>
+  <a href="#command-line-cli">Command line (CLI)</a> ·
+  <a href="https://vicky-0256.github.io/hyb2/">Web app</a> ·
+  <a href="https://github.com/Vicky-0256/hyb2/releases/latest">Desktop app</a>
+</p>
 
 Hyb2 analyses RNA proximity ligation experiments, such as CLASH, PARIS, SPLASH and COMRADES, which ligate two base-paired RNA segments into one chimeric read. Minimum free energy folding often misses the long-range base pairs that these reads reveal, and the data have lacked integrated analysis tools. From reads or a mapped SAM file, Hyb2:
 
@@ -11,7 +23,7 @@ Hyb2 analyses RNA proximity ligation experiments, such as CLASH, PARIS, SPLASH a
 </p>
 
 ## Contents
-- [Choose an entry point](#choose-an-entry-point)
+- [Three ways to run Hyb2](#three-ways-to-run-hyb2)
 - [Quickstart](#quickstart)
 - [Input files](#input-files)
 - [`hyb2pipe` options](#hyb2pipe-options)
@@ -20,14 +32,15 @@ Hyb2 analyses RNA proximity ligation experiments, such as CLASH, PARIS, SPLASH a
 - [How to read the outputs](#how-to-read-the-outputs)
 - [License](#license)
 
-## Choose an entry point
+## Three ways to run Hyb2
 
-| Entry point | Use it for | Input | Install |
+| | Use it for | Input | Install |
 |---|---|---|---|
-| [Web app](https://vicky-0256.github.io/hyb2/) | Exploring `.hyb` files, comparisons and structures (CPLfold and CPLcofold; COMRADES and IRIS for comparison) in the browser; files stay on your computer | `.hyb` | None. To serve your own copy, build it with `make build-web` and serve `web/` ([web/README.md](web/README.md)) |
-| Desktop app | One project from raw reads to structures, offline | FASTQ, FASTA, SAM or `.hyb` | Installers for macOS (Apple silicon), Windows and Linux on the [Releases](https://github.com/Vicky-0256/hyb2/releases) page. To build it, see [desktop/README.md](desktop/README.md) |
-| `hyb2pipe` (command line) | Reads to `.hyb` on any OS, in scripts or on a cluster. This is the CLI described in the paper | FASTQ, FASTA or SAM, optionally gzipped | Python 3.9+ ([Quickstart](#quickstart)); Bowtie2 for FASTQ/FASTA |
-| `hyb2analysis` (command line) | Contact density maps, viewpoint graphs and comparisons of conditions, as tables and SVG files | `.hyb` | Python 3.9+ and NumPy ([below](#maps-and-comparisons-on-the-command-line)) |
+| **Command line (CLI)** | `hyb2pipe` turns reads into a `.hyb` file on any OS, in scripts or on a cluster; it is the CLI described in the paper. `hyb2analysis` then makes maps and comparisons as tables and SVG files, and the commands in `bin/` fold structures | FASTQ, FASTA or SAM, optionally gzipped; then `.hyb` | Python 3.9+ ([Quickstart](#quickstart)); each command's other needs are listed [below](#command-line-cli) |
+| **[Web app](https://vicky-0256.github.io/hyb2/)** | Exploring `.hyb` files, comparisons and structures (CPLfold and CPLcofold; COMRADES and IRIS for comparison) in the browser; files stay on your computer | `.hyb` | None. To serve your own copy, build it with `make build-web` and serve `web/` ([web/README.md](web/README.md)) |
+| **[Desktop app](https://github.com/Vicky-0256/hyb2/releases/latest)** | One project from raw reads to structures, offline | FASTQ, FASTA, SAM or `.hyb` | Installers for macOS (Apple silicon), Windows and Linux on the [latest release](https://github.com/Vicky-0256/hyb2/releases/latest) page. To build it, see [desktop/README.md](desktop/README.md) |
+
+### Command line (CLI)
 
 The desktop app runs `hyb2pipe` for each sample. On the command line, `hyb2pipe` makes the `.hyb` and the other commands read it:
 

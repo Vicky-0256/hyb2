@@ -689,6 +689,25 @@ class CofoldRunTests(unittest.TestCase):
         self.assertEqual(record["arms"]["rows"], 11)
         self.assertTrue(all(1 <= b[0] <= b[1] <= 121 and 1 <= b[2] <= b[3] <= 121 for b in record["arms"]["shown"]))
 
+    def test_homodimer_filter(self):
+        # the homodimer preset folds the same region twice from the homodimer
+        # proxies only, as the web: both arms on one RNA, overlap score >= 5
+        row = "h{k}\tACGU\t.\t{g1}\t1\t20\t{a0}\t{a1}\t1e-5\t{g2}\t21\t40\t{b0}\t{b1}\t1e-5\t\t{ov}\tType_1\n"
+        rows = [row.format(k=k, g1=GENE, a0=10, a1=30, g2=GENE, b0=15, b1=35, ov=16) for k in range(3)]
+        rows += [row.format(k=3, g1=GENE, a0=10, a1=30, g2=GENE, b0=20, b1=40, ov=5)]           # at the threshold
+        rows += [row.format(k=4, g1=GENE, a0=10, a1=30, g2=GENE, b0=30, b1=50, ov=4)]           # below it
+        rows += [row.format(k=5 + k, g1=GENE, a0=2, a1=12, g2=GENE, b0=30, b1=40, ov=-10) for k in range(2)]
+        rows += [row.format(k=7, g1=GENE, a0=10, a1=30, g2="OTHER_RNA", b0=15, b1=35, ov=16)]   # two RNAs
+        (self.project / "data" / "h.hyb").write_text("".join(rows))
+        for task, homodimer, rows_used in (("hd1", True, 4), ("hd2", False, 7)):
+            result = self._run([(GENE, 1, 60), (GENE, 1, 60)], task_id=task, hyb_paths=["data/h.hyb"],
+                               parameters={"homodimer_only": homodimer})
+            self.assertTrue(result["ok"], result)
+            meta = json.loads((self.project / "structures" / task / "meta.json").read_text())
+            self.assertEqual(meta["records"][0]["evidence_rows"]["between"], rows_used)
+            self.assertEqual(meta["evidence_inputs"]["rows"].endswith(", homodimer proxies only"), homodimer)
+            self.assertIs(meta["parameters"]["homodimer_only"], homodimer)
+
     def test_two_rnas_and_sequence_only(self):
         result = self._run([(GENE, 1, 60), ("OTHER_RNA", 50, 110)], task_id="co2")
         self.assertTrue(result["ok"], result)

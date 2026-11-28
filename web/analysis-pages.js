@@ -1190,8 +1190,8 @@
     // its regions, so its labels name no algorithm. Custom leaves them alone.
     const workflowOptions = [
       { value: "custom", label: "Custom" },
-      { value: "short-intramolecular", label: "Short-range intramolecular · one region" },
-      { value: "long-intramolecular", label: "Long-range intramolecular · two regions of one RNA" },
+      { value: "short-intramolecular", label: "Intramolecular · one region" },
+      { value: "long-intramolecular", label: "Intramolecular · two regions of one RNA" },
       { value: "intermolecular", label: "Intermolecular · two RNAs" },
       { value: "homodimer", label: "Homodimer · the same region twice (overlap ≥ 5)" }
     ];
@@ -1585,7 +1585,7 @@
     return [
       '<details class="structure-about" data-open-key="structure-about"' + openAttr("structure-about") + ">",
       "<summary>About this method</summary>",
-      '<p class="card-note legacy-workflow-note">Each Folding workflow preset sets Evidence, Regions and Algorithm. Short-range folds one region with CPLfold. Long-range (two regions of one RNA), intermolecular (two RNAs) and homodimer (the same region twice, HYB rows with overlap score ≥ 5) fold two regions with CPLcofold. Choose COMRADES as the Algorithm afterwards to compare on the same regions. CPLcofold and RNAcofold fold two regions as two strands, with no reference sequence or spacer between them; COMRADES joins them with the original 100 nt spacer.</p>',
+      '<p class="card-note legacy-workflow-note">Each Folding workflow preset sets Evidence, Regions and Algorithm. One region folds with CPLfold; two regions of one RNA, two RNAs and homodimer (the same region twice, HYB rows with overlap score ≥ 5) fold with CPLcofold. Choose COMRADES as the Algorithm afterwards to compare on the same regions. CPLcofold and RNAcofold fold two regions as two strands, with no reference sequence or spacer between them; COMRADES joins them with the original 100 nt spacer.</p>',
       status,
       '<div class="structure-about-scope">' + scope + "</div>",
       "</details>"
@@ -2189,6 +2189,31 @@
     return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide ' + format(position) + '</span><strong>' + escape(base) + '</strong><p>Paired with ' + format(partner) + " " + escape(partnerBase) + " · " + escape(pair.type) + (cplfold ? " · " + escape(pair.layer || "primary") + " layer" : "") + "</p></section>";
   }
 
+  // The checks of a preset's two regions, for each algorithm that folds
+  // them. Coordinates are compared once both regions are ranges (blank or
+  // reversed bounds are left to the range checks).
+  function workflowRegionIssue(structure) {
+    const workflow = structure.workflow;
+    if (workflow === "intermolecular" && structure.rna === structure.secondRna) {
+      return "Choose different RNAs for the intermolecular preset, or use the two-regions-of-the-same-RNA preset.";
+    }
+    if ((workflow === "long-intramolecular" || workflow === "homodimer") && structure.rna !== structure.secondRna) {
+      return "This preset requires two regions of the same RNA; choose Custom for different RNAs.";
+    }
+    if (workflow === "homodimer" &&
+        (Number(structure.start) !== Number(structure.secondStart) || Number(structure.end) !== Number(structure.secondEnd))) {
+      return "The homodimer preset requires two copies of the same region; choose Custom for different coordinates.";
+    }
+    const [start, end, secondStart, secondEnd] = [structure.start, structure.end, structure.secondStart, structure.secondEnd]
+      .map(function (value) { return String(value ?? "").trim() === "" ? NaN : Number(value); });
+    // one molecule cannot hold the shared positions in both strands
+    if (workflow === "long-intramolecular" && start <= end && secondStart <= secondEnd &&
+        Math.max(start, secondStart) <= Math.min(end, secondEnd)) {
+      return "This preset requires two regions that do not overlap; choose Custom for overlapping regions.";
+    }
+    return "";
+  }
+
   // Two regions as strands A and B: CPLcofold (guided by the HYB rows) or
   // RNAcofold (the sequence only).
   function getCofoldSequence(state) {
@@ -2200,16 +2225,8 @@
       let first, second, assembly = null, label = "Pasted RNA A + RNA B";
       if (structure.source === "reference") {
         if (!state.reference) throw new Error("Reference FASTA required for two RNA regions.");
-        if (structure.workflow === "intermolecular" && structure.rna === structure.secondRna) {
-          throw new Error("Choose different RNAs for the intermolecular preset, or use the two-regions-of-the-same-RNA preset.");
-        }
-        if (["long-intramolecular", "homodimer"].indexOf(structure.workflow) !== -1 && structure.rna !== structure.secondRna) {
-          throw new Error("This preset requires two regions of the same RNA; choose Custom for different RNAs.");
-        }
-        if (structure.workflow === "homodimer" &&
-            (Number(structure.start) !== Number(structure.secondStart) || Number(structure.end) !== Number(structure.secondEnd))) {
-          throw new Error("The homodimer preset requires two copies of the same region; choose Custom for different coordinates.");
-        }
+        const presetIssue = workflowRegionIssue(structure);
+        if (presetIssue) throw new Error(presetIssue);
         const evidence = state.view && state.view.structureEvidence;
         if (!evidence || evidence.guided !== guided || [structure.rna, structure.secondRna].some(function (rna) { return rna && (evidence.rnas || []).indexOf(rna) === -1; })) {
           return { sequence: "", label: "", error: "Loading both reference RNA sequences and HYB evidence…", loading: true };
@@ -2359,9 +2376,9 @@
           return { sequence: "", label: "", error: "The HYB-guided evidence module is unavailable." };
         }
         try {
-          if (structure.workflow === "intermolecular" && structure.rna === structure.secondRna) {
-            throw new Error("Intermolecular folding requires two different RNAs. Choose a different Region 2 RNA.");
-          }
+          // COMRADES of a preset's two regions keeps the preset's checks
+          const presetIssue = twoRegions ? workflowRegionIssue(structure) : "";
+          if (presetIssue) throw new Error(presetIssue);
           const regions = [{ rna: structure.rna, start: structure.start, end: structure.end }];
           if (!cplfoldGuided && structure.evidenceLayout === "paired") {
             regions.push({ rna: structure.secondRna, start: structure.secondStart, end: structure.secondEnd });

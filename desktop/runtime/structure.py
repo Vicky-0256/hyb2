@@ -236,6 +236,13 @@ def _parameters(raw: Any, mode: str) -> Dict[str, Any]:
             if value not in SUPPORT_KERNELS:
                 raise ValueError("support_kernel must be one of " + ", ".join(SUPPORT_KERNELS) + f"; got {value!r}")
             values[key] = value
+        elif key == "homodimer_only":
+            # the web's CPLcofold homodimer filter (the homodimer preset)
+            if not isinstance(value, bool):
+                raise ValueError("homodimer_only must be a boolean")
+            if value and mode != "cofold":
+                raise ValueError("homodimer_only goes with mode 'cofold' (CPLcofold of two regions)")
+            values[key] = value
         elif key in LEGACY_PARAMETERS:
             continue
         else:
@@ -1244,6 +1251,18 @@ def cofold_arms(rows, regions: List[Dict[str, Any]]) -> Tuple[Counter, Dict[str,
     return arms, counts
 
 
+def _homodimer_rows(hyb_paths: Sequence[Path], genes: set, progress: Callable[[int], None]):
+    """The rows of ``iter_hyb_rows`` (web/cplfold/cplfold_web.py) that are
+    homodimer proxies, the web's CPLcofold homodimer filter: COMRADES's
+    reader and test, both arms on one RNA and an overlap score of at least 5."""
+    wanted = {str(gene).encode("utf-8") for gene in genes}
+    skipped = {"invalidRows": 0, "homodimerFilter": 0}
+    for _, _, record in _comrades._records(hyb_paths, True, [skipped], progress):
+        if record.gene1 in wanted:
+            gene = record.gene1.decode("utf-8", "replace")
+            yield gene, record.start1, record.end1, gene, record.start2, record.end2
+
+
 def _cofold_label(regions: List[Dict[str, Any]]) -> str:
     return " + ".join(f"{r['gene_id']}:{r['start']}-{r['end']}" for r in regions)
 
@@ -1397,14 +1416,18 @@ def _cofold_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
     t0 = time.monotonic()
     arms: Counter = Counter()
     counts = {"between": 0, "within_one": 0, "within_two": 0, "outside": 0}
+    homodimer = params.get("homodimer_only", False)
     if params["evidence"] == "hyb":
         total_bytes = sum(path.stat().st_size for path in inputs["hyb_paths"])
         progress("evidence", "reading .hyb", 0, total_bytes, force=True)
-        rows = module.iter_hyb_rows([str(path) for path in inputs["hyb_paths"]], {r["gene_id"] for r in regions},
-                                    lambda done: progress("evidence", "reading .hyb", done, total_bytes))
+        genes = {r["gene_id"] for r in regions}
+        report = lambda done: progress("evidence", "reading .hyb", done, total_bytes)
+        rows = (_homodimer_rows(inputs["hyb_paths"], genes, report) if homodimer
+                else module.iter_hyb_rows([str(path) for path in inputs["hyb_paths"]], genes, report))
         arms, counts = cofold_arms(rows, regions)
         if not arms:
-            raise ValueError(f"no chimeras have both arms inside {_cofold_label(regions)}")
+            raise ValueError(("no homodimer proxies (overlap score ≥ 5)" if homodimer else "no chimeras")
+                             + f" have both arms inside {_cofold_label(regions)}")
         progress("evidence", "done", total_bytes, total_bytes, force=True)
     evidence_seconds = time.monotonic() - t0
 
@@ -1467,7 +1490,8 @@ def _cofold_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
               "seconds": {"bonus": 0.0, "fold": round(fold_seconds, 2)}, "peak_rss_bytes": _peak_rss_bytes()}
     rows_text = ("none: sequence only, no chimera is used" if params["evidence"] == "none" else
                  f"chimeras with one arm in each region ({counts['between']}) or both arms in region 1 "
-                 f"({counts['within_one']}) or region 2 ({counts['within_two']})")
+                 f"({counts['within_one']}) or region 2 ({counts['within_two']})"
+                 + (", homodimer proxies only" if homodimer else ""))
     return _finish_two_strand(
         task_id=task_id, mode="cofold", engine="CPLcofold", engine_version=getattr(module, "CPLFOLD_SOURCE_REVISION", None),
         run_dir=run_dir, out_dir=out_dir, progress=progress, regions=regions, record=record,

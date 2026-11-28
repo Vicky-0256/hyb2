@@ -341,7 +341,7 @@ func TestStructureOneRegionPresetKeepsWindowOrder(t *testing.T) {
 	mustClick(t, tt, "Windows")
 	tt.Type("30-1")
 	mustClick(t, tt, "Custom")
-	mustClick(t, tt, "Short-range · one region · CPLfold")
+	mustClick(t, tt, "Intramolecular · one region")
 	tt.Frame()
 	if p.windows != "30-1" || !tt.HasText("• 30-1: start must not exceed end.") {
 		t.Fatalf("one-region preset changed the input or cleared its precheck: %q, %v", p.windows, p.plan().problems)

@@ -337,22 +337,38 @@ func TestStructureWorkflowPresets(t *testing.T) {
 	if p.engine != engineCPLcofold || p.gene2 != africaGene || p.model != "DP09" || p.workflow() != stWorkflowLong || p.homodimerOnly {
 		t.Fatalf("long: %q %q %q %q", p.engine, p.gene2, p.model, p.workflow())
 	}
-	mustHave(t, tt, "Long-range · two regions of one RNA · CPLcofold", "Two regions", "CPLcofold · Hyb2",
-		"Each preset sets Evidence, Regions and Algorithm. Short-range folds one region with CPLfold. Long-range (two regions of one RNA), "+
-			"intermolecular (two RNAs) and homodimer (the same region twice) fold two regions with CPLcofold, as two excised fragments "+
+	mustHave(t, tt, "Intramolecular · two regions of one RNA", "Two regions", "CPLcofold · Hyb2",
+		"Each preset sets Evidence, Regions and Algorithm. One region folds with CPLfold; two regions of one RNA, two RNAs and "+
+			"homodimer (the same region twice, HYB rows with overlap score ≥ 5) fold with CPLcofold, as two excised fragments "+
 			"with a strand break and no reference sequence or spacer between them. Choose COMRADES as the Algorithm afterwards to compare on the same regions.")
+	// two regions of one molecule share no position: one shared position is
+	// an overlap, adjacent regions are not
+	overlap := "This preset requires two regions that do not overlap; choose Custom for overlapping regions."
+	for region2, want := range map[string]bool{"45-90": true, "46-90": false} {
+		p.region2 = region2
+		tt.Frame()
+		if pl := p.plan(); p.workflow() != stWorkflowLong || slices.Contains(pl.problems, overlap) != want {
+			t.Fatalf("region 2 %s with region 1 1-45: %q %q", region2, p.workflow(), pl.problems)
+		}
+	}
 	// editing the regions keeps the preset
 	p.region2 = "1086-1134"
 	tt.Frame()
-	if p.workflow() != stWorkflowLong || len(p.plan().problems) != 0 {
-		t.Fatalf("regions edited: %q %q", p.workflow(), p.plan().problems)
+	homodimerParam := func(pl foldPlan) any {
+		params, _ := pl.req.Parameters.(map[string]any)
+		return params["homodimer_only"]
 	}
-	// homodimer: region 2 copies region 1 and follows it
+	if pl := p.plan(); p.workflow() != stWorkflowLong || len(pl.problems) != 0 || homodimerParam(pl) != nil {
+		t.Fatalf("regions edited: %q %q %v", p.workflow(), pl.problems, pl.req.Parameters)
+	}
+	// homodimer: region 2 copies region 1 and follows it, and CPLcofold reads
+	// only the homodimer proxies, as the web
 	p.applyWorkflow(stWorkflowHomodimer)
 	tt.Frame()
-	if p.region2 != "1-45" || !p.homodimerOnly || !tt.HasText("Homodimer · the same region twice · CPLcofold") ||
-		!tt.HasText("Desktop CPLcofold has no homodimer filter") {
-		t.Fatalf("homodimer region 2 %q", p.region2)
+	if pl := p.plan(); p.region2 != "1-45" || !p.homodimerOnly || !tt.HasText("Homodimer · the same region twice") ||
+		!tt.HasText("Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute.") ||
+		homodimerParam(pl) != true {
+		t.Fatalf("homodimer region 2 %q, parameters %v", p.region2, pl.req.Parameters)
 	}
 	p.region1 = "10-60"
 	tt.Frame()
@@ -398,12 +414,17 @@ func TestStructureWorkflowPresets(t *testing.T) {
 		t.Fatalf("homodimer from sequence only %q %q %q %q", p.engine, p.src.kind, p.region2, p.region1)
 	}
 	snapshot(t, tt, "structure-workflow-homodimer")
-	// COMRADES afterwards: the same regions, joined by the spacer, with the
-	// homodimer proxy filter the preset set; the preset is Custom again
+	// COMRADES afterwards, as the web: the same regions, joined by the
+	// spacer, under the preset and its homodimer proxy filter; and back
 	mustClick(t, tt, "COMRADES · for comparison")
 	tt.Frame()
-	if p.engine != engineComrades || p.mode != "paired" || !p.homodimerOnly || p.region2 != p.region1 || p.workflow() != stWorkflowCustom {
+	if p.engine != engineComrades || p.mode != "paired" || !p.homodimerOnly || p.region2 != p.region1 || p.workflow() != stWorkflowHomodimer {
 		t.Fatalf("COMRADES after the homodimer preset %q %q %v %q %q", p.engine, p.mode, p.homodimerOnly, p.region2, p.workflow())
+	}
+	mustClick(t, tt, "CPLcofold · Hyb2")
+	tt.Frame()
+	if p.engine != engineCPLcofold || !p.homodimerOnly || p.workflow() != stWorkflowHomodimer {
+		t.Fatalf("CPLcofold after COMRADES %q %v %q", p.engine, p.homodimerOnly, p.workflow())
 	}
 	// unticking the homodimer filter is a change of layout too
 	p.applyWorkflow(stWorkflowHomodimer)

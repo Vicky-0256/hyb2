@@ -377,9 +377,14 @@ func (p *structurePage) cplParameters(pl *foldPlan, pk bool) map[string]any {
 	e.Ranges["energyDelta"].check(pl, "Energy window", p.delta, false)
 	e.Ranges["alpha"].check(pl, "Evidence weight", p.alpha, false)
 	e.Ranges["beta"].check(pl, "Pseudoknot beta", p.beta, false)
-	return map[string]any{"alpha": p.alpha, "beam": int(p.beam), "max_phase1": int(p.phase1),
+	params := map[string]any{"alpha": p.alpha, "beam": int(p.beam), "max_phase1": int(p.phase1),
 		"energy_delta": p.delta, "beta": p.beta, "energy_model": p.model, "allow_pseudoknot": pk,
 		"support_kernel": stKernels.DefaultKernel}
+	// as the web, CPLcofold reads only the homodimer proxies under the homodimer preset
+	if p.engine == engineCPLcofold && p.workflow() == stWorkflowHomodimer && p.homodimerOnly {
+		params["homodimer_only"] = true
+	}
+	return params
 }
 
 // ---- the sequence source
@@ -916,7 +921,7 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 			ui.Select(c.Key("st-gene2"), &second, geneLabels).FillWidth().Label("Region 2 RNA").Tooltip(second).
 				OnChange(func() { p.gene2, p.referenceID2 = names[second].name, names[second].reference })
 			ui.TextInput(c.Key("st-region2"), &p.region2).Placeholder("start-end, e.g. 1086-1134").Label("Region 2")
-			note := "The same RNA as region 1: a long-range interaction. Another RNA: an intermolecular one."
+			note := "The same RNA as region 1: an intramolecular interaction. Another RNA: an intermolecular one."
 			if p.engine == engineComrades {
 				note += " The same region twice, with homodimer proxies only (COMRADES settings): a homodimer."
 			}

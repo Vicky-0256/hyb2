@@ -54,22 +54,26 @@ const (
 
 var stWorkflows = []string{stWorkflowCustom, stWorkflowShort, stWorkflowLong, stWorkflowInter, stWorkflowHomodimer}
 
-// stWorkflowLabels are the web's labels of stWorkflows: the interaction,
-// its regions and the algorithm the preset sets.
-var stWorkflowLabels = []string{"Custom", "Short-range · one region · CPLfold",
-	"Long-range · two regions of one RNA · CPLcofold", "Intermolecular · two RNAs · CPLcofold",
-	"Homodimer · the same region twice · CPLcofold"}
+// stWorkflowLabels are the web's labels of stWorkflows: the interaction and
+// its regions. A preset stays set when another algorithm folds its regions,
+// so they name no algorithm. The homodimer one leaves out the web's
+// "(overlap ≥ 5)", which would not fit the select; the note under it says so.
+var stWorkflowLabels = []string{"Custom", "Intramolecular · one region",
+	"Intramolecular · two regions of one RNA", "Intermolecular · two RNAs",
+	"Homodimer · the same region twice"}
 
-// stWorkflowSnap is what a preset sets.
+// stWorkflowSnap is what a preset sets: the Evidence and Regions steps (not
+// the algorithm, which can change under a preset) and the regions.
 type stWorkflowSnap struct {
-	engine, source, gene, gene2, region1, region2 string
-	reference, reference2                         string
-	paired, homodimer                             bool
+	source, gene, gene2, region1, region2 string
+	reference, reference2                 string
+	guided, two, homodimer                bool
 }
 
 func (p *structurePage) workflowSnap() stWorkflowSnap {
-	return stWorkflowSnap{engine: p.engine, source: p.src.kind, gene: p.gene, gene2: p.gene2, region1: p.region1,
-		region2: p.region2, reference: p.referenceID, reference2: p.referenceID2, paired: p.mode == "paired", homodimer: p.homodimerOnly}
+	return stWorkflowSnap{source: p.src.kind, gene: p.gene, gene2: p.gene2, region1: p.region1, region2: p.region2,
+		reference: p.referenceID, reference2: p.referenceID2, guided: stGuidedEngine(p.engine), two: p.twoRegionsForm(),
+		homodimer: p.homodimerOnly}
 }
 
 // stCPL: CPLfold or CPLcofold, the web's "CPLfold" engine.
@@ -79,15 +83,19 @@ func (p *structurePage) workflow() string { return nameOr(p.setup.workflow, stWo
 
 // applyWorkflow sets the form as the web's preset does: the three steps,
 // guided by the chimeras, with CPLfold for one region and CPLcofold for two
-// (DP09 unless DP03 or DP09 is chosen). COMRADES can be chosen afterwards
-// on the same regions; for it, the homodimer preset also sets the
-// homodimer proxy filter. A region from a two-region or windows form
-// carries over as the one region or region 1.
+// (DP09 unless DP03 or DP09 is chosen). Another algorithm can then fold the
+// same regions under the preset; the homodimer preset's proxy filter
+// (overlap score ≥ 5) holds for CPLcofold and COMRADES. A region from a
+// two-region or windows form carries over as the one region or region 1.
+// As the web, Custom drops the filter of a CPLfold or CPLcofold form.
 func (p *structurePage) applyWorkflow(value string) {
 	s := &p.setup
 	s.workflow = value
 	defer func() { s.snap = p.workflowSnap() }()
 	if value == stWorkflowCustom {
+		if stCPL(p.engine) {
+			p.homodimerOnly = false
+		}
 		return
 	}
 	if strings.TrimSpace(p.region1) == "" && p.mode == "windows" {
@@ -139,11 +147,13 @@ func (p *structurePage) otherRNA() string {
 	return other
 }
 
-// syncWorkflow keeps a preset in step with the form, as the web: changing
-// the engine, the source, the layout, the homodimer filter or region 2's
-// RNA goes back to Custom; changing the RNA of a same-RNA preset moves
-// region 2 with it, and with CPLcofold the homodimer preset copies region
-// 1 into region 2 (editing region 2 goes back to Custom).
+// syncWorkflow keeps a preset in step with the form, as the web: another
+// algorithm for its regions keeps it; changing the Evidence or Regions step,
+// the source, the homodimer filter or region 2's RNA goes back to Custom
+// (dropping the filter of a CPLfold or CPLcofold form, or of a step change);
+// changing the RNA of a same-RNA preset moves region 2 with it, and the
+// homodimer preset copies region 1 into region 2 (editing region 2 goes back
+// to Custom).
 func (p *structurePage) syncWorkflow() {
 	s := &p.setup
 	defer func() { s.snap = p.workflowSnap() }()
@@ -152,9 +162,15 @@ func (p *structurePage) syncWorkflow() {
 		return
 	}
 	now, was := p.workflowSnap(), s.snap
-	custom := func() { s.workflow = stWorkflowCustom }
+	steps := now.guided != was.guided || now.two != was.two
+	custom := func() {
+		s.workflow = stWorkflowCustom
+		if steps || stCPL(p.engine) {
+			p.homodimerOnly = false
+		}
+	}
 	switch {
-	case now.engine != was.engine || now.source != was.source || now.paired != was.paired || now.homodimer != was.homodimer:
+	case steps || now.source != was.source || now.homodimer != was.homodimer:
 		custom()
 		return
 	case (now.gene != was.gene || now.reference != was.reference) && (wf == stWorkflowLong || wf == stWorkflowHomodimer):
@@ -163,7 +179,7 @@ func (p *structurePage) syncWorkflow() {
 		custom()
 		return
 	}
-	if p.engine == engineCPLcofold && wf == stWorkflowHomodimer {
+	if wf == stWorkflowHomodimer {
 		if now.region2 != was.region2 {
 			custom()
 		} else if now.region1 != was.region1 {
@@ -179,6 +195,9 @@ func (p *structurePage) workflowProblems(pl *foldPlan) {
 		return
 	}
 	same := nameOr(p.gene2, p.gene) == p.gene
+	// regions the other checks find invalid are not compared
+	r1, err1 := stParseRegion(p.region1, 0, "")
+	r2, err2 := stParseRegion(p.region2, 0, "")
 	switch {
 	case wf == stWorkflowInter && same:
 		pl.problems = append(pl.problems, "Choose different RNAs for the intermolecular preset, or use the two-regions-of-the-same-RNA preset.")
@@ -186,6 +205,9 @@ func (p *structurePage) workflowProblems(pl *foldPlan) {
 		pl.problems = append(pl.problems, "This preset requires two regions of the same RNA; choose Custom for different RNAs.")
 	case wf == stWorkflowHomodimer && strings.Join(strings.Fields(p.region1), "") != strings.Join(strings.Fields(p.region2), ""):
 		pl.problems = append(pl.problems, "The homodimer preset requires two copies of the same region; choose Custom for different coordinates.")
+	case wf == stWorkflowLong && err1 == "" && err2 == "" && max(r1.Start, r2.Start) <= min(r1.End, r2.End):
+		// one molecule cannot hold the shared positions in both strands
+		pl.problems = append(pl.problems, "This preset requires two regions that do not overlap; choose Custom for overlapping regions.")
 	}
 }
 
@@ -204,14 +226,13 @@ func (p *structurePage) workflowField(c *ui.Context) {
 		if wf == stWorkflowCustom {
 			return
 		}
-		ui.Text(c, "Each preset sets Evidence, Regions and Algorithm. Short-range folds one region with CPLfold. Long-range "+
-			"(two regions of one RNA), intermolecular (two RNAs) and homodimer (the same region twice) fold two regions with "+
-			"CPLcofold, as two excised fragments with a strand break and no reference sequence or spacer between them. "+
+		ui.Text(c, "Each preset sets Evidence, Regions and Algorithm. One region folds with CPLfold; two regions of one RNA, "+
+			"two RNAs and homodimer (the same region twice, HYB rows with overlap score ≥ 5) fold with CPLcofold, as two "+
+			"excised fragments with a strand break and no reference sequence or spacer between them. "+
 			"Choose COMRADES as the Algorithm afterwards to compare on the same regions.").FontSize(FontSmall).TextColor(t.TextMuted)
-		if wf == stWorkflowHomodimer {
-			// the web filters CPLcofold's rows to homodimers; the desktop
-			// CPLcofold reads no overlap score
-			Notice(c, "Desktop CPLcofold has no homodimer filter: every eligible HYB row contributes, not only those with overlap score ≥ 5.", t.Warning)
+		if wf == stWorkflowHomodimer && p.engine == engineCPLcofold && p.homodimerOnly {
+			ui.Text(c, "Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute. "+
+				"Choose another workflow or Custom to include all eligible rows.").FontSize(FontSmall).TextColor(t.TextMuted)
 		}
 	})
 }

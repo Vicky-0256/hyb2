@@ -217,7 +217,7 @@ The structures are coloured by the chimeras that support each base pair: red the
 Read them like contact density maps. A differential coverage map has two colours, red for interactions enriched in one condition and cyan for the other, and the colour shows the significance (adjusted p-value) instead of the count. A similarity heatmap shows the interactions shared by the two conditions.
 
 ## License
-Hyb2 is free to use for academic and commercial work. No fees are charged for any of its parts.
+Hyb2 is made for academic research and is free of charge. If you want to use it for commercial purposes, please contact us first at K.Wang-72@sms.ed.ac.uk.
 
 Hyb2's own code (`bin/`, `pipeline/`, `web/`, `desktop/`, and CPLfold and CPLcofold in `third_party/cplfold/`) is licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). The full text is in [`LICENSE`](LICENSE).
 

@@ -43,7 +43,7 @@ class SupportKernelTests(unittest.TestCase):
 
     def test_kernel_names(self):
         self.assertEqual(self.web.SUPPORT_KERNELS, structure.SUPPORT_KERNELS)
-        self.assertEqual(self.web.support_kernel(None), "gaussian")
+        self.assertEqual(self.web.support_kernel(None), "comrades")
         with self.assertRaises(ValueError):
             self.web.support_kernel("box")
 
@@ -113,12 +113,15 @@ class SupportKernelTests(unittest.TestCase):
             self.assertEqual(exported["evidence"]["supportKernel"], kernel)
             self.assertTrue(exported["evidence"]["bonusEntries"])
 
-    def test_gaussian_is_the_default(self):
+    @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
+    def test_comrades_is_the_default(self):
         default = self.web.fold(_payload())
-        explicit = self.web.fold(_payload(supportKernel="gaussian"))
+        explicit = self.web.fold(_payload(supportKernel="comrades"))
+        self.assertTrue(default["evidence"]["bonusEntries"])
         self.assertEqual(default["evidence"]["bonusEntries"], explicit["evidence"]["bonusEntries"])
-        self.assertEqual(default["evidence"]["transform"],
-                         "IRIS Gaussian arm blocks; symmetric float64 accumulation; threshold 2^-23; log1p")
+        self.assertEqual((default["parameters"]["supportKernel"], default["evidence"]["transform"]),
+                         ("comrades", "RNAcofold cross-arm pairs, C = observed pair counts; symmetric; "
+                                      "s C / (C + q), s = 3.6 kcal/mol, q = mean C of the n/3 best-supported pairs"))
 
     def test_gaussian_matches_independent_iris_reference(self):
         import numpy as np
@@ -279,6 +282,10 @@ class SupportKernelTests(unittest.TestCase):
         request = _payload(sequence=sequence, evidenceArms=[{"oneStart": 1, "oneEnd": 12, "twoStart": 19, "twoEnd": 21}])
         self.assertEqual(self.web.bonus_matrix(dict(request, supportKernel="comrades"))["evidence"]["bonusEntries"], [])
         self.assertEqual(len(self.web.bonus_matrix(dict(request, supportKernel="duplex"))["evidence"]["bonusEntries"]), 3)
+        # RNAcofold returns no structure for two single-nucleotide arms: the
+        # row adds no pair instead of failing the fold.
+        counts, _ = self.web.arm_pair_counts("GAAC", [(1, 1, 4, 4)], kernel="comrades")
+        self.assertEqual(counts, {})
 
     @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
     def test_duplex_parallel_matches_serial(self):
@@ -383,13 +390,14 @@ class SupportKernelTests(unittest.TestCase):
                 split = {**request, **layout, "parameters": {"supportKernel": "comrades", "allowPseudoknot": False}}
                 del split["cutpoint"]
                 same = handle(split, repo_root=ROOT)
+                # without alpha, CPLcofold takes CPLfold's default evidence weight
                 self.assertEqual((same["engine"], same["displaySequence"], same["parameters"]["alpha"], same["comradesScore"]),
-                                 ("CPLcofold", "GGG&CCC", 0, 12))
+                                 ("CPLcofold", "GGG&CCC", 0.5, 12))
 
 
 class DesktopParameterTests(unittest.TestCase):
     def test_support_kernel_parameter(self):
-        self.assertEqual(structure._parameters({}, "genome")["support_kernel"], "gaussian")
+        self.assertEqual(structure._parameters({}, "genome")["support_kernel"], "comrades")
         for kernel in structure.SUPPORT_KERNELS:
             self.assertEqual(structure._parameters({"supportKernel": kernel}, "genome")["support_kernel"], kernel)
         for key in ("support_kernel", "supportKernel"):

@@ -356,17 +356,23 @@ try {
 
   const different = await runController(fixture(false, true, { cplfoldAlpha: "0.5" }));
   assert.ok(Math.abs(different.energy + 5.8) < 1e-9);
+  assert.equal(different.evidence.supportKernel, "comrades");
   assert.equal(different.evidence.inputRecords, 4);
   assert.equal(different.evidence.uniqueBlocks, 3, "reversed HYB orientation becomes the same weighted block");
-  const expected = expectedUpperBonus(workers.at(-1).message.evidenceArms);
-  assert.equal(different.evidence.bonusEntries.length, expected.size);
-  for (const entry of different.evidence.bonusEntries) {
+  // The page always asks for the RNAcofold support; a request can still name
+  // the Gaussian, which must stay inside each strand.
+  const pageRequest = workers.at(-1).message;
+  assert.equal(pageRequest.supportKernel, "comrades");
+  const gaussian = await dispatch({ ...pageRequest, supportKernel: "gaussian" });
+  const expected = expectedUpperBonus(pageRequest.evidenceArms);
+  assert.equal(gaussian.evidence.bonusEntries.length, expected.size);
+  for (const entry of gaussian.evidence.bonusEntries) {
     assert.ok(Math.abs(entry.value - expected.get(`${entry.one}:${entry.two}`)) < 1e-12,
               "prepared reads must match an independent strand-bounded Gaussian calculation");
   }
   // An inter-strand-only export must have no within-strand Gaussian leakage.
-  const matrix = await dispatch({ ...workers.at(-1).message, type: "cplfold-bonus-matrix",
-                                 evidenceArms: workers.at(-1).message.evidenceArms.slice(0, 2) });
+  const matrix = await dispatch({ ...pageRequest, supportKernel: "gaussian", type: "cplfold-bonus-matrix",
+                                 evidenceArms: pageRequest.evidenceArms.slice(0, 2) });
   assert.ok(matrix.evidence.bonusEntries.length > 0);
   assert.ok(matrix.evidence.bonusEntries.every(entry => entry.one <= 4 && entry.two > 4));
   assert.equal(matrix.sequence, "GGGGCCCC");

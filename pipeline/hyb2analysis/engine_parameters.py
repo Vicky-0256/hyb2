@@ -13,9 +13,10 @@ from cplfold.models import COFOLD_MODELS, MODELS, default_model
 from .iris_parameters import IRIS_DEFAULTS, IRIS_K_RANGE_GRAMMAR, IRIS_RANGES, checked_iris_defaults
 
 # HYB2 task defaults (not standalone CLI search budgets): minimum, maximum, default.
-# Beam 200 and one Phase-1 candidate (the MFE alone, without the suboptimal
-# outside pass) recover all 53 pairs of the 2011 yeast U2 structure (beam 20:
-# 35). Without pseudoknots, further candidates are ranked by Turner energy
+# CPLfold and CPLcofold share them. With the RNAcofold read support, beam 200
+# and one Phase-1 candidate (the MFE alone, without the suboptimal outside
+# pass) recover 51 of the 53 pairs of the 2011 yeast U2 structure (beam 20:
+# 24). Without pseudoknots, further candidates are ranked by Turner energy
 # without the read bonus, so they can only trade read support for energy.
 CPL_SEARCH = dict(beamSize=(1, 200, 200), maxPhase1=(1, 20, 1), energyDelta=(0, 50, 5.0),
                   alpha=(0, 1, 0.5), beta=(0, 1, 0.0))
@@ -78,11 +79,10 @@ def engine_parameters(platform):
 
     beam_lo, _, beam_default = CPL_SEARCH["beamSize"]
     single = dict(CPL_SEARCH, beamSize=(beam_lo, 1000, beam_default)) if platform == "desktop" else CPL_SEARCH
-    cofold = dict(CPL_SEARCH, alpha=(*CPL_SEARCH["alpha"][:2], 0.0))
     iris_defaults = checked_iris_defaults(IRIS_DEFAULTS)
     engines = {
         "cplfold": model_settings("cplfold", MODELS, single),
-        "cplcofold": model_settings("cplcofold", COFOLD_MODELS, cofold),
+        "cplcofold": model_settings("cplcofold", COFOLD_MODELS, CPL_SEARCH),
         "vienna": vienna_settings("vienna", VIENNA_SETTINGS),
         "comrades": vienna_settings("comrades", {**VIENNA_SETTINGS, **COMRADES_COUNTS}),
         "iris": dict(ranges=IRIS_RANGES.copy(), defaults=iris_defaults, parameterKeys=list(iris_defaults),

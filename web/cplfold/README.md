@@ -9,11 +9,12 @@ compact sequence/pair coordinates, and include `displaySequence`,
 clipped to the strand containing each arm; the matrix export follows the same
 rule. Energy metadata is retained, including experimental pseudoknot scoring.
 
-It also reproduces CPLfold's IRIS-style
-HYB/PARIS interval-to-bonus transform directly from the prepared HYB arms.
-The `bonus_matrix_json` operation exports that same transform as sparse
-upper-triangle entries for local `bin/cplfold` handoff without running a
-browser fold.
+It also builds CPLfold's bonus matrix directly from the prepared HYB arms,
+with the read-support kernel of `hyb2analysis.support_kernels`: the RNAcofold
+pairs between read arms (`comrades`) unless a request names another, such as
+the original IRIS-style Gaussian. The `bonus_matrix_json` operation exports
+that same matrix as sparse upper-triangle entries for local `bin/cplfold`
+handoff without running a browser fold.
 
 The browser runtime is intentionally conservative:
 

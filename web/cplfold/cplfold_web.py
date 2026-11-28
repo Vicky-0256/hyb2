@@ -303,11 +303,12 @@ def bonus_matrix_listing(bonus: np.ndarray | None) -> dict[str, Any]:
 # log1p; the Vienna pair kernels saturate their counts instead. The transforms do not
 # equalise the kernels: on the same reads their total support differs
 # several-fold (block > gaussian > block-normalized), so an alpha chosen for
-# one kernel does not carry over to another.
+# one kernel does not carry over to another.  The Hyb2 apps always use the
+# default, comrades (hyb2analysis.support_kernels); requests may name another.
 #
 #   gaussian          Gaussian arm profiles (sigma = mean arm length / 6, each
 #                     normalised to peak 1), symmetric outer product: the
-#                     support of IRIS (extract_paris_scores.py).  Default.
+#                     support of IRIS (extract_paris_scores.py).
 #   block             every position of one arm against every position of the
 #                     other, w per cell.
 #   block-normalized  as block, w / sqrt(len one * len two) per cell.
@@ -317,12 +318,13 @@ def bonus_matrix_listing(bonus: np.ndarray | None) -> dict[str, Any]:
 #                     pair (i, j), saturated instead of log1p:
 #                     B_ij = s C_ij / (C_ij + q), q the mean C of the n/3
 #                     best-supported pairs, s = SATURATING_SCALE kcal/mol.
-#                     The manuscript's B for every analysis except the IRIS
-#                     benchmark.  Native hosts compute the duplexes with
-#                     ViennaRNA's Python module; other hosts pass the counts
-#                     as evidencePairs.
+#                     Native hosts compute the duplexes with ViennaRNA's
+#                     Python module; other hosts pass the counts as
+#                     evidencePairs.
 #   comrades          same transform, but C counts the cross-arm pairs of the
-#                     joint RNAcofold MFE, including competition from arm hairpins.
+#                     joint RNAcofold MFE, including competition from arm
+#                     hairpins: the counts of the COMRADES method and of a
+#                     structure's COMRADES score.  Default; the paper's B.
 # ---------------------------------------------------------------------------
 
 # B = s C / (C + q): s calibrated so that alpha is the ratio of the bonus of the
@@ -522,6 +524,8 @@ def _cofold_offsets(one: str, two: str):
     fc = RNA.fold_compound(one + "&" + two, md, RNA.OPTION_MFE | RNA.OPTION_HYBRID)
     structure, energy = fc.mfe_dimer()
     compact = structure.replace("&", "")
+    if not compact and len(one) == len(two) == 1:
+        return  # ViennaRNA returns no structure for a dimer of two single nucleotides
     if len(compact) != len(one) + len(two) or not math.isfinite(energy):
         raise ValueError("ViennaRNA RNAcofold returned an invalid two-strand structure.")
     partner = RNA.ptable(compact)

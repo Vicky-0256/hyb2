@@ -366,8 +366,6 @@
       cplfoldMode: "single",
       cplfoldSequenceTwo: "",
       cplfoldEvidence: "hyb-blocks",
-      // How the HYB chimeras become CPLfold's bonus matrix B_ij
-      cplfoldKernel: globalThis.Hyb2SupportKernels.defaultKernel,
       // HYB evidence of RNA Structure: "all" loaded datasets on the folded
       // RNAs (replicates merged), or the "primary" dataset only
       evidenceDatasets: "all",

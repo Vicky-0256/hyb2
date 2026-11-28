@@ -31,8 +31,11 @@ class SupportKernelCatalogTests(unittest.TestCase):
         summary = bridge._summary(6, "block", Counter({(1, 2, 5, 6): 1}), 4, 4, 1.0)
         self.assertEqual(summary["transform"], support_kernels.SUPPORT_TRANSFORMS["block"])
 
-    def test_generated_catalog_carries_the_score_rule(self):
+    def test_generated_catalog_carries_the_kernel_and_score_rule(self):
         desktop = json.loads((ROOT / "desktop/app/views/support-kernels.json").read_text(encoding="utf-8"))
+        # Both apps fold with the paper's evidence, the RNAcofold arm pairs that COMRADES counts.
+        self.assertEqual(desktop["defaultKernel"], "comrades")
+        self.assertEqual(support_kernels.PAIR_MODELS[desktop["defaultKernel"]], "RNAcofold")
         self.assertEqual(desktop["comradesScore"], support_kernels.COMRADES_SCORE)
         self.assertEqual([option["bonus"] for option in desktop["options"]],
                          [option["bonus"] for option in support_kernels.KERNEL_OPTIONS])

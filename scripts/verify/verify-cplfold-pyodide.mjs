@@ -103,9 +103,12 @@ for (let i = 0; i < 40; i++) for (let j = i + 1; j < 40; j++) {
   if (entries.has(k)) assert.ok(Math.abs(entries.get(k) - irisMatrix[k]) < 1e-12, `Gaussian value at (${i + 1},${j + 1})`);
 }
 
+// These contract checks name the Gaussian: the default RNAcofold support
+// needs ViennaRNA's Python module, which is loaded and checked further down.
 const exportContract = JSON.parse(String(bridge.bonus_matrix_json(JSON.stringify({
   sequence: "GGCGCGGCACCGUCCGCGGAACAAACGG",
   evidenceMode: "hyb-blocks",
+  supportKernel: "gaussian",
   evidenceArms: [{ oneStart: 3, oneEnd: 8, twoStart: 20, twoEnd: 25 }]
 }))));
 assert.equal(exportContract.bridgeVersion, "8");
@@ -116,6 +119,7 @@ assert.ok(exportContract.evidence.bonusEntries.every(function (entry) { return e
 const extendedExport = JSON.parse(String(bridge.bonus_matrix_json(JSON.stringify({
   sequence: "A".repeat(501),
   evidenceMode: "hyb-blocks",
+  supportKernel: "gaussian",
   evidenceArms: [{ oneStart: 3, oneEnd: 8, twoStart: 493, twoEnd: 498 }]
 }))));
 assert.equal(extendedExport.sequence.length, 501);
@@ -131,6 +135,7 @@ const result = JSON.parse(String(bridge.fold_json(JSON.stringify({
   beta: 0,
   allowPseudoknot: true,
   evidenceMode: "hyb-blocks",
+  supportKernel: "gaussian",
   evidenceArms: [
     { oneStart: 3, oneEnd: 8, twoStart: 20, twoEnd: 25 },
     { oneStart: 4, oneEnd: 9, twoStart: 19, twoEnd: 24 }
@@ -220,6 +225,19 @@ assert.ok(Math.abs(browserDuplex.evidence.saturatingQ - 1.2) < 1e-9);
 assert.deepEqual(browserDuplex.evidence.bonusEntries.map(function (entry) {
   return [entry.one, entry.two, Math.round(entry.value * 1e6) / 1e6];
 }), [[3, 18, 1.636364], [4, 17, 1.636364], [5, 16, 1.636364], [6, 15, 1.636364], [6, 22, 2.25]]);
+// A request that names no kernel gets the default RNAcofold support: CGCGG
+// (3-7) and CCGCG (14-18) pair fully, each pair counted once, so q = 1 and
+// B = 3.6 * 1 / (1 + 1).
+const defaultExport = JSON.parse(String(bridge.bonus_matrix_json(JSON.stringify({
+  sequence: "GGCGCGGCACCGUCCGCGGAACAAACGG",
+  evidenceMode: "hyb-blocks",
+  evidenceArms: [{ oneStart: 3, oneEnd: 7, twoStart: 14, twoEnd: 18 }]
+}))));
+assert.equal(defaultExport.evidence.supportKernel, "comrades");
+assert.equal(defaultExport.evidence.pairCounter, "ViennaRNA 2.7.2 RNAcofold, 37 C");
+assert.deepEqual(defaultExport.evidence.bonusEntries.map(function (entry) {
+  return [entry.one, entry.two, Math.round(entry.value * 1e6) / 1e6];
+}), [[3, 18, 1.8], [4, 17, 1.8], [5, 16, 1.8], [6, 15, 1.8], [7, 14, 1.8]]);
 
 assert.throws(function () {
   bridge.fold_json(JSON.stringify({

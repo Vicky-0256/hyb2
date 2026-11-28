@@ -609,8 +609,6 @@ type structurePage struct {
 	// the other CPLfold settings, as on the web RNA Structure page
 	phase1, delta, beta float64
 	model               string
-	// kernel is how the chimeras become the bonus matrix (stKernels); "" is the default
-	kernel string
 	// engine is the Algorithm step (stAlgorithms, structure_fold.go); the
 	// ViennaRNA and COMRADES settings (structure_vienna.go).
 	engine               string
@@ -1663,7 +1661,9 @@ func (p *structurePage) metaLine(a *structureResult) string {
 			parts = append(parts, pk+", sequence only")
 		} else {
 			text := fmt.Sprintf("%s, alpha %v", pk, m.Parameters["alpha"])
-			if k, _ := m.Parameters["support_kernel"].(string); k != "" && k != stKernels.DefaultKernel {
+			// results saved before the kernel was recorded have the Gaussian support
+			k, _ := m.Parameters["support_kernel"].(string)
+			if k = nameOr(k, "gaussian"); k != stKernels.DefaultKernel {
 				text += ", " + stKernelLabel(k) + " read support"
 			}
 			parts = append(parts, text)

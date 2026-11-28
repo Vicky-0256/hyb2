@@ -45,10 +45,10 @@ func writeFile(t *testing.T, path string, mode os.FileMode) string {
 	return path
 }
 
-// The RNAduplex kernel runs in the bundled ViennaRNA: CPLfold and CPLcofold
-// send only its name (no program path), with PATH empty, and the engines
+// The RNAcofold read support runs in the bundled ViennaRNA: CPLfold sends
+// only the kernel's name (no program path), with PATH empty, and the engines
 // without a support kernel send nothing.
-func TestStructureDuplexKernelNeedsNoProgram(t *testing.T) {
+func TestStructureReadSupportNeedsNoProgram(t *testing.T) {
 	a, _ := openCS(t)
 	tt := ui.NewTester(a.View, 1100, 1400)
 	a.Navigate("structure", nil)
@@ -56,10 +56,10 @@ func TestStructureDuplexKernelNeedsNoProgram(t *testing.T) {
 	p := a.PageFor("structure").(*structurePage)
 	t.Setenv("PATH", t.TempDir())
 	p.gene, p.mode, p.windows = africaGene, "windows", "3001-3400"
-	p.engine, p.kernel = engineCPLfold, "duplex"
+	p.engine = engineCPLfold
 	pl := p.plan()
 	params := pl.req.Parameters.(map[string]any)
-	if len(pl.problems) != 0 || params["support_kernel"] != "duplex" {
+	if len(pl.problems) != 0 || params["support_kernel"] != "comrades" {
 		t.Fatalf("cplfold %q %v", pl.problems, params)
 	}
 	for key := range params {
@@ -77,7 +77,10 @@ func TestStructureDuplexKernelNeedsNoProgram(t *testing.T) {
 	}
 }
 
-func TestStructureReadSupportPicker(t *testing.T) {
+// CPLfold and CPLcofold always fold with the RNAcofold read support: the
+// form offers no other, the check before running states it, and the
+// request sends it.
+func TestStructureFixedReadSupport(t *testing.T) {
 	project := &model.Project{
 		References: []model.Reference{{ID: "ref", Sequences: []model.Sequence{{Name: "toy", Length: 60}}}},
 		Samples:    []model.Sample{{ID: "test", ReferenceID: "ref", Ready: true}},
@@ -97,68 +100,43 @@ func TestStructureReadSupportPicker(t *testing.T) {
 		if engine == engineCPLcofold {
 			click("Two regions") // guided: CPLcofold
 		}
-		if !tt.HasText("Gaussian around arm centres · IRIS (default)") {
-			t.Fatalf("%s did not show the default kernel", engine)
-		}
-		// Stale state must block a run, not appear selected as Gaussian.
-		p.kernel = "rnacofold"
 		tt.Frame()
-		if pl := p.plan(); !tt.HasText("Choose read support") || !strings.Contains(strings.Join(pl.problems, " "), `Read support "rnacofold" is unavailable`) {
-			t.Fatalf("%s stale selection: %v", engine, pl.problems)
+		pl := p.plan()
+		if p.engine != engine || len(pl.problems) != 0 || pl.req.Parameters.(map[string]any)["support_kernel"] != "comrades" ||
+			!slices.Contains(pl.limits, stReadSupport) {
+			t.Fatalf("%s: engine %s, request %v, problems %v, limits %q", engine, p.engine, pl.req.Parameters, pl.problems, pl.limits)
 		}
-		for _, option := range []struct{ label, kernel string }{
-			{"Full arm blocks", "block"}, {"Full arm blocks ÷ √(arm lengths)", "block-normalized"},
-			{"RNAduplex pairs, saturating", "duplex"}, {"COMRADES (RNAcofold), saturating", "comrades"},
-			{"Gaussian around arm centres · IRIS (default)", "gaussian"},
-		} {
-			click("Read support")
-			if tt.HasText("RNAcofold pairs of each read") || tt.HasText("pairs RNAcofold forms") {
-				t.Fatalf("%s still offers RNAcofold read support", engine)
-			}
-			if option.kernel == "block-normalized" {
-				snapshot(t, tt, engine+"-read-support-picker")
-			}
-			click(option.label)
-			tt.Frame()
-			pl := p.plan()
-			if p.engine != engine || len(pl.problems) != 0 || pl.req.Parameters.(map[string]any)["support_kernel"] != option.kernel {
-				t.Fatalf("%s choosing %q: engine %s, request %v, problems %v", engine, option.label, p.engine, pl.req.Parameters, pl.problems)
-			}
+		if _, picker := tt.Find("Read support"); picker || tt.HasText("Gaussian") || tt.HasText("RNAduplex") {
+			t.Fatalf("%s offers a read support: %q", engine, tt.Texts())
 		}
+		snapshot(t, tt, "structure-read-support-"+engine)
 	}
 }
 
+// A fold sends the catalog's kernel, whatever its name.
 func TestStructureInjectedKernelStartsTask(t *testing.T) {
 	previous := stKernels
 	t.Cleanup(func() { stKernels = previous })
 	stKernels = parseSupportKernels([]byte(`{"defaultKernel":"test-default","options":[
-		{"value":"test-default","label":"Web default","desktopLabel":"Desktop default"},
-		{"value":"test-extra","label":"Additional pair model","pairModel":"RNAduplex"}]}`))
+		{"value":"test-other","resultLabel":"Other kernel"},
+		{"value":"test-default","resultLabel":"Injected pair model","pairModel":"RNAduplex"}]}`))
 	stKernels.Engines = previous.Engines
 	a, f := openCS(t)
 	tt := ui.NewTester(a.View, 1100, 2200)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.Navigate("structure", nil)
 	csSettle(a, tt)
-	if err := tt.Click("Advanced settings"); err != nil {
+	if err := tt.Click("Run fold"); err != nil {
 		t.Fatal(err)
-	}
-	if !tt.HasText("Desktop default") {
-		t.Fatal("picker did not show the catalog default's desktop label")
-	}
-	for _, control := range []string{"Read support", "Additional pair model", "Run fold"} {
-		if err := tt.Click(control); err != nil {
-			t.Fatal(err)
-		}
 	}
 	csSettle(a, tt)
 	started := f.startedKinds()
-	if len(started) != 1 || started[0].Parameters.(map[string]any)["support_kernel"] != "test-extra" {
+	if len(started) != 1 || started[0].Parameters.(map[string]any)["support_kernel"] != "test-default" {
 		t.Fatalf("unexpected task payload: %+v", started)
 	}
 	result := structureResult{}
 	result.Meta.Parameters = started[0].Parameters.(map[string]any)
-	candidate := stCandidate{SupportKernel: "test-extra"}
+	candidate := stCandidate{SupportKernel: "test-default"}
 	if got := candidate.estimator(); got != "RNAduplex" || stBonusLabel(&result) != "saturating bonus" {
 		t.Fatalf("injected pair model: estimator %q, bonus %q", got, stBonusLabel(&result))
 	}

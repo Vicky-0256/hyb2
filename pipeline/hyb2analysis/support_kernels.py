@@ -1,27 +1,30 @@
-"""Selectable HYB support kernels. Keep stable IDs separate from display names.
+"""HYB read-support kernels: how the chimeras of a fold become CPLfold's B_ij.
 
-Each option also names its B_ij transform: ``bonus`` is the kind written to
+CPLfold and CPLcofold always use DEFAULT_SUPPORT_KERNEL, the paper's evidence:
+the RNAcofold pairs between the two arms of each chimera, the counts COMRADES
+uses, so the bonus, a structure's COMRADES score and the COMRADES method agree.
+The apps offer no other kernel. The others stay for saved results and for
+runtime requests that name one, such as the kernel comparison.
+
+Each option names its B_ij transform: ``bonus`` is the kind written to
 bonus-matrix exports and ``transform`` the rule recorded in results.
-``resultLabel`` is the short name used in result summaries.
+``resultLabel`` is the short name shown for the kernel.
 """
 
-DEFAULT_SUPPORT_KERNEL = "gaussian"
+DEFAULT_SUPPORT_KERNEL = "comrades"
 _SATURATING = ("{} cross-arm pairs, C = observed pair counts; symmetric; "
                "s C / (C + q), s = 3.6 kcal/mol, q = mean C of the n/3 best-supported pairs")
 KERNEL_OPTIONS = (
-    dict(value="gaussian", label="Gaussian around arm centres (default)", desktopLabel="Gaussian around arm centres · IRIS (default)",
-         resultLabel="Gaussian arm support", bonus="log1p_hyb_bonus",
+    dict(value="gaussian", resultLabel="Gaussian arm support", bonus="log1p_hyb_bonus",
          transform="IRIS Gaussian arm blocks; symmetric float64 accumulation; threshold 2^-23; log1p"),
-    dict(value="block", label="Full arm blocks",
-         resultLabel="full arm blocks", bonus="log1p_hyb_bonus",
+    dict(value="block", resultLabel="full arm blocks", bonus="log1p_hyb_bonus",
          transform="Full arm blocks, w per cell of arm one x arm two; symmetric; threshold 1e-6; log1p"),
-    dict(value="block-normalized", label="Full arm blocks ÷ √(arm 1 length × arm 2 length)", desktopLabel="Full arm blocks ÷ √(arm lengths)",
-         resultLabel="full arm blocks ÷ √(arm lengths)", bonus="log1p_hyb_bonus",
+    dict(value="block-normalized", resultLabel="full arm blocks ÷ √(arm lengths)", bonus="log1p_hyb_bonus",
          transform="Full arm blocks, w / sqrt(len one x len two) per cell; symmetric; threshold 1e-6; log1p"),
-    dict(value="duplex", label="RNAduplex inter-arm pairs · saturating bonus", desktopLabel="RNAduplex pairs, saturating", pairModel="RNAduplex",
-         resultLabel="RNAduplex pairs (saturating)", bonus="saturating_hyb_bonus", transform=_SATURATING.format("RNAduplex")),
-    dict(value="comrades", label="COMRADES (RNAcofold inter-arm pairs) · saturating bonus", desktopLabel="COMRADES (RNAcofold), saturating", pairModel="RNAcofold",
-         resultLabel="COMRADES (RNAcofold, saturating)", bonus="saturating_hyb_bonus", transform=_SATURATING.format("RNAcofold")),
+    dict(value="duplex", pairModel="RNAduplex", resultLabel="RNAduplex pairs (saturating)",
+         bonus="saturating_hyb_bonus", transform=_SATURATING.format("RNAduplex")),
+    dict(value="comrades", pairModel="RNAcofold", resultLabel="COMRADES (RNAcofold, saturating)",
+         bonus="saturating_hyb_bonus", transform=_SATURATING.format("RNAcofold")),
 )
 SUPPORT_KERNELS = tuple(option["value"] for option in KERNEL_OPTIONS)
 PAIR_MODELS = {option["value"]: option["pairModel"] for option in KERNEL_OPTIONS if option.get("pairModel")}

@@ -63,7 +63,7 @@ try {
       assert.match(messages[0].message, /allowPseudoknot must be a boolean/);
     }
   }
-  for (const [sequence, alpha] of [["GGGGCCCC", 0.5], ["GGGG&CCCC", 0]]) {
+  for (const sequence of ["GGGGCCCC", "GGGG&CCCC"]) { // CPLfold and CPLcofold share the defaults
     messages.length = 0;
     await self.onmessage({data: {type: "cplfold", sequence}});
     const done = messages.find(m => m.type === "complete");
@@ -73,7 +73,7 @@ try {
     assert.equal(done.result.allowPseudoknot, false);
     assert.ok(done.result.candidates.every(c => c.type === "phase1" && c.crossingPairs === 0));
     assert.match(messages.find(m => m.phase === "cplfold").stage, /without pseudoknot search/);
-    assert.deepEqual([p.beamSize, p.maxPhase1, p.energyDelta, p.alpha, p.beta], [200, 1, 5, alpha, 0]);
+    assert.deepEqual([p.beamSize, p.maxPhase1, p.energyDelta, p.alpha, p.beta], [200, 1, 5, 0.5, 0]);
   }
   const a0 = await run({alpha:0});
   const a1 = await run({alpha:0.5});

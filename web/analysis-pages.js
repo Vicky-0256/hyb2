@@ -1649,20 +1649,10 @@
     const allowPseudoknot = globalThis.Hyb2CplfoldSettings.formTopology(structure);
     const assembly = sequenceInfo.assembly;
     if (part === "method") {
-      const kernel = profileValue(structure.cplfoldKernel, globalThis.Hyb2SupportKernels.defaultKernel);
-      // the select shows the shorter of each kernel's two labels so it fits
-      // its column; the full label stays in the description below it
-      const kernelOptions = globalThis.Hyb2SupportKernels.options.map(function (option) {
-        const short = option.desktopLabel && option.desktopLabel.length < option.label.length ? option.desktopLabel : option.label;
-        return Object.assign({}, option, { label: short });
-      });
-      const validKernel = kernelOptions.some(function (option) { return option.value === kernel; });
-      if (!validKernel) kernelOptions.unshift({ value: "", label: "Choose a supported kernel", disabled: true });
       return [
         '<section class="guided-fold-controls cplfold-controls" aria-label="CPLfold setup">',
         // CPLfold and CPLcofold are always guided: a sequence-only fold is ViennaRNA's
-        guided ? renderSelectControl("Read support (B_ij)", "cplfoldKernel", validKernel ? kernel : "", kernelOptions, "structure-control") : "",
-        guided ? '<p class="card-note">' + (validKernel ? escape(cplfoldKernelNote(kernel)) : "The previously selected kernel is unavailable. Choose a read-support method before folding or exporting a bonus matrix.") + '</p>' : "",
+        guided ? '<p class="card-note"><strong>Read support (B_ij):</strong> ' + escape(cplfoldReadSupportNote()) + "</p>" : "",
         guided ? '<div class="guided-input-summary' + (assembly && assembly.eligibleRecordCount ? "" : " is-empty") + '"><strong>' + format(assembly ? assembly.eligibleRecordCount : 0) + ' eligible HYB row' + (assembly && assembly.eligibleRecordCount === 1 ? "" : "s") + '</strong><span>overlap_score and collapsed raw-read count are not weights · ' + (structure.cplfoldMode === "cofold" ? "two RNA regions; each read arm maps to one strand" : "single reference region") + '</span></div>' : "",
         guided ? renderEvidenceDatasets(structure, sequenceInfo) : "",
         guided && structure.cplfoldMode === "cofold" && structure.workflow === "homodimer" && structure.homodimerOnly ? '<p class="card-note">Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute. Choose another workflow or Custom to include all eligible rows.</p>' : "",
@@ -1689,8 +1679,8 @@
     ].join("");
   }
 
-  // Selectable kernels take their result label and transform from the catalog;
-  // results can also name a retired kernel, so that one is listed here.
+  // Saved results name their kernel; the catalog gives its result label and
+  // transform. A retired kernel no longer in the catalog is listed here.
   const LEGACY_KERNELS = Object.freeze({ rnacofold: { resultLabel: "RNAcofold pairs", bonus: "log1p_hyb_bonus" } });
 
   function cplfoldResultKernel(kernel) {
@@ -1699,7 +1689,7 @@
 
   function cplfoldKernelLabel(kernel) {
     const option = cplfoldResultKernel(kernel || "gaussian"); // historical results omitted the Gaussian kernel
-    return option ? option.resultLabel || option.label : kernel;
+    return option ? option.resultLabel : kernel;
   }
 
   function cplfoldBonusKind(evidence) {
@@ -1714,28 +1704,11 @@
     return kind === "log1p_hyb_bonus" ? "log1p bonus" : "HYB bonus";
   }
 
-  // What each read-support kernel adds to B_ij.
-  // The kernels differ in total support, so alpha is not comparable across them.
-  function cplfoldKernelNote(kernel) {
-    return cplfoldKernelDescription(kernel) +
-      " The kernels give different amounts of support on the same reads, so choose evidence alpha for each kernel separately.";
-  }
-
-  function cplfoldKernelDescription(kernel) {
-    switch (kernel) {
-      case "block":
-        return "Each read adds 1 to every base pair between its two arms, so all registers of a helix between the arms get the same support.";
-      case "block-normalized":
-        return "Each read adds 1 / √(length of arm 1 × length of arm 2) to every base pair between its two arms, so a read's total grows with the square root of its block area rather than with the area.";
-      case "duplex":
-      case "comrades":
-        return (kernel === "comrades" ? "RNAcofold allows pairing within and between the two arms of a read at 37 °C. Only pairs between the arms count." : "RNAduplex pairs the two arms of each read at 37 °C without allowing pairs within either arm.") +
-          " The raw count C for each pair gives the saturating bonus B = 3.6 C / (C + q), where q is the count at half the maximum bonus. Each endpoint of a predicted pair adds min(C, " + window.Hyb2Comrades.scoreCapLabel() + ") to the COMRADES score. The cap does not affect the bonus or drawing colours.";
-      case "gaussian":
-        return "Each read adds a Gaussian around its two arm centres (σ = mean arm length / 6), as IRIS does; helices through the centres get the most support.";
-      default:
-        return "Read support method: " + cplfoldKernelLabel(kernel) + ".";
-    }
+  // What CPLfold and CPLcofold add to B_ij: always the catalog's kernel, the
+  // RNAcofold pairs between read arms that COMRADES counts.
+  function cplfoldReadSupportNote() {
+    return "RNAcofold pairs between the two arms of each read, the counts COMRADES uses. RNAcofold folds the two arms together at 37 °C, so each arm may also pair internally; only pairs between the arms count." +
+      " The raw count C for each pair gives the saturating bonus B = 3.6 C / (C + q), where q is the count at half the maximum bonus. Each endpoint of a predicted pair adds min(C, " + window.Hyb2Comrades.scoreCapLabel() + ") to the COMRADES score. The cap does not affect the bonus or drawing colours.";
   }
 
   // The one way the page states the browser CPLfold limit.
@@ -1926,10 +1899,7 @@
     if (structure.engine === "iris") {
       use = "IRIS will redistribute arm support with a Gaussian before fitting an ensemble.";
     } else if (structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks") {
-      const kernel = profileValue(structure.cplfoldKernel, globalThis.Hyb2SupportKernels.defaultKernel);
-      const option = cplfoldKernelOption(kernel);
-      const method = structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold";
-      use = option ? "Selected for the " + method + " bonus matrix: " + option.label + "." : "Choose a supported kernel.";
+      use = (structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") + " will build its bonus matrix from RNAcofold pairs between read arms, as COMRADES counts them.";
     } else if (structure.engine !== "cplfold" && structure.constraintMode === "hyb-guided") {
       use = "COMRADES will use RNAcofold pairs between read arms to rank stem constraints.";
     }

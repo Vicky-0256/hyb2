@@ -57,7 +57,7 @@ from hyb2analysis import hybfile
 from hyb2analysis.reference import fasta_record_chunks, fasta_records, parse_coordinate, read_fasta, reference_sequence, validate_input_length, validate_window
 from hyb2analysis.fold_text import FOLD_TEXT, fold_text, unsupported_bases
 from hyb2analysis.engine_parameters import engine_parameters, task_allow_pseudoknot
-from hyb2analysis.support_kernels import DEFAULT_SUPPORT_KERNEL, PAIR_MODELS as PAIR_ESTIMATORS, SUPPORT_KERNELS
+from hyb2analysis.support_kernels import DEFAULT_SUPPORT_KERNEL, KERNEL_OPTIONS, PAIR_MODELS as PAIR_ESTIMATORS, SUPPORT_KERNELS
 
 from .detector import CPLFOLD_MEMORY_FRACTION, cplfold_limits, cplfold_memory_estimate, memory_snapshot
 from .name_matching import fasta_id_for_rna
@@ -87,6 +87,7 @@ CANDIDATE_LIMIT = 40
 # --bonus-matrix-file) up to this many upper-triangle cells (~50 MB).
 BONUS_EXPORT_MAX_CELLS = 2_000_000
 BONUS_TRANSFORM = "IRIS Gaussian arm blocks; symmetric float64 accumulation; threshold 2^-23; log1p"
+_BONUS_KINDS = {option["value"]: option["bonus"] for option in KERNEL_OPTIONS}
 
 # cplfold_web modules loaded in this process, keyed by source path.
 _MODULES: Dict[str, Any] = {}
@@ -501,7 +502,7 @@ def _bonus_header(length: int, label: str, cutpoint: Optional[int] = None,
                   transform: str = BONUS_TRANSFORM, kernel: str = "gaussian") -> str:
     """The web's bonus-matrix TSV header (web/structure-ui.js cplfoldEvidenceTsv),
     which cplfold.bonus.load_bonus_matrix_file reads; the region line is a comment.
-    The value column keeps its name for every support kernel."""
+    As on the web, the value column names the kernel's bonus kind."""
     lines = ["# HYB2 CPLfold bonus matrix", f"# region={label}", f"# sequence_length={length}",
              "# coordinate_system=prepared-sequence-1-based-inclusive", f"# transform={transform}"]
     if kernel != "gaussian":
@@ -509,7 +510,8 @@ def _bonus_header(length: int, label: str, cutpoint: Optional[int] = None,
     if cutpoint is not None:
         lines += [f"# cutpoint={cutpoint}", f"# strand_lengths={cutpoint},{length - cutpoint}",
                   "# cofold_evidence_smoothing=within_each_strand"]
-    lines.append("prepared_position_1\tprepared_position_2\tlog1p_gaussian_hyb_bonus")
+    value = "log1p_gaussian_hyb_bonus" if kernel == "gaussian" else _BONUS_KINDS[kernel]
+    lines.append("prepared_position_1\tprepared_position_2\t" + value)
     return "\n".join(lines) + "\n"
 
 
@@ -685,7 +687,7 @@ def _describe(params: Dict[str, Any]) -> str:
     if params.get("evidence") == "none":
         return f"{name} {mode}, sequence only, beam {params['beam']}"
     kernel = params.get("support_kernel", DEFAULT_SUPPORT_KERNEL)
-    support = "" if kernel == "gaussian" else f", {kernel} support"
+    support = f", {kernel} support"
     if kernel in PAIR_ESTIMATORS:
         support += f" ({PAIR_ESTIMATORS[kernel]}, saturating)"
     return f"{name} {mode}, alpha {params['alpha']}, beam {params['beam']}{support}"

@@ -23,15 +23,6 @@ globalThis.Hyb2CplfoldSettings = (function () {
     return model;
   }
 
-  function readKernel(value) {
-    const { options, defaultKernel } = globalThis.Hyb2SupportKernels;
-    const kernel = value == null || value === "" ? defaultKernel : value;
-    if (!options.some(option => option.value === kernel)) {
-      throw new Error("Choose a supported CPLfold read-support kernel: " + options.map(option => option.value).join(", ") + ".");
-    }
-    return kernel;
-  }
-
   // An invalid saved form has neither radio selected and can still be corrected.
   function formTopology(form) {
     return topology(form?.cplfoldMode === "cofold", form?.cplfoldAllowPseudoknot);
@@ -45,7 +36,7 @@ globalThis.Hyb2CplfoldSettings = (function () {
     const cofold = form.cplfoldMode === "cofold", { defaults, defaultModel } = engine(cofold);
     const pk = formTopology(form);
     return [cofold ? "cofold" : "single", valueOr(form.cplfoldEvidence, "hyb-blocks"),
-      form.cplfoldEvidence === "none" ? "none" : valueOr(form.cplfoldKernel, globalThis.Hyb2SupportKernels.defaultKernel),
+      form.cplfoldEvidence === "none" ? "none" : globalThis.Hyb2SupportKernels.defaultKernel,
       valueOr(form.cplfoldBeam, defaults.beamSize), valueOr(form.cplfoldMaxPhase1, defaults.maxPhase1),
       valueOr(form.cplfoldEnergyDelta, defaults.energyDelta), valueOr(form.cplfoldEnergyModel, defaultModel).toUpperCase(),
       valueOr(form.cplfoldAlpha, defaults.alpha), valueOr(form.cplfoldBeta, defaults.beta),
@@ -85,10 +76,7 @@ globalThis.Hyb2CplfoldSettings = (function () {
     const pk = readTopology(cofold, form.cplfoldAllowPseudoknot);
     const command = [cofold ? "bin/cplcofold" : "bin/cplfold", "--sequence-file", "cplfold-input.fasta"];
     if (cofold) command.push("--mode", pk ? "pseudoknot" : "standard");
-    if (guided) {
-      readKernel(form.cplfoldKernel);
-      command.push("--bonus-matrix-file", "cplfold-bonus-matrix.tsv");
-    }
+    if (guided) command.push("--bonus-matrix-file", "cplfold-bonus-matrix.tsv");
     command.push(localInteger("--beam", beam, 0), localFloat("--delta", delta, true), localInteger("--max-phase1", phase1, 1),
       "--max-phase2", "1", "--model", readEnergyModel(cofold, form.cplfoldEnergyModel), localFloat("--beta", beta, cofold));
     if (guided) command.push(localFloat("--alpha", alpha, cofold));
@@ -97,5 +85,5 @@ globalThis.Hyb2CplfoldSettings = (function () {
     return command.join(" ");
   }
 
-  return { readTopology, readEnergyModel, readKernel, formTopology, profileKey, localCommand };
+  return { readTopology, readEnergyModel, formTopology, profileKey, localCommand };
 }());

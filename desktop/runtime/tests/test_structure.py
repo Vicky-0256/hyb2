@@ -658,8 +658,8 @@ class CofoldRunTests(unittest.TestCase):
         dbn = (out / "structure.dbn").read_text().splitlines()
         self.assertEqual(dbn[1], self.one[:60] + "&" + self.one[169:230])
         self.assertEqual(dbn[2].index("&"), 60)
-        self.assertEqual(meta["parameters"]["alpha"], 0.0)  # omitted, as in the web bridge
-        self.assertIn("CPLcofold pseudoknot-free, alpha 0.0,", dbn[0])
+        self.assertEqual(meta["parameters"]["alpha"], 0.5)  # omitted, as in the web bridge
+        self.assertIn("CPLcofold pseudoknot-free, alpha 0.5,", dbn[0])
         # the web's energyMetadata (energy model and kind) of the selected candidate
         self.assertIsInstance(meta["energy_metadata"], dict)
         # registered with its regions, and read back on the RNA's positions
@@ -738,7 +738,7 @@ class CofoldRunTests(unittest.TestCase):
                 browser = web.fold({"sequence": self.one[:10], "sequenceTwo": self.one[20:30]})
                 self.assertEqual(browser["maxSequenceLength"], 75)
                 for n, w, expected in (("beam", "beamSize", 7), ("max_phase1", "maxPhase1", 1),
-                                       ("energy_delta", "energyDelta", 5), ("alpha", "alpha", 0), ("beta", "beta", 0)):
+                                       ("energy_delta", "energyDelta", 5), ("alpha", "alpha", 0.5), ("beta", "beta", 0)):
                     self.assertEqual((native[n], browser["parameters"][w]), (expected, expected), n)
         with mock.patch.dict(CPL_SEARCH, beamSize=(1, 10, 11)):
             for platform in ("desktop", "web"):
@@ -814,15 +814,18 @@ class CandidateTests(unittest.TestCase):
         meta = json.loads((out / "meta.json").read_text())
         self.assertEqual((meta["records"][0]["candidates"], meta["records"][0]["bonus_matrix"]),
                          (len(candidates), "bonus_matrix.tsv"))
-        # the export is what bin/cplfold --bonus-matrix-file reads, and is the folded matrix
+        # the export is what bin/cplfold --bonus-matrix-file reads, and is the
+        # folded matrix: the RNAcofold arm-pair support
         text = (out / "bonus_matrix.tsv").read_text()
         self.assertTrue(text.startswith("# HYB2 CPLfold bonus matrix\n"))
         self.assertIn(f"# sequence_length={self.length}\n", text)
+        self.assertIn("# support_kernel=comrades\n", text)
         from cplfold.bonus import load_bonus_matrix_file
         loaded = load_bonus_matrix_file(str(out / "bonus_matrix.tsv"), self.length)
         module = _module()
         arms = module.collect_hyb_arms([str(self.project / "data" / "a.hyb"), str(self.external)], GENE, self.length)
-        dense, _ = module.build_hyb_bonus_matrix_fast(self.length, arms["genome"])
+        counts, _ = module.arm_pair_counts(self.sequence, arms["genome"], kernel="comrades")
+        dense, _ = module.build_support_bonus_matrix(self.length, arms["genome"], "comrades", pairs=counts)
         np.fill_diagonal(dense, 0)
         self.assertLessEqual(float(np.abs(loaded - dense).max()), 1e-7)
         self.assertAlmostEqual(max(support), round(float(dense.max()), 6), places=5)

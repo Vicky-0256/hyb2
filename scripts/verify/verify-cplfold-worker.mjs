@@ -152,15 +152,18 @@ assert.ok(completion, "the actual worker message path must return a completed fo
 assert.equal(completion.result.bridgeVersion, "8");
 assert.equal(completion.result.engineVersion, "24bab52");
 assert.equal(completion.result.allowPseudoknot, true);
-assert.equal(completion.result.evidence.supportKernel, "gaussian");
+assert.equal(completion.result.evidence.supportKernel, "comrades", "a request without supportKernel uses the RNAcofold support");
+// The RNAcofold support loads ViennaRNA's Python module on first use and
+// counts the arm pairs in the worker; no evidencePairs are sent.
+assert.ok(messages.some(function (message) { return message.type === "progress" && message.phase === "viennarna"; }));
+assert.ok(messages.some(function (message) { return message.type === "progress" && message.phase === "rna-cofold"; }));
 assert.equal(completion.result.dotBracket, "..(((((..[[[[)))))......]]]]");
 assert.equal(completion.result.maxSequenceLength, 75);
 assert.match(completion.result.runtimeManifest.archiveSha256, /^[a-f0-9]{64}$/);
 assert.ok(completion.result.elapsedMs >= completion.result.foldElapsedMs);
 assert.ok(completion.result.elapsedMs >= completion.result.runtimeLoadMs);
 
-// The duplex read support loads ViennaRNA's Python module on first use and
-// computes the pairs in the worker; no evidencePairs are sent.
+// The duplex read support also computes its pairs in the worker.
 messages.length = 0;
 await self.onmessage({
   data: {
@@ -177,7 +180,6 @@ await self.onmessage({
 });
 const duplexFailure = messages.find(function (message) { return message.type === "error"; });
 assert.equal(duplexFailure, undefined, duplexFailure && duplexFailure.message);
-assert.ok(messages.some(function (message) { return message.type === "progress" && message.phase === "viennarna"; }));
 assert.ok(messages.some(function (message) {
   return message.type === "progress" && message.phase === "rna-duplex" && message.completed === 3 && message.total === 3;
 }), "the duplex step reports its blocks");
@@ -249,8 +251,9 @@ await self.onmessage({
     type: "cplfold-bonus-matrix",
     sequence: "GGCGCGGCACCGUCCGCGGAACAAACGG",
     evidenceMode: "hyb-blocks",
+    // CGCGG (3-7) and CCGCG (14-18) are fully complementary.
     evidenceArms: [
-      { oneStart: 3, oneEnd: 8, twoStart: 20, twoEnd: 25 }
+      { oneStart: 3, oneEnd: 7, twoStart: 14, twoEnd: 18 }
     ]
   }
 });
@@ -260,7 +263,9 @@ const matrixCompletion = messages.find(function (message) { return message.type 
 assert.ok(matrixCompletion, "the worker must export the HYB bonus matrix independently of a fold");
 assert.equal(matrixCompletion.result.bridgeVersion, "8");
 assert.equal(matrixCompletion.result.evidence.inputRecords, 1);
-assert.ok(matrixCompletion.result.evidence.bonusEntries.length > 0);
+assert.equal(matrixCompletion.result.evidence.supportKernel, "comrades");
+assert.deepEqual(matrixCompletion.result.evidence.bonusEntries.map(function (entry) { return entry.one + ":" + entry.two; }),
+  ["3:18", "4:17", "5:16", "6:15", "7:14"], "the RNAcofold support marks the five cross-arm pairs");
 
 messages.length = 0;
 await self.onmessage({
@@ -403,15 +408,14 @@ messages.length = 0;
 await self.onmessage({ data: {
   type: "cplfold-bonus-matrix", sequence: "GGGG&CCCC",
   evidenceMode: "hyb-blocks",
-  evidenceArms: [{ oneStart: 3, oneEnd: 4, twoStart: 5, twoEnd: 6 }]
+  evidenceArms: [{ oneStart: 1, oneEnd: 4, twoStart: 5, twoEnd: 8 }]
 } });
 assert.equal(messages.find(message => message.type === "error"), undefined);
 const cofoldMatrix = messages.find(message => message.type === "bonus-matrix-complete").result;
 assert.equal(cofoldMatrix.engine, "CPLcofold");
 assert.equal(cofoldMatrix.cutpoint, 4);
-assert.ok(cofoldMatrix.evidence.bonusEntries.length > 0);
-assert.ok(cofoldMatrix.evidence.bonusEntries.every(entry => entry.one <= 4 && entry.two > 4),
-  "intermolecular reads must never leak into either intramolecular block");
+assert.deepEqual(cofoldMatrix.evidence.bonusEntries.map(entry => `${entry.one}:${entry.two}`), ["1:8", "2:7", "3:6", "4:5"],
+  "an intermolecular read supports only the RNAcofold pairs between its arms");
 
 messages.length = 0;
 await self.onmessage({ data: {

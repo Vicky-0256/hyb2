@@ -297,14 +297,12 @@ for (const evidenceLayout of ["single", "paired"]) {
   assert.match(assemblyPreview({ evidenceLayout }), /COMRADES will use RNAcofold.*stem constraints/);
 }
 for (const cplfoldMode of ["single", "cofold"]) {
-  for (const [cplfoldKernel, expected] of Object.entries({
-    gaussian: /Gaussian around arm centres/, block: /Full arm blocks\./,
-    "block-normalized": /Full arm blocks ÷ √/, duplex: /RNAduplex inter-arm pairs/,
-    comrades: /COMRADES \(RNAcofold inter-arm pairs\)/, rnacofold: /Choose a supported kernel/
-  })) {
+  // a kernel left in an old saved form changes nothing: the read support is fixed
+  for (const cplfoldKernel of [undefined, "gaussian"]) {
     const preview = assemblyPreview({ engine: "cplfold", cplfoldMode, cplfoldKernel, cplfoldEvidence: "hyb-blocks" });
-    assert.match(preview, expected);
-    assert.doesNotMatch(preview, /stem constraints|observation|ensemble/);
+    assert.match(preview, new RegExp("1 eligible HYB row\\. " + (cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") +
+      " will build its bonus matrix from RNAcofold pairs between read arms, as COMRADES counts them\\."));
+    assert.doesNotMatch(preview, /stem constraints|observation|ensemble|Gaussian/);
   }
 }
 // RNAcofold: two regions from the sequence only
@@ -602,45 +600,42 @@ cplfoldWorker.onmessage({ data: { type: "complete", result: {
   selectedCandidate: 0,
   parameters: { beamSize: 20, maxPhase1: 2, energyDelta: 5, energyModel: "DP09", alpha: 0.5, beta: 0, allowPseudoknot: true },
   evidence: {
-    source: "hyb-block-intervals", inputRecords: 1, uniqueBlocks: 1,
+    source: "hyb-block-intervals", supportKernel: "comrades", saturatingQ: 2, inputRecords: 1, uniqueBlocks: 1,
     nonzeroBonusCells: 4, nonzeroUpperTriangleCells: 2, maximumBonus: 0.8,
     bonusEntries: [{ one: 3, two: 20, value: 0.8 }, { one: 4, two: 19, value: 0.4 }]
   },
   maximumNucleotideSupport: 0.8,
   nucleotideSupport: Array(28).fill(0),
+  comradesPairCounts: [2, 0],
+  comradesScore: 4,
   pairs: [
-    { left: 3, right: 18, leftBase: "C", rightBase: "G", type: "C–G", layer: "primary", evidenceSupport: 0.2 },
-    { left: 10, right: 28, leftBase: "C", rightBase: "G", type: "C–G", layer: "pseudoknot-1", evidenceSupport: 0.3 }
+    { left: 3, right: 18, leftBase: "C", rightBase: "G", type: "C–G", layer: "primary", evidenceSupport: 0.2, bonusSupport: 0.2 },
+    { left: 10, right: 28, leftBase: "C", rightBase: "G", type: "C–G", layer: "pseudoknot-1", evidenceSupport: 0.3, bonusSupport: 0.3 }
   ],
   candidates: [
     {
       index: 0, dotBracket: "..(((((..[[[[)))))......]]]]", type: "pseudoknot", topology: "pseudoknotted",
       energy: -8.0204, effectiveEnergy: -8.0204, phase1Energy: -3.2, score: -100, crossingPairs: 8,
-      unpaired: 11,
+      unpaired: 11, comradesPairCounts: [2, 0], comradesScore: 4,
       pairs: [
-        { left: 3, right: 18, leftBase: "C", rightBase: "G", type: "C–G", layer: "primary", evidenceSupport: 0.2 },
-        { left: 10, right: 28, leftBase: "C", rightBase: "G", type: "C–G", layer: "pseudoknot-1", evidenceSupport: 0.3 }
+        { left: 3, right: 18, leftBase: "C", rightBase: "G", type: "C–G", layer: "primary", evidenceSupport: 0.2, bonusSupport: 0.2 },
+        { left: 10, right: 28, leftBase: "C", rightBase: "G", type: "C–G", layer: "pseudoknot-1", evidenceSupport: 0.3, bonusSupport: 0.3 }
       ]
     },
     {
       index: 1, dotBracket: "..(((((......)))))..........", type: "phase1", topology: "nested",
       energy: -4.1, effectiveEnergy: -4.1, phase1Energy: -4.1, score: -80, crossingPairs: 0,
-      unpaired: 17,
-      pairs: [{ left: 3, right: 18, leftBase: "C", rightBase: "G", type: "C–G", layer: "primary", evidenceSupport: 0.2 }]
+      unpaired: 17, comradesPairCounts: [2], comradesScore: 4,
+      pairs: [{ left: 3, right: 18, leftBase: "C", rightBase: "G", type: "C–G", layer: "primary", evidenceSupport: 0.2, bonusSupport: 0.2 }]
     }
   ]
 } } });
-// The CPLfold result waits for COMRADES support scored from RNAcofold evidence.
-const comradesWorker = workerInstances.at(-1);
-assert.equal(comradesWorker.url, "./structure.worker.js?build=local");
-assert.equal(comradesWorker.message.type, "comrades-evidence");
-assert.equal(comradesWorker.message.evidenceArms.length, 1);
-assert.equal(comradesWorker.message.sequence.length, 28);
-comradesWorker.onmessage({ data: { type: "complete", evidence: { pairs: [{ one: 3, two: 18, count: 2 }], inputRecords: 1, cofoldsWithIntermolecularPairs: 1, temperature: 37, minimumLoop: 3 } } });
-assert.equal(comradesWorker.terminated, true);
+// The fold's own RNAcofold counts score the CPLfold result: no other worker runs.
+assert.equal(workerInstances.at(-1), cplfoldWorker);
 assert.equal(cplfoldWorker.terminated, false, "a finished CPLfold run keeps its worker and loaded runtime");
 assert.equal(cplfoldState.structureWorker, null);
-assert.equal(cplfoldState.structure.result.comradesEvidence.pairs[0].count, 2);
+assert.equal(cplfoldState.structure.status, "complete");
+assert.deepEqual(cplfoldState.structure.result.comradesPairCounts, [2, 0]);
 const cplfoldResultHtml = context.window.Hyb2Pages.renderStructure(cplfoldState);
 assert.match(cplfoldResultHtml, /Pseudoknot candidate/);
 assert.match(cplfoldResultHtml, /HYB-derived CPLfold bonus matrix/);
@@ -745,7 +740,7 @@ context.window.Hyb2StructureUI.cplfoldCandidatesTsv(cplfoldState.structure.resul
 });
 const cplfoldPairsTsv = context.window.Hyb2StructureUI.basePairTsv(cplfoldState.structure.result);
 assert.match(cplfoldPairsTsv, /rna_cofold_evidence\tmfe_kcal_per_mol\tevidence_kind\tevidence_support/);
-assert.match(cplfoldPairsTsv, /\t\tlog1p_hyb_bonus\t0\.2\tprimary\t-4\.10\tCPLfold/);
+assert.match(cplfoldPairsTsv, /\t\tsaturating_hyb_bonus\t0\.2\tprimary\t-4\.10\tCPLfold\t2\n/);
 const sequenceOnlyCplfoldResult = Object.assign({}, cplfoldState.structure.result, {
   evidenceMode: "none",
   evidenceSource: "none",

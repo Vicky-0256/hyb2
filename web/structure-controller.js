@@ -143,7 +143,7 @@
       beta: parseBoundedNumber(cplfoldBeta, ...ranges.beta, "Pseudoknot beta"),
       allowPseudoknot: globalThis.Hyb2CplfoldSettings.readTopology(cofold, structure.cplfoldAllowPseudoknot),
       energyModel: globalThis.Hyb2CplfoldSettings.readEnergyModel(cofold, structure.cplfoldEnergyModel),
-      ...(structure.cplfoldEvidence === "none" ? {} : { supportKernel: globalThis.Hyb2CplfoldSettings.readKernel(structure.cplfoldKernel) })
+      ...(structure.cplfoldEvidence === "none" ? {} : { supportKernel: globalThis.Hyb2SupportKernels.defaultKernel })
     };
   }
 
@@ -248,7 +248,6 @@
     }
 
     const pairGuided = cplfoldGuided && globalThis.Hyb2SupportKernels.options.some(option => option.value === cplfoldParameters.supportKernel && option.pairModel);
-    const needsPostScoring = cplfoldGuided && !pairGuided && !sequenceInfo.cutpoint;
     cancel(state);
 
     const runId = (structure.runId || 0) + 1;
@@ -304,9 +303,8 @@
         }
         const scoreIssue = pairGuided && pairScoreIssue(nativeResult, cplfoldParameters.supportKernel);
         if (scoreIssue) throw new Error(scoreIssue);
-        const publish = function (evidence) {
+        const publish = function () {
           if (!state.structure || state.structure.runId !== runId) return;
-          if (evidence) nativeResult.comradesEvidence = evidence;
           structure.runningSequenceInfo = null;
           structure.operation = null;
           structure.status = "complete";
@@ -342,11 +340,7 @@
           }
           api.showToast(structure.message);
         };
-        if (needsPostScoring) {
-          scoreComradesSupport(state, structure, runId, sequenceInfo, api, publish);
-        } else {
-          publish(null);
-        }
+        publish();
       }).catch(function (error) {
         releaseNativeJob();
         if (!state.structure || state.structure.runId !== runId) return;
@@ -401,11 +395,7 @@
             rejectInput(structure, api, new Error(scoreIssue));
             return;
           }
-          if (needsPostScoring && message.result) {
-            scoreComradesSupport(state, structure, runId, sequenceInfo, api, publish);
-          } else {
-            publish(null);
-          }
+          publish();
           return;
         }
 
@@ -421,10 +411,8 @@
           api.render();
         }
 
-        // The prediction worker may already belong to another run when scoring finishes.
-        function publish(evidence) {
+        function publish() {
           if (state.structure !== structure || structure.runId !== runId) return;
-          if (evidence) message.result.comradesEvidence = evidence;
           structure.runningSequenceInfo = null;
           structure.operation = null;
           const constraintCount = Math.max(0, Number(message.result && message.result.constraintCount) || 0);
@@ -703,13 +691,6 @@
       api.showToast("No eligible HYB rows are available for a CPLfold bonus matrix.");
       return false;
     }
-    let kernel;
-    try {
-      kernel = globalThis.Hyb2CplfoldSettings.readKernel(structure.cplfoldKernel);
-    } catch (error) {
-      return rejectInput(structure, api, error);
-    }
-
     const previousStatus = structure.result ? "complete" : "idle";
     const previousMessage = structure.message;
     const runId = (structure.runId || 0) + 1;
@@ -789,7 +770,7 @@
         ...(prepared.cutpoint ? { cutpoint: prepared.cutpoint } : {}),
         evidenceMode: "hyb-blocks",
         evidenceArms: prepared.assembly.evidenceArms,
-        supportKernel: kernel
+        supportKernel: globalThis.Hyb2SupportKernels.defaultKernel
       });
     } catch (error) {
       discardWorker(state, worker);
@@ -996,39 +977,6 @@
         capacity.message = "Browser capacity test cancelled. The " + nt(capacity.baselineLength || CPLFOLD_BASELINE_SEQUENCE_LENGTH) + " baseline remains available.";
       }
     }
-  }
-
-  // Single-strand interval kernels retain independent RNAcofold scoring.
-  // Both pair kernels come with the same raw counts used to build their B_ij.
-  // A failure leaves the result uncoloured rather than losing the prediction.
-  function scoreComradesSupport(state, structure, runId, sequenceInfo, api, done) {
-    let worker;
-    try {
-      worker = new Worker(workerUrl("structure.worker.js"));
-    } catch (error) {
-      done(null);
-      return;
-    }
-    state.structureWorker = worker;
-    const current = () => state.structureWorker === worker && state.structure === structure && structure.runId === runId;
-    worker.onmessage = function (event) {
-      if (!current()) return;
-      const message = event.data || {};
-      if (message.type === "progress") {
-        structure.progress = Math.max(structure.progress || 0, Math.min(99, Number(message.percent) || 0));
-        structure.message = "Scoring COMRADES HYB support · " + (message.stage || "RNAcofold evidence");
-        api.render();
-        return;
-      }
-      finishWorker(state, worker);
-      done(message.type === "complete" ? message.evidence : null);
-    };
-    worker.onerror = function () {
-      if (!current()) return;
-      finishWorker(state, worker);
-      done(null);
-    };
-    worker.postMessage({ type: "comrades-evidence", evidenceArms: sequenceInfo.assembly.evidenceArms, sequence: sequenceInfo.sequence });
   }
 
   // One CPLfold module worker per mount keeps Pyodide, NumPy and

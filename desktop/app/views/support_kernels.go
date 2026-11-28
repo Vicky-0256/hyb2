@@ -14,14 +14,13 @@ import (
 var supportKernelsJSON []byte
 
 type supportKernelOption struct {
-	Value        string `json:"value"`
-	Label        string `json:"label"`
-	DesktopLabel string `json:"desktopLabel"`
-	PairModel    string `json:"pairModel"`
+	Value       string `json:"value"`
+	ResultLabel string `json:"resultLabel"`
+	PairModel   string `json:"pairModel"`
 }
 
-func (o supportKernelOption) displayLabel() string { return nameOr(o.DesktopLabel, o.Label) }
-
+// supportKernelCatalog: DefaultKernel is the read support of every new
+// CPLfold and CPLcofold fold; the other options name saved results' kernels.
 type supportKernelCatalog struct {
 	DefaultKernel string                `json:"defaultKernel"`
 	Options       []supportKernelOption `json:"options"`
@@ -35,7 +34,6 @@ type supportKernelCatalog struct {
 		// LocalMaxNT is bin/cplfold's length guard (HYB2_CPLFOLD_MAX_NT raises it).
 		LocalMaxNT int `json:"localMaxNt"`
 	} `json:"foldText"`
-	labels []string
 }
 
 type foldEngine struct {
@@ -98,9 +96,6 @@ func parseSupportKernels(data []byte) supportKernelCatalog {
 	var catalog supportKernelCatalog
 	if err := json.Unmarshal(data, &catalog); err != nil {
 		panic("support-kernels.json: " + err.Error())
-	}
-	for _, option := range catalog.Options {
-		catalog.labels = append(catalog.labels, option.displayLabel())
 	}
 	if catalog.DefaultKernel == "" || catalog.option(catalog.DefaultKernel).Value == "" {
 		panic("support-kernels.json: missing default kernel option")

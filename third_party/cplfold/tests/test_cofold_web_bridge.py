@@ -66,12 +66,14 @@ class CofoldWebBridgeTests(unittest.TestCase):
             constraintMode="none", constraintSource="none", constraintCount=0, constraints=[],
             evidenceMode="none", evidenceSource="none", selectedCandidate=0, candidates=[candidate],
             parameters=dict(beamSize=5, energyDelta=0.0, maxPhase1=1, energyModel="DP09",
-                            alpha=0.0, beta=0.0, allowPseudoknot=False, supportKernel="gaussian",
+                            alpha=0.0, beta=0.0, allowPseudoknot=False, supportKernel="comrades",
                             linearFoldMode="Vienna", maxPhase2=1),
             evidence=dict(source="none", inputRecords=0, uniqueBlocks=0, nonzeroBonusCells=0,
                           nonzeroUpperTriangleCells=0, maximumBonus=0.0, bonusEntries=[], evidenceWeight="none",
-                          supportKernel="gaussian"),
-            nucleotideSupport=[0.0]*9, maximumNucleotideSupport=0.0,
+                          supportKernel="comrades", transform=bridge.SUPPORT_TRANSFORMS["comrades"],
+                          supportedPairs=0, saturatingScale=3.6, saturatingQ=0.0),
+            # the default RNAcofold support builds no matrix without reads
+            nucleotideSupport=[], maximumNucleotideSupport=0.0,
         )
         self.assertEqual(bridge.fold(request(sequence=sequence)), expected)
 
@@ -131,8 +133,9 @@ class CofoldWebBridgeTests(unittest.TestCase):
                 self.assertEqual(result["energyMetadata"], result["candidates"][0]["energyMetadata"])
 
     def test_alpha_and_beta_reach_both_phase_search_and_ranking(self):
-        payload = request(sequence="GGGG&CCCC", maxPhase1=12, energyDelta=12,
-                          allowPseudoknot=True, evidenceMode="hyb-blocks", evidenceArms=[arm(1, 4, 5, 8)])
+        # the Gaussian, which needs no ViennaRNA module (not installed for these tests)
+        payload = request(sequence="GGGG&CCCC", maxPhase1=12, energyDelta=12, allowPseudoknot=True,
+                          evidenceMode="hyb-blocks", supportKernel="gaussian", evidenceArms=[arm(1, 4, 5, 8)])
         unguided = bridge.fold(payload)
         guided = bridge.fold(dict(payload, alpha=0.6))
         weighted = bridge.fold(dict(payload, alpha=0.6, beta=0.4))
@@ -148,11 +151,13 @@ class CofoldWebBridgeTests(unittest.TestCase):
                 self.assertIn("phase2AssociationCost", candidate)
             self.assertAlmostEqual(candidate["effectiveEnergy"], expected)
 
-    def test_omitted_alpha_defaults_to_zero_only_for_cofold(self):
-        payload = request(sequence="GGGG&CCCC", evidenceMode="hyb-blocks", evidenceArms=[arm(1, 4, 5, 8)])
+    def test_omitted_alpha_defaults_to_one_half_for_both_engines(self):
+        payload = request(sequence="GGGG&CCCC", evidenceMode="hyb-blocks", supportKernel="gaussian",
+                          evidenceArms=[arm(1, 4, 5, 8)], alpha=0.5)
         explicit = bridge.fold(payload)
         del payload["alpha"]
         self.assertEqual(bridge.fold(payload), explicit)
+        self.assertEqual(explicit["parameters"]["alpha"], 0.5)
         self.assertEqual(bridge.fold(dict(sequence="GGGAAACCC", maxPhase1=1))["parameters"]["alpha"], 0.5)
 
     def test_read_gaussians_never_cross_individual_strand_boundaries(self):
@@ -175,7 +180,7 @@ class CofoldWebBridgeTests(unittest.TestCase):
         for n, cp, arms in cases:
             with self.subTest(n=n, cp=cp, arms=arms):
                 dense = bonus_from_arms(n, arms, cutpoint=cp)
-                payload = dict(sequence="A"*n, cutpoint=cp, evidenceMode="hyb-blocks",
+                payload = dict(sequence="A"*n, cutpoint=cp, evidenceMode="hyb-blocks", supportKernel="gaussian",
                                evidenceArms=[arm(*positions) for positions in arms])
                 exported = bridge.bonus_matrix(payload)
                 summary = exported["evidence"]
@@ -189,7 +194,7 @@ class CofoldWebBridgeTests(unittest.TestCase):
                 self.assertEqual(summary["uniqueBlocks"], len(set(arms)))
 
     def test_export_accepts_long_total_length_without_dense_fold_builder(self):
-        payload = dict(sequence="G" * 301, sequenceTwo="C" * 302, evidenceMode="hyb-blocks",
+        payload = dict(sequence="G" * 301, sequenceTwo="C" * 302, evidenceMode="hyb-blocks", supportKernel="gaussian",
                        evidenceArms=[arm(300, 301, 302, 303)])
         with patch.object(bridge, "build_cofold_hyb_bonus_matrix", side_effect=AssertionError("dense allocation")):
             result = bridge.bonus_matrix(payload)

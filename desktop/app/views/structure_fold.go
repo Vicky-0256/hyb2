@@ -40,7 +40,13 @@ func cplSettings(cofold bool) foldEngine {
 	return engineSettings(engineCPLfold)
 }
 
-// stKernelLabel is a kernel's short name in summaries.
+// stReadSupport is the read support of every CPLfold and CPLcofold fold,
+// stKernels.DefaultKernel, as the web states it.
+const stReadSupport = "Read support (B_ij): RNAcofold pairs between the two arms of each chimera, the counts COMRADES uses. " +
+	"The raw counts C give candidate scores and colours, and 3.6 C / (C + q) kcal/mol the folding bonus."
+
+// stKernelLabel is a kernel's short name in summaries. New folds always use
+// stKernels.DefaultKernel; saved results can name the others.
 func stKernelLabel(kernel string) string {
 	switch kernel {
 	case "gaussian":
@@ -56,7 +62,7 @@ func stKernelLabel(kernel string) string {
 	case "comrades":
 		return "COMRADES RNAcofold pair (saturating)"
 	}
-	return nameOr(stKernels.option(kernel).displayLabel(), kernel)
+	return nameOr(stKernels.option(kernel).ResultLabel, kernel)
 }
 
 // toolPrefixes are where external tools (mfold) are usually installed,
@@ -110,22 +116,9 @@ var toolTTL = time.Second
 
 const toolCacheMax = 16
 
-// supportKernel is the form's kernel, the default when unset.
-func (p *structurePage) supportKernel() string {
-	return nameOr(p.kernel, stKernels.DefaultKernel)
-}
-
-func (p *structurePage) kernelParameter(pl *foldPlan) string {
-	kernel := p.supportKernel()
-	if stKernels.option(kernel).Value == "" {
-		pl.problems = append(pl.problems, fmt.Sprintf("Read support %q is unavailable. Choose another kernel under Advanced settings.", kernel))
-	}
-	return kernel
-}
-
 func (p *structurePage) resetFoldSettings() {
-	p.alpha, p.beam, p.phase1, p.delta, p.beta, p.model, p.kernel =
-		stDefaultAlpha, stDefaultBeam, stDefaultPhase1, stDefaultDelta, stDefaultBeta, cplSettings(p.engine == engineCPLcofold).DefaultModel, stKernels.DefaultKernel
+	p.alpha, p.beam, p.phase1, p.delta, p.beta, p.model =
+		stDefaultAlpha, stDefaultBeam, stDefaultPhase1, stDefaultDelta, stDefaultBeta, cplSettings(p.engine == engineCPLcofold).DefaultModel
 	if p.engine == "" {
 		p.engine = engineCPLfold
 		p.resetViennaSettings()
@@ -134,8 +127,7 @@ func (p *structurePage) resetFoldSettings() {
 
 func (p *structurePage) foldSettingsChanged() bool {
 	return p.alpha != stDefaultAlpha || p.beam != stDefaultBeam || p.phase1 != stDefaultPhase1 ||
-		p.delta != stDefaultDelta || p.beta != stDefaultBeta || p.model != cplSettings(p.engine == engineCPLcofold).DefaultModel ||
-		p.supportKernel() != stKernels.DefaultKernel
+		p.delta != stDefaultDelta || p.beta != stDefaultBeta || p.model != cplSettings(p.engine == engineCPLcofold).DefaultModel
 }
 
 // foldPlan is the fold the form describes, checked.
@@ -248,6 +240,7 @@ func (p *structurePage) plan() foldPlan {
 	if p.engine != engineCPLfold {
 		p.viennaPlan(&pl)
 	} else {
+		pl.limits = append(pl.limits, stReadSupport)
 		if len(pl.lengths) > 0 {
 			pl.memMB = StructureMemClaim(pl.req, pl.length, pl.pk)
 			pl.req.MemMB = &pl.memMB
@@ -358,7 +351,8 @@ func (p *structurePage) cofoldPlan(pl *foldPlan) {
 		pl.memMB = core.StructureClaimMB(pl.lengths[0]+pl.lengths[1], p.pseudoknot, 1)
 		pl.req.MemMB = &pl.memMB
 	}
-	pl.limits = append(pl.limits, "Chimeras with one arm in each region join the strands; chimeras with both arms in one region are evidence within it.")
+	pl.limits = append(pl.limits, "Chimeras with one arm in each region join the strands; chimeras with both arms in one region are evidence within it.",
+		stReadSupport)
 	if !p.pseudoknot {
 		pl.limits = append(pl.limits, "Pseudoknots are off: crossing pairs are not predicted.")
 	}
@@ -385,7 +379,7 @@ func (p *structurePage) cplParameters(pl *foldPlan, pk bool) map[string]any {
 	e.Ranges["beta"].check(pl, "Pseudoknot beta", p.beta, false)
 	return map[string]any{"alpha": p.alpha, "beam": int(p.beam), "max_phase1": int(p.phase1),
 		"energy_delta": p.delta, "beta": p.beta, "energy_model": p.model, "allow_pseudoknot": pk,
-		"support_kernel": p.kernelParameter(pl)}
+		"support_kernel": stKernels.DefaultKernel}
 }
 
 // ---- the sequence source
@@ -1114,9 +1108,6 @@ func (p *structurePage) advanced(c *ui.Context) {
 	changed := p.foldSettingsChanged()
 	summary := fmt.Sprintf("Evidence weight %.2f · beam %d · phase 1 %d · energy window %g · %s · beta %.2f",
 		p.alpha, int(p.beam), int(p.phase1), p.delta, p.model, p.beta)
-	if k := p.supportKernel(); k != stKernels.DefaultKernel {
-		summary += " · " + stKernelLabel(k) + " read support"
-	}
 	if p.mode == "windows" {
 		summary += fmt.Sprintf(" · %d window%s at once", int(p.workers), plural(int(p.workers)))
 	}
@@ -1157,21 +1148,6 @@ func (p *structurePage) advanced(c *ui.Context) {
 					}
 				})
 				ui.Text(c, "Energy model that ranks candidates when pseudoknots are on. Default "+e.DefaultModel+". Pseudoknot-free folds rank with Turner 2004.").FontSize(FontSmall).TextColor(t.TextMuted)
-			})
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Read support (B_ij)").FontSize(FontSmall).Bold().Width(150)
-					option := stKernels.option(p.supportKernel())
-					label := nameOr(option.displayLabel(), "Choose read support")
-					if ui.Select(c.Key("st-kernel"), &label, stKernels.labels).Grow(1).Label("Read support").Changed() {
-						if i := slices.Index(stKernels.labels, label); i >= 0 {
-							p.kernel = stKernels.Options[i].Value
-						}
-					}
-				})
-				ui.Text(c, "Gaussian and both block kernels use log(1 + summed support). RNAduplex allows only between-arm pairs. "+
-					"COMRADES (RNAcofold) also allows each arm to fold internally but counts only between-arm pairs. Both use the "+
-					"raw counts for candidate scores and colours, and 3.6 C / (C + q) kcal/mol for the folding bonus. Default "+stKernelLabel(stKernels.DefaultKernel)+".").FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 			if p.mode == "windows" {
 				foldNumberRow(c, "st-workers", "Windows at once", &p.workers, foldRange{1, 256}, 1,

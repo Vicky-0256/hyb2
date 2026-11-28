@@ -301,14 +301,13 @@ class CplfoldLimitTests(unittest.TestCase):
 
         changed = dict(beamSize=27, maxPhase1=4, energyDelta=6.5, alpha=0.25, beta=0.75)
         with mock.patch.dict(CPL_SEARCH, {key: (*CPL_SEARCH[key][:2], value) for key, value in changed.items()}):
-            for sequence, alpha in (("GGGAAACCC", 0.25), ("GGG&CCC", 0.0)):
+            for sequence in ("GGGAAACCC", "GGG&CCC"):  # CPLfold and CPLcofold share the defaults
                 request = {"operation": "cplfold_predict", "sequence": sequence}
-                expected = dict(changed, alpha=alpha)
                 with self.subTest(sequence=sequence, supplied=False):
                     browser = json.loads(module.fold_json(json.dumps({"sequence": sequence})))["parameters"]
                     native = handle(request, repo_root=ROOT)["parameters"]
-                    self.assertEqual({k: browser[k] for k in changed}, expected)
-                    self.assertEqual({k: native[k] for k in changed}, expected)
+                    self.assertEqual({k: browser[k] for k in changed}, changed)
+                    self.assertEqual({k: native[k] for k in changed}, changed)
                 for settings in (dict(beam=17, max_phase1=2, delta=0, model="DP03"),
                                  dict(beamSize=17, maxPhase1=2, energyDelta=0, energyModel="DP03")):
                     with self.subTest(sequence=sequence, supplied=settings):

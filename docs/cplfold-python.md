@@ -22,17 +22,17 @@ The browser measures a conservative session recommendation above a 75-nt
 baseline, with a 500-nt hard browser ceiling. No server-side execution layer
 is required.
 
-By default in HYB-guided browser runs, each eligible row contributes its two prepared
-reference intervals once to the original CPLfold/IRIS-style Gaussian,
-symmetric outer-product and `log1p` bonus transform. The browser does not use
-HYB overlap score or collapsed source-read count as matrix weights.
+In HYB-guided runs, CPLfold and CPLcofold build the bonus matrix from the
+RNAcofold pairs between the two arms of each eligible row (`comrades`, below),
+the counts the COMRADES method uses. The browser does not use HYB overlap
+score or collapsed source-read count as matrix weights.
 
-`pipeline/hyb2analysis/support_kernels.py` owns the selectable kernel IDs,
-labels, pair estimators and default for both UIs. The browser build and desktop
+`pipeline/hyb2analysis/support_kernels.py` owns the kernel IDs, result labels,
+pair estimators and the one kernel both UIs fold with. The browser build and desktop
 release workflow export the catalog automatically. For a source checkout, run
 `python3 -B scripts/build/export-support-kernels.py` after changing it and include
 both generated files in the change (`--check` detects stale copies). This lets
-the static page and native MyGo form show the choices before Python starts.
+the static page and native MyGo form name the read support before Python starts.
 
 `pipeline/hyb2analysis/engine_parameters.py` is the source for the
 Structure form ranges of
@@ -80,23 +80,26 @@ minimum; locating it does not turn it into a user-selected reference window.
 Coordinates are 1-based and inclusive. Both clients reject a start after its
 end instead of swapping the bounds, including in two-region layouts.
 
-The request field `supportKernel` (the "Read support (B_ij)" setting on the web
-and desktop pages; `support_kernel` for desktop structure tasks) chooses how a
-row becomes support. Every kernel sums one contribution per row. Gaussian uses
+The request field `supportKernel` (`support_kernel` for desktop structure
+tasks) chooses how a row becomes support. The web and desktop pages always
+send `comrades` and offer no other; the other kernels remain for saved results
+and for requests that name one, such as a kernel comparison. Every kernel sums
+one contribution per row. Gaussian uses
 the IRIS rule: accumulate in double precision, discard cells below `2^-23`
 after summing all rows, then apply `log1p`. The two block kernels retain their
 `1e-6` cutoff before `log1p`; the two Vienna pair kernels saturate their counts:
 
 | `supportKernel` | Each row adds |
 |---|---|
-| `gaussian` (default) | a Gaussian around each arm centre (sigma = mean arm length / 6, peak 1), symmetric outer product: the IRIS support |
+| `gaussian` | a Gaussian around each arm centre (sigma = mean arm length / 6, peak 1), symmetric outer product: the IRIS support |
 | `block` | 1 to every pair between its two arms |
 | `block-normalized` | 1 / sqrt(arm one length x arm two length) to every pair between its two arms |
 | `duplex` | 1 to the count C_ij of each pair that ViennaRNA's RNAduplex (37 °C, intermolecular pairs only) forms between its two arms; then B_ij = s C_ij / (C_ij + q), s = 3.6 kcal/mol, q = the mean C of the round(n/3) best-supported pairs |
-| `comrades` | Jointly fold the two arms with ViennaRNA RNAcofold (37 °C, minimum hairpin loop 3). Arm-internal pairs compete in the fold but add no evidence. Add 1 for each cross-arm pair and use the same saturating transform as `duplex`. |
+| `comrades` (default) | Jointly fold the two arms with ViennaRNA RNAcofold (37 °C, minimum hairpin loop 3). Arm-internal pairs compete in the fold but add no evidence. Add 1 for each cross-arm pair and use the same saturating transform as `duplex`. |
 
-`duplex` is the support of the HYB2 manuscript for every analysis except the
-IRIS benchmark. Arms that cannot pair (RNAduplex's `.&.`) add nothing. Native
+`comrades` is the support of the HYB2 manuscript: the RNAcofold arm model with
+which its ViennaRNA COMRADES replaces UNAFold's `hybrid-min`. IRIS keeps its own
+Gaussian. Arms that cannot pair (RNAduplex's `.&.`) add nothing. Native
 hosts compute the duplexes with ViennaRNA's Python module (bundled with the
 desktop runtime); from 4,000 unique arm blocks on, the blocks go in chunks of
 1,000 to `duplexWorkers` forked processes (default: `HYB2_DUPLEX_WORKERS`, else
@@ -106,8 +109,8 @@ worker loads ViennaRNA's own Python module, built for Pyodide by
 gives the same pairs as the desktop. A host may instead pass the counts as
 `evidencePairs` (`[[one, two, rows], ...]`, 1-based).
 Desktop tasks saved with the old kernel name `hybridmin` run as `duplex`.
-The removed `rnacofold` kernel applied `log1p` to RNAcofold counts. Old tasks
-are not silently converted to `comrades`: choose the new transform before rerunning.
+The removed `rnacofold` kernel applied `log1p` to RNAcofold counts; a request
+that names it is refused, not converted to `comrades`.
 
 In a HYB-guided `comrades` or `duplex` fold, one table of raw counts serves two purposes.
 CPLfold uses the transformed matrix B during candidate search. Effective energy
@@ -132,8 +135,8 @@ icSHAPE log-likelihood, or by the chimeric consistency score) before comparing
 kernels.
 
 For two strands every arm lies on one strand, so the block kernels stay on their strands as the
-Gaussian does. A bonus-matrix export records a non-default kernel in a
-`# support_kernel=` comment and in its `# transform=` line.
+Gaussian does. A bonus-matrix export records any kernel but Gaussian in a
+`# support_kernel=` comment, and every kernel in its `# transform=` line.
 
 ## Install and run
 
@@ -428,7 +431,8 @@ compact sequence plus integer `cutpoint`. Results keep `sequence`,
 preserve the two molecules for display and export. The engine is reported as
 `CPLcofold`; this path is separate from the ViennaRNA RNAcofold evidence tool.
 The same alpha/beta scoring and experimental pseudoknot-energy metadata are
-retained. The reads transform clips each arm's Gaussian at its strand boundary.
+retained. When a request names the Gaussian kernel, each arm's Gaussian is
+clipped at its strand boundary.
 
 After building the browser runtime, verify the actual worker, parameter
 effects, and input/render/export paths with:

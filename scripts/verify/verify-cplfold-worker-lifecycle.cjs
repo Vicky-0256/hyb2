@@ -125,37 +125,19 @@ assert.equal(state.structure.status, "complete");
 assert.equal(state.structureWorker, null);
 assert.equal(fifth.terminated, false);
 
-// Cancel A during post-scoring. B reuses the prediction worker, not A's scorer.
-for (const scoreFails of [false, true]) {
-  const active = cplfoldState();
-  active.structure.cplfoldEvidence = "hyb-blocks";
-  active.assembly = prepared.assembly;
-  assert.equal(S.predict(active, api), true);
-  fifth.onmessage({ data: complete });
-  const oldScorer = active.structureWorker;
-  assert.equal(oldScorer.messages.at(-1).type, "comrades-evidence");
-  S.cancel(active);
-  active.sequence = "AAAAACCCCC";
-  assert.equal(S.predict(active, api), true);
-  assert.equal(active.structureWorker, fifth);
-  const toastCount = toasts.length;
-  oldScorer.onerror();
-  oldScorer.onmessage({ data: { type: "complete", evidence: { label: "A" } } });
-  assert.equal(active.structure.status, "running");
-  assert.equal(active.structure.result, null);
-  assert.equal(active.structureWorker, fifth);
-  assert.equal(toasts.length, toastCount);
-
-  fifth.onmessage({ data: { type: "complete", result: { engine: "CPLfold", dotBracket: ".........." } } });
-  const scorer = active.structureWorker;
-  if (scoreFails) scorer.onerror();
-  else scorer.onmessage({ data: { type: "complete", evidence: { label: "B" } } });
-  assert.equal(active.structure.status, "complete");
-  assert.equal(active.structure.result.sequence, "AAAAACCCCC");
-  assert.equal(active.structure.result.dotBracket, "..........");
-  assert.equal(active.structure.result.comradesEvidence?.label, scoreFails ? undefined : "B");
-  assert.equal(toasts.length, toastCount + 1);
-}
+// A guided result publishes at once: the fold's own RNAcofold counts score and
+// colour it, so no second worker scores it afterwards.
+const guided = cplfoldState();
+guided.structure.cplfoldEvidence = "hyb-blocks";
+guided.assembly = prepared.assembly;
+assert.equal(S.predict(guided, api), true);
+assert.equal(fifth.messages.at(-1).supportKernel, "comrades");
+const counted = { pairs: [], comradesPairCounts: [], comradesScore: 0 };
+fifth.onmessage({ data: { type: "complete", result: { ...complete.result, ...counted, candidates: [counted],
+  evidence: { supportKernel: "comrades", source: "hyb-block-intervals" } } } });
+assert.equal(guided.structure.status, "complete");
+assert.equal(guided.structureWorker, null);
+assert.equal(workers.length, 5, "no scoring worker");
 
 // Workspace teardown releases an idle runtime, unlike ordinary cancellation.
 S.cancel(state);
@@ -163,17 +145,11 @@ assert.equal(fifth.terminated, false);
 S.terminate(state);
 assert.equal(fifth.terminated, true, "unmount must release the idle Pyodide worker");
 const remounted = cplfoldState();
-remounted.structure.cplfoldEvidence = "hyb-blocks";
-remounted.assembly = prepared.assembly;
 assert.equal(S.predict(remounted, api), true);
 const fresh = remounted.structureWorker;
 assert.notEqual(fresh, fifth);
-fresh.onmessage({ data: complete });
-const scoring = remounted.structureWorker;
-assert.equal(scoring.messages.at(-1).type, "comrades-evidence");
 S.terminate(remounted);
-assert.equal(scoring.terminated, true, "unmount must cancel active post-scoring");
-assert.equal(fresh.terminated, true, "the idle runtime must also stop during post-scoring teardown");
+assert.equal(fresh.terminated, true, "unmount must stop a running prediction's runtime");
 
 // Desktop native CPLfold: cancel asks the shell to stop the job.
 (async function () {

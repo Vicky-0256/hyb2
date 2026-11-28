@@ -122,9 +122,8 @@ func (a *App) navigation(c *ui.Context) {
 			}
 		}).Grow(1).FillWidth().OnChange(func() { a.Navigate(page, nil) })
 		ui.Column(c).Padding(10, 14, 14, 14).Children(func() {
-			if ui.Button(c, "Close project").FillWidth().Tooltip("Back to the start page").Clicked() {
-				a.Close()
-			}
+			// Closing during construction would leave the page with a nil project.
+			ui.Button(c, "Close project").FillWidth().Tooltip("Back to the start page").OnClick(a.Close)
 		})
 	})
 }

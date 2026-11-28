@@ -236,6 +236,31 @@ func TestShellNavigationSelectionAndTasks(t *testing.T) {
 	}
 }
 
+func TestShellCloseProjectAndReopen(t *testing.T) {
+	for _, page := range []string{"data", "report"} {
+		t.Run(page, func(t *testing.T) {
+			a, _ := openFixture(t)
+			defer a.Stop()
+			a.Navigate(page, nil)
+			tt := ui.NewTester(a.View, 1280, 820)
+			settle(a, tt)
+			if err := tt.Click("Close project"); err != nil {
+				t.Fatal(err)
+			}
+			if a.Project != nil || !tt.HasText("Choose project folder…") || tt.HasText("Close project") {
+				t.Fatalf("closing did not return to the start page: %q", tt.Texts())
+			}
+			if err := tt.Click("ZIKV GUI check"); err != nil {
+				t.Fatal(err)
+			}
+			settle(a, tt)
+			if a.Project == nil || a.Project.Path != "/projects/zikv.hyb2proj" || !tt.HasText("Close project") {
+				t.Fatalf("recent project did not reopen: %q", tt.Texts())
+			}
+		})
+	}
+}
+
 func TestPreferencesDialog(t *testing.T) {
 	a, _ := openFixture(t)
 	tt := ui.NewTester(a.View, 1100, 720)

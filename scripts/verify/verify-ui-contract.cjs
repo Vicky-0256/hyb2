@@ -996,7 +996,6 @@ assert.match(pagesBuild, /bash scripts\/verify\/verify-browser-release\.sh/,
   const publish = workflowSection(publishWorkflow, "publish:");
   const tagPackage = workflowSection(publishWorkflow, "package:");
   const tagBrowser = workflowSection(publishWorkflow, "browser:");
-  const tagDeploy = workflowSection(publishWorkflow, "deploy:");
   assert.match(tagPackage, /^      release_installers: true$/m, "tags must still check the versioned installers");
   assert.match(tagBrowser, /^    uses: \.\/\.github\/workflows\/deploy-pages\.yml$/m);
   assert.match(tagBrowser, /^      release_tag: \$\{\{ github\.ref_name \}\}$/m,
@@ -1010,16 +1009,13 @@ assert.match(pagesBuild, /bash scripts\/verify\/verify-browser-release\.sh/,
     "only the exact expected set of installers may be published");
   assert.match(publish, /sha256sum -- \* > SHA256SUMS\.txt/,
     "the release checksum file covers the verified installers");
-  assert.match(tagDeploy, /^    needs: \[browser, publish\]$/m,
-    "Pages deploy occurs only after both checks and release publication succeed");
-  assert.match(tagDeploy, /group: github-pages[\s\S]*cancel-in-progress: false/,
-    "tag deployments share one non-cancelling Pages lock");
-  assert.match(tagDeploy, /node scripts\/build\/write-releases\.mjs --check-deployment/,
-    "a superseded tag cannot overwrite the published site");
-  assert.match(tagDeploy, /artifact_name: \$\{\{ needs\.browser\.outputs\.pages_artifact_name \}\}/,
-    "deploy the exact Pages artifact that passed pre-release checks");
-  assert.match(tagDeploy, /vars\.CPLFOLD_DISTRIBUTION_APPROVED == 'true'/,
-    "Pages deployment requires distribution approval");
+  // The github-pages environment admits only main.
+  assert.doesNotMatch(publishWorkflow, /actions\/deploy-pages@|^\s+environment:/m,
+    "a release tag never deploys Pages");
+  assert.match(publish, /\bgh release create\b[\s\S]*\bgh workflow run deploy-pages\.yml --repo "\$GITHUB_REPOSITORY" --ref main$/m,
+    "a published release starts a Pages build on main, which lists its installers");
+  assert.match(workflowSource, /^  workflow_dispatch:$/m,
+    "the release publisher can start the Pages workflow on main");
 
   // A release must verify the actual collected installer, not a loose build archive.
   const installerCheck = desktopPackage.indexOf("desktop/scripts/verify-installer.py");
@@ -1064,8 +1060,8 @@ assert.match(pagesBuild, /bash scripts\/verify\/verify-browser-release\.sh/,
 const configurePages = actionStep(pagesBuild, "actions/configure-pages");
 const uploadPages = actionStep(pagesBuild, "actions/upload-pages-artifact");
 for (const section of [configurePages, uploadPages]) {
-  assert.match(section, /inputs\.release_tag == github\.ref_name/,
-    "tag artifacts require the invoking tag");
+  assert.doesNotMatch(section, /refs\/tags|inputs\.release_tag/,
+    "release tags do not prepare a Pages artifact");
   assert.match(section, /github\.ref == 'refs\/heads\/main'/,
     "normal main-branch code updates still prepare a Pages deployment");
   assert.match(section, /vars\.CPLFOLD_DISTRIBUTION_APPROVED == 'true'/,
@@ -1082,11 +1078,11 @@ assert.match(pagesDeploy, /node scripts\/build\/write-releases\.mjs --check-main
 assert.match(pagesDeploy, /RELEASE_CATALOG_SHA256: \$\{\{ needs\.build\.outputs\.release_catalog_sha256 \}\}/,
   "main deployment compares the catalog built into the verified artifact");
 assert.match(pagesDeploy, /if: steps\.release-catalog\.outputs\.current == 'true'/,
-  "a delayed main build cannot replace a newer tag catalog from the same commit");
+  "a main build whose release list changed during the build is not deployed");
 assert.match(pagesDeploy, /artifact_name: \$\{\{ needs\.build\.outputs\.pages_artifact_name \}\}/,
   "main deploy promotes the exact site artifact that was verified");
 assert.match(pagesDeploy, /group: github-pages[\s\S]*cancel-in-progress: false/,
-  "main and tag Pages deploys share one non-cancelling lock");
+  "main Pages deploys queue behind one non-cancelling lock");
 for (const job of [pagesBuild, desktopPackage]) {
   const checkout = actionStep(job, "actions/checkout");
   assert.match(job, /test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"/,

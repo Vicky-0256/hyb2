@@ -20,16 +20,11 @@ on:
   workflow_call:
     inputs:
       release_tag:
-        description: "Prepare a Pages artifact for this invoking release tag"
+        description: "Build and check the site for this invoking release tag (only main deploys)"
         type: string
       browser_only:
         description: "The caller schedules native package checks separately"
         type: boolean
-    outputs:
-      pages_artifact_id:
-        value: ${{ jobs.build.outputs.pages_artifact_id }}
-      pages_artifact_name:
-        value: ${{ jobs.build.outputs.pages_artifact_name }}
 
 permissions:
   contents: read
@@ -135,12 +130,12 @@ jobs:
           python3 -B -m unittest desktop.runtime.tests.test_native_release_preflight
 
       - name: Configure GitHub Pages
-        if: ${{ (inputs.release_tag == github.ref_name && startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && vars.CPLFOLD_DISTRIBUTION_APPROVED == 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && vars.CPLFOLD_DISTRIBUTION_APPROVED == 'true' }}
         uses: actions/configure-pages@v5
 
       - name: Upload GitHub Pages artifact
         id: pages-artifact
-        if: ${{ (inputs.release_tag == github.ref_name && startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && vars.CPLFOLD_DISTRIBUTION_APPROVED == 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && vars.CPLFOLD_DISTRIBUTION_APPROVED == 'true' }}
         uses: actions/upload-pages-artifact@v4
         with:
           name: ${{ steps.site.outputs.name }}
@@ -194,4 +189,4 @@ jobs:
         run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
       - name: Explain stale catalog skip
         if: steps.release-catalog.outputs.current != 'true'
-        run: echo "A newer desktop release changed the catalog after this site was built; the tag publisher owns the current Pages artifact." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "A desktop release changed the release list after this site was built, so it was not deployed. Publishing a release starts a new run on main; otherwise run this workflow on main again." >> "$GITHUB_STEP_SUMMARY"

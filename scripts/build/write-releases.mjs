@@ -48,22 +48,6 @@ export function catalogDigest(list) {
   return createHash('sha256').update(catalog(list, '')).digest('hex');
 }
 
-// Run *inside* the Pages deployment lock. Publication time and API order
-// are not version order (older installers may finish building last).
-export function isCurrent(list, tag) {
-  checkTag(tag);
-  const releases = list.filter(r => !r.draft && !r.prerelease && stable.test(r.tag_name));
-  const own = releases.find(r => r.tag_name === tag);
-  if (!own) throw new Error(`published release not found: ${tag}`);
-  exactFiles(own.assets.filter(a => a.state === 'uploaded' && a.size > 0).map(a => a.name), releaseFiles);
-  const current = tag.slice(1).split('.').map(BigInt);
-  return !releases.some(r => {
-    const parts = r.tag_name.slice(1).split('.').map(BigInt);
-    const index = parts.findIndex((value, i) => value !== current[i]);
-    return index >= 0 && parts[index] > current[index];
-  });
-}
-
 async function published(repo) {
   const headers = { Accept: 'application/vnd.github+json' };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
@@ -87,11 +71,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     if (tag) checkTag(tag);
     const repo = process.env.GITHUB_REPOSITORY || 'Vicky-0256/hyb2';
     const list = await published(repo); // API failures must not replace history with a stale snapshot.
-    if (command === '--check-deployment') {
-      const current = isCurrent(list, tag);
-      console.log(`${tag}: ${current ? 'current' : 'superseded; not deploying'}`);
-      writeFileSync(process.env.GITHUB_OUTPUT, `current=${current}\n`, { flag: 'a' });
-    } else if (command === '--check-main-deployment') {
+    if (command === '--check-main-deployment') {
       const expected = process.env.RELEASE_CATALOG_SHA256 || '';
       const current = /^[a-f0-9]{64}$/.test(expected) && catalogDigest(list) === expected;
       console.log(`main release catalog: ${current ? 'current' : 'superseded; not deploying'}`);

@@ -593,5 +593,6 @@ the published website:
   `main`, deploys the site built from that commit once its browser and desktop
   builds pass. It does not deploy if `main` has moved on, or if a desktop
   release published since the build changed the installer list.
-- A desktop release (a `v*` tag) builds the site at its tag commit and deploys
-  it, unless a newer version is already published.
+- Publishing a desktop release (a `v*` tag) starts a run of that workflow on
+  `main`, which deploys as above with the new release in the download list.
+  The tag itself checks the site at its commit but never deploys it.

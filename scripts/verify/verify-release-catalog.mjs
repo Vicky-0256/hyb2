@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { catalog, catalogDigest, checkInstallers, installers, isCurrent } from '../build/write-releases.mjs';
+import { catalog, catalogDigest, checkInstallers, installers } from '../build/write-releases.mjs';
 
 const assets = names => names.map(name => ({ name, state: 'uploaded', size: 1 }));
 const files = [...installers, 'SHA256SUMS.txt'];
@@ -12,11 +12,6 @@ const releases = [
   { tag_name: 'v2.0.0-rc.1', draft: false, prerelease: true, assets: [] },
   { tag_name: 'v2.0.1', draft: true, prerelease: false, assets: [] }
 ];
-
-assert.equal(isCurrent(releases, 'v2.0.0'), true, 'stable version order wins over publication date');
-assert.equal(isCurrent(releases, 'v1.9.0'), false, 'an older deployment cannot replace a newer release');
-assert.throws(() => isCurrent(releases, 'v2.0.1'), /published release not found/);
-assert.throws(() => isCurrent([{ ...releases[0], assets: assets(files.slice(1)) }], 'v1.9.0'), /incorrect release files/);
 
 const site = catalog(releases, 'v1.9.0');
 assert.match(site, /HYB2_RELEASE_PRIMARY = \{"tag":"v1\.9\.0","files":\[/);

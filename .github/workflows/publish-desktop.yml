@@ -39,10 +39,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Verify that the release commit is on main
-        env:
-          PAGES_ARTIFACT_ID: ${{ needs.browser.outputs.pages_artifact_id }}
         run: |
-          test -n "$PAGES_ARTIFACT_ID"
           test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
       - uses: actions/download-artifact@v4
@@ -71,39 +68,9 @@ jobs:
             [ -n "$artifact_id" ] || continue
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
           done <<< "$artifact_ids"
-
-  deploy:
-    needs: [browser, publish]
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.CPLFOLD_DISTRIBUTION_APPROVED == 'true' }}
-    runs-on: ubuntu-latest
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-      actions: write
-    steps:
-      - uses: actions/checkout@v6
-      - name: Do not replace a newer published version
-        id: version
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: node scripts/build/write-releases.mjs --check-deployment
-      - name: Promote the exact site verified before publication
-        id: deployment
-        if: steps.version.outputs.current == 'true'
-        uses: actions/deploy-pages@v4
-        with:
-          artifact_name: ${{ needs.browser.outputs.pages_artifact_name }}
-      - name: Remove the temporary site after promotion or supersession
-        continue-on-error: true
+      # The github-pages environment admits only main, so a tag never deploys
+      # the site: a new main build lists this release among the downloads.
+      - name: Deploy the website from main
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ needs.browser.outputs.pages_artifact_id }}
-        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+        run: gh workflow run deploy-pages.yml --repo "$GITHUB_REPOSITORY" --ref main

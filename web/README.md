@@ -29,10 +29,10 @@ build and check both browser and desktop without publishing. With it, a push to
 `main` that touches the workflow's paths, or a manual run on `main`, also
 deploys the site once both builds pass, unless `main` has moved on or a newer
 desktop release changed the installer list; other branches still only check.
-After a desktop release, Pages inherits the same tag event and SHA instead of
-checking out the current tip of `main`. Select **GitHub Actions** in **Settings
-→ Pages**; if the `github-pages` environment limits deployments by ref, its
-rules must allow the intended release tags.
+A desktop release tag checks the site but never deploys it: once the release
+is published, its workflow starts this workflow on `main`, and that build lists
+the new installers. Select **GitHub Actions** in **Settings → Pages**; the
+`github-pages` environment only needs to allow `main`.
 
 The same approval is required for desktop distribution. A `v<version>` tag
 matching `desktop/app/mygo.json` still runs the checks without approval, but

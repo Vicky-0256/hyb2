@@ -449,13 +449,27 @@ func reportReadStructure(b core.Backend, pr *model.Project, e reportStructureEnt
 
 // ---- export
 
+// exportReader captures the project on the UI thread. During a refresh,
+// its worker-side read gathers current results instead of the old display.
+func (p *reportPage) exportReader() func() *reportData {
+	if !p.loading {
+		d := p.data
+		return func() *reportData { return d }
+	}
+	in := reportInput{project: *p.a.Project, runtime: p.a.start.runtime, now: time.Now()}
+	backend := p.a.B
+	return func() *reportData { return gatherReport(backend, in) }
+}
+
 func (p *reportPage) export() {
 	d := p.data
 	if d == nil {
 		return
 	}
-	view := d.withChoices(p.choice.choices())
-	saveExport(p.a, "Export report", exportName("-report.html", d.Name), func() ([]byte, error) { return renderReportHTML(view) })
+	read, ch := p.exportReader(), p.choice.choices()
+	saveExport(p.a, "Export report", exportName("-report.html", d.Name), func() ([]byte, error) {
+		return renderReportHTML(read().withChoices(ch))
+	})
 }
 
 // exportPackage saves the web's hyb2-result-<audience>.zip for the project,
@@ -465,11 +479,11 @@ func (p *reportPage) exportPackage(audience string) {
 	if d == nil {
 		return
 	}
-	ch := p.choice.choices()
+	read, ch := p.exportReader(), p.choice.choices()
 	title := map[string]string{"ai": "Save the package for an AI assistant", "analysis": "Save the package for further analysis"}[audience]
 	saveExport(p.a, title, exportName(".zip", d.Name, "hyb2-result", audience), func() ([]byte, error) {
 		now := time.Now()
-		r := recordFor(d, ch, now)
+		r := recordFor(read(), ch, now)
 		r.exclude = ch.Exclude[audience]
 		return r.zip(audience, now)
 	})

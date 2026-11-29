@@ -171,8 +171,9 @@ func (p *reportPage) packageView(c *ui.Context, d *reportData) {
 			// recordFor reads the tests' significant.tsv: off the main
 			// thread, and the clipboard is written in the next frame.
 			a, project := p.a, p.project
+			read := p.exportReader()
 			a.Go(func() func() {
-				text := recordFor(d, ch, time.Now()).reportMarkdown()
+				text := recordFor(read(), ch, time.Now()).reportMarkdown()
 				return func() {
 					if p.project != project {
 						return
@@ -223,9 +224,9 @@ func (p *reportPage) exportPDF() {
 	if d == nil {
 		return
 	}
-	view := d.withChoices(p.choice.choices())
+	read, ch := p.exportReader(), p.choice.choices()
 	saveExport(p.a, "Save the report as PDF", exportName("-report.pdf", d.Name), func() ([]byte, error) {
-		html, err := renderReportHTML(view)
+		html, err := renderReportHTML(read().withChoices(ch))
 		if err != nil {
 			return nil, err
 		}

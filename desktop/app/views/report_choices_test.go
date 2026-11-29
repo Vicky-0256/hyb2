@@ -8,6 +8,71 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestReportExportsDuringRefresh(t *testing.T) {
+	for _, tc := range []struct{ name, button, want string }{
+		{"HTML", "Export report…", "<dt>Structures</dt><dd>2</dd>"},
+		{"PDF", "Save PDF…", "<dt>Structures</dt><dd>2</dd>"},
+		{"AI ZIP", "For AI (ZIP)…", "structure-after-refresh"},
+		{"Analysis ZIP", "For analysis (ZIP)…", "structure-after-refresh"},
+		{"AI summary", "Copy AI summary (report.md)", "structure-after-refresh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, f := openReport(t)
+			tt := ui.NewTester(a.View, 1100, 6000)
+			a.Navigate("report", nil)
+			csSettle(a, tt)
+			asked := pickSaveInto(t, t.TempDir())
+			var printed string
+			previous := reportPDF
+			reportPDF = func(html []byte) ([]byte, error) { printed = string(html); return []byte("%PDF-1.7 test"), nil }
+			t.Cleanup(func() { reportPDF = previous })
+
+			// A new result was saved after the displayed report loaded.
+			updated := fixture(t, "structure_list.json")
+			added := fixture(t, "structure_list.json")["structures"].([]any)[0].(map[string]any)
+			added["id"], added["task_id"] = "structure-after-refresh", "structure-after-refresh"
+			added["created_at"] = "2026-10-15T15:07:24Z"
+			updated["structures"] = append(updated["structures"].([]any), added)
+			f.ops["list_structures"] = updated
+			if err := tt.Click("Refresh"); err != nil {
+				t.Fatal(err)
+			}
+			// Hold the refresh reply until after the export click, so it
+			// cannot silently turn this into a completed-refresh test.
+			waitPosted(t, a, 1)
+			if !tt.HasText("Loading") {
+				t.Fatal("report is not refreshing")
+			}
+			before := lastToast(a)
+			if err := tt.Click(tc.button); err != nil {
+				t.Fatal(err)
+			}
+			// An empty callback queue does not mean the export has finished.
+			waitToast(a, before)
+			tt.Frame()
+
+			var text string
+			switch tc.name {
+			case "AI summary":
+				text = tt.Clipboard()
+			case "AI ZIP", "Analysis ZIP":
+				readExport(t, asked)
+				text = unzipExport(t, (*asked)[0])["tables/structures.tsv"]
+			case "PDF":
+				if got := readExport(t, asked); got != "%PDF-1.7 test" {
+					t.Fatalf("PDF was not saved: %q", got)
+				}
+				text = printed
+			default:
+				text = readExport(t, asked)
+			}
+			if !strings.Contains(text, tc.want) {
+				t.Fatalf("export during refresh lacks the saved result %q", tc.want)
+			}
+		})
+	}
+}
+
 // openChosenReport opens the report with a purpose, S12 left out and
 // tables/samples.tsv left out of the AI package.
 func openChosenReport(t *testing.T) (*App, *reportPage, *ui.Tester) {

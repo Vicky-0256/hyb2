@@ -4,7 +4,7 @@ Bridge operation ``batch_energy_run`` (a task).  Request::
 
     {"operation": "batch_energy_run", "project_path": ..., "task_id": ..., "run_dir": ...,
      "sample_id": ..., "workers": 4,
-     "parameters": {"engine": "rnaduplex" | "rnacofold" | "cplcofold" | "cplcofold-pk",
+     "parameters": {"engine": "rnaduplex" | "rnacofold",
                     "records": "all" | "filtered", "filters": {<analysis_hybrids filters>}}}
 
 As the web's "HYB binding energies" tool (web/batch-tools.js): the two arms
@@ -15,21 +15,14 @@ and 10, 13, 14; 1-based, inclusive, T read as U) and cofolded with
   HYB2 pipeline computes the dG column (hyb2pipe.energy). Each arm may also
   pair with itself;
 * ``rnaduplex``: explicit ViennaRNA RNAduplex (intermolecular pairs only,
-  37 C). Arms that form no pair keep their energy (noted in the audit);
-* ``cplcofold``: CPLcofold (``cplfold.fold`` through
-  web/cplfold/cplfold_web.py) with the web batch's settings: DP09, no HYB
-  evidence, beam 200, energy delta 5, three phase-1 candidates, pseudoknots
-  off;
-* ``cplcofold-pk``: the same with the pseudoknot phase, whose DP09 term is
-  an experimental ranking score, not a validated free energy.
+  37 C). Arms that form no pair keep their energy (noted in the audit).
 
 ``records: "filtered"`` takes the rows matching ``filters`` (the Interactions
 page's) in the sample's analysis index, which must be built from the
 current .hyb.  Only column 3 of updated rows changes (two decimals);
 comments, invalid rows, extra columns and line endings are kept.  Rows
 that are unmapped, antisense, ambiguous, over the length limit (2,000 nt
-of both arms for RNAduplex and RNAcofold, 500 for CPLcofold) or not chosen keep their
-energy and are listed in the audit.
+of both arms) or not chosen keep their energy and are listed in the audit.
 
 The run directory gets ``energies.hyb``, ``audit.tsv`` (line id status
 old_energy new_energy note), ``parameters.json`` and
@@ -61,21 +54,14 @@ from hyb2analysis.fold_text import checked_fold_text
 from . import trust as _trust
 from .name_matching import fasta_id_for_rna
 from .project import _atomic_write_json, _mutate_manifest, load_manifest, safe_relative_path, validate_project_directory
-from .structure import ProgressWriter, _now, load_cplfold_web, stop_pool
+from .structure import ProgressWriter, _now, stop_pool
 from .task_paths import evidence_inputs, resolve_run_dir, safe_task_id
 
 # The web batch's engines: label, combined arm limit, pairs per job.
 ENGINES: Dict[str, Dict[str, Any]] = {
     "rnaduplex": {"name": "ViennaRNA RNAduplex", "max_length": 2000, "chunk": 2000},
     "rnacofold": {"name": "ViennaRNA RNAcofold", "max_length": 2000, "chunk": 64},
-    "cplcofold": {"name": "CPLcofold, pseudoknots off", "max_length": 500, "chunk": 4, "pseudoknots": False},
-    "cplcofold-pk": {"name": "CPLcofold, pseudoknots allowed (DP09 ranking score)", "max_length": 500, "chunk": 4,
-                     "pseudoknots": True},
 }
-# Fixed preset shown on the desktop Binding energies page and saved in parameters.json.
-# Beam 200 reaches RNAcofold's MFE on nested arm pairs; with pseudoknots, three
-# phase-1 candidates can find lower energies than the RNA Structure task's one.
-CPLCOFOLD_SETTINGS = {"beamSize": 200, "energyDelta": 5, "maxPhase1": 3, "energyModel": "DP09", "alpha": 0.0, "beta": 0.0}
 BATCH_LIMIT = 2000
 AUDIT_HEADER = "line\tid\tstatus\told_energy\tnew_energy\tnote"
 INVALID_ENERGY_NOTE = "invalid energy returned"
@@ -87,7 +73,7 @@ def _parameters(raw: Any) -> Dict[str, Any]:
         raise ValueError("unknown batch energy parameters: " + ", ".join(unknown))
     engine = raw.get("engine", "rnacofold")
     if engine not in ENGINES:
-        raise ValueError("engine must be rnaduplex, rnacofold, cplcofold or cplcofold-pk")
+        raise ValueError("engine must be rnacofold or rnaduplex")
     records = raw.get("records", "all")
     if records not in ("all", "filtered"):
         raise ValueError("records must be 'all' or 'filtered'")
@@ -174,41 +160,15 @@ def rewrite_energy(line: bytes, energy: float) -> bytes:
 # folding
 # ---------------------------------------------------------------------------
 
-def fold_pairs(root: str, engine: str, pairs: List[Tuple[str, str]]) -> List[float]:
-    """The binding energy of each (arm 1, arm 2), kcal/mol, two decimals."""
-    if engine == "rnacofold":
-        from .energy import cofold
+def fold_pairs(pairs: List[Tuple[str, str]]) -> List[float]:
+    """RNAcofold energy of each (arm 1, arm 2), kcal/mol, two decimals."""
+    from .energy import cofold
 
-        return [cofold(a, b) for a, b in pairs]
-    spec = ENGINES[engine]
-    module = load_cplfold_web(Path(root))
-    out = []
-    for a, b in pairs:
-        result = module.fold({"sequence": a, "sequenceTwo": b, "evidenceMode": "none", "evidenceArms": [],
-                              "allowPseudoknot": spec["pseudoknots"], "maxSequenceLength": spec["max_length"],
-                              **CPLCOFOLD_SETTINGS}, host="desktop", hard_max_length=spec["max_length"])
-        energy = result.get("energy")
-        if isinstance(energy, bool) or not isinstance(energy, (int, float)) or not math.isfinite(energy):
-            raise ValueError("CPLcofold returned no energy")
-        out.append(round(float(energy), 2))
-    return out
+    return [cofold(a, b) for a, b in pairs]
 
 
-def _fold_chunk(root: str, engine: str, start: int, pairs: List[Tuple[str, str]]) -> Tuple[int, List[float]]:
-    return start, fold_pairs(root, engine, pairs)
-
-
-def _worker_init(root: str, engine: str) -> None:
-    os.environ["NUMBA_NUM_THREADS"] = "1"
-    if engine == "rnacofold":
-        return
-    try:
-        import numba
-
-        numba.set_num_threads(1)
-    except (ImportError, AttributeError, ValueError):
-        pass
-    load_cplfold_web(Path(root))
+def _fold_chunk(start: int, pairs: List[Tuple[str, str]]) -> Tuple[int, List[float]]:
+    return start, fold_pairs(pairs)
 
 
 def _pipe_energy(root: Path) -> Any:
@@ -221,16 +181,11 @@ def _pipe_energy(root: Path) -> Any:
     return energy
 
 
-def engine_version(root: Path, engine: str) -> Optional[str]:
-    if engine in ("rnaduplex", "rnacofold"):
-        from .energy import vienna_version
+def engine_version() -> Optional[str]:
+    from .energy import vienna_version
 
-        version = vienna_version()
-        return "ViennaRNA " + version if version else None
-    try:
-        return "CPLfold " + str(getattr(load_cplfold_web(root), "CPLFOLD_SOURCE_REVISION", "?"))
-    except (OSError, ImportError):
-        return None
+    version = vienna_version()
+    return "ViennaRNA " + version if version else None
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +284,6 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
 
     # 1. the records, their arms or why they keep their energy
     total_bytes = hyb_path.stat().st_size
-    label = "CPLcofold" if params["engine"].startswith("cplcofold") else "batch"
     notes: List[Tuple[int, str, str, Optional[int], str]] = []  # line, id, old, item, note
     pairs: List[Tuple[str, str]] = []
     source_digest = hashlib.sha256()
@@ -346,7 +300,7 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
                 notes.append((line_no, rid, old, None, "not selected by the Interactions filters"))
                 continue
             try:
-                pairs.append(arms(cols, sequences, engine["max_length"], label, inputs["matches"]))
+                pairs.append(arms(cols, sequences, engine["max_length"], "batch", inputs["matches"]))
                 notes.append((line_no, rid, old, len(pairs) - 1, ""))
             except ValueError as error:
                 notes.append((line_no, rid, old, None, str(error)))
@@ -384,14 +338,13 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
             report()
     elif workers <= 1:
         for start in starts:
-            energies[start:start + chunk] = fold_pairs(str(root), params["engine"], pairs[start:start + chunk])
+            energies[start:start + chunk] = fold_pairs(pairs[start:start + chunk])
             done += len(pairs[start:start + chunk])
             report()
     else:
-        pool = ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn"), initializer=_worker_init,
-                                   initargs=(str(root), params["engine"]))
+        pool = ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn"))
         try:
-            futures = [pool.submit(_fold_chunk, str(root), params["engine"], start, pairs[start:start + chunk]) for start in starts]
+            futures = [pool.submit(_fold_chunk, start, pairs[start:start + chunk]) for start in starts]
             for future in as_completed(futures):
                 start, values = future.result()
                 energies[start:start + len(values)] = values
@@ -452,13 +405,13 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
     (run_dir / "audit.tsv").write_text(audit_text, encoding="utf-8")
     metadata = {
         "engine": engine["name"],
-        "engineVersion": engine_version(root, params["engine"]),
+        "engineVersion": engine_version(),
         "temperature": 37,
         "minimumLoop": 3 if params["engine"] == "rnacofold" else None,
         "energyModel": {"rnacofold": "Turner 2004 (ViennaRNA default)",
-                        "rnaduplex": "Turner 2004 (ViennaRNA default), intermolecular pairs only"}.get(params["engine"], "CPLfold DP09"),
-        "pseudoknots": params["engine"] == "cplcofold-pk",
-        "cplcofold": dict(CPLCOFOLD_SETTINGS, evidence="none") if params["engine"].startswith("cplcofold") else None,
+                        "rnaduplex": "Turner 2004 (ViennaRNA default), intermolecular pairs only"}[params["engine"]],
+        "pseudoknots": False,
+        "cplcofold": None,
         "executable": None,  # every engine runs in-process
         "records": "interaction-filters" if params["records"] == "filtered" else "all",
         "filters": params["filters"],

@@ -3,8 +3,8 @@ package views
 // Explore › Binding energies: the web's "HYB binding energies" batch tool
 // (web/batch-tools.js). Column 3 of one sample's .hyb (the ΔG of the two
 // arms) is recalculated for all its records, or for those matching the
-// Interactions filters, with RNAcofold (as the pipeline), RNAduplex,
-// CPLcofold or CPLcofold with pseudoknots, as a `batch_energy` task (desktop/runtime/batch_energy.py).
+// Interactions filters, with RNAcofold (as the pipeline) or RNAduplex,
+// as a `batch_energy` task (desktop/runtime/batch_energy.py).
 // The task writes energies.hyb, audit.tsv, parameters.json and a ZIP of the
 // three to its run folder, then switches the sample to a newly built index
 // of the result. Original inputs and previous outputs are kept.
@@ -27,55 +27,18 @@ import (
 var batchEngines = [][3]string{
 	{"rnacofold", "RNAcofold (ViennaRNA), as the HYB2 pipeline", "The HYB2 pipeline's method for the dG column: ViennaRNA's MFE cofold (bundled, 37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt."},
 	{"rnaduplex", "RNAduplex (ViennaRNA), intermolecular pairs only", "Only pairs between the two arms (bundled, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy."},
-	{"cplcofold", "CPLcofold, nested (Turner energies)", "Same Turner energy model as RNAcofold, beam search (DP09, beam 200, energy delta 5, 3 phase-1 candidates); combined arms up to 500 nt."},
-	{"cplcofold-pk", "CPLcofold with pseudoknots (experimental score)", "Adds CPLfold's pseudoknot phase: its DP09 pseudoknot term is an experimental ranking score, not a validated free energy; combined arms up to 500 nt."},
 }
 
 // batchCost is an engine's records per job and time per record, for the
-// run-time estimate. RNAduplex and RNAcofold take the web's flat time per
-// record (ENERGY_ENGINES msPerRecord). CPLcofold's time grows with the
-// combined length of the two arms, and only records within maxLength are
-// folded: byLength is the ms per record at batchCostLengths, the median of
-// six ZIKV arm pairs each folded alone by this runtime on 4 workers of one
-// Numba thread (Apple M1 Pro; beam 200, three phase-1 candidates),
-// interpolated on log-log scales; a run adds batchStartMs to start the
-// workers and read and write the files.
+// run-time estimate, using the web's time per record (ENERGY_ENGINES msPerRecord).
 type batchCost struct {
-	chunk     int64
-	ms        float64
-	byLength  []float64
-	maxLength int64
+	chunk int64
+	ms    float64
 }
-
-var batchCostLengths = []float64{40, 100, 200, 500}
-
-const batchStartMs = 2500
 
 var batchEngineCost = map[string]batchCost{
-	"rnaduplex":    {chunk: 2000, ms: 3},
-	"rnacofold":    {chunk: 64, ms: 15},
-	"cplcofold":    {chunk: 4, byLength: []float64{2.1, 10.6, 39, 211}, maxLength: 500},
-	"cplcofold-pk": {chunk: 4, byLength: []float64{5, 16.8, 58, 246}, maxLength: 500},
-}
-
-// batchRecordMs is CPLcofold's time for a record whose arms are length nt
-// together: the power law through the two nearest of batchCostLengths (the
-// first or last two beyond them).
-func batchRecordMs(byLength []float64, length float64) float64 {
-	k := 1
-	for k < len(batchCostLengths)-1 && length > batchCostLengths[k] {
-		k++
-	}
-	slope := math.Log(byLength[k]/byLength[k-1]) / math.Log(batchCostLengths[k]/batchCostLengths[k-1])
-	return byLength[k-1] * math.Pow(length/batchCostLengths[k-1], slope)
-}
-
-// batchCounts are a sample's records and how many there are of each
-// combined arm length ([length, records], analysis_summary arm_lengths; nil
-// while unknown).
-type batchCounts struct {
-	records int64
-	lengths [][2]int64
+	"rnaduplex": {chunk: 2000, ms: 3},
+	"rnacofold": {chunk: 64, ms: 15},
 }
 
 // batchNoReference is the web's note when there is no mapped FASTA.
@@ -87,14 +50,14 @@ type batchEnergyState struct {
 	sample, engine, records string
 	err                     string
 	// cpus are the CPUs tasks may use (Preferences), the task's workers;
-	// counts the records of each sample and their arm lengths
-	// (analysis_summary), by batchCountKey: the project, the sample and its
+	// counts the records of each sample (analysis_summary), by
+	// batchCountKey: the project, the sample and its
 	// index, so a rebuilt index or another project counts again; countsFor
 	// is the project the counts are of (another one clears them).
 	cpus      int
 	cpusAsked bool
 	countLoad loader
-	counts    map[string]batchCounts
+	counts    map[string]int64
 	countsFor string
 	// result is the newest finished task's result.json (keyed by task id).
 	resultFor string
@@ -164,25 +127,17 @@ func (p *explorePage) loadBatchInputs(sample string) {
 		return
 	}
 	p.ensure(&s.countLoad, key, func() (func(), error) {
-		got, err := p.query(path, "analysis_summary", []string{sample}, core.Obj{"pairs": false, "arm_lengths": true})
+		got, err := p.query(path, "analysis_summary", []string{sample}, core.Obj{"pairs": false})
 		if err != nil {
 			return nil, err
 		}
 		merged, _ := got["merged"].(map[string]any)
-		counts := batchCounts{records: int64(num(merged["records"]))}
-		if items, ok := merged["arm_lengths"].([]any); ok {
-			counts.lengths = make([][2]int64, 0, len(items))
-			for _, item := range items {
-				if pair, ok := item.([]any); ok && len(pair) == 2 {
-					counts.lengths = append(counts.lengths, [2]int64{int64(num(pair[0])), int64(num(pair[1]))})
-				}
-			}
-		}
+		count := int64(num(merged["records"]))
 		return func() {
 			if s.counts == nil {
-				s.counts = map[string]batchCounts{}
+				s.counts = map[string]int64{}
 			}
-			s.counts[key] = counts
+			s.counts[key] = count
 		}, nil
 	})
 }
@@ -199,33 +154,15 @@ func (p *explorePage) batchCountKey(sample string) string {
 
 // batchEstimate is the run-time estimate of all the sample's records, as the
 // web's, " All N records: about … with W parallel workers here." ("" while
-// unknown). The workers are counted as the task counts them, from the jobs of
-// the records it folds. When CPLcofold would fold none (every record over its
-// length limit), it says so instead of giving a time.
-func batchEstimate(engine string, counts batchCounts, cpus int) string {
+// unknown). The workers are counted from the jobs of the records it folds.
+func batchEstimate(engine string, records int64, cpus int) string {
 	cost, ok := batchEngineCost[engine]
-	if !ok || counts.records <= 0 || cpus <= 0 || (cost.byLength != nil && counts.lengths == nil) {
+	if !ok || records <= 0 || cpus <= 0 {
 		return ""
 	}
-	folded, ms := counts.records, float64(counts.records)*cost.ms
-	if cost.byLength != nil {
-		folded, ms = 0, 0
-		for _, n := range counts.lengths {
-			if n[0] <= cost.maxLength {
-				folded += n[1]
-				ms += float64(n[1]) * batchRecordMs(cost.byLength, float64(n[0]))
-			}
-		}
-		if folded == 0 {
-			return fmt.Sprintf(" All %s records: no records are within the %s nt limit, so nothing would be recalculated.", FormatNumber(counts.records), FormatNumber(cost.maxLength))
-		}
-	}
-	workers := max(1, min(int64(cpus), (folded+cost.chunk-1)/cost.chunk))
-	ms /= float64(workers)
-	if cost.byLength != nil {
-		ms += batchStartMs
-	}
-	text := fmt.Sprintf(" All %s records: about %s with %d", FormatNumber(counts.records), batchDuration(ms), workers)
+	workers := max(1, min(int64(cpus), (records+cost.chunk-1)/cost.chunk))
+	ms := float64(records) * cost.ms / float64(workers)
+	text := fmt.Sprintf(" All %s records: about %s with %d", FormatNumber(records), batchDuration(ms), workers)
 	if workers == 1 {
 		return text + " worker here."
 	}
@@ -256,6 +193,7 @@ func (p *explorePage) batchEnergyView(c *ui.Context) {
 		s.sample = labels[0]
 	}
 	engine := batchEngineOf(s.engine)
+	s.engine = engine[1]
 	filtered := s.records == batchRecordLabels[1]
 	sample := ids[s.sample]
 	p.loadBatchInputs(sample)
@@ -281,9 +219,6 @@ func (p *explorePage) batchEnergyView(c *ui.Context) {
 					}
 				})
 				note := engine[2] + batchEstimate(engine[0], s.counts[p.batchCountKey(sample)], s.cpus)
-				if strings.HasPrefix(engine[0], "cplcofold") {
-					note += " For many records, filter first or use the cplcofold command."
-				}
 				if filtered {
 					note += " Records: " + nameOr(describeFilters(p.ix.applied), "the Interactions filters (none set: every record)") + "."
 				}

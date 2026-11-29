@@ -106,9 +106,11 @@ task drawer and Preferences.
    per-sample SQLite indexes.  *Binding energies* is the web's HYB batch
    tool: a `batch_energy` task recalculates column 3 of one sample's .hyb
    (all records, or those matching the Interactions filters) with
-   RNAcofold, CPLcofold or CPLcofold with pseudoknots (the web batch's
-   settings) and writes `energies.hyb`, `audit.tsv`, `parameters.json`
+   RNAcofold (the pipeline default) or RNAduplex (intermolecular pairs
+   only) and writes `energies.hyb`, `audit.tsv`, `parameters.json`
    and a ZIP of the three to its run folder (`runtime/batch_energy.py`).
+   On completion, the analysis table uses the updated working copy and
+   its new index; the original HYB and previous outputs remain unchanged.
 4. **Compare**: the DESeq2 differential test (numpy port, validated against
    R), hyb2's similarity heatmap of the two groups (as the original HYB2's
    plot_similarity_map on each group's merged map, which it matched on the

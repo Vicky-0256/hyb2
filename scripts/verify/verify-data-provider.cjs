@@ -352,23 +352,19 @@ async function main() {
   assert.ok(state.view.structureEvidence && state.view.structureEvidence.fasta.sequences.length === 1);
   // An RNA named "__proto__" must stay a key of the name map.
   assert.equal(Object.getPrototypeOf(state.view.structureEvidence.fasta.mapping), null);
-  // The binding-energy card's CPLcofold estimate: the interactions task counts
-  // the primary file's records by combined arm length, under the key the
-  // card reads (batch-tools.js).
+  // The binding-energy estimate counts filtered primary records, under the
+  // same key the card reads, without loading every row to count arm lengths.
   vm.runInContext(fs.readFileSync(web("batch-tools.js"), "utf8"), context, { filename: "batch-tools.js" });
-  state.hybEnergySettings = { engine: "cplcofold", records: "all" };
-  assert.doesNotMatch(context.window.Hyb2Batch.renderEnergy(state), /records: about/, "no estimate before the arm lengths are counted");
+  const previousFilters = state.filters;
+  state.filters = Object.assign({}, previousFilters, { search: records[0].id });
+  state.hybEnergySettings = { engine: "rnacofold", records: "filtered" };
+  assert.match(context.window.Hyb2Batch.renderEnergy(state), /Counting the records of the primary file/);
   let energyPending = controller.ensure("interactions");
   while (energyPending) { await energyPending; energyPending = controller.ensure("interactions"); }
-  const armLengths = new Map();
-  records.forEach(function (record) {
-    const cols = record.raw.split("\t");
-    const length = (cols[7] - cols[6] + 1) + (cols[13] - cols[12] + 1);
-    armLengths.set(length, (armLengths.get(length) || 0) + 1);
-  });
-  assert.deepEqual(new Map(plain(state.view.energySelection.armLengths)), armLengths);
+  assert.equal(state.view.energySelection.total, 1);
   assert.match(context.window.Hyb2Batch.renderEnergy(state),
-    new RegExp("All " + summary.validRecords.toLocaleString("en-US") + " records: about [0-9.,]+\u00a0(s|min|h) with 1 worker here\\."));
+    /The 1 record of the primary file matching the Interactions filters: a few seconds with 1 worker here\./);
+  state.filters = previousFilters;
   delete state.hybEnergySettings;
   state.contact.binSize = 25;
   state.contact.matrix = null;

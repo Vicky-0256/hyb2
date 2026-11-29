@@ -11,7 +11,7 @@ func TestBatchEnergyRequestsAreValidated(t *testing.T) {
 	}
 	run := "/p/runs/a"
 	good := TaskStartRequest{ProjectPath: "/p", Kind: "batch_energy", SampleID: ptr("sample-1"), Workers: ptr(uint32(2)),
-		Parameters: map[string]any{"engine": "cplcofold", "records": "filtered", "filters": map[string]any{"min_reads": 2}}}
+		Parameters: map[string]any{"engine": "rnaduplex", "records": "filtered", "filters": map[string]any{"min_reads": 2}}}
 	claim, err := ClaimFor(good, big())
 	if err != nil || claim != (Budget{2, 2048}) {
 		t.Fatalf("claim %v %v", claim, err)
@@ -24,7 +24,7 @@ func TestBatchEnergyRequestsAreValidated(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertJSON(t, payload, `{"operation":"batch_energy_run","project_path":"/p","sample_id":"sample-1",
-		"parameters":{"engine":"cplcofold","records":"filtered","filters":{"min_reads":2}},"workers":2,"task_id":"a","run_dir":"/p/runs/a"}`)
+		"parameters":{"engine":"rnaduplex","records":"filtered","filters":{"min_reads":2}},"workers":2,"task_id":"a","run_dir":"/p/runs/a"}`)
 	// workers default to the cpus granted
 	noWorkers := good
 	noWorkers.Workers = nil

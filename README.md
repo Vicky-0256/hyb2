@@ -30,6 +30,7 @@ Hyb2 analyses RNA proximity ligation experiments, such as CLASH, PARIS, SPLASH a
 - [Maps and comparisons on the command line](#maps-and-comparisons-on-the-command-line)
 - [Structure algorithms](#structure-algorithms)
 - [How to read the outputs](#how-to-read-the-outputs)
+- [References and official documentation](#references-and-official-documentation)
 - [License](#license)
 
 ## Three ways to run Hyb2
@@ -163,7 +164,7 @@ Both apps set up a fold in three steps: **Evidence** (guided by the HYB chimeras
 A guided fold reads regions of the reference; a sequence-only fold can also read a HYB record's sequence or a pasted one. Each **Folding workflow** preset sets the three steps for one kind of interaction, with CPLfold or CPLcofold; you can then choose COMRADES on the same regions.
 
 ### CPLfold and CPLcofold
-CPLfold folds one region with a beam search derived from LinearFold, in which the base pairs that the chimeras support get a bonus, and a second phase can add pseudoknots. The support is fixed, not a setting: RNAcofold folds the two arms of each chimera together, as for COMRADES below, and each pair that it forms between the arms counts once; a pair with count C gets a bonus of 3.6 C / (C + q) kcal/mol, where q is the mean count of the best-supported third of the pairs. CPLcofold folds two strands the same way. Both are the Python package `cplfold` in `third_party/cplfold` (`import cplfold; cplfold.fold(sequence)`, or `pip install third_party/cplfold`) and the local CLIs `bin/cplfold` and `bin/cplcofold`. The core predictor needs NumPy and Numba, not a native HotKnots executable.
+CPLfold folds one region with a beam search derived from LinearFold, in which the base pairs that the chimeras support get a bonus, and a second phase can add pseudoknots. The support is fixed, not a setting: RNAcofold folds the two arms of each chimera together, as for COMRADES below, and each pair that it forms between the arms counts once; a pair with count C gets a bonus of 3.6 C / (C + q) kcal/mol. By default, q is the mean count of the top `max(1, round(L / 3))` observed pairs ranked by count, where `L` is the folded sequence length (both strands combined for CPLcofold). If fewer pairs are observed, all are used; if none are observed, q is 0. CPLcofold folds two strands the same way. Both are the Python package `cplfold` in `third_party/cplfold` (`import cplfold; cplfold.fold(sequence)`, or `pip install third_party/cplfold`) and the local CLIs `bin/cplfold` and `bin/cplcofold`. The core predictor needs NumPy and Numba, not a native HotKnots executable.
 
 The web app runs CPLfold in your browser without Numba, which limits the sequence length: at most 500 nt, and often less after a speed test in your browser. For a longer sequence, click **Download local inputs** on the structure page, which saves the prepared sequence and the bonus matrix that the browser uses. Then run the command shown there, for example:
 ```bash
@@ -171,7 +172,9 @@ bin/cplfold --sequence-file cplfold-input.fasta --bonus-matrix-file cplfold-bonu
 ```
 The command shown keeps your settings. `bin/cplfold` refuses sequences over 1,000 nt by default, so for a longer one the command also sets `HYB2_CPLFOLD_MAX_NT` to its length. The [Local CPLfold](https://vicky-0256.github.io/hyb2/local-cplfold.html) page walks through these steps; see [`docs/cplfold-python.md`](docs/cplfold-python.md) for installation, verification and runtime limits, and the [License](#license) for CPLfold's licence terms.
 
-**Binding energies.** The dG column that `hyb2pipe -e 1` writes comes from ViennaRNA's RNAcofold on each row's own two arms, including arm-internal pairs. Desktop sample runs and both apps' binding-energy tools use RNAcofold by default. RNAduplex remains an explicit intermolecular-only alternative (`--energy-engine rnaduplex`). The apps can also recalculate each `.hyb` row with CPLcofold, with or without pseudoknots (an experimental score) and for arms of up to 500 nt in all: **HYB binding energies** in the web app, **Explore › Binding energies** in the desktop app. Historical results keep the engine and citations recorded when they were calculated.
+**Folding energies (dG).** The dG column that `hyb2pipe -e 1` writes comes from ViennaRNA's RNAcofold on each row's own two arms, including arm-internal pairs. This is the joint structure's MFE; the folding free energies of the isolated arms are not subtracted. Desktop sample runs and both apps' binding-energy tools use RNAcofold by default. RNAduplex remains an explicit intermolecular-only alternative (`--energy-engine rnaduplex` in the CLI). Both apps offer these two engines for recalculating `.hyb` rows with arms of up to 2,000 nt in all: **HYB binding energies** in the web app, **Explore › Binding energies** in the desktop app. Historical results keep the engine and citations recorded when they were calculated.
+
+See the [official ViennaRNA definitions](#official-viennarna-definitions) and [references](#references-and-official-documentation) below.
 
 ### COMRADES and IRIS
 **COMRADES.** Here COMRADES is a folding method, not the experiment of the same name. RNAcofold folds the two arms of each chimera together, and the pairs it forms between the arms are the evidence. The 1,001 strongest pairs are merged into stems, and up to 75 stems are added one by one as hard constraints to ViennaRNA MFE folds, in rank order and, if you ask for them, in up to 1,000 seeded random orders; the structure whose pairs have the most evidence wins. This is the method of the original `hyb2_fold`, which ran `comradesMakeConstraints_2` and `comradesFold2` and joined two regions with the same 100-nt spacer ([`5398ef3`](https://github.com/Vicky-0256/hyb2/tree/5398ef3/bin)). In both apps, choose **COMRADES** as the algorithm of a guided fold, of one region or two; the desktop app can also fit the constraints with an mfold 3.6 that you install. `bin/comrades` runs the desktop app's COMRADES on the command line. With Python 3.11 and the ViennaRNA Python bindings installed (`python -m pip install ViennaRNA==2.7.2` in an active virtual environment), run:
@@ -194,7 +197,7 @@ A `.hyb` file has one chimera per row, in 18 tab-separated columns with 1-based 
 |---|---|
 | 1 | Read ID, ending in `_<count>`: the number of identical reads that it stands for |
 | 2 | Read sequence |
-| 3 | Binding energy (dG, kcal/mol) with `-e 1`; otherwise `.` |
+| 3 | Folding free energy (dG, kcal/mol; RNAcofold MFE by default) with `-e 1`; otherwise `.` |
 | 4–9 | First arm: transcript ID, start and end in the read, start and end in the transcript, e-value |
 | 10–15 | Second arm: the same |
 | 16 | Empty (the annotation column of the original Hyb format) |
@@ -219,7 +222,7 @@ The viewpoint graph is the profile under the contact density map above. For a se
   <img src="https://user-images.githubusercontent.com/110675091/184883583-d92dcdff-803a-4720-bbeb-d6085be9d30f.png" height="150" width="900">
 </p>
 
-The structures are coloured by the chimeras that support each base pair: red the most supported, blue the least, and no colour for none. The original `hyb2` drew this image with [VARNA](https://varna.lri.fr/); the drawing editor of the web and desktop apps uses the same colours and can also write a VARNA command for the structure.
+The structures are coloured by the chimeras that support each base pair: red the most supported, blue the least, and no colour for none. The original `hyb2` drew this image with [VARNA](https://github.com/yannponty/VARNA); the drawing editor of the web and desktop apps uses the same colours and can also write a VARNA command for the structure.
 
 ### Differential coverage maps and similarity heatmaps
 <p align="center">
@@ -228,6 +231,25 @@ The structures are coloured by the chimeras that support each base pair: red the
 </p>
 
 Read them like contact density maps. A differential coverage map has two colours, red for interactions enriched in one condition and cyan for the other, and the colour shows the significance (adjusted p-value) instead of the count. A similarity heatmap shows the interactions shared by the two conditions.
+
+## References and official documentation
+
+References for the structure methods and dependencies described above:
+
+- **ViennaRNA (RNAfold, RNAcofold and RNAduplex).** Lorenz R et al. (2011). [ViennaRNA Package 2.0](https://doi.org/10.1186/1748-7188-6-26). *Algorithms for Molecular Biology* 6, 26. [Official source](https://github.com/ViennaRNA/ViennaRNA).
+- **LinearFold.** Huang L et al. (2019). [LinearFold: linear-time approximate RNA folding by 5'-to-3' dynamic programming and beam search](https://doi.org/10.1093/bioinformatics/btz375). *Bioinformatics* 35(14), i295–i304. [Open full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC6681470/). [Official implementation](https://github.com/LinearFold/LinearFold).
+- **LinearCoFold and LinearCoPartition.** Zhang H et al. (2023). [LinearCoFold and LinearCoPartition: linear-time algorithms for secondary structure prediction of interacting RNA molecules](https://doi.org/10.1093/nar/gkad664). *Nucleic Acids Research* 51(18), e94. [Open full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC10570024/). [Archived reference source](https://doi.org/10.5281/zenodo.8153422).
+- **HotKnots.** Ren J et al. (2005). [HotKnots: Heuristic prediction of RNA secondary structures including pseudoknots](https://doi.org/10.1261/rna.7284905). *RNA* 11(10), 1494–1504. [Open full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC1370833/). [Official software and documentation](https://www.cs.ubc.ca/labs/algorithms/Software/HotKnots/).
+- **HotKnots 2.0 parameters.** Andronescu MS, Pop C, Condon AE (2010). [Improved free energy parameters for RNA pseudoknotted secondary structure prediction](https://doi.org/10.1261/rna.1689910). *RNA* 16(1), 26–42. [Open full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC2802035/).
+- **COMRADES (original study).** Ziv O et al. (2018). [COMRADES determines in vivo RNA structures and interactions](https://doi.org/10.1038/s41592-018-0121-0). *Nature Methods* 15(10), 785–788. For HYB2's folding implementation, see the [COMRADES CLI guide](docs/comrades-cli.md).
+- **IRIS.** Zhou J et al. (2020). [IRIS: A method for predicting in vivo RNA secondary structures using PARIS data](https://doi.org/10.1007/s40484-020-0223-4). *Quantitative Biology* 8(4), 369–381. [Open full text](https://journal.hep.com.cn/qb/EN/10.1007/s40484-020-0223-4). [Official implementation](https://github.com/JY-Zhou/IRIS).
+
+### Official ViennaRNA definitions
+
+From the ViennaRNA 2.7.2 command-line help:
+
+- **[RNAcofold](https://github.com/ViennaRNA/ViennaRNA/blob/v2.7.2/src/bin/RNAcofold.ggo):** "The program works much like RNAfold, but allows one to specify two RNA sequences which are then allowed to form a dimer structure."
+- **[RNAduplex](https://github.com/ViennaRNA/ViennaRNA/blob/v2.7.2/src/bin/RNAduplex.ggo):** "The calculation is simplified by allowing only inter-molecular base pairs, for the general case use RNAcofold."
 
 ## License
 Hyb2 is made for academic research and is free of charge. If you want to use it for commercial purposes, please contact us first at K.Wang-72@sms.ed.ac.uk.

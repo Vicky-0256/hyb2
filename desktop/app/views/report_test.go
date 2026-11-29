@@ -157,10 +157,11 @@ func TestReportExportHTML(t *testing.T) {
 	a.Navigate("report", nil)
 	csSettle(a, tt)
 	asked := pickSaveInto(t, t.TempDir())
+	before := lastToast(a)
 	if err := tt.Click("Export report…"); err != nil {
 		t.Fatal(err)
 	}
-	waitFlush(a)
+	waitToast(a, before)
 	if len(*asked) != 1 || !strings.HasSuffix((*asked)[0], "ZIKV__b__GUI___b____co-report.html") {
 		t.Fatalf("asked %q", *asked)
 	}
@@ -369,12 +370,17 @@ func TestReportResultPackages(t *testing.T) {
 	for _, audience := range []string{"ai", "analysis"} {
 		asked := pickSaveInto(t, t.TempDir())
 		button := map[string]string{"ai": "For AI (ZIP)…", "analysis": "For analysis (ZIP)…"}[audience]
+		before := lastToast(a)
 		if err := tt.Click(button); err != nil {
 			t.Fatal(err)
 		}
-		waitFlush(a)
+		// An empty UI queue does not mean the background ZIP writer finished.
+		waitToast(a, before)
 		if len(*asked) != 1 || !strings.HasSuffix((*asked)[0], "_hyb2-result_"+audience+".zip") {
 			t.Fatalf("asked %q", *asked)
+		}
+		if want := "Saved " + (*asked)[0]; lastToast(a) != want {
+			t.Fatalf("export completion %q, want %q", lastToast(a), want)
 		}
 		files := unzipExport(t, (*asked)[0])
 		packages[audience] = files

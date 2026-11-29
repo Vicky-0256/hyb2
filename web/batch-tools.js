@@ -201,37 +201,18 @@
   // Engines for column 3. RNAcofold is the HYB2 pipeline's default MFE
   // cofold, in which each arm may also pair with itself. RNAduplex is an
   // explicit intermolecular-only alternative.
-  // CPLcofold runs as pure Python here (about 100x slower per record), so it
-  // gets fewer, memory-heavier workers and is best run on filtered records.
-  // Its time per record grows with the combined length of the two arms:
-  // msByLength is the ms per record at COST_LENGTHS, the median of three ZIKV
-  // arm pairs each folded alone by this worker in Node on 4 workers (Apple
-  // M1 Pro), interpolated on log-log scales; a run adds START_MS to load
-  // Pyodide in the workers.
-  const COST_LENGTHS = [40, 100, 200, 500], START_MS = 3000;
   const ENERGY_ENGINES = {
-    rnacofold: {label:'RNAcofold (ViennaRNA), as the HYB2 pipeline',name:'ViennaRNA RNAcofold',worker:'folding-energy.worker.js',module:false,chunk:64,maxWorkers:8,maxLength:2000,msPerRecord:15,
+    rnacofold: {label:'RNAcofold (ViennaRNA), as the HYB2 pipeline',name:'ViennaRNA RNAcofold',worker:'folding-energy.worker.js',chunk:64,maxWorkers:8,maxLength:2000,msPerRecord:15,
       message:pairs=>({type:'cofold-batch',pairs,temperature:37,minimumLoop:3})},
-    rnaduplex: {label:'RNAduplex (ViennaRNA), intermolecular pairs only',name:'ViennaRNA RNAduplex',worker:'folding-energy.worker.js',module:false,chunk:500,maxWorkers:8,maxLength:2000,msPerRecord:3,
-      message:pairs=>({type:'duplex-batch',pairs,temperature:37})},
-    cplcofold: {label:'CPLcofold, nested (Turner energies)',name:'CPLcofold, pseudoknots off',worker:'cplfold.worker.mjs',module:true,chunk:4,maxWorkers:4,maxLength:500,msByLength:[54,1110,6520,54900],
-      message:pairs=>({type:'cplfold-energy-batch',pairs,allowPseudoknot:false,energyModel:'DP09'})},
-    'cplcofold-pk': {label:'CPLcofold with pseudoknots (experimental score)',name:'CPLcofold, pseudoknots allowed (DP09 ranking score)',worker:'cplfold.worker.mjs',module:true,chunk:4,maxWorkers:4,maxLength:500,msByLength:[106,1450,8030,71400],
-      message:pairs=>({type:'cplfold-energy-batch',pairs,allowPseudoknot:true,energyModel:'DP09'})}
+    rnaduplex: {label:'RNAduplex (ViennaRNA), intermolecular pairs only',name:'ViennaRNA RNAduplex',worker:'folding-energy.worker.js',chunk:500,maxWorkers:8,maxLength:2000,msPerRecord:3,
+      message:pairs=>({type:'duplex-batch',pairs,temperature:37})}
   };
   function energySettings(state) {
     if (!state.hybEnergySettings) state.hybEnergySettings={engine:'rnacofold',records:'all'};
+    if (!Object.hasOwn(ENERGY_ENGINES,state.hybEnergySettings.engine)) state.hybEnergySettings.engine='rnacofold';
     return state.hybEnergySettings;
   }
-  function energyEngine(state) { return ENERGY_ENGINES[energySettings(state).engine] || ENERGY_ENGINES.rnacofold; }
-  // CPLcofold's time for a record whose arms are length nt together: the
-  // power law through the two nearest of COST_LENGTHS (the first or last two
-  // beyond them).
-  function recordMs(engine,length) {
-    let k=1;while(k<COST_LENGTHS.length-1&&length>COST_LENGTHS[k])k++;
-    const at=engine.msByLength,slope=Math.log(at[k]/at[k-1])/Math.log(COST_LENGTHS[k]/COST_LENGTHS[k-1]);
-    return at[k-1]*Math.pow(length/COST_LENGTHS[k-1],slope);
-  }
+  function energyEngine(state) { return ENERGY_ENGINES[energySettings(state).engine]; }
   function energyWorkerCount(engine, chunks) {
     const cores=Number(root.navigator && root.navigator.hardwareConcurrency)||2;
     return Math.max(1,Math.min(engine.maxWorkers,cores-1,chunks));
@@ -256,30 +237,23 @@
     // The estimate follows the Records choice: the filtered count is the
     // primary file's matches (page-data.js, the query the run makes) and the
     // workers are counted as the run counts them, from the number of chunks.
-    // CPLcofold's time comes from the arm lengths of these records
-    // (page-data.js counts them; armLengths [length, records]) and covers
-    // those it folds, within its length limit; it shows once they are counted.
     const filtered=settings.records==='filtered', primary=(state.datasets||[]).find(d=>d.primary);
     const countKey=JSON.stringify(primary?[primary.id]:(state.selection&&state.selection.datasetIds)||[])+'|'+(filtered?JSON.stringify(Object.assign({},state.filters||(root.Hyb2Data&&root.Hyb2Data.defaultInteractionFilters()))):'all');
     const counted=state.view&&state.view.energySelection, known=counted&&counted.key===countKey?counted:null;
     const total=filtered?(known?known.total:undefined):records;
-    const lengths=engine.msByLength&&known&&known.armLengths;
-    const folded=lengths?lengths.reduce((sum,[length,n])=>length<=engine.maxLength?sum+n:sum,0):total;
-    const workers=energyWorkerCount(engine,Math.max(1,Math.ceil((folded||0)/engine.chunk)));
+    const workers=energyWorkerCount(engine,Math.max(1,Math.ceil((total||0)/engine.chunk)));
     const subject=filtered?(total===1?'The 1 record':'The '+count(total)+' records')+' of the primary file matching the Interactions filters':'All '+count(total)+' records';
-    const runMs=!engine.msByLength?total*engine.msPerRecord/workers
-      :lengths&&folded>0?START_MS+lengths.reduce((sum,[length,n])=>length<=engine.maxLength?sum+n*recordMs(engine,length):sum,0)/workers:null;
+    const runMs=total*engine.msPerRecord/workers;
     const time=ms=>ms<5000?'a few seconds':'about '+duration(ms);
     const estimate=filtered&&total===undefined?' Counting the records of the primary file that match the Interactions filters…'
       :filtered&&total===0?' No record of the primary file matches the Interactions filters, so nothing would be recalculated.'
-      :total&&lengths&&folded===0?' '+subject+': no records are within the '+count(engine.maxLength)+'\u00a0nt limit, so nothing would be recalculated.'
-      :total&&runMs!==null?' '+subject+': '+time(runMs)+' with '+count(workers)+(workers===1?' worker':' parallel workers')+' here.':'';
+      :total?' '+subject+': '+time(runMs)+' with '+count(workers)+(workers===1?' worker':' parallel workers')+' here.':'';
     const select=(key,label,value,options)=>'<label class="control-field"><span>'+label+'</span><select data-feature="batch-energy-setting" data-key="'+key+'"'+(s.running?' disabled':'')+'>'+options.map(o=>'<option value="'+o[0]+'"'+(o[0]===value?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></label>';
     const completion=state.shell===false?'Download the updated HYB to load through the host; the loaded dataset stays unchanged.':'When complete, the table uses the updated working copy.';
     return '<section class="data-card"><div class="card-title-row"><div><h2>HYB binding energies</h2><p class="card-note">Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) for records of the primary file'+file+', from the mapped FASTA arms. '+completion+' The original file stays unchanged; you can download the updated HYB and audit.</p></div></div>'+
       '<div class="control-grid">'+select('engine','Engine',settings.engine,Object.keys(ENERGY_ENGINES).map(key=>[key,ENERGY_ENGINES[key].label]))+
       select('records','Records',settings.records,[['all','All records of the primary file'],['filtered','Records matching the Interactions filters']])+'</div>'+
-      '<p class="card-note">'+esc((settings.engine==='rnaduplex'?'Only pairs between the two arms (ViennaRNA RNAduplex, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy.':settings.engine==='rnacofold'?'The HYB2 pipeline\'s method for the dG column: ViennaRNA\'s MFE cofold (37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt.':settings.engine==='cplcofold'?'Same Turner energy model as RNAcofold, beam search; runs as pure Python in this browser, so it is slow.':'Adds CPLfold\'s pseudoknot phase: its DP09 pseudoknot term is an experimental ranking score, not a validated free energy.')+estimate+(settings.engine.startsWith('cplcofold')?' For many records, filter first or use HYB2 Desktop / the cplcofold command.':''))+'</p>'+
+      '<p class="card-note">'+esc((settings.engine==='rnaduplex'?'Only pairs between the two arms (ViennaRNA RNAduplex, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy.':'The HYB2 pipeline\'s method for the dG column: ViennaRNA\'s MFE cofold (37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt.')+estimate)+'</p>'+
       '<div class="inline-actions"><button class="button" type="button" data-feature-action="batch-energy-run"'+(s.running||!state.fasta?' disabled':'')+'>Calculate binding energies</button>'+(s.running?'<button class="quiet-button" type="button" data-feature-action="batch-energy-cancel">Cancel</button>':'')+(s.result?'<button class="button button-secondary" type="button" data-feature-action="batch-energy-hyb">Download updated HYB</button><button class="quiet-button" type="button" data-feature-action="batch-energy-zip">Download HYB + audit ZIP</button>':'')+'</div><p class="card-note" role="status" data-batch-energy-status>'+esc(s.message||(!state.fasta?'Load and map a reference FASTA first.':'Unmapped, antisense, ambiguous, over-limit or unselected rows retain their original energy and are listed in the audit.'))+'</p></section>';
   }
   // Fold the prepared pairs on a pool of workers, chunk by chunk; energies
@@ -291,7 +265,7 @@
     const url=(root.HYB2_ASSET_BASE || './')+engine.worker+'?build='+encodeURIComponent(root.HYB2_BUILD && root.HYB2_BUILD.commit || 'local');
     job.workers=[];job.rejects=new Set();
     const slot=async()=>{
-      const worker=engine.module?new Worker(url,{type:'module'}):new Worker(url);job.workers.push(worker);
+      const worker=new Worker(url);job.workers.push(worker);
       while(next<starts.length&&!job.cancelled&&!failed){
         const start=starts[next++], slice=prepared.slice(start,start+engine.chunk);
         let reply;
@@ -342,7 +316,6 @@
         if(!selected.has(record.lineNumber+'\u0000'+record.id)){notes[i]={line,record,old,note:'not selected by the Interactions filters'};return;}
         try {
           const arms=prepareEnergy(record,fasta);
-          if(arms[0].length+arms[1].length>engine.maxLength)throw new Error('Combined arms exceed the '+count(engine.maxLength)+'\u00a0nt '+(engine.module?'CPLcofold':'batch')+' limit');
           notes[i]={line,record,old,item:prepared.length};prepared.push({arms});
         } catch(error){notes[i]={line,record,old,note:error.message};}
       });
@@ -376,7 +349,7 @@
         // The successful replacement belongs to this result, not a new run.
         status.summary=primaryOf(state);
       }
-      status.result={hyb,engine:settings.engine,audit:audit.join('\n')+'\n',metadata:{engine:engine.name,engineVersion:folded.version,temperature:37,minimumLoop:settings.engine==='rnacofold'?3:null,energyModel:settings.engine==='rnacofold'?'Turner 2004 (ViennaRNA default)':settings.engine==='rnaduplex'?'Turner 2004 (ViennaRNA default), intermolecular pairs only':'CPLfold DP09',pseudoknots:settings.engine==='cplcofold-pk',records:settings.records==='filtered'?'interaction-filters':'all',filters,updated,unchanged:skipped,validRecords:records.length,workers:folded.workers,elapsedSeconds:Math.round((Date.now()-started)/100)/10,sourceFile:file&&file.name,reference:fasta.fileName,mapping:fasta.mapping,maximumCombinedArmLength:engine.maxLength,completedAt:new Date().toISOString()}};
+      status.result={hyb,engine:settings.engine,audit:audit.join('\n')+'\n',metadata:{engine:engine.name,engineVersion:folded.version,temperature:37,minimumLoop:settings.engine==='rnacofold'?3:null,energyModel:settings.engine==='rnacofold'?'Turner 2004 (ViennaRNA default)':'Turner 2004 (ViennaRNA default), intermolecular pairs only',pseudoknots:false,records:settings.records==='filtered'?'interaction-filters':'all',filters,updated,unchanged:skipped,validRecords:records.length,workers:folded.workers,elapsedSeconds:Math.round((Date.now()-started)/100)/10,sourceFile:file&&file.name,reference:fasta.fileName,mapping:fasta.mapping,maximumCombinedArmLength:engine.maxLength,completedAt:new Date().toISOString()}};
       status.message=count(updated)+' energies updated with '+engine.name+' in '+duration(Date.now()-started)+'; '+count(skipped)+' valid rows unchanged. Comments and unparsed source lines are preserved. Download the audit for details.';
     }catch(error){if(!job.cancelled)status.message='Energy calculation failed: '+error.message+' Check the FASTA mapping, then select Calculate binding energies again; for many records, filter first or use HYB2 Desktop.';}
     finally{if(jobs.get('energy')===job){jobs.delete('energy');status.running=false;api.render();}}
@@ -408,7 +381,7 @@
     if (element.dataset.feature === 'batch-energy-setting') {
       const settings = energySettings(state);
       if (state.hybEnergy && state.hybEnergy.running) return true;
-      if (element.dataset.key === 'engine' && ENERGY_ENGINES[element.value]) settings.engine = element.value;
+      if (element.dataset.key === 'engine' && Object.hasOwn(ENERGY_ENGINES,element.value)) settings.engine = element.value;
       if (element.dataset.key === 'records' && (element.value === 'all' || element.value === 'filtered')) settings.records = element.value;
       return true;
     }

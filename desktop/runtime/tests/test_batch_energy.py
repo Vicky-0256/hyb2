@@ -226,8 +226,8 @@ class BatchEnergyTests(unittest.TestCase):
                                              reference_id=reference, gene_id=GENE_A, mode="linked")["id"]
                     energies = []
 
-                    def change_after_fold(root, engine, pairs):
-                        values = fold(root, engine, pairs)
+                    def change_after_fold(pairs):
+                        values = fold(pairs)
                         energies.extend(values)
                         source.write_bytes(gzip.compress(changed) if compressed else changed)
                         return values
@@ -293,9 +293,13 @@ class BatchEnergyTests(unittest.TestCase):
         self.assertEqual((run / "energies.hyb").read_bytes(), expected.encode())
 
     def test_parallel_workers_match(self):
+        # More than one 64-record chunk exercises the spawned worker path.
+        self.hyb.write_text("".join(_row(f"{i}_1", GENE_A, i + 1, i + 20, GENE_B, i + 50, i + 70)
+                                    for i in range(65)))
         one, run_one = self._run("batch-energy-1", parameters={"engine": "rnacofold"})
         two, run_two = self._run("batch-energy-2", parameters={"engine": "rnacofold"}, workers=2)
         self.assertTrue(one["ok"] and two["ok"], (one, two))
+        self.assertEqual(two["summary"]["workers"], min(2, os.cpu_count() or 1))
         self.assertEqual((run_one / "energies.hyb").read_bytes(), (run_two / "energies.hyb").read_bytes())
 
     def test_filtered_records_use_the_index(self):
@@ -323,32 +327,6 @@ class BatchEnergyTests(unittest.TestCase):
         stale, _ = self._run("batch-energy-2", parameters={"records": "filtered", "filters": {}})
         self.assertFalse(stale["ok"])
         self.assertIn("rebuild the index", stale["error"])
-
-    def test_cplcofold_matches_the_shared_module(self):
-        from unittest.mock import patch
-        from desktop.runtime.structure import load_cplfold_web
-
-        # 44 nt, then 550 nt: over CPLcofold's 500 nt limit (RNAcofold's is 2,000)
-        self.hyb.write_bytes((self.lines[0] + self.lines[1] + _row("5_1", GENE_A, 1, 300, GENE_B, 1, 250)).encode())
-        module = load_cplfold_web(ROOT)
-        with patch.object(module, "fold", wraps=module.fold) as fold:
-            result, run = self._run("batch-energy-1", parameters={"engine": "cplcofold"})
-        self.assertTrue(result["ok"], result)
-        fold.assert_called_once()
-        self.assertEqual(fold.call_args.kwargs, {"host": "desktop", "hard_max_length": 500})
-        # The advertised batch preset is independent of the regular cofold defaults.
-        preset = dict(beamSize=200, energyDelta=5, maxPhase1=3, energyModel="DP09", alpha=0, beta=0)
-        payload, = fold.call_args.args
-        self.assertEqual({key: payload[key] for key in preset}, preset)
-        audit = self._audit(run)
-        self.assertEqual([r[2] for r in audit], ["updated", "unchanged"])
-        self.assertEqual(audit[1][5], "Combined arms exceed the 500 nt CPLcofold limit")
-        want = module.fold({"sequence": self.seq_a[9:30], "sequenceTwo": self.seq_a[199:222], "evidenceMode": "none",
-                            "evidenceArms": [], "allowPseudoknot": False, "maxSequenceLength": 500, **preset})
-        self.assertEqual(audit[0][4], "%.2f" % round(want["energy"], 2))
-        meta = json.loads((run / "parameters.json").read_text())
-        self.assertEqual((meta["energyModel"], meta["pseudoknots"], meta["maximumCombinedArmLength"]), ("CPLfold DP09", False, 500))
-        self.assertEqual(meta["cplcofold"], dict(preset, evidence="none"))
 
     def test_rnaduplex_engine(self):
         """Explicit RNAduplex (bundled ViennaRNA); arms that
@@ -390,6 +368,9 @@ class BatchEnergyTests(unittest.TestCase):
 
     def test_rejects_bad_requests(self):
         base = {"operation": "batch_energy_run", "project_path": str(self.project), "sample_id": self.sample}
+        for engine in ("cplcofold", "cplcofold-pk"):
+            with self.subTest(engine=engine), self.assertRaisesRegex(ValueError, "engine must be rnacofold or rnaduplex"):
+                handle({**base, "parameters": {"engine": engine, "records": "filtered"}}, repo_root=ROOT)
         for bad in ({"engine": "linearfold"}, {"records": "some"}, {"other": 1}, {"records": "filtered", "filters": []}):
             with self.assertRaises(ValueError):
                 handle({**base, "parameters": bad}, repo_root=ROOT)
@@ -407,8 +388,8 @@ class BatchEnergyTests(unittest.TestCase):
 
         real = batch_energy.fold_pairs
 
-        def fold(root, engine, pairs):
-            values = real(root, engine, pairs)
+        def fold(pairs):
+            values = real(pairs)
             return [float("nan")] + values[1:]
 
         with mock.patch.object(batch_energy, "fold_pairs", fold):
@@ -434,7 +415,7 @@ class BatchEnergyTests(unittest.TestCase):
                 self.futures, self.shutdowns = [], []
                 pools.append(self)
 
-            def submit(self, fn, root, engine, start, pairs):
+            def submit(self, fn, start, pairs):
                 future = Future()
                 if not self.futures:
                     future.set_exception(RuntimeError("fold crashed"))

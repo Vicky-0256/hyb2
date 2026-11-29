@@ -37,11 +37,16 @@ func lastToast(a *App) string {
 }
 
 // waitToast flushes until a new toast shows (an export reports its end in
-// one), for up to ten seconds; before is lastToast before the action.
+// one); before is lastToast before the action.
 func waitToast(a *App, before string) {
+	// The click can render and consume the previous queued toast. Its
+	// disappearance is not completion; a new export can also save the same path.
+	if lastToast(a) == "" {
+		before = ""
+	}
 	for range 1000 {
 		waitFlush(a)
-		if lastToast(a) != before {
+		if text := lastToast(a); text != "" && text != before {
 			return
 		}
 		sleepMS(10)

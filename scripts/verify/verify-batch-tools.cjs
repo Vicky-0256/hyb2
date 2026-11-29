@@ -43,14 +43,25 @@ const updated=B.rewriteEnergy(source,new Map([[3,{raw:record.raw,energy:-2.5}]])
 assert.equal(updated,source.replace('\told\t','\t-2.50\t'));
 assert.equal(B.rewriteEnergy('\ufeff'+record.raw+'\n',new Map([[1,{raw:record.raw,energy:0}]])),'\ufeff'+record.raw.replace('\told\t','\t0.00\t')+'\n');
 assert.throws(()=>B.rewriteEnergy(source,new Map([[3,{raw:'wrong',energy:1}]])),/changed/);
-// Desktop/CLI advice is only for the pure-Python CPLcofold engines.
+// Column 3 offers only the two ViennaRNA energy models. Old UI settings
+// fall back to RNAcofold instead of describing a different worker's result.
 {
-  const state={summary:{validRecords:300},fasta},recommendation='For many records, filter first or use HYB2 Desktop / the cplcofold command.';
-  for(const [engine,expected] of [['rnacofold',false],['rnaduplex',false],['cplcofold',true],['cplcofold-pk',true]]){
+  const state={summary:{validRecords:300},fasta};
+  for(const engine of ['rnacofold','rnaduplex']){
     assert.equal(B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:engine}),true);
     const html=B.renderEnergy(state);
+    const options=html.match(/<select[^>]+data-key="engine"[^>]*>(.*?)<\/select>/)[1];
+    assert.deepEqual(Array.from(options.matchAll(/<option value="([^"]+)"/g),match=>match[1]),['rnacofold','rnaduplex']);
     assert.ok(html.includes('value="'+engine+'" selected'),engine+' selected');
-    assert.equal(html.includes(recommendation),expected,engine+' Desktop/CLI recommendation');
+    assert.doesNotMatch(html,/CPLcofold|pseudoknot|experimental score/);
+  }
+  for(const engine of ['cplcofold','cplcofold-pk']){
+    B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:engine});
+    assert.equal(state.hybEnergySettings.engine,'rnaduplex','removed choices cannot be selected');
+    const restored={summary:state.summary,fasta,hybEnergySettings:{engine,records:'filtered'}};
+    assert.match(B.renderEnergy(restored),/value="rnacofold" selected/);
+    assert.equal(restored.hybEnergySettings.engine,'rnacofold');
+    assert.equal(restored.hybEnergySettings.records,'filtered');
   }
 }
 const interactions=Array.from({length:15},(_,i)=>({direction:'up',x:200+i*10,y:500,padj:(15-i)/100,log2FoldChange:2})).concat([{direction:'down',x:10,y:20,padj:.01,log2FoldChange:-2}]);
@@ -172,15 +183,14 @@ const anchorBefore=E.anchor(evidenceDrawing,notes[0]);notes[0].bases.forEach(i=>
 assert.ok(Math.abs(E.anchor(evidenceDrawing,notes[0]).x-anchorBefore.x-10)<1e-9);
 console.log('Configurable quantiles, Lau evidence colours, region/probe validation and automatic annotations passed.');
 
-// Energy engines and the worker pool: RNAcofold on several workers, records
-// filtered by the Interactions filters, CPLcofold's batch message, and a
-// header scope change (state.summary) that leaves the card alone.
+// Both ViennaRNA engines, filtered records and a header scope change
+// (state.summary) that leaves the primary-file calculation alone.
 lifecycleTest.then(async()=>{
  const posted=[];let created=0;
  class PoolWorker {
   constructor(url,options){if(/parser\.worker\.js/.test(url))return new ParserWorker();created++;this.url=url;this.options=options;this.dead=false;}
   terminate(){this.dead=true;}
-  postMessage(message){posted.push({url:this.url,module:!!(this.options&&this.options.type==='module'),message});setTimeout(()=>{if(!this.dead)this.onmessage({data:{type:'result',version:'test',energies:(e=>{if(message.type==='duplex-batch')e[0]=NaN;return e;})(new Float64Array(message.pairs.length).fill(message.type==='cplfold-energy-batch'?-7.5:message.type==='duplex-batch'?-4.5:-2.25))}});},1);}
+  postMessage(message){posted.push({url:this.url,module:!!(this.options&&this.options.type==='module'),message});setTimeout(()=>{if(!this.dead)this.onmessage({data:{type:'result',version:'test',energies:(e=>{if(message.type==='duplex-batch')e[0]=NaN;return e;})(new Float64Array(message.pairs.length).fill(message.type==='duplex-batch'?-4.5:-2.25))}});},1);}
  }
  context.Worker=PoolWorker;context.window.navigator={hardwareConcurrency:4};
  const list=Array.from({length:300},(_,i)=>({...record,id:'p'+i,lineNumber:i+1,raw:record.raw.replace(/^r\t/,'p'+i+'\t')}));
@@ -209,46 +219,30 @@ lifecycleTest.then(async()=>{
  assert.equal((state.hybEnergy.result.hyb.match(/\t-4.50\t/g)||[]).length,299);
  // a header scope change keeps the result
  state.summary={validRecords:999};assert.ok(B.renderEnergy(state).includes('Download updated HYB'),'scope change keeps the energies');
- // CPLcofold on the filtered records only
- B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:'cplcofold'});
+ // RNAcofold on the filtered records only
+ B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:'rnacofold'});
  B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'records'},value:'filtered'});
  created=0;posted.length=0;
  B.handleAction(state,{dataset:{featureAction:'batch-energy-run'}},api);
  await wait(()=>!state.hybEnergy.running);
  const filtered=list.filter(r=>r.id.startsWith('p1')).length;
  assert.equal(state.hybEnergy.result.metadata.updated,filtered);assert.equal(state.hybEnergy.result.metadata.unchanged,300-filtered);
- assert.equal(state.hybEnergy.result.metadata.engine,'CPLcofold, pseudoknots off');
- assert.ok(posted.every(p=>p.message.type==='cplfold-energy-batch'&&p.module&&p.message.allowPseudoknot===false&&/cplfold\.worker\.mjs/.test(p.url)));
+ assert.equal(state.hybEnergy.result.metadata.engine,'ViennaRNA RNAcofold');
+ assert.equal(state.hybEnergy.result.metadata.pseudoknots,false);
+ assert.ok(posted.every(p=>p.message.type==='cofold-batch'&&!p.module&&/folding-energy\.worker\.js/.test(p.url)));
  assert.ok(created>=1&&created<=3);assert.ok(queries.some(q=>q.filters&&q.filters.search==='p1'));
  assert.match(state.hybEnergy.result.audit,/not selected by the Interactions filters/);
- assert.equal((state.hybEnergy.result.hyb.match(/\t-7.50\t/g)||[]).length,filtered);
- // CPLcofold's run-time estimate sums each record's time at its combined arm
- // length (page-data.js armLengths) over the records within 500 nt, on the
- // workers their chunks need (4 cores - 1 here), plus 3 s to load Pyodide.
- const est={summary:{validRecords:46},fasta,filters:{search:'p1'},hybEnergySettings:{engine:'cplcofold',records:'all'}};
- assert.doesNotMatch(B.renderEnergy(est),/All 46 records/,'no CPLcofold estimate before the arm lengths are counted');
- est.view={energySelection:{key:'[]|all',total:46,armLengths:[[100,30],[150,10],[500,1],[501,5]]}};
- // 3 s + (30 x 1,110 ms + 10 x 3,127 ms (150 nt: 1,110 x 1.5^log2(6,520 / 1,110)) + 54,900 ms) / 3 workers
- // (41 records in 11 chunks) = 42.8 s; the 5 records over 500 nt are not folded
- assert.ok(B.renderEnergy(est).includes('All 46 records: about 43\u00a0s with 3 parallel workers here.'),B.renderEnergy(est));
- est.hybEnergySettings={engine:'cplcofold-pk',records:'filtered'};
- est.view.energySelection={key:'[]|{"search":"p1"}',total:20};
- assert.doesNotMatch(B.renderEnergy(est),/The 20 records/,'a count without arm lengths gives no CPLcofold estimate');
- est.view.energySelection.armLengths=[[300,8],[600,12]];
- // 3 s + 8 x 21,118 ms (300 nt: 8,030 x 1.5^(ln(71,400 / 8,030) / ln 2.5)) / 2 workers (8 records in 2 chunks) = 87.5 s
- assert.ok(B.renderEnergy(est).includes('The 20 records of the primary file matching the Interactions filters: about 87\u00a0s with 2 parallel workers here.'),B.renderEnergy(est));
- est.hybEnergySettings={engine:'rnacofold',records:'all'};
- assert.ok(B.renderEnergy(est).includes('All 46 records: a few seconds with 1 worker here.'),'RNAcofold needs no arm lengths');
- const overLimit={summary:{validRecords:12},fasta,filters:{search:'p1'},hybEnergySettings:{engine:'cplcofold',records:'all'},view:{energySelection:{key:'[]|all',total:12,armLengths:[[501,10],[700,2]]}}};
- const overAll=B.renderEnergy(overLimit);
- assert.ok(overAll.includes('All 12 records: no records are within the 500\u00a0nt limit, so nothing would be recalculated.'),overAll);
- assert.doesNotMatch(overAll,/worker|a few seconds|about /);
- overLimit.hybEnergySettings={engine:'cplcofold-pk',records:'filtered'};
- overLimit.view.energySelection={key:'[]|{"search":"p1"}',total:5,armLengths:[[600,5]]};
- const overFiltered=B.renderEnergy(overLimit);
- assert.ok(overFiltered.includes('The 5 records of the primary file matching the Interactions filters: no records are within the 500\u00a0nt limit, so nothing would be recalculated.'),overFiltered);
- assert.doesNotMatch(overFiltered,/worker|a few seconds|about /);
- console.log('Energy engines (RNAcofold default and pool, explicit RNAduplex, CPLcofold), filtered records, scope independence and run-time estimates passed.');
+ assert.equal((state.hybEnergy.result.hyb.match(/\t-2.25\t/g)||[]).length,filtered);
+ // Estimates use the primary-file count and the same chunking as the run.
+ const est={summary:{validRecords:999},primarySummary:{validRecords:120000},fasta,filters:{search:'p1'},hybEnergySettings:{engine:'rnaduplex',records:'all'}};
+ assert.ok(B.renderEnergy(est).includes('All 120,000 records: about 2\u00a0min with 3 parallel workers here.'));
+ est.hybEnergySettings={engine:'rnacofold',records:'filtered'};
+ assert.match(B.renderEnergy(est),/Counting the records of the primary file/);
+ est.view={energySelection:{key:'[]|{"search":"p1"}',total:64}};
+ assert.ok(B.renderEnergy(est).includes('The 64 records of the primary file matching the Interactions filters: a few seconds with 1 worker here.'));
+ est.view.energySelection.total=0;
+ assert.match(B.renderEnergy(est),/No record of the primary file matches/);
+ console.log('RNAcofold and RNAduplex, worker pooling, filtered records, scope independence and run-time estimates passed.');
 }).catch(error=>{console.error(error);process.exit(1);});
 
 // Public batch actions with the actual parser and BrowserProvider. Each case

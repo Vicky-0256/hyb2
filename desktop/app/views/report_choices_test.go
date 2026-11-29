@@ -268,10 +268,11 @@ func openChosenReport(t *testing.T) (*App, *reportPage, *ui.Tester) {
 func TestReportSelectedResultsPackage(t *testing.T) {
 	a, _, tt := openChosenReport(t)
 	asked := pickSaveInto(t, t.TempDir())
+	before := lastToast(a)
 	if err := tt.Click("For AI (ZIP)…"); err != nil {
 		t.Fatal(err)
 	}
-	waitFlush(a)
+	waitToast(a, before)
 	files := unzipExport(t, (*asked)[0])
 	var summary struct {
 		Scope struct {
@@ -326,16 +327,18 @@ func TestReportSelectedResultsPackage(t *testing.T) {
 		t.Fatalf("manifest left %v, %d of %d files", manifest.Left, len(manifest.Files), len(files)-1)
 	}
 	// the analysis package keeps its own (here untouched) file list
+	before = lastToast(a)
 	if err := tt.Click("For analysis (ZIP)…"); err != nil {
 		t.Fatal(err)
 	}
-	waitFlush(a)
+	waitToast(a, before)
 	analysis := unzipExport(t, (*asked)[1])
 	if _, ok := analysis["tables/samples.tsv"]; !ok {
 		t.Fatal("the analysis package lost tables/samples.tsv")
 	}
 
 	// Copy AI summary: report.md with the same choices
+	before = lastToast(a)
 	if err := tt.Click("Copy AI summary (report.md)"); err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +346,7 @@ func TestReportSelectedResultsPackage(t *testing.T) {
 	if clip := tt.Clipboard(); clip != "" {
 		t.Fatalf("copied on the UI thread: %.80s", clip)
 	}
-	waitFlush(a)
+	waitToast(a, before)
 	tt.Frame()
 	if clip := tt.Clipboard(); !strings.HasPrefix(clip, "# HYB2 analysis report") || !strings.Contains(clip, "Selected results report") ||
 		strings.Contains(clip, "| S12 |") {
@@ -363,10 +366,11 @@ func TestReportSelectedResultsPackage(t *testing.T) {
 func TestReportHTMLAndPDFWithChoices(t *testing.T) {
 	a, _, tt := openChosenReport(t)
 	asked := pickSaveInto(t, t.TempDir())
+	before := lastToast(a)
 	if err := tt.Click("Export report…"); err != nil {
 		t.Fatal(err)
 	}
-	waitFlush(a)
+	waitToast(a, before)
 	html := readExport(t, asked)
 	for _, want := range []string{`<p class="purpose"><strong>Purpose:</strong> Which ZIKV contacts differ between lineages?`,
 		"Selected results report: S12 RNA structure prediction left out.", reportLeftNote, "AFR (2 merged) vs BRA (2 merged)"} {
@@ -383,10 +387,11 @@ func TestReportHTMLAndPDFWithChoices(t *testing.T) {
 	previous := reportPDF
 	reportPDF = func(html []byte) ([]byte, error) { printed = string(html); return []byte("%PDF-1.7 test"), nil }
 	t.Cleanup(func() { reportPDF = previous })
+	before = lastToast(a)
 	if err := tt.Click("Save PDF…"); err != nil {
 		t.Fatal(err)
 	}
-	waitFlush(a)
+	waitToast(a, before)
 	if got := readExport(t, asked); got != "%PDF-1.7 test" || !strings.HasSuffix((*asked)[1], "-report.pdf") {
 		t.Fatalf("saved %q as %q", got, *asked)
 	}

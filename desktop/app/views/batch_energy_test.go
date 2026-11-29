@@ -2,7 +2,6 @@ package views
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,13 +23,27 @@ func TestBatchEnergyStartsTaskAndSavesOutputs(t *testing.T) {
 	}
 	snapshot(t, tt, "explore-energies")
 
-	// CPLcofold on the rows matching the Interactions filters
-	p.be.engine, p.be.records = batchEngines[2][1], batchRecordLabels[1]
+	// The engine picker exposes only the two ViennaRNA models.
+	before := len(tt.Texts())
+	if err := tt.Click("RNAcofold (ViennaRNA), as the HYB2 pipeline"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(tt.Texts()) != before+2 || !tt.HasText("RNAduplex (ViennaRNA), intermolecular pairs only") || tt.HasText("CPLcofold") {
+		t.Fatalf("engine choices: %q", tt.Texts())
+	}
+	snapshot(t, tt, "explore-energies-engines")
+	if err := tt.Click("RNAduplex (ViennaRNA), intermolecular pairs only"); err != nil {
+		t.Fatal(err)
+	}
+	// RNAduplex on the rows matching the Interactions filters.
+	p.be.records = batchRecordLabels[1]
 	p.ix.applied.minReads = 3
 	tt.Frame()
-	if !tt.HasText("Records: ≥ 3 reads.") && !tt.HasText(batchEngines[2][2]+" Records: ≥ 3 reads.") {
+	if !tt.HasText("Records: ≥ 3 reads.") {
 		t.Fatalf("filters not described: %q", tt.Texts())
 	}
+	snapshot(t, tt, "explore-energies-rnaduplex")
 	if err := tt.Click("Calculate binding energies"); err != nil {
 		t.Fatal(err)
 	}
@@ -44,22 +57,22 @@ func TestBatchEnergyStartsTaskAndSavesOutputs(t *testing.T) {
 	req := started[0]
 	params, _ := json.Marshal(req.Parameters)
 	if req.Kind != "batch_energy" || req.SampleID == nil || *req.SampleID != p.ids[0] ||
-		string(params) != `{"engine":"cplcofold","filters":{"min_reads":3},"records":"filtered"}` {
+		string(params) != `{"engine":"rnaduplex","filters":{"min_reads":3},"records":"filtered"}` {
 		t.Fatalf("request %+v %s", req, params)
 	}
 	// the running task shows with Cancel, and a second run waits for it
-	if !tt.HasText("Cancel") || a.TaskLabel(a.TaskList()[0]) != "Binding energies · "+a.Project.Sample(p.ids[0]).Label()+" · cplcofold" {
+	if !tt.HasText("Cancel") || a.TaskLabel(a.TaskList()[0]) != "Binding energies · "+a.Project.Sample(p.ids[0]).Label()+" · rnaduplex" {
 		t.Fatalf("running task: %q", tt.Texts())
 	}
 
 	// a finished task offers its files
 	dir := t.TempDir()
 	hyb := filepath.Join(dir, "energies.hyb")
-	zipPath := filepath.Join(dir, "hyb2-energies-cplcofold.zip")
+	zipPath := filepath.Join(dir, "hyb2-energies-rnaduplex.zip")
 	_ = os.WriteFile(hyb, []byte("1_1\tACGU\t-7.10\tA\n"), 0o644)
 	_ = os.WriteFile(zipPath, []byte("PK"), 0o644)
-	result, _ := json.Marshal(map[string]any{"message": "1 energies updated with CPLcofold, pseudoknots off in 2 s; 0 valid rows unchanged.",
-		"outputs": map[string]string{"hyb": hyb, "zip": zipPath}, "summary": map[string]any{"engine": "cplcofold", "updated": 1}})
+	result, _ := json.Marshal(map[string]any{"message": "1 energies updated with ViennaRNA RNAduplex in 2 s; 0 valid rows unchanged.",
+		"outputs": map[string]string{"hyb": hyb, "zip": zipPath}, "summary": map[string]any{"engine": "rnaduplex", "updated": 1}})
 	_ = os.WriteFile(filepath.Join(dir, "result.json"), result, 0o644)
 	f.mu.Lock()
 	f.tasks[0]["status"], f.tasks[0]["output"], f.tasks[0]["finished_at"] = "succeeded", hyb, "2026-10-14T10:05:00Z"
@@ -67,25 +80,18 @@ func TestBatchEnergyStartsTaskAndSavesOutputs(t *testing.T) {
 	a.RefreshTasks()
 	settle(a, tt)
 	settle(a, tt)
-	for _, text := range []string{"Save updated HYB…", "Save HYB + audit ZIP…", "1 energies updated with CPLcofold"} {
+	for _, text := range []string{"Save updated HYB…", "Save HYB + audit ZIP…", "1 energies updated with ViennaRNA RNAduplex"} {
 		if !tt.HasText(text) {
 			t.Fatalf("result lacks %q: %q", text, tt.Texts())
 		}
 	}
-	asked := pickSaveInto(t, t.TempDir())
-	if err := tt.Click("Save updated HYB…"); err != nil {
-		t.Fatal(err)
+	name, text := exportClick(t, a, tt, "Save updated HYB…")
+	if text != "1_1\tACGU\t-7.10\tA\n" || name != "hyb2-energies-rnaduplex.hyb" {
+		t.Fatalf("saved %q as %q", text, name)
 	}
-	waitFlush(a)
-	if got := readExport(t, asked); got != "1_1\tACGU\t-7.10\tA\n" || filepath.Base((*asked)[0]) != "hyb2-energies-cplcofold.hyb" {
-		t.Fatalf("saved %q as %q", got, *asked)
-	}
-	if err := tt.Click("Save HYB + audit ZIP…"); err != nil {
-		t.Fatal(err)
-	}
-	waitFlush(a)
-	if got := readExport(t, asked); got != "PK" || filepath.Base((*asked)[1]) != "hyb2-energies-cplcofold.zip" {
-		t.Fatalf("saved %q as %v", got, fmt.Sprint(*asked))
+	name, text = exportClick(t, a, tt, "Save HYB + audit ZIP…")
+	if text != "PK" || name != "hyb2-energies-rnaduplex.zip" {
+		t.Fatalf("saved %q as %q", text, name)
 	}
 }
 

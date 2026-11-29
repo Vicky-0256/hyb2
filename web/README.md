@@ -370,24 +370,21 @@ available at `vendor/iris/LICENSE`.
   supply the two arms, as in Lau's `hyb2fasta_bits_allRNAs.awk`; read-sequence
   slices are not substituted. Engines: **RNAcofold** (ViennaRNA, 37 °C,
   minimum loop 3, CLI-style two-decimal energies; the HYB2 pipeline's
-  `sam2hyb` method and the default), **CPLcofold, nested** (Turner energies,
-  beam search; on the ZIKV example it matched RNAcofold on 10 of 13 records and
-  was up to 1.1 kcal/mol less negative on the others) and **CPLcofold with
-  pseudoknots** (adds CPLfold's experimental DP09 pseudoknot score).
-  CPLcofold runs as pure Python here, about 100 times slower per record
-  (≈ 1.7 s against ≈ 15 ms), and is limited to 500 nt per pair; filter first,
-  or use HYB2 Desktop or `bin/cplcofold` for whole files. Records are split
-  over parallel workers (up to 8 for RNAcofold, 4 for CPLcofold, one core
-  kept free): the 22,416-record ZAFR_REP1 example takes about a minute with
+  `sam2hyb` method and the default) and **RNAduplex** (ViennaRNA,
+  intermolecular pairs only; arms that form no pair keep their energy).
+  CPLcofold remains available for structure prediction, not for this column.
+  Records are split over parallel workers (up to 8, one core kept free):
+  the 22,416-record ZAFR_REP1 example takes about a minute with
   RNAcofold instead of six. Browser workers inherit the tab's priority, so a
   Chrome window in the background runs several times slower. Download the
   updated HYB, or a ZIP with a per-row audit and parameters. Only column 3 is
-  replaced in the source File; comments, blank/invalid lines, extra columns and
+  replaced in the working copy; comments, blank/invalid lines, extra columns and
   line endings survive (gzip inputs produce an uncompressed HYB). Missing
   references, reversed intervals, ambiguous bases and combined arms over 2,000
   nt keep their previous column 3 and receive an audit reason. Runtime failures
-  and cancellation never publish a partial result. The loaded dataset is not
-  changed; load the downloaded HYB to analyse its updated energies.
+  and cancellation never publish a partial result. On completion, the table
+  uses the updated working copy; the original file stays unchanged. Embedded
+  hosts must load the downloaded HYB themselves to update their dataset.
 - **Compare → differential result → Export Top 10 local maps per direction**
   ranks merged significant interactions by padj separately for up/down, keeping
   the result order for ties. Fewer than ten interactions yields fewer maps.

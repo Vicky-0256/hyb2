@@ -156,10 +156,18 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 	t := c.Theme()
 	p.loadViewpoint()
 	submit := func() {
+		if s.fullReference() {
+			s.inputErr = ""
+			return
+		}
 		from, ok1 := parseCoord(s.start)
 		to, ok2 := parseCoord(s.end)
 		if !ok1 || !ok2 || (to > 0 && from > to) {
 			s.inputErr = "Start and end must be positions, start not after end."
+			return
+		}
+		if issue := p.coordinateLimitIssue(p.gene, from, to); issue != "" {
+			s.inputErr = issue
 			return
 		}
 		s.inputErr, s.from, s.to = "", from, to

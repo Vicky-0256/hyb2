@@ -140,8 +140,8 @@ func (d *reportData) energyNote() string {
 	if len(d.Settings) == 0 {
 		return ""
 	}
-	note := ".hyb dG: computed by HYB2 Desktop's pipeline (ViennaRNA RNAduplex on the two arms; earlier versions used other " +
-		"programs, named per sample), kept from an imported .hyb file, or not computed (analysed before HYB2 Desktop recorded it)."
+	note := ".hyb dG: computed by HYB2 Desktop's pipeline (the engine is recorded per sample), " +
+		"kept from an imported .hyb file, or not computed (analysed before HYB2 Desktop recorded it)."
 	var cites []string
 	for _, s := range d.Settings {
 		if c := dgCitation(s.DG); c != "" && !slices.Contains(cites, c) {

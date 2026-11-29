@@ -43,6 +43,16 @@ const updated=B.rewriteEnergy(source,new Map([[3,{raw:record.raw,energy:-2.5}]])
 assert.equal(updated,source.replace('\told\t','\t-2.50\t'));
 assert.equal(B.rewriteEnergy('\ufeff'+record.raw+'\n',new Map([[1,{raw:record.raw,energy:0}]])),'\ufeff'+record.raw.replace('\told\t','\t0.00\t')+'\n');
 assert.throws(()=>B.rewriteEnergy(source,new Map([[3,{raw:'wrong',energy:1}]])),/changed/);
+// Desktop/CLI advice is only for the pure-Python CPLcofold engines.
+{
+  const state={summary:{validRecords:300},fasta},recommendation='For many records, filter first or use HYB2 Desktop / the cplcofold command.';
+  for(const [engine,expected] of [['rnacofold',false],['rnaduplex',false],['cplcofold',true],['cplcofold-pk',true]]){
+    assert.equal(B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:engine}),true);
+    const html=B.renderEnergy(state);
+    assert.ok(html.includes('value="'+engine+'" selected'),engine+' selected');
+    assert.equal(html.includes(recommendation),expected,engine+' Desktop/CLI recommendation');
+  }
+}
 const interactions=Array.from({length:15},(_,i)=>({direction:'up',x:200+i*10,y:500,padj:(15-i)/100,log2FoldChange:2})).concat([{direction:'down',x:10,y:20,padj:.01,log2FoldChange:-2}]);
 const regions=B.topRegions(interactions);
 assert.equal(regions.length,11);assert.equal(regions[0].x,340);assert.equal(regions[10].x1,1);assert.equal(regions[10].rank,1);
@@ -180,8 +190,16 @@ lifecycleTest.then(async()=>{
  const queries=[];
  const api={queryHybrids:async query=>{queries.push(query);return {rows:query.filters?list.filter(r=>r.id.startsWith('p1')):list};},render(){B.renderEnergy(state);},download(){},downloadBlob(){},showToast(){}};
  const wait=async predicate=>{for(let i=0;i<300;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw new Error('pool test timeout');};
- // RNAduplex, the pipeline's method, is the default: 300 records are one
- // chunk of 500; a pair with no duplex (NaN) keeps its energy
+ // RNAcofold is the default: 300 / 64 = 5 chunks on min(8, 4 - 1, 5) = 3 workers.
+ B.handleAction(state,{dataset:{featureAction:'batch-energy-run'}},api);
+ await wait(()=>!state.hybEnergy.running);
+ assert.equal(state.hybEnergy.result.metadata.engine,'ViennaRNA RNAcofold');
+ assert.equal(state.hybEnergy.result.metadata.updated,300);assert.equal(created,3,'three parallel RNAcofold workers');
+ assert.ok(posted.every(p=>p.message.type==='cofold-batch'&&!p.module));
+ assert.equal((state.hybEnergy.result.hyb.match(/\t-2.25\t/g)||[]).length,300,'every energy lands on its own line');
+ // Explicit RNAduplex: one chunk of 500; a pair with no duplex (NaN) keeps its energy.
+ B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:'rnaduplex'});
+ created=0;posted.length=0;
  B.handleAction(state,{dataset:{featureAction:'batch-energy-run'}},api);
  await wait(()=>!state.hybEnergy.running);
  assert.equal(state.hybEnergy.result.metadata.engine,'ViennaRNA RNAduplex');
@@ -189,14 +207,6 @@ lifecycleTest.then(async()=>{
  assert.ok(posted.every(p=>p.message.type==='duplex-batch'&&!p.module&&/folding-energy\.worker\.js/.test(p.url)));
  assert.match(state.hybEnergy.result.audit,/RNAduplex found no pair between the arms/);
  assert.equal((state.hybEnergy.result.hyb.match(/\t-4.50\t/g)||[]).length,299);
- B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:'rnacofold'});
- created=0;posted.length=0;
- // RNAcofold, all records: 300 / 64 = 5 chunks on min(8, 4 - 1, 5) = 3 workers
- B.handleAction(state,{dataset:{featureAction:'batch-energy-run'}},api);
- await wait(()=>!state.hybEnergy.running);
- assert.equal(state.hybEnergy.result.metadata.updated,300);assert.equal(created,3,'three parallel RNAcofold workers');
- assert.ok(posted.every(p=>p.message.type==='cofold-batch'&&!p.module));
- assert.equal((state.hybEnergy.result.hyb.match(/\t-2.25\t/g)||[]).length,300,'every energy lands on its own line');
  // a header scope change keeps the result
  state.summary={validRecords:999};assert.ok(B.renderEnergy(state).includes('Download updated HYB'),'scope change keeps the energies');
  // CPLcofold on the filtered records only
@@ -238,7 +248,7 @@ lifecycleTest.then(async()=>{
  const overFiltered=B.renderEnergy(overLimit);
  assert.ok(overFiltered.includes('The 5 records of the primary file matching the Interactions filters: no records are within the 500\u00a0nt limit, so nothing would be recalculated.'),overFiltered);
  assert.doesNotMatch(overFiltered,/worker|a few seconds|about /);
- console.log('Energy engines (RNAduplex default, RNAcofold pool, CPLcofold), filtered records, scope independence and run-time estimates passed.');
+ console.log('Energy engines (RNAcofold default and pool, explicit RNAduplex, CPLcofold), filtered records, scope independence and run-time estimates passed.');
 }).catch(error=>{console.error(error);process.exit(1);});
 
 // Public batch actions with the actual parser and BrowserProvider. Each case

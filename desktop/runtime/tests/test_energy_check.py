@@ -21,7 +21,7 @@ KEYS = {"needs_engine", "engine", "problem", "note"}
 NONE = {"needs_engine": False, "engine": None, "problem": None, "note": None}
 
 
-def _fake_duplex_folder(workers=None):
+def _fake_cofold_folder(workers=None):
     return lambda pairs: [-(len(a) + len(b)) / 4.0 for a, b in pairs]
 
 
@@ -52,28 +52,28 @@ class EnergyCheckTest(unittest.TestCase):
         return add_sample(self.project, source, reference=REFERENCE, settings=settings or None)["id"]
 
     def without_vienna(self):
-        return mock.patch.multiple(self.energy, duplex_folder=mock.Mock(side_effect=self.energy.EnergyUnavailable(
-            "the dG column needs the ViennaRNA Python package or RNAduplex on PATH")))
+        return mock.patch.multiple(self.energy, default_folder=mock.Mock(side_effect=self.energy.EnergyUnavailable(
+            "folding energy needs the ViennaRNA Python package or RNAcofold on PATH")))
 
-    def test_rnaduplex_present(self):
+    def test_rnacofold_present(self):
         sample = self.add()
         entry = self.check([sample])[sample]
-        self.assertEqual(entry, {"needs_engine": True, "engine": "rnaduplex", "problem": None, "note": None})
+        self.assertEqual(entry, {"needs_engine": True, "engine": "rnacofold", "problem": None, "note": None})
 
-    def test_rnaduplex_missing(self):
+    def test_rnacofold_missing(self):
         sample = self.add()
         with self.without_vienna():
             entry = self.check([sample])[sample]
         self.assertTrue(entry["needs_engine"])
-        self.assertEqual(entry["engine"], "rnaduplex")
-        self.assertIn("RNAduplex", entry["problem"])
+        self.assertEqual(entry["engine"], "rnacofold")
+        self.assertIn("RNAcofold", entry["problem"])
 
-    def test_every_platform_uses_rnaduplex(self):
+    def test_every_platform_uses_rnacofold(self):
         sample = self.add()
         with mock.patch.object(sys, "platform", "win32"):
             entry = self.check([sample])[sample]
-        self.assertEqual(entry["engine"], "rnaduplex")
-        self.assertEqual(energy_settings({}), {"energy": True, "energy_engine": "rnaduplex"})
+        self.assertEqual(entry["engine"], "rnacofold")
+        self.assertEqual(energy_settings({}), {"energy": True, "energy_engine": "rnacofold"})
 
     def test_saved_executable_setting_is_ignored(self):
         old = "hybrid_min"  # legacy-name: sample setting of versions before RNAduplex
@@ -110,16 +110,16 @@ class EnergyCheckTest(unittest.TestCase):
         out_prefix = self.project / "samples" / sample / "testData"
         options, _ = build_options(Options, {})
         # the energy stage finishes, then the run stops in annotate
-        with mock.patch.object(self.energy, "duplex_folder", _fake_duplex_folder), \
+        with mock.patch.object(self.energy, "default_folder", _fake_cofold_folder), \
                 mock.patch.object(pipeline_module, "_annotate", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 run(SAM, REFERENCE, out_prefix, options)
         with self.without_vienna():
             resumed = self.check([sample], resuming=True)[sample]
             fresh = self.check([sample], resuming=False)[sample]
-        self.assertEqual(resumed, {"needs_engine": False, "engine": "rnaduplex", "problem": None, "note": None})
+        self.assertEqual(resumed, {"needs_engine": False, "engine": "rnacofold", "problem": None, "note": None})
         self.assertTrue(fresh["needs_engine"])
-        self.assertIn("RNAduplex", fresh["problem"])
+        self.assertIn("RNAcofold", fresh["problem"])
         # the sample run resumes without ViennaRNA, and says it did not run energy
         run_dir = self.project / "runs" / "sample-resume"
         run_dir.mkdir(parents=True)
@@ -127,10 +127,10 @@ class EnergyCheckTest(unittest.TestCase):
             result = handle({"operation": "sample_pipeline_run", "project_path": str(self.project),
                              "sample_id": sample, "task_id": "sample-resume", "run_dir": str(run_dir)}, repo_root=ROOT)
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["performance"]["energy"], {"engine": "rnaduplex", "ran": False})
+        self.assertEqual(result["performance"]["energy"], {"engine": "rnacofold", "ran": False})
         stored = json.loads((self.project / "project.json").read_text(encoding="utf-8"))
         energy = next(s for s in stored["samples"] if s["id"] == sample)["energy"]
-        self.assertEqual((energy["engine"], energy["program"]), ("rnaduplex", "ViennaRNA RNAduplex"))
+        self.assertEqual((energy["engine"], energy["program"]), ("rnacofold", "ViennaRNA RNAcofold"))
 
 
 if __name__ == "__main__":

@@ -169,6 +169,14 @@ def _fix_read_id(line: str) -> str:
     return _ID_SEP.sub(r"\1_\2", line, count=1)
 
 
+def reference_length(line: str) -> int:
+    """Read the LN tag of an @SQ header, independent of tag order."""
+    values = [field[3:] for field in line.split("\t")[1:] if field.startswith("LN:")]
+    if len(values) != 1 or not _DECIMAL.fullmatch(values[0]) or int(values[0]) < 1:
+        raise ValueError("SAM @SQ header needs one positive integer LN tag: %s" % line)
+    return int(values[0])
+
+
 def sam2blast(lines: Iterable[str]) -> Iterator[str]:
     """Port of ``bin/sam2blast_3``.  The reference length is the running sum of
     ``@SQ LN`` headers seen so far, exactly as the original computed it."""
@@ -176,18 +184,11 @@ def sam2blast(lines: Iterable[str]) -> Iterator[str]:
     for line in lines:
         li = line.strip()
         if not li.startswith("@"):
-            arr = li.split()
-            flag = int(arr[1])
-            if flag in (0, 256):
-                yield _blast_line_fast(arr, "f", dblen)
-            elif flag in (16, 272):
-                yield _blast_line_fast(arr, "r", dblen)
-            elif flag == 4:
-                pass
-            else:
-                raise ValueError("unknown SAM flag %s" % arr[1])
+            row = blast_row(li.split(), dblen)
+            if row is not None:
+                yield row
         elif li.startswith("@SQ"):
-            dblen += int(li.split("LN:")[1])
+            dblen += reference_length(li)
 
 
 _CIGAR_OP = re.compile(r"(\d+)([MISHD])")
@@ -198,20 +199,19 @@ def blast_row(arr: List[str], dblen: int) -> Optional[str]:
     """One ``sam2blast_3`` row for a split SAM line (None for unmapped)."""
     flag = int(arr[1])
     if flag in (0, 256):
-        return _blast_line_fast(arr, "f", dblen)
+        return _blast_line(arr, "f", dblen)
     if flag in (16, 272):
-        return _blast_line_fast(arr, "r", dblen)
+        return _blast_line(arr, "r", dblen)
     if flag == 4:
         return None
     raise ValueError("unknown SAM flag %s" % arr[1])
 
 
-def _blast_line_fast(arr: List[str], flag: str, dblen: int) -> str:
-    """``_blast_line`` without expanding the CIGAR base by base; any CIGAR
-    other than plain ``(\\d+[MISHD])+`` goes through ``_blast_line``."""
+def _blast_line(arr: List[str], flag: str, dblen: int) -> str:
+    """Score a SAM alignment without expanding the CIGAR base by base."""
     cigar = arr[5]
     if not _CIGAR_FULL.fullmatch(cigar):
-        return _blast_line(arr, flag, dblen)
+        raise ValueError("unsupported or malformed CIGAR: %s (expected M, I, S, H or D operations)" % cigar)
     len_read = ref_len = gaps = 0
     lead = trail = 0  # soft/hard clipped bases before the first / after the last aligned base
     aligned = False
@@ -256,60 +256,6 @@ def _blast_line_fast(arr: List[str], flag: str, dblen: int) -> str:
     if mp < 0:
         mp = 0.1
     bit_score = ((1.28 * float(align_score)) - log(0.46)) / log(2)
-    evalue = mp * np_ * 2 ** -bit_score
-    return "%s\t%s\t%.2f\t%i\t%i\t%i\t%i\t%i\t%i\t%i\t%.2g\t%.1f\t%s" % (
-        arr[0], arr[2], identity, len_align, mismatches, gaps, align_start + 1,
-        align_end, ref_start, ref_end, evalue, bit_score, arr[9])
-
-
-def _blast_line(arr: List[str], flag: str, dblen: int) -> str:
-    cigar: List[int] = []
-    gaps = 0
-    numbers = re.findall(r"\d+", arr[5])
-    ops = re.findall(r"\D", arr[5])
-    ref_len = 0
-    for i, op in enumerate(ops):
-        count = int(numbers[i])
-        if op == "M":
-            cigar.extend([1] * count)
-            ref_len += count
-        elif op == "I":
-            cigar.extend([1] * count)
-            gaps += 1
-        elif op in ("S", "H"):
-            cigar.extend([0] * count)
-        elif op == "D":
-            ref_len += count
-            gaps += 1
-        else:
-            raise ValueError("unknown cigar operator %s" % op)
-    len_read = len(cigar)
-    align_start, align_end = 0, len_read
-    for x in cigar:
-        if x == 1:
-            break
-        align_start += 1
-    for x in reversed(cigar):
-        if x == 1:
-            break
-        align_end -= 1
-    len_align = align_end - align_start
-    ref_start = int(arr[3])
-    if flag == "f":
-        ref_end = ref_start + ref_len - 1
-    else:
-        ref_end = ref_start
-        ref_start = ref_start + ref_len - 1
-        align_start, align_end = len_read - align_end, len_read - align_start
-    mismatches = int([x for x in arr if x.startswith("NM:i:")][0].split("NM:i:")[1])
-    identity = ((abs(align_end - align_start) - mismatches) / float(len_align)) * 100
-    align_score = int(re.split(r"AS:i:", [x for x in arr if re.search(r"^AS:i:", x)][0])[1])
-    lam, k, h, n, m = 1.28, 0.46, 0.85, dblen, len_read
-    np_ = n - log(k * n * m) / h
-    mp = m - log(k * n * m) / h
-    if mp < 0:
-        mp = 0.1
-    bit_score = ((lam * float(align_score)) - log(k)) / log(2)
     evalue = mp * np_ * 2 ** -bit_score
     return "%s\t%s\t%.2f\t%i\t%i\t%i\t%i\t%i\t%i\t%i\t%.2g\t%.1f\t%s" % (
         arr[0], arr[2], identity, len_align, mismatches, gaps, align_start + 1,

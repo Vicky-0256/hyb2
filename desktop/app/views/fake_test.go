@@ -176,7 +176,7 @@ type energyCall struct {
 // id) or f.energyErr (an older runtime without the operation); else it
 // stands in for Python's sample_run.build_options on list_samples' raw
 // samples: a .hyb sample, settings.energy false, or a resumed run whose
-// energy stage succeeded computes no dG; the others use RNAduplex, with
+// energy stage succeeded computes no dG; the others use RNAcofold, with
 // f.dgProblem when the test makes ViennaRNA missing.
 func (f *fakeBackend) PipelineEnergyCheck(path string, ids []string, resuming bool) (map[string]core.EnergyCheck, error) {
 	f.mu.Lock()
@@ -213,7 +213,7 @@ func fakeEnergyCheck(sample map[string]any, resuming bool, problem string) core.
 		(resuming && energyStage["status"] == "succeeded") {
 		return core.EnergyCheck{}
 	}
-	return core.EnergyCheck{NeedsEngine: true, Engine: "rnaduplex", Problem: problem}
+	return core.EnergyCheck{NeedsEngine: true, Engine: "rnacofold", Problem: problem}
 }
 
 var _ core.Backend = (*fakeBackend)(nil)

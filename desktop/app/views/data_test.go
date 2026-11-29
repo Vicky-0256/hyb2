@@ -115,8 +115,8 @@ func dataClick(t *testing.T, tt *ui.Tester, a *App, label string) {
 }
 
 // dgMissing is the runtime's energy check problem without ViennaRNA
-// (hyb2pipe.energy.duplex_folder).
-const dgMissing = "the dG column needs the ViennaRNA Python package or RNAduplex on PATH"
+// (hyb2pipe.energy.default_folder).
+const dgMissing = "folding energy needs the ViennaRNA Python package or RNAcofold on PATH"
 
 // withoutVienna makes the fake runtime one without ViennaRNA.
 func withoutVienna(f *dataFake) {
@@ -160,7 +160,7 @@ func resumeErr(a *App, id string) error {
 	return got
 }
 
-// Mapped samples write a .hyb file whose dG column comes from RNAduplex:
+// Mapped samples write a .hyb file whose dG column comes from RNAcofold:
 // when the runtime's check says it is missing, the run dialog shows that and
 // cannot start; once it is there, the dialog opened again starts.
 func TestDataRunNeedsTheDGEngine(t *testing.T) {
@@ -377,6 +377,57 @@ func TestDataPageSamplesAndRun(t *testing.T) {
 		t.Fatalf("selection not cleared: %q", tt.Texts())
 	}
 	snapshot(t, tt, "data-running")
+}
+
+func TestDataMissingIndexReadiness(t *testing.T) {
+	a, f := dataOpen(t, "list_samples.json")
+	t.Cleanup(a.Stop)
+	original := *a.Project.Sample("SUB_REP1")
+	indexes := f.queries["analysis_summary"].(map[string]any)["indexes"].([]any)
+	tt := ui.NewTester(a.View, 1100, 720)
+	for _, tc := range []struct {
+		name     string
+		ready    bool
+		pending  int
+		analysed int
+	}{{"present", true, 0, 6}, {"missing", false, 1, 5}, {"restored", true, 0, 6}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The runtime retains the output path and successful stage when
+			// the index disappears; only its derived ready flag changes.
+			f.mu.Lock()
+			rawSample(f, "SUB_REP1")["ready"] = tc.ready
+			f.queries["analysis_summary"] = map[string]any{"indexes": indexes[tc.pending:]}
+			f.mu.Unlock()
+			a.RefreshProject()
+			waitFlush(a)
+			a.Navigate("data", nil)
+			waitFlush(a)
+			tt.Frame()
+			if ids := a.SelectionIDs("s:SUB_REP1"); (len(ids) == 1) != tc.ready {
+				t.Errorf("missing index remains selectable: %v (ready=%v)", ids, tc.ready)
+			}
+			if ids := a.SelectionIDs(AllSelection); len(ids) != tc.analysed {
+				t.Errorf("analysed selection = %v, want %d samples", ids, tc.analysed)
+			}
+			dataExpect(t, tt, fmt.Sprintf("Run all pending (%d)", tc.pending))
+			if !tc.ready {
+				dataExpect(t, tt, "index pending", "Run")
+				dataClick(t, tt, a, "Run all pending (1)")
+				dataExpect(t, tt, "Run 1 sample", "SUB_REP1")
+				dataClick(t, tt, a, "Cancel")
+			} else if tt.HasText("index pending") {
+				t.Fatal("available index is shown as pending")
+			}
+			got := a.Project.Sample("SUB_REP1")
+			if got.Outputs.Index != original.Outputs.Index || got.Stages["index"] != original.Stages["index"] {
+				t.Fatalf("readiness changed historical output or stage: %+v", got)
+			}
+			a.Navigate("report", nil)
+			waitFlush(a)
+			tt.Frame()
+			dataExpect(t, tt, fmt.Sprintf("6 (%d analysed)", tc.analysed))
+		})
+	}
 }
 
 func TestDataPageResumeAndPending(t *testing.T) {

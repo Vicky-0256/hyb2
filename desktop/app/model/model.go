@@ -98,8 +98,8 @@ type Sample struct {
 	CreatedAt    string        `json:"created_at"`
 }
 
-// IsReady: the sample has an analysis index (it can be explored).
-func (s Sample) IsReady() bool { return s.Ready || s.Outputs.Index != "" }
+// IsReady: the runtime found an available analysis index (it can be explored).
+func (s Sample) IsReady() bool { return s.Ready }
 
 // HasHyb: a .hyb exists, produced or linked.
 func (s Sample) HasHyb() bool { return s.Outputs.Hyb != "" || s.Reads.Format == "hyb" }

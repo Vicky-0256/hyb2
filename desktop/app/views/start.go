@@ -500,7 +500,10 @@ func (a *App) prefsDialog(c *ui.Context) {
 	t := c.Theme()
 	p := &a.prefs
 	ui.Modal(c, &a.prefsOpen, func() {
-		ui.Column(c).Width(420).Gap(Space3).Children(func() {
+		_, h := c.Size()
+		// Modal reserves Space(10) outside the panel and Space(5) padding
+		// on each side; the settings scroll within the remaining height.
+		ui.Scroll(c).Width(420).MaxHeight(h-t.Space(20)).Padding(0, Space3, 0, 0).Gap(Space3).Children(func() {
 			ui.Text(c, "Preferences").FontSize(FontTitle).Bold()
 			switch {
 			case p.loading:

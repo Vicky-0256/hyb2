@@ -149,7 +149,7 @@ var recordsCSVHeader = []string{"sequence_id", "rna_1", "rna_1_start", "rna_1_en
 	"support_count", "raw_read_count", "overlap_score", "homodimer_overlap_ge_5", "chimera_type", "dG", "rna_1_evalue", "rna_2_evalue"}
 
 // recordsCSV writes hybrids as the web's filtered-interactions.csv: every
-// cell quoted, rows joined by newlines (none after the last).
+// cell quoted, a newline after each row including the header.
 type recordsCSV struct {
 	b    bytes.Buffer
 	ids  []string // the samples, for the sample column when several
@@ -167,15 +167,13 @@ func newRecordsCSV(ids []string) *recordsCSV {
 }
 
 func (w *recordsCSV) line(cells []string) {
-	if w.b.Len() > 0 {
-		w.b.WriteByte('\n')
-	}
 	for i, cell := range cells {
 		if i > 0 {
 			w.b.WriteByte(',')
 		}
 		w.b.WriteString(`"` + strings.ReplaceAll(cell, `"`, `""`) + `"`)
 	}
+	w.b.WriteByte('\n')
 }
 
 func (w *recordsCSV) add(rows []hybridRow) error {
@@ -629,13 +627,13 @@ func (p *explorePage) exportContactTSV() {
 		if err != nil {
 			return nil, err
 		}
-		return contactTSV(d.bin, records, support), nil
+		return contactTSV(d.bin, d.lengthX, d.lengthY, records, support), nil
 	}
 	saveExport(p.a, "Export the contact map cells", p.contactExportName(".tsv"), render)
 }
 
-// contactTSV is the web's contactToTsv (no newline after the last row).
-func contactTSV(bin int, records, support contactMeasure) []byte {
+// contactTSV is the web's contactToTsv (a newline after every row).
+func contactTSV(bin, lengthX, lengthY int, records, support contactMeasure) []byte {
 	supportAt := make(map[[2]int]int, len(support.x))
 	for i := range support.x {
 		supportAt[[2]int{support.x[i], support.y[i]}] = support.count[i]
@@ -654,9 +652,16 @@ func contactTSV(bin int, records, support contactMeasure) []byte {
 	rows := []string{"x_start\tx_end\ty_start\ty_end\trecords\tsupport_count"}
 	for _, i := range order {
 		x, y := records.x[i], records.y[i]
-		rows = append(rows, fmt.Sprintf("%d\t%d\t%d\t%d\t%d\t%d", x, x+bin-1, y, y+bin-1, records.count[i], supportAt[[2]int{x, y}]))
+		xEnd, yEnd := x+bin-1, y+bin-1
+		if lengthX > 0 {
+			xEnd = min(xEnd, lengthX)
+		}
+		if lengthY > 0 {
+			yEnd = min(yEnd, lengthY)
+		}
+		rows = append(rows, fmt.Sprintf("%d\t%d\t%d\t%d\t%d\t%d", x, xEnd, y, yEnd, records.count[i], supportAt[[2]int{x, y}]))
 	}
-	return []byte(strings.Join(rows, "\n"))
+	return []byte(strings.Join(rows, "\n") + "\n")
 }
 
 // maxMatrixCells is the web's limit on a matrix export's cells.
@@ -677,7 +682,7 @@ func (p *explorePage) exportContactMatrix() {
 
 // contactMatrixCSV is the web's contactMatrixToCsv: "y_start/x_start"
 // then the x bin starts; each row a y bin start then its values (0 for an
-// empty cell); no newline after the last row.
+// empty cell); a newline after every row.
 func contactMatrixCSV(bin int, x, y, count []int) ([]byte, error) {
 	if len(count) == 0 {
 		return nil, fmt.Errorf("the contact map has no cells")
@@ -716,6 +721,7 @@ func contactMatrixCSV(bin int, x, y, count []int) ([]byte, error) {
 			b.WriteString("," + strconv.Itoa(v))
 		}
 	}
+	b.WriteByte('\n')
 	return []byte(b.String()), nil
 }
 
@@ -789,7 +795,19 @@ func (p *explorePage) exportContactParams() {
 	}
 	if len(d.count) > 0 {
 		v := s.cmap.View()
-		view = map[string]any{"stage": "overview", "xStart": v.XStart, "xEnd": v.XEnd + d.bin - 1, "yStart": v.YStart, "yEnd": v.YEnd + d.bin - 1}
+		xEnd, yEnd := v.XEnd+d.bin-1, v.YEnd+d.bin-1
+		if d.lengthX > 0 {
+			xEnd = min(xEnd, d.lengthX)
+		}
+		if d.lengthY > 0 {
+			yEnd = min(yEnd, d.lengthY)
+		}
+		view = map[string]any{
+			"stage": "overview", "coordinates": "xStart-yEnd: 1-based positions within each RNA; firstBin*/lastBin*: untrimmed bin edges",
+			"xStart": max(1, v.XStart), "xEnd": xEnd, "yStart": max(1, v.YStart), "yEnd": yEnd,
+			"firstBinXStart": v.XStart, "lastBinXEnd": v.XEnd + d.bin - 1, "firstBinYStart": v.YStart, "lastBinYEnd": v.YEnd + d.bin - 1,
+			"rnaXLength": optInt(d.lengthX), "rnaYLength": optInt(d.lengthY),
+		}
 	}
 	measure := map[string]string{cmRecords: "record-count", cmSupport: "cluster-support", cmReads: "read-count"}[d.measure]
 	requested := d.requested
@@ -801,7 +819,7 @@ func (p *explorePage) exportContactParams() {
 		scale = "log"
 	}
 	parameters := map[string]any{
-		"rnaX": d.gene, "rnaY": d.gene2, "requestedBinSize": requested, "binSize": d.bin,
+		"rnaX": d.gene, "rnaY": d.gene2, "requestedBinSize": requested, "binSize": requested, "effectiveBinSize": d.bin,
 		"binSizeAdjusted": d.adjusted, "measure": measure, "colourCap": capCode(s.colorCap), "customCap": customCap,
 		"effectiveColourCap": d.colorCap(s.capChoice(), s.scale), "scale": scale, "palette": s.style().value,
 		"orientation": map[string]string{orientBoth: "normalised", orientOriented: "original"}[d.orientation],
@@ -1017,10 +1035,8 @@ func (p *explorePage) exportViewpointTSV() {
 		return
 	}
 	rows := profileRows(s.profile)
-	comments := []string{"HYB2 viewpoint · " + p.a.SelectionLabel(p.a.Selected.Key) + " · " + d.gene + ":" + span(d.start, d.end),
-		fmt.Sprintf("Mean %s per nucleotide in %d nt bins; partner: %s; type: %s; %s", strings.ToLower(d.measure), d.bin, s.partner, s.typ, strings.ToLower(s.homodimer))}
 	saveExport(p.a, "Export the viewpoint", exportName(".tsv", selectionName(p.a.Selected.Key), shortName(d.gene), "viewpoint"), func() ([]byte, error) {
-		return tsvTable{Comments: comments, Header: []string{"start", "end", "mean_interaction_coverage"}, Rows: rows}.Bytes()
+		return tsvTable{Header: []string{"start", "end", "mean_interaction_coverage"}, Rows: rows}.Bytes()
 	})
 }
 
@@ -1182,9 +1198,17 @@ func (p *explorePage) exportViewpointParams() {
 	if s.partner != allPartners {
 		partner = s.partner
 	}
+	typ := nameOr(s.typ, "all")
+	if typ == allTypes {
+		typ = "all"
+	}
+	rangeMode, from, to := "coordinates", s.from, s.to
+	if s.fullReference() {
+		rangeMode, from, to = "reference", 1, d.end
+	}
 	parameters := map[string]any{
-		"rna": d.gene, "partner": optName(partner), "chimeraType": nameOr(s.typ, allTypes), "homodimerSubset": nameOr(homodimerPayload(s.homodimer), "all"),
-		"requestedStart": optInt(s.from), "requestedEnd": optInt(s.to), "effectiveStart": d.start, "effectiveEnd": d.end,
+		"rna": d.gene, "partner": optName(partner), "chimeraType": typ, "homodimerSubset": nameOr(homodimerPayload(s.homodimer), "all"),
+		"rangeMode": rangeMode, "requestedStart": optInt(from), "requestedEnd": optInt(to), "effectiveStart": d.start, "effectiveEnd": d.end,
 		"requestedBinSize": requested, "effectiveBinSize": d.bin, "measure": measure,
 	}
 	result := map[string]any{"matchingRecords": d.records, "reads": d.reads, "armContributions": d.arms}
@@ -1289,7 +1313,8 @@ func (p *explorePage) exportRegionFASTA(d *regionData) {
 	a := p.a
 	gene, start, end := d.gene, d.f.start, d.f.end
 	// Resolved on the UI thread: render runs in the background.
-	path, ref := a.Project.Path, stReferenceOf(a.Project, gene)
+	path := a.Project.Path
+	ref, _ := p.referenceFor(gene)
 	name := exportName(".fasta", fmt.Sprintf("%s_%d-%d", gene, start, end))
 	saveExport(a, "Export the region sequence", name, func() ([]byte, error) {
 		if ref == "" {
@@ -1308,9 +1333,10 @@ func (p *explorePage) exportRegionFASTA(d *regionData) {
 
 // regionFASTA is the web's region FASTA: ">id:start-end" with the FASTA
 // id of the gene's entry (the header's first word), the sequence without
-// whitespace and in capitals, the end clamped to the sequence.
+// whitespace and in capital RNA letters, the end clamped to the sequence.
 func regionFASTA(gene, header, seq string, start, end int) (string, error) {
 	seq = strings.ToUpper(strings.Join(strings.Fields(seq), ""))
+	seq = strings.ReplaceAll(seq, "T", "U")
 	id := gene
 	if words := strings.Fields(header); len(words) > 0 {
 		id = words[0]

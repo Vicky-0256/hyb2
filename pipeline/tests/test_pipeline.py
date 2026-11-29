@@ -132,6 +132,16 @@ class StageTest(unittest.TestCase):
         result = collapse.collapse_hyb(lines)
         self.assertEqual(sorted(line.split("\t")[1] for line in result), ["AAA", "CCC"])
 
+    def test_reference_ranking_uses_suffix_counts_and_legacy_metadata(self):
+        lines = [f"{name}\t{gene}\t100\t20\t0\t0\t1\t20\t1\t20\t1e-8\t40\tACGT"
+                 for name, gene in (("sample_2_7", "A"), ("read_12_lane7", "A"), ("read_15", "B"))]
+        ranked = [line.split("\t") for line in blast.reference_ranking(lines)]
+        self.assertEqual([(row[0], int(row[1])) for row in ranked], [("A", 19), ("B", 15)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "blast.tsv"
+            path.write_text("\n".join(lines) + "\n")
+            self.assertEqual(blast.ranking_file(path, Path(tmp), 1), ["A", "B"])
+
     def test_reference_formatting(self):
         fasta = [">ENSG_1|GENE|protein_coding", "ACGU", "ACGU", ">X||y", "GG", ">Z|pseudogene", "AA", ">W|lncRNA", "CC"]
         self.assertEqual(inputs.format_reference(fasta),
@@ -224,7 +234,7 @@ def _fake_folder(pairs):
 
 
 class DuplexEnergyTest(unittest.TestCase):
-    """The .hyb dG column from ViennaRNA's RNAduplex (the default engine)."""
+    """The .hyb dG column from the explicit RNAduplex alternative."""
 
     def _hyb(self):
         hyb = (HERE / "golden/testData.hyb").read_text().splitlines()[:200] \
@@ -283,7 +293,7 @@ class DuplexEnergyTest(unittest.TestCase):
             path.write_text((ROOT / "data/testData.sam").read_text()[:20000])
             with self.assertRaises(energy.EnergyUnavailable) as caught:
                 sam2hyb(path, ROOT / "data/Zika_18S_formatted.fasta", Path(tmp) / "out/x", Options(energy=True))
-            self.assertIn("RNAduplex", str(caught.exception))
+            self.assertIn("RNAcofold", str(caught.exception))
             self.assertFalse((Path(tmp) / "out/x.work").exists() and any((Path(tmp) / "out/x.work").iterdir()))
 
     @unittest.skipUnless(_has_viennarna(), "ViennaRNA Python package not installed")
@@ -331,17 +341,105 @@ class EnergyBackendTest(unittest.TestCase):
                             f"read_1\t0\ttoy\t1\t60\t20M20S\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n"
                             f"read_1\t256\ttoy\t81\t60\t20S20M\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n")
 
+    def test_sam_header_tags_are_order_independent(self):
+        body = self.sam.read_text().splitlines()[1:]
+        expected = run(self.sam, self.ref, self.base / "baseline").hyb.read_bytes()
+        blast_expected = list(sam.sam2blast(self.sam.read_text().splitlines()))
+        for header in ("@SQ\tSN:toy\tLN:160\tUR:file:ref.fa", "@SQ\tLN:160\tSN:toy",
+                       "@SQ\tSN:toy\tUR:file:LN:999\tLN:160"):
+            with self.subTest(header=header):
+                lines = [header, *body]
+                self.sam.write_text("\n".join(lines) + "\n")
+                result = run(self.sam, self.ref, self.base / "tags", Options(resume=False))
+                self.assertEqual(result.hyb.read_bytes(), expected)
+                self.assertEqual(list(sam.sam2blast(lines)), blast_expected)
+
+    def test_read_names_with_underscores_keep_the_suffix_count(self):
+        original = self.sam.read_text()
+        for name in ("read_7", "sample_read_7", "sample_2_7"):
+            with self.subTest(name=name):
+                self.sam.write_text(original.replace("read_1", name))
+                result = run(self.sam, self.ref, self.base / name)
+                self.assertEqual(result.hyb.read_text().split("\t")[0], name)
+                self.assertEqual(result.stats.read_text(), "type1:type2\tcollapsed\tall\ntoy:toy\t1\t7\n")
+
+    def test_resume_rebuilds_missing_energy_inputs(self):
+        from hyb2pipe import pipeline as pipeline_module
+
+        for engine in energy.ENGINES:
+            options = Options(energy=True, threads=1, energy_engine=engine)
+            with mock.patch.object(energy, "engine_folder", return_value=_fake_duplex_folder()):
+                fresh = run(self.sam, self.ref, self.base / (engine + "-fresh"), options)
+                expected = [path.read_bytes() for path in (fresh.hyb, fresh.homodimers, fresh.stats)]
+                for loss in ("hyb", "stats", "energy"):
+                    with self.subTest(engine=engine, loss=loss):
+                        out = self.base / (engine + "-" + loss)
+                        if loss == "energy":
+                            with mock.patch.object(pipeline_module, "_annotate", side_effect=KeyboardInterrupt):
+                                with self.assertRaises(KeyboardInterrupt):
+                                    run(self.sam, self.ref, out, options)
+                            (Path(str(out) + ".work") / "energy.tsv").unlink()
+                        else:
+                            first = run(self.sam, self.ref, out, options)
+                            if loss == "hyb":
+                                first.hyb.unlink()
+                            else:
+                                first.stats.write_text("truncated\n")
+                        resumed = run(self.sam, self.ref, out, options)
+                        self.assertEqual([path.read_bytes() for path in (resumed.hyb, resumed.homodimers, resumed.stats)], expected)
+                        self.assertEqual(resumed.counts, fresh.counts)
+                        self.assertTrue(resumed.energy_ran)
+
     def test_original_positional_options_work_through_sam2hyb(self):
         args = (0.1, 4, 10, True, 2, "plain", self.base / "work", 8, False)
         options = Options(*args)
         self.assertEqual((options.blast_threshold, options.max_overlap, options.max_hits, options.energy,
                           options.threads, options.keep_sam, options.tmp_dir, options.memory_mb, options.resume), args)
-        self.assertEqual(options.energy_engine, "rnaduplex")
-        self.assertEqual(Options(*args, energy_engine="rnacofold").energy_engine, "rnacofold")
-        with mock.patch.object(energy, "duplex_folder", side_effect=_fake_duplex_folder) as select:
+        self.assertEqual(options.energy_engine, "rnacofold")
+        self.assertEqual(Options(*args, energy_engine="rnaduplex").energy_engine, "rnaduplex")
+        with mock.patch.object(energy, "default_folder", side_effect=_fake_duplex_folder) as select:
             result = sam2hyb(self.sam, self.ref, self.base / "legacy", options)
         select.assert_called_once_with(2)
         self.assertEqual(result.counts["hybrids"], 1)
+
+    @unittest.skipUnless(_has_viennarna(), "ViennaRNA Python package not installed")
+    def test_cli_default_cofold_keeps_each_rows_energy_on_run_and_resume(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        from hyb2pipe.__main__ import main
+
+        # The first pair folds only within an arm. The two read IDs share a
+        # legacy energy key but their own arm pairs have different energies.
+        one, two = "GGGGAAAACCCC", "AAAAAAAAAAAA"
+        three, four = "GGGAAACCCTTTGGG", "CCCAAAGGGTTTCCC"
+        self.ref.write_text(">toy\n" + one + two + three + four + "\n")
+        body = []
+        for name, a, b, start in (("lane_1", one, two, 1), ("lane_1_second", three, four, 25)):
+            for flag, pos, cigar in ((0, start, f"{len(a)}M{len(b)}S"),
+                                     (256, start + len(a), f"{len(a)}S{len(b)}M")):
+                body.append(f"{name}\t{flag}\ttoy\t{pos}\t60\t{cigar}\t*\t0\t0\t{a+b}\t*\tAS:i:40\tNM:i:0")
+        self.sam.write_text("@SQ\tSN:toy\tLN:54\n" + "\n".join(body) + "\n")
+        out = self.base / "default"
+        args = ["-i", str(self.sam), "-d", str(self.ref), "-o", str(out), "-e", "1", "-p", "1"]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(args), 0)
+        hyb = out.with_suffix(".hyb")
+        rows = [line.split("\t") for line in hyb.read_text().splitlines()]
+        self.assertEqual({row[0]: row[2] for row in rows}, {"lane_1": "-5.40", "lane_1_second": "-28.10"})
+        checkpoint = out.with_suffix(".checkpoint.json")
+        saved = json.loads(checkpoint.read_text())
+        self.assertEqual(saved["stages"]["energy"]["provenance"]["engine"], "rnacofold")
+        expected = hyb.read_bytes()
+        with mock.patch.object(energy, "engine_folder", side_effect=AssertionError("recomputed on resume")), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(args), 0)
+        self.assertEqual(hyb.read_bytes(), expected)
+        # A pre-migration checkpoint cannot reuse its old read-ID assignment.
+        del saved["energy_key"]["assignment"]
+        checkpoint.write_text(json.dumps(saved))
+        hyb.write_bytes(expected.replace(b"-5.40", b"-9.99"))
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(args), 0)
+        self.assertEqual(hyb.read_bytes(), expected)
 
     def test_cli_run_and_resume_keep_the_selected_program_and_version(self):
         for engine, program in (("rnaduplex", "RNAduplex"), ("rnacofold", "RNAcofold")):
@@ -400,7 +498,7 @@ class DuplexRunTest(unittest.TestCase):
         from hyb2pipe import pipeline as pipeline_module
         sam_in, ref = ROOT / "data/testData.sam", ROOT / "data/Zika_18S_formatted.fasta"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(energy, "duplex_folder", _fake_duplex_folder):
-            on = Options(energy=True)
+            on = Options(energy=True, energy_engine="rnaduplex")
             fresh = run(sam_in, ref, Path(tmp) / "fresh/x", on)
             expected = energy.provenance("rnaduplex")
             self.assertEqual(fresh.energy, expected)
@@ -442,7 +540,7 @@ class DuplexRunTest(unittest.TestCase):
                 with self.assertRaises(KeyboardInterrupt):
                     run(sam_in, ref, out2)
             stages = []
-            run(sam_in, ref, out2, Options(energy=True, max_hits=9), progress=lambda stage, detail: stages.append(stage))
+            run(sam_in, ref, out2, Options(energy=True, max_hits=9, energy_engine="rnaduplex"), progress=lambda stage, detail: stages.append(stage))
             self.assertIn("blast", stages)
             self.assertIn("hybrids", stages)
 
@@ -453,7 +551,7 @@ class DuplexRunTest(unittest.TestCase):
         sam_in, ref = ROOT / "data/testData.sam", ROOT / "data/Zika_18S_formatted.fasta"
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out/x"
-            on = Options(energy=True)
+            on = Options(energy=True, energy_engine="rnaduplex")
             self.assertTrue(energy_stage_pending(sam_in, ref, out, on))
             self.assertFalse(energy_stage_pending(sam_in, ref, out, Options()))
             # the energy stage finishes, then the run is interrupted in annotate
@@ -461,21 +559,21 @@ class DuplexRunTest(unittest.TestCase):
                     mock.patch.object(pipeline_module, "_annotate", side_effect=KeyboardInterrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     run(sam_in, ref, out, on)
-            self.assertFalse(energy_stage_pending(sam_in, ref, out, Options(energy=True)))
-            self.assertTrue(energy_stage_pending(sam_in, ref, out, Options(energy=True, resume=False)))
+            self.assertFalse(energy_stage_pending(sam_in, ref, out, on))
+            self.assertTrue(energy_stage_pending(sam_in, ref, out, Options(energy=True, resume=False, energy_engine="rnaduplex")))
             self.assertTrue(energy_stage_pending(sam_in, ref, out, Options(energy=True, energy_engine="rnacofold")))
-            self.assertTrue(energy_stage_pending(sam_in, ref, out, Options(energy=True, max_hits=9)))
+            self.assertTrue(energy_stage_pending(sam_in, ref, out, Options(energy=True, max_hits=9, energy_engine="rnaduplex")))
             expected = energy.provenance("rnaduplex")
             with mock.patch.object(energy, "duplex_folder", _no_duplex_folder):
                 stages = []
-                resumed = run(sam_in, ref, out, Options(energy=True), progress=lambda stage, detail: stages.append(stage))
+                resumed = run(sam_in, ref, out, on, progress=lambda stage, detail: stages.append(stage))
                 self.assertEqual(stages, ["annotate", "done"])
                 self.assertEqual(resumed.energy, expected)  # the recorded provenance
                 self.assertFalse(resumed.energy_ran)
-                again = run(sam_in, ref, out, Options(energy=True))
+                again = run(sam_in, ref, out, on)
                 self.assertEqual(again.energy, expected)
                 self.assertFalse(again.energy_ran)
-                self.assertFalse(energy_stage_pending(sam_in, ref, out, Options(energy=True)))
+                self.assertFalse(energy_stage_pending(sam_in, ref, out, on))
             dg = [line.split("\t")[2] for line in resumed.hyb.read_text().splitlines() if not line.startswith("#")]
             self.assertTrue(dg and all(value.startswith("-") for value in dg), dg[:5])
 
@@ -484,7 +582,7 @@ class DuplexRunTest(unittest.TestCase):
             stages = []
             with mock.patch.object(energy, "duplex_folder", _no_duplex_folder):
                 with self.assertRaises(energy.EnergyUnavailable):
-                    run(sam_in, ref, fresh, Options(energy=True), progress=lambda stage, detail: stages.append(stage))
+                    run(sam_in, ref, fresh, on, progress=lambda stage, detail: stages.append(stage))
             self.assertFalse(set(stages) & {"map", "blast", "hybrids", "energy", "annotate"}, stages)
             self.assertFalse(Path(str(fresh) + ".work").exists())
             with mock.patch.object(energy, "duplex_folder", _fake_duplex_folder):

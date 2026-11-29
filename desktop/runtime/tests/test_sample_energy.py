@@ -1,5 +1,4 @@
-"""samples[].energy: how a sample run computed the .hyb dG column (RNAduplex
-on every platform)."""
+"""New samples use RNAcofold; stored energy records keep their original engine."""
 import dataclasses
 import json
 import sys
@@ -64,16 +63,16 @@ class EnergyRecordTest(unittest.TestCase):
 
 
 class EngineChoiceTest(unittest.TestCase):
-    def test_every_platform_uses_rnaduplex(self):
+    def test_every_platform_uses_rnacofold(self):
         for platform in ("win32", "darwin", "linux"):
             with mock.patch.object(sys, "platform", platform):
                 options, ignored = build_options(_Options, {})
-            self.assertEqual((options.energy_engine, options.energy, ignored), ("rnaduplex", True, []))
+            self.assertEqual((options.energy_engine, options.energy, ignored), ("rnacofold", True, []))
 
     def test_a_saved_executable_path_is_ignored(self):
         old = "hybrid_min"  # legacy-name: sample setting of versions before RNAduplex
         options, ignored = build_options(_Options, {old: "C:\\x\\prog.exe"})
-        self.assertEqual((options.energy_engine, ignored), ("rnaduplex", []))
+        self.assertEqual((options.energy_engine, ignored), ("rnacofold", []))
 
 
 if __name__ == "__main__":

@@ -108,8 +108,8 @@ PYTHONPATH=pipeline python3 -m hyb2pipe \
 | `-v` | BLAST threshold | 0.1 |
 | `-m` | Maximum overlap | 4 |
 | `-h` | Maximum hits per sequence | 10 |
-| `-e` | `1` adds the dG column; needs the ViennaRNA Python package, which `pipeline/requirements.txt` installs, or `RNAduplex` on the `PATH` | 0 (off) |
-| `--energy-engine` | dG engine with `-e 1`; `rnacofold` gives the legacy `hyb2` values | `rnaduplex` |
+| `-e` | `1` adds the dG column; needs the ViennaRNA Python package, which `pipeline/requirements.txt` installs, or `RNAcofold` on the `PATH` | 0 (off) |
+| `--energy-engine` | dG engine with `-e 1`; `rnacofold` includes arm-internal pairs; `rnaduplex` allows intermolecular pairs only | `rnacofold` |
 | `-p` | Bowtie2 threads and worker processes (positive integer) | all CPUs |
 | `--adapter` | 3′ adapter trimmed with cutadapt; `none` skips trimming | `TGGAATTCTCGGGTGCCAAGG` |
 | `--min-length` | Minimum read length after trimming (positive integer) | 18 |
@@ -171,7 +171,7 @@ bin/cplfold --sequence-file cplfold-input.fasta --bonus-matrix-file cplfold-bonu
 ```
 The command shown keeps your settings. `bin/cplfold` refuses sequences over 1,000 nt by default, so for a longer one the command also sets `HYB2_CPLFOLD_MAX_NT` to its length. The [Local CPLfold](https://vicky-0256.github.io/hyb2/local-cplfold.html) page walks through these steps; see [`docs/cplfold-python.md`](docs/cplfold-python.md) for installation, verification and runtime limits, and the [License](#license) for CPLfold's licence terms.
 
-**Binding energies.** The dG column that `hyb2pipe -e 1` writes comes from ViennaRNA's RNAduplex, or from RNAcofold with `--energy-engine rnacofold` (the original `hyb2` values). The apps can recalculate it for each `.hyb` row with CPLcofold, with or without pseudoknots (an experimental score) and for arms of up to 500 nt in all, or with RNAduplex or RNAcofold: **HYB binding energies** in the web app, **Explore › Binding energies** in the desktop app.
+**Binding energies.** The dG column that `hyb2pipe -e 1` writes comes from ViennaRNA's RNAcofold on each row's own two arms, including arm-internal pairs. Desktop sample runs and both apps' binding-energy tools use RNAcofold by default. RNAduplex remains an explicit intermolecular-only alternative (`--energy-engine rnaduplex`). The apps can also recalculate each `.hyb` row with CPLcofold, with or without pseudoknots (an experimental score) and for arms of up to 500 nt in all: **HYB binding energies** in the web app, **Explore › Binding energies** in the desktop app. Historical results keep the engine and citations recorded when they were calculated.
 
 ### COMRADES and IRIS
 **COMRADES.** Here COMRADES is a folding method, not the experiment of the same name. RNAcofold folds the two arms of each chimera together, and the pairs it forms between the arms are the evidence. The 1,001 strongest pairs are merged into stems, and up to 75 stems are added one by one as hard constraints to ViennaRNA MFE folds, in rank order and, if you ask for them, in up to 1,000 seeded random orders; the structure whose pairs have the most evidence wins. This is the method of the original `hyb2_fold`, which ran `comradesMakeConstraints_2` and `comradesFold2` and joined two regions with the same 100-nt spacer ([`5398ef3`](https://github.com/Vicky-0256/hyb2/tree/5398ef3/bin)). In both apps, choose **COMRADES** as the algorithm of a guided fold, of one region or two; the desktop app can also fit the constraints with an mfold 3.6 that you install. `bin/comrades` runs the desktop app's COMRADES on the command line. With Python 3.11 and the ViennaRNA Python bindings installed (`python -m pip install ViennaRNA==2.7.2` in an active virtual environment), run:

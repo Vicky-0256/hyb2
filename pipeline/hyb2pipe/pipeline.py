@@ -33,13 +33,14 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, TextIO
 
 from . import blast, collapse, energy, extsort, finalize, hybrids, inputs, sam
+from .energy import DEFAULT_ENGINE
 
 Progress = Callable[[str, str], None]
 ProgressBytes = Callable[[str, int, int], None]
 
 CHECKPOINT_VERSION = 1
 # bump when a change alters what a stage writes, so old checkpoints are not reused
-STAGE_FORMAT = "2026-11-26"
+STAGE_FORMAT = "2026-11-29"
 _FASTQ = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
 _FASTA = (".fasta", ".fa", ".fasta.gz", ".fa.gz")
 
@@ -74,7 +75,7 @@ class Options:
     tmp_dir: Optional[Path] = None  # work and external-sort files (default: <out>.work/)
     memory_mb: int = field(default_factory=default_memory_mb)  # budget for in-memory sort chunks and count tables
     resume: bool = True  # continue from <out>.checkpoint.json when it matches
-    energy_engine: str = "rnaduplex"  # "rnaduplex" (ViennaRNA, intermolecular as Hyb) or "rnacofold" (legacy hyb2)
+    energy_engine: str = DEFAULT_ENGINE  # RNAcofold; RNAduplex is an explicit intermolecular-only alternative
     # mapping (gk-dev defaults, inputs.MAPPING_DEFAULTS): cutadapt 3' adapter
     # trimming before collapsing (None skips it; collapsed FASTA is never
     # trimmed), then Bowtie2 -L seed_length --score-min score_min + bowtie2_args
@@ -143,7 +144,11 @@ _ENERGY_OPTIONS = ("energy", "energy_engine")
 
 
 def _energy_key(options: Options) -> dict:
-    return {"energy": bool(options.energy), "engine": options.energy_engine if options.energy else None}
+    key = {"energy": bool(options.energy), "engine": options.energy_engine if options.energy else None}
+    if options.energy and options.energy_engine == "rnacofold":
+        # Old RNAcofold checkpoints assigned energies by read ID, not by row.
+        key["assignment"] = "per-row"
+    return key
 
 
 def _old_energy_key(old: dict) -> dict:
@@ -204,6 +209,10 @@ class _Checkpoint:
                     previous = old["energy_key"] if "energy_key" in old else _old_energy_key(old)
                     if previous != energy_key:
                         self._drop(_ENERGY_STAGES)
+        # Released intermediates are valid only while their consumers' outputs
+        # survive. Rebuild missing inputs before deciding whether energy is needed.
+        if not self.done("annotate"):
+            self._drop(stage for stage in _STAGES if not self.done(stage))
         if save:
             self._save()
 
@@ -224,7 +233,10 @@ class _Checkpoint:
         while changed:
             changed = False
             for stage in sorted(dropped, key=_STAGES.index):
-                for name in _NEEDS.get(stage, ()):
+                needs = _NEEDS.get(stage, ())
+                if stage == "annotate":
+                    needs = ("energy.tsv",) if (self.data.get("energy_key") or {}).get("energy") else ("unique.tsv",)
+                for name in needs:
                     for producer in _STAGES[:_STAGES.index(stage)]:
                         if producer in records and producer not in dropped and not self._intact(producer, name):
                             dropped.add(producer)
@@ -354,7 +366,7 @@ def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: b
                     if out:
                         emit(name, out, cur_seq)
             elif li.startswith("@SQ"):
-                dblen += int(li.split("LN:")[1])
+                dblen += sam.reference_length(li)
                 headers_sq += 1
             else:
                 sam.check_header(li)
@@ -603,13 +615,8 @@ def _process(source: str, input_path: Path, reference: Path, out_prefix: Path, o
                 folder = energy.engine_folder(options.energy_engine, threads)
             provenance = energy.provenance(options.energy_engine, folder=folder)
             ran_energy = True
-            if options.energy_engine == "rnaduplex":
-                progress("energy", "RNAduplex dG of each hybrid's arms")
-                energy.add_line_energies_file(unique_path, work / "energy.tsv", inputs.iter_lines(reference), folder)
-            else:
-                progress("energy", "folding hybrid bits")
-                energy.add_energies_file(unique_path, work / "energy.tsv", inputs.iter_lines(reference), work,
-                                         folder=folder)
+            progress("energy", "%s dG of each hybrid's arms" % provenance["program"])
+            energy.add_line_energies_file(unique_path, work / "energy.tsv", inputs.iter_lines(reference), folder)
             ck.finish("energy", [work / "energy.tsv"], provenance=provenance)
         ck.release(unique_path)
         unique_path = work / "energy.tsv"

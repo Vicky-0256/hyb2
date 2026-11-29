@@ -6,7 +6,167 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"hyb2desktop/model"
 )
+
+// Finishing a background fold must update the visible report and its
+// exports without another Show or a manual Refresh after completion.
+func TestReportTaskCompletionRefreshesVisibleResults(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		inFlight bool
+	}{{"loaded", false}, {"read in flight", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, f := openReport(t)
+			initial := fixture(t, "structure_list.json")
+			second := fixture(t, "structure_list.json")["structures"].([]any)[0].(map[string]any)
+			second["id"], second["task_id"] = "structure-before-task", "structure-before-task"
+			initial["structures"] = append(initial["structures"].([]any), second)
+			f.ops["list_structures"] = initial
+			tt := ui.NewTester(a.View, 1100, 6000)
+			a.Navigate("report", nil)
+			csSettle(a, tt)
+			p := a.PageFor("report").(*reportPage)
+			if p.data == nil || len(p.data.Structures) != 2 || p.loading {
+				t.Fatal("the report did not load the two existing structures")
+			}
+			p.choice.purpose = "Check the background fold"
+			*p.choice.keepBox("differential_test") = false
+			*p.choice.includeBox("ai", "tables/samples.tsv") = false
+			csSettle(a, tt)
+
+			const id = "structure-background-task"
+			const created = "2026-10-16T15:07:24Z"
+			a.storeTask(model.Task{TaskID: id, Kind: "structure", Status: "running"})
+			if tc.inFlight {
+				if err := tt.Click("Refresh"); err != nil {
+					t.Fatal(err)
+				}
+				// The old read has finished, but its reply is still queued.
+				// Completion must request another read, not lose the change.
+				waitPosted(t, a, 1)
+			}
+			updated := fixture(t, "structure_list.json")
+			added := updated["structures"].([]any)[0].(map[string]any)
+			added["id"], added["task_id"], added["created_at"] = id, id, created
+			updated["structures"] = append(initial["structures"].([]any), added)
+			f.ops["list_structures"] = updated
+			a.storeTask(model.Task{TaskID: id, Kind: "structure", Status: "succeeded"})
+			tt.Frame()
+
+			// Export before applying any refresh reply: both the idle and
+			// in-flight cases must export the newly registered result.
+			asked := pickSaveInto(t, t.TempDir())
+			before := lastToast(a)
+			if err := tt.Click("Export report…"); err != nil {
+				t.Fatal(err)
+			}
+			waitToast(a, before)
+			html := readExport(t, asked)
+			for _, want := range []string{"<dt>Structures</dt><dd>3</dd>", id,
+				"Purpose:</strong> Check the background fold", "Selected results report: S08"} {
+				if !strings.Contains(html, want) {
+					t.Errorf("HTML after task completion lacks %q", want)
+				}
+			}
+			tt.Frame()
+			before = lastToast(a)
+			if err := tt.Click("For AI (ZIP)…"); err != nil {
+				t.Fatal(err)
+			}
+			waitToast(a, before)
+			readExport(t, asked)
+			if len(*asked) != 2 || !strings.HasSuffix((*asked)[1], ".zip") {
+				t.Fatalf("AI export did not save a ZIP: %q", *asked)
+			}
+			files := unzipExport(t, (*asked)[len(*asked)-1])
+			if table := files["tables/structures.tsv"]; !strings.Contains(table, id) ||
+				len(strings.Split(strings.TrimSpace(table), "\n")) != 4 {
+				t.Errorf("AI package did not include all three structures: %s", table)
+			}
+			if !strings.Contains(files["summary.json"], id) || !strings.Contains(files["report.md"], "Check the background fold") {
+				t.Error("AI summary lost the new result or the researcher's purpose")
+			}
+			for _, omitted := range []string{"tables/samples.tsv", "tables/differential_tests.tsv"} {
+				if _, ok := files[omitted]; ok {
+					t.Errorf("task completion reset the choice to omit %s", omitted)
+				}
+			}
+			csSettle(a, tt)
+			if a.Page != "report" || tt.HasText("Loading") {
+				t.Fatalf("report did not settle after completion: page %q", a.Page)
+			}
+			for _, want := range []string{FormatTime(created), "Purpose: Check the background fold", "Selected results report: S08 left out."} {
+				if !tt.HasText(want) {
+					t.Errorf("visible report after task completion lacks %q", want)
+				}
+			}
+		})
+	}
+}
+
+func TestReportSampleCompletionRefreshesVisibleResults(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		inFlight bool
+	}{{"loaded", false}, {"read in flight", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, f := openReport(t)
+			initial := fixture(t, "list_samples.json")
+			pending := initial["samples"].([]any)[5].(map[string]any)
+			pending["ready"], pending["stage_summary"] = false, "index: running"
+			pending["outputs"].(map[string]any)["index"] = ""
+			pending["stages"].(map[string]any)["index"].(map[string]any)["status"] = "running"
+			f.ops["list_samples"] = initial
+			applySamples(a.Project, initial)
+			tt := ui.NewTester(a.View, 1100, 3000)
+			a.Navigate("report", nil)
+			csSettle(a, tt)
+			if !tt.HasText("6 (5 analysed)") {
+				t.Fatal("the initial report must leave out the sample being indexed")
+			}
+
+			const id = "sample-pipeline-background-task"
+			a.storeTask(model.Task{TaskID: id, Kind: "sample_pipeline", Status: "running"})
+			if tc.inFlight {
+				if err := tt.Click("Refresh"); err != nil {
+					t.Fatal(err)
+				}
+				waitPosted(t, a, 1)
+			}
+			f.ops["list_samples"] = fixture(t, "list_samples.json")
+			a.storeTask(model.Task{TaskID: id, Kind: "sample_pipeline", Status: "succeeded"})
+			tt.Frame()
+
+			// The first export runs before applying the project-refresh reply;
+			// the second uses the settled report without a manual Refresh.
+			for _, when := range []string{"during refresh", "after refresh"} {
+				if when == "after refresh" {
+					csSettle(a, tt)
+					if tt.HasText("Loading") || !tt.HasText("6 (6 analysed)") {
+						t.Error("visible report did not include the completed sample")
+					}
+				}
+				asked := pickSaveInto(t, t.TempDir())
+				before := lastToast(a)
+				if err := tt.Click("Export report…"); err != nil {
+					t.Fatal(err)
+				}
+				waitToast(a, before)
+				html := readExport(t, asked)
+				if !strings.Contains(html, "<dt>Samples</dt><dd>6 (6 analysed)</dd>") {
+					t.Errorf("HTML %s did not include the completed sample", when)
+				}
+				for _, stale := range []string{"index: running", "Only one analysed replicate in BRA"} {
+					if strings.Contains(html, stale) {
+						t.Errorf("HTML %s retained stale sample data: %q", when, stale)
+					}
+				}
+			}
+		})
+	}
+}
 
 func TestReportExportsDuringRefresh(t *testing.T) {
 	for _, tc := range []struct{ name, button, want string }{

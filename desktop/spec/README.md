@@ -22,9 +22,9 @@ sample.hyb2proj/
 
 Only paths relative to the project root are stored in the manifest. An opener
 must reject absolute paths, `..` path segments, NUL bytes, duplicate paths, and
-files that are not contained by the project root. The Rust implementation
-should apply the same checks while extracting a `.hyb2project` archive (Zip
-Slip protection).
+files that are not contained by the project root. The current desktop uses a
+Go/MyGo shell and Python runtime. Any `.hyb2project` archive importer must apply
+the same checks while extracting files (Zip Slip protection).
 
 `inputs[*].sha256` and `artifacts[*].sha256` are hashes of the files as stored
 inside the project. A zero hash is suitable only for a documentation fixture;

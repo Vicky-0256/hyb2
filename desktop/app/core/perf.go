@@ -36,8 +36,10 @@ type PerfRecord struct {
 	WorkModel int     `json:"work_model,omitempty"`
 	// Energy: a sample pipeline's time includes the .hyb dG (energy) stage.
 	// Records from before that stage existed lack it: SampleEstimate adds
-	// the modelled energy time to their rate (energySeconds).
-	Energy bool `json:"energy,omitempty"`
+	// the modelled energy time to their rate (energySeconds). Included dG
+	// timings are usable only when EnergyEngine matches the current engine.
+	Energy       bool   `json:"energy,omitempty"`
+	EnergyEngine string `json:"energy_engine,omitempty"`
 }
 
 const (
@@ -66,12 +68,11 @@ var priorSecondsPerMB = map[string]float64{
 	"fastq.gz": 0.47, "fastq": 0.078, "fasta.gz": 0.65, "fasta": 0.11, "sam": 0.02, "hyb": indexSecondsPerMB,
 }
 
-// The energy stage computes each hybrid's dG with ViennaRNA's RNAduplex,
-// chunks of pairs over one process per CPU (hyb2pipe duplex_folder).
-// Measured on the M1 Pro with testData.sam's 10,411 hybrids (arms 43 and 54
-// nt on average): 3.1 ms a pair on one core, 1.25 ms a pair with 10
-// workers (13.0 s), which includes starting the worker processes
-// (energyOverhead).
+// The energy stage now uses RNAcofold. Until this computer has matching
+// timings, keep the earlier RNAduplex rate as an approximate prior, not a
+// measured RNAcofold rate: testData.sam's 10,411 hybrids took 13.0 s with
+// 10 workers on an M1 Pro. A 1,042-row sample took 3.64 s with RNAcofold on
+// two workers; this prior predicts 4.70 s. New RNAcofold runs replace it.
 const (
 	// energyPairSeconds is one pair at priorCPU CPUs (cpuScale for others).
 	energyPairSeconds = 1.15e-3
@@ -237,16 +238,12 @@ func perfFromResult(kind, runDir string) (PerfRecord, bool) {
 	switch kind {
 	case "sample_pipeline":
 		record.Format, record.InputBytes, record.CPU = p.Format, p.InputBytes, p.CPU
-		switch {
-		case p.Energy == nil:
-			// older result: the stage ran when it was timed
-			_, record.Energy = p.StageSeconds["energy"]
-		case p.Energy.Ran && p.Energy.Engine != nil && *p.Energy.Engine == "rnaduplex":
+		if p.Energy != nil && p.Energy.Ran && p.Energy.Engine != nil && *p.Energy.Engine == "rnacofold" {
 			record.Energy = true
-		default:
-			// another engine's dG (another speed) or a stage this run did
-			// not run (resumed past it): keep the other stages' time only,
-			// and SampleEstimate adds the modelled RNAduplex time to it.
+			record.EnergyEngine = "rnacofold"
+		} else {
+			// An unknown/other engine or a resumed stage does not measure
+			// RNAcofold. Keep the other stages and add the prior later.
 			record.Seconds -= p.StageSeconds["energy"]
 		}
 	case "structure":
@@ -443,6 +440,10 @@ func SampleEstimate(history []PerfRecord, format string, inputBytes int64, cpu u
 	var rates []float64
 	for i := len(history) - 1; i >= 0 && len(rates) < perfRecent; i-- {
 		r := history[i]
+		if r.Energy && r.EnergyEngine != "rnacofold" {
+			// Old stored totals cannot separate another engine's dG time.
+			continue
+		}
 		if r.Kind == "sample_pipeline" && r.Format == format && r.InputBytes > 0 && r.Seconds > 0 {
 			seconds := r.Seconds
 			if !r.Energy {

@@ -23,6 +23,16 @@ from pathlib import Path
 from typing import BinaryIO, Iterator, NamedTuple, Optional
 
 _DIGITS = re.compile(rb"^\d+$")
+# ECMAScript String.trim / \s, not Python's broader Unicode whitespace.
+_SPACE = ("\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+          "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+
+
+def strip_field(value: bytes) -> bytes:
+    """Trim a HYB field as the web does, retaining the binary index's ASCII fast path."""
+    if value.isascii():
+        return value.strip()
+    return value.decode("utf-8", "replace").strip(_SPACE).encode("utf-8")
 
 
 # A real .hyb line is well under 100 kB; a file with one endless line (a
@@ -60,7 +70,8 @@ class Record(NamedTuple):
     support: int = 1    # cluster support (see the module docstring)
 
 
-_COUNT_TOTAL = re.compile(rb"(?:^|[;,\s])count_total\s*=\s*([^;,\s]+)(?=$|[;,\s])", re.I)
+_COUNT_TOTAL = re.compile(
+    rf"(?:^|[;,{_SPACE}])count_total[{_SPACE}]*=[{_SPACE}]*([^;,{_SPACE}]+)(?=$|[;,{_SPACE}])", re.I)
 _NUMBER = re.compile(rb"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$", re.I)
 _SAFE_INTEGER = 2 ** 53 - 1
 
@@ -68,10 +79,10 @@ _SAFE_INTEGER = 2 ** 53 - 1
 def legacy_annotations(cols: list) -> "tuple[int, Optional[float]]":
     """``(support, overlap)`` of a 15/16-column line, as ``parseAnnotations``
     in ``web/parser.worker.js``; ``ValueError`` where the web marks it invalid."""
-    tail = [value.strip() for value in cols[15:]]
-    match = _COUNT_TOTAL.search(b";".join(tail))
+    tail = [strip_field(value) for value in cols[15:]]
+    match = _COUNT_TOTAL.search(b";".join(tail).decode("utf-8", "replace"))
     if match:
-        value = match.group(1)
+        value = match.group(1).encode("utf-8")
         if not _DIGITS.match(value) or not 1 <= int(value) <= _SAFE_INTEGER:
             raise ValueError("count_total metadata must be a positive safe integer")
         return int(value), None
@@ -87,6 +98,8 @@ def legacy_annotations(cols: list) -> "tuple[int, Optional[float]]":
         number = float(column16)
         if number == number and abs(number) != float("inf"):
             return 1, number
+        if len(cols) == 16:
+            raise ValueError("legacy column 16 numeric annotation must be finite")
     return 1, None
 
 
@@ -98,15 +111,15 @@ def layout(line: bytes) -> "tuple[bool, bool]":
     cols = line.rstrip(b"\r\n").split(b"\t")
     if len(cols) >= 17:
         return True, False
-    tail = [value.strip() for value in cols[15:]]
-    if _COUNT_TOTAL.search(b";".join(tail)):
+    tail = [strip_field(value) for value in cols[15:]]
+    if _COUNT_TOTAL.search(b";".join(tail).decode("utf-8", "replace")):
         return False, False
     column16 = tail[0] if tail else b""
     return False, bool(_DIGITS.match(column16)) and 1 <= int(column16) <= _SAFE_INTEGER
 
 
 def _coordinate(value: bytes) -> int:
-    value = value.strip()
+    value = strip_field(value)
     if not _DIGITS.match(value):
         raise ValueError("coordinate")
     number = int(value)
@@ -116,21 +129,23 @@ def _coordinate(value: bytes) -> int:
 
 
 def _optional_number(value: bytes) -> Optional[float]:
-    value = value.strip()
-    if not value or value == b".":
+    """A finite decimal/scientific annotation, or missing (as the web parser)."""
+    value = strip_field(value)
+    if not _NUMBER.fullmatch(value):
         return None
-    try:
-        number = float(value)
-    except ValueError:
-        return None
+    number = float(value)
     return number if number == number and abs(number) != float("inf") else None
 
 
 def raw_read_count(identifier: bytes) -> int:
-    parts = identifier.strip().split(b"_")
-    if len(parts) < 2 or not _DIGITS.match(parts[1]):
+    """Terminal ``_<count>``, or legacy ``<read>_<count>_<text metadata>``."""
+    parts = strip_field(identifier).split(b"_")
+    if len(parts) < 2:
         return 0
-    count = int(parts[1])
+    value = parts[-1] if _DIGITS.fullmatch(parts[-1]) else parts[1]
+    if not _DIGITS.fullmatch(value):
+        return 0
+    count = int(value)
     return count if count <= _SAFE_INTEGER else 0  # the web reads no count
 
 
@@ -155,7 +170,7 @@ def infer_type(g1: bytes, s1: int, e1: int, g2: bytes, s2: int, e2: int) -> byte
 
 
 def _type_name(value: bytes) -> bytes:
-    value = value.strip()
+    value = strip_field(value)
     return b"" if not value or value == b"." or value.lower() == b"na" else value
 
 
@@ -164,12 +179,13 @@ def parse(line: bytes) -> Optional[Record]:
     line = line.rstrip(b"\r\n")
     if line.startswith(b"\xef\xbb\xbf"):
         line = line[3:]  # TextDecoder in the web reader strips a leading UTF-8 BOM
-    if not line.strip() or line.lstrip().startswith(b"#"):
+    trimmed = strip_field(line)
+    if not trimmed or trimmed.startswith(b"#"):
         return None
     cols = line.split(b"\t")
     if len(cols) < 15:
         raise ValueError("expected at least 15 tab-separated columns")
-    g1, g2 = cols[3].strip(), cols[9].strip()
+    g1, g2 = strip_field(cols[3]), strip_field(cols[9])
     if not g1 or not g2:
         raise ValueError("missing RNA name")
     s1, e1, s2, e2 = _coordinate(cols[6]), _coordinate(cols[7]), _coordinate(cols[12]), _coordinate(cols[13])
@@ -178,7 +194,7 @@ def parse(line: bytes) -> Optional[Record]:
     overlap = None
     ctype = b""
     support = 1
-    if len(cols) >= 18 and cols[15].strip() == b"":
+    if len(cols) >= 18 and not strip_field(cols[15]):
         overlap, ctype = _optional_number(cols[16]), _type_name(cols[17])
     elif len(cols) >= 17:
         overlap, ctype = _optional_number(cols[15]), _type_name(cols[16])

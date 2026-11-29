@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -88,13 +89,83 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(coverage.contact_path("/data/run.hyb2/S.hyb", "G"), Path("/data/run.hyb2/S.G.contact.txt"))
         self.assertEqual(coverage.for_table_name("/a/S.G.contact.txt"), "/a/S.G")
 
-    def test_unusual_coordinates_use_the_exact_fallback(self):
+    def test_invalid_coordinates_are_skipped_in_both_counting_paths(self):
         hyb = self.dir / "odd.hyb"
         hyb.write_text("a_1\tACGT\t.\tG\t1\t4\t25.5\t47\t1\tG\t5\t9\t3\t18\t1\n"
                        "b_2\tACGT\t.\tG\t1\t4\t12\t30\t1\tG\t5\t9\t1\t9\t1\n")
         lines = list(coverage.contact_lines(hyb, "G"))
         self.assertEqual(sorted(lines), sorted(coverage.contact_lines(hyb, "G", exact_fallback_only=True)))
-        self.assertEqual(sum(int(line.split(b"\t")[2]) for line in lines), 3 * 2 + 3 * 1)
+        self.assertEqual(sum(int(line.split(b"\t")[2]) for line in lines), 3)
+
+    def test_sparse_contacts_at_coordinate_ceiling(self):
+        hyb = self.dir / "ceiling.hyb"
+        hyb.write_text("a_1\tACGT\t.\tG\t1\t4\t2147483639\t2147483647\t1\tG\t5\t9\t9\t10\t1\n"
+                       "b_1\tACGT\t.\tG\t1\t4\t9\t10\t1\tG\t5\t9\t2147483639\t2147483647\t1\n")
+        # Only eight cells, although the dense grid cannot fit either arm.
+        expected = [(0, 2147483630, 1), (0, 2147483640, 1),
+                    (10, 2147483630, 1), (10, 2147483640, 1),
+                    (2147483630, 0, 1), (2147483630, 10, 1),
+                    (2147483640, 0, 1), (2147483640, 10, 1)]
+        for fallback in (False, True):
+            with self.subTest(exact_fallback_only=fallback):
+                lines = coverage.contact_lines(hyb, "G", exact_fallback_only=fallback)
+                self.assertEqual(sorted(tuple(map(int, line.split(b"\t"))) for line in lines), expected)
+        written = coverage.write_contact(hyb, "G").read_bytes().splitlines()
+        self.assertEqual(written[:2], [b"# hybrids between G and G", b"x\ty\tcount"])
+        self.assertEqual(sorted(tuple(map(int, line.split(b"\t"))) for line in written[2:]), expected)
+
+    def test_contacts_reject_coordinates_above_ceiling_in_both_paths(self):
+        hyb = self.dir / "above-ceiling.hyb"
+        for arms in ((2147483647, 2147483648, 1, 9), (2147483648, 2147483648, 1, 9),
+                     (1, 9, 2147483647, 2147483648), (1, 9, 2147483648, 2147483648)):
+            s1, e1, s2, e2 = arms
+            hyb.write_text(f"a_1\tACGT\t.\tG\t1\t4\t{s1}\t{e1}\t1\tG\t5\t9\t{s2}\t{e2}\t1\n")
+            for fallback in (False, True):
+                with self.subTest(arms=arms, exact_fallback_only=fallback):
+                    with self.assertRaisesRegex(ValueError, "coordinates exceed 2147483647"):
+                        list(coverage.contact_lines(hyb, "G", exact_fallback_only=fallback))
+
+    def test_contact_cell_limit_is_per_record_in_both_paths(self):
+        hyb = self.dir / "cell-limit.hyb"
+        four = [(0, 20, 2), (0, 30, 2), (10, 20, 2), (10, 30, 2)]
+        six = four + [(20, 20, 2), (20, 30, 2)]
+        with mock.patch.object(coverage, "_BATCH_CELLS", 6):
+            # Each row covers four, six or eight cells. Two allowed rows must
+            # still count twice even when their combined batch exceeds six.
+            for end1, expected in ((10, four), (20, six), (30, None)):
+                hyb.write_text(f"a_1\tACGT\t.\tG\t1\t4\t9\t{end1}\t1\tG\t5\t9\t29\t30\t1\n" * 2)
+                for fallback in (False, True):
+                    with self.subTest(end1=end1, exact_fallback_only=fallback):
+                        if expected is None:
+                            with self.assertRaisesRegex(ValueError, "too many contact cells"):
+                                list(coverage.contact_lines(hyb, "G", exact_fallback_only=fallback))
+                        else:
+                            lines = coverage.contact_lines(hyb, "G", exact_fallback_only=fallback)
+                            self.assertEqual(sorted(tuple(map(int, line.split(b"\t"))) for line in lines), expected)
+
+    def test_contact_limit_failures_preserve_output_and_other_tempfiles(self):
+        hyb = self.dir / "unsafe.hyb"
+        out = self.dir / "old.contact.txt"
+        old = b"# hybrids between G and G\nx\ty\tcount\n0\t0\t7\n"
+        out.write_bytes(old)
+        other = self.dir / ".old.contact.txt.other-writer.tmp"
+        other.write_bytes(b"another writer's data")
+        # With a one-record chunk, the second valid row flushes the first
+        # and selects real sparse fallback before the unsafe row is read.
+        sparse_prefix = "a_1\tACGT\t.\tG\t1\t4\t2147483647\t2147483647\t1\tG\t5\t9\t1\t9\t1\n" * 2
+        cases = (((2147483648, 2147483648, 1, 9), "coordinates exceed 2147483647"),
+                 ((9, 30, 29, 30), "too many contact cells"))
+        with mock.patch.object(coverage, "_CHUNK", 1), mock.patch.object(coverage, "_BATCH_CELLS", 6):
+            for prefix in ("", sparse_prefix):
+                for (s1, e1, s2, e2), error in cases:
+                    with self.subTest(sparse_fallback=bool(prefix), error=error):
+                        hyb.write_text(prefix + f"bad_1\tACGT\t.\tG\t1\t4\t{s1}\t{e1}\t1\tG\t5\t9\t{s2}\t{e2}\t1\n")
+                        before = set(self.dir.iterdir())
+                        with self.assertRaisesRegex(ValueError, error):
+                            coverage.write_contact(hyb, "G", out)
+                        self.assertEqual(out.read_bytes(), old)
+                        self.assertEqual(other.read_bytes(), b"another writer's data")
+                        self.assertEqual(set(self.dir.iterdir()), before)
 
     def test_bwk_order_matches_awk_array(self):
         rng = random.Random(7)
@@ -180,6 +251,21 @@ class IndexQueryTest(unittest.TestCase):
         with_lengths = query.summary([self.index, self.index], pairs=False, arm_lengths=True)
         self.assertEqual(with_lengths["indexes"][0]["arm_lengths"], [[n, counts[n]] for n in sorted(counts)])
         self.assertEqual(with_lengths["merged"]["arm_lengths"], [[n, 2 * counts[n]] for n in sorted(counts)])
+
+    def test_read_count_suffix_and_legacy_metadata_agree_in_index_and_parser(self):
+        cases = (("read_7", 7), ("sample_read_7", 7), ("sample_2_7", 7), ("read_12_lane7", 12),
+                 ("read", 0), ("sample_2_0", 0), ("sample_2_9007199254740992", 0))
+        hyb = Path(self.tmp.name) / "counts.hyb"
+        for blank in ("", " "):  # canonical fast path and the general parser
+            rows = [f"{name}\tACGT\t.\tG\t1\t2\t1\t2\t0\tG\t3\t4\t5\t6\t0\t{blank}\t-2\tType_1\n"
+                    for name, _ in cases]
+            for row, (name, count) in zip(rows, cases):
+                self.assertEqual(hybfile.parse(row.encode()).reads, count, name)
+            hyb.write_text("".join(rows))
+            idx = Path(self.tmp.name) / ("counts-fast.hyb2idx" if not blank else "counts-general.hyb2idx")
+            self.assertEqual(index.build(hyb, idx)["reads"], 33)
+            self.assertEqual(query.summary([idx])["merged"]["reads"], 33)
+            self.assertEqual(as_cells(query.contact_bins([idx], "G", 10, measure="reads")), {(0, 0): 33})
 
     def test_contact_bins_at_10_equal_contact_txt(self):
         result = query.contact_bins([self.index], "18S_rRNA", 10)
@@ -758,13 +844,17 @@ class SupportTest(unittest.TestCase):
             ("\tcount_total=3", 3, None),       # legacy count_total metadata
             ("\t2.5", 1, 2.5),                 # partial: column 16 is an overlap score
             ("\t0", 1, 0),
+            ("\t1e308", 1, 1e308),             # finite scientific notation remains an overlap
+            ("\t-1e308", 1, -1e308),
+            ("\t1e309\tType_1", 1, None),      # canonical missing overlap does not reject the row
+            ("\t\t-1e309\tType_1", 1, None),
             ("", 1, None),                     # 15 columns
         ]
         for tail, support, overlap in cases:
             record = hybfile.parse(self.line("r_2", tail))
             self.assertEqual((record.support, record.overlap), (support, overlap), tail)
             self.assertEqual(record.reads, 2)
-        for tail in ("\tcount_total=abc", "\tcount_total=0", "\t99999999999999999999"):
+        for tail in ("\tcount_total=abc", "\tcount_total=0", "\t99999999999999999999", "\t1e309", "\t-1e309"):
             with self.assertRaises(ValueError, msg=tail):
                 hybfile.parse(self.line("r_1", tail))
 

@@ -1,10 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +23,8 @@ import (
 
 // TestRealStackHeadless drives the native views against the real Service
 // and bridge: create a project, add a .hyb sample, index it as a task, and
-// see the sample become ready.
+// compare its exported contact map, viewpoints and region sequence with the
+// Web import/provider/export path and public CLI on the same complete HYB.
 func TestRealStackHeadless(t *testing.T) {
 	root := repoRoot()
 	python := filepath.Join(root, "desktop", "resources", "native", "python", "bin", "python3")
@@ -37,17 +45,19 @@ func TestRealStackHeadless(t *testing.T) {
 	// No window: posted work queues and app.Flush applies it on this
 	// goroutine, as the main thread would (the test drives the frames).
 	app := views.New(service, nil, t.TempDir())
-	tt := ui.NewTester(app.View, 1280, 820)
+	t.Cleanup(app.Stop)
+	tt := ui.NewTester(app.View, 1280, 1200)
 	if _, err := service.CreateProject(project, "Headless", ""); err != nil {
 		t.Fatal(err)
 	}
-	reference := filepath.Join(root, "data", "Zika_18S_formatted.fasta")
+	reference := filepath.Join(root, "web", "assets", "examples", "zikv-virion", "ZAFR.fasta")
 	if _, err := service.ProjectOp(project, "add_reference", core.Obj{"source": reference, "mode": "linked"}); err != nil {
 		t.Fatal(err)
 	}
-	hyb := filepath.Join(root, "pipeline", "tests", "golden", "testData.hyb")
+	hyb := filepath.Join(root, "web", "assets", "examples", "zikv-virion", "ZAFR_REP1_1in10.hyb.gz")
+	const gene = "ZIKV_African_KX377335-1_virusRNA"
 	added, err := service.ProjectOp(project, "add_sample", core.Obj{"source": hyb, "name": "T1", "condition": "test",
-		"reference": reference, "gene_id": "18S_rRNA", "mode": "linked"})
+		"reference": reference, "gene_id": gene, "mode": "linked"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +95,276 @@ func TestRealStackHeadless(t *testing.T) {
 	if keys := app.SelectionOptions(); len(keys) == 0 || keys[0].Key != "s:"+sample || app.Selected.Key != keys[0].Key {
 		t.Fatalf("selection options %+v", keys)
 	}
+	app.Navigate("explore", map[string]any{"tab": "contact"})
+	waitFor(t, app, tt, func() bool { return tt.HasText("Records in map") && tt.HasText("22,416") })
+	previous := views.PickSave
+	t.Cleanup(func() { views.PickSave = previous })
+	exportFile := func(t *testing.T, item, name string) []byte {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), name)
+		views.PickSave = func(string, string) string { return file }
+		if err := tt.Click("Export"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.ChooseMenuItem(item); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, app, tt, func() bool { info, err := os.Stat(file); return err == nil && info.Size() > 0 })
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasSuffix(data, []byte("\n")) || bytes.HasSuffix(data, []byte("\n\n")) {
+			t.Errorf("%s must end with exactly one LF", name)
+		}
+		if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
+			if err := os.WriteFile(filepath.Join(dir, "real-"+name), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return data
+	}
+	actual := exportFile(t, "Contact cells · TSV…", "contact.tsv")
+	reader := csv.NewReader(bytes.NewReader(actual))
+	reader.Comma = '\t'
+	rows, err := reader.ReadAll()
+	if err != nil || len(rows) != 112305 {
+		t.Fatalf("real ZAFR export: %d rows, %v", len(rows), err)
+	}
+	// Independent fixture facts: 22,416 hybrids, 112,304 occupied 20-nt
+	// cells, 366,564 contributions, and 228 cells at the 10,807-nt boundary.
+	total, terminal := 0, 0
+	for _, row := range rows[1:] {
+		x, _ := strconv.Atoi(row[0])
+		y, _ := strconv.Atoi(row[2])
+		if row[1] != strconv.Itoa(min(x+19, 10807)) || row[3] != strconv.Itoa(min(y+19, 10807)) {
+			t.Fatalf("export exceeds the reference or changes an interior bin: %v", row)
+		}
+		if x == 10800 || y == 10800 {
+			terminal++
+		}
+		count, err := strconv.Atoi(row[4])
+		if err != nil || row[4] != row[5] {
+			t.Fatalf("non-clustered sample has invalid records/support: %v", row)
+		}
+		total += count
+	}
+	if total != 366564 || terminal != 228 {
+		t.Fatalf("contributions=%d terminal cells=%d", total, terminal)
+	}
+	t.Run("web-cli-export-parity", func(t *testing.T) {
+		node, err := exec.LookPath("node")
+		if err != nil {
+			t.Skip("Node is required to compare the web exporter")
+		}
+		viewpoints := []struct {
+			name, mode      string
+			start, end      int
+			effectiveStart  int
+			effectiveEnd    int
+			records, arms   int
+			bins, lastStart int
+			lastValue       float64
+		}{
+			{"local", "coordinates", 5501, 5703, 5501, 5703, 832, 886, 9, 5701, 98.33333333333333},
+			// Keep the old local inputs while switching to the full reference.
+			{"reference", "reference", 5501, 5703, 1, 10807, 22416, 44832, 433, 10801, 193},
+			{"terminal", "coordinates", 10783, 10807, 10783, 10807, 222, 222, 1, 10783, 210.4},
+		}
+		queries := []core.Obj{{"kind": "contact", "query": core.Obj{"rnaX": gene, "rnaY": gene, "binSize": 10},
+			"exportActions": []string{"contact-export-tsv", "contact-export-params"}}}
+		for _, v := range viewpoints {
+			queries = append(queries, core.Obj{"kind": "viewpoint", "query": core.Obj{"rna": gene, "rangeMode": v.mode,
+				"start": v.start, "end": v.end, "binSize": 25, "measure": "records"},
+				"exportActions": []string{"viewpoint-export-tsv", "viewpoint-export-params"}})
+		}
+		queries = append(queries, core.Obj{"kind": "region", "query": core.Obj{"rna": gene, "start": 10783, "end": 10807},
+			"exportActions": []string{"region-download-fasta"}})
+		input, err := json.Marshal(core.Obj{"path": hyb, "reference": reference, "pageQueries": queries})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := filepath.Join(t.TempDir(), "web.json")
+		if err := os.WriteFile(request, input, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// The Web reads the original gzip with its own parser and provider;
+		// it receives neither the desktop's bins nor its decoded records.
+		cmd := exec.Command(node, filepath.Join(root, "desktop", "runtime", "tests", "web_compare_reference.js"), request)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("web exports: %v\n%s", err, output)
+		}
+		var web []map[string]string
+		if err := json.Unmarshal(output, &web); err != nil || len(web) != len(queries) {
+			t.Fatalf("web exports: %v, got %d cases", err, len(web))
+		}
+		fields := func(t *testing.T, raw []byte, group string) map[string]any {
+			t.Helper()
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &object); err != nil {
+				t.Fatal(err)
+			}
+			var values map[string]any
+			if err := json.Unmarshal(object[group], &values); err != nil {
+				t.Fatal(err)
+			}
+			return values
+		}
+		checkFields := func(t *testing.T, got map[string]any, want core.Obj) {
+			t.Helper()
+			for key, value := range want {
+				a, _ := json.Marshal(got[key])
+				b, _ := json.Marshal(value)
+				if !bytes.Equal(a, b) {
+					t.Errorf("%s = %s, want %s", key, a, b)
+				}
+			}
+		}
+		cliRows := func(t *testing.T, args ...string) [][]string {
+			t.Helper()
+			file := filepath.Join(t.TempDir(), "cli.tsv")
+			argv := append([]string{"-B", "-m", "hyb2analysis"}, args...)
+			argv = append(argv, "-i", hyb, "-a", gene, "-o", file)
+			cmd := exec.Command(python, argv...)
+			cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Join(root, "pipeline")+string(os.PathListSeparator)+root, "PYTHONDONTWRITEBYTECODE=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("CLI %v: %v\n%s", args, err, out)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := csv.NewReader(bytes.NewReader(data))
+			r.Comma, r.Comment = '\t', '#'
+			rows, err := r.ReadAll()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		t.Run("contact", func(t *testing.T) {
+			if string(actual) != web[0]["contact-map.tsv"] {
+				t.Error("real contact TSV differs from the independent Web export")
+			}
+			// CLI bins are explicit: align with the GUI's effective 20 nt.
+			cli := cliRows(t, "coverage", "--bin-size", "20")
+			counts := make(map[string]string, len(cli)-1)
+			for _, row := range cli[1:] {
+				counts[row[0]+"\t"+row[1]] = row[2]
+			}
+			if len(counts) != len(rows)-1 {
+				t.Fatalf("CLI has %d contact cells, desktop %d", len(counts), len(rows)-1)
+			}
+			for _, row := range rows[1:] {
+				if counts[row[0]+"\t"+row[2]] != row[4] {
+					t.Fatalf("CLI contact cell differs: %v", row)
+				}
+			}
+			native := fields(t, exportFile(t, "Parameters · JSON…", "contact.json"), "parameters")
+			browser := fields(t, []byte(web[0]["contact-map-parameters.json"]), "parameters")
+			for _, parameters := range []map[string]any{native, browser} {
+				checkFields(t, parameters, core.Obj{"binSize": 10, "requestedBinSize": 10, "effectiveBinSize": 20, "binSizeAdjusted": true})
+				view, ok := parameters["exportedView"].(map[string]any)
+				if !ok {
+					t.Fatal("missing exportedView")
+				}
+				checkFields(t, view, core.Obj{"stage": "overview", "xStart": 1, "xEnd": 10807, "yStart": 1, "yEnd": 10807,
+					"firstBinXStart": 0, "lastBinXEnd": 10819, "firstBinYStart": 0, "lastBinYEnd": 10819, "rnaXLength": 10807, "rnaYLength": 10807})
+			}
+		})
+		focus := func(t *testing.T, label string) {
+			t.Helper()
+			r, ok := tt.Find(label)
+			if !ok {
+				t.Fatalf("field %q missing: %q", label, tt.Texts())
+			}
+			tt.ClickAt(r.X+20, r.Y+r.H+14)
+		}
+		choose := func(t *testing.T, label string, index int) {
+			t.Helper()
+			focus(t, label)
+			tt.Key(0, ui.KeyHome)
+			for range index {
+				tt.Key(0, ui.KeyDown)
+			}
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+		}
+		app.Navigate("explore", core.Obj{"tab": "viewpoint"})
+		waitFor(t, app, tt, func() bool { return tt.HasText("Coordinate range") })
+		for i, v := range viewpoints {
+			t.Run("viewpoint-"+v.name, func(t *testing.T) {
+				mode := 0
+				if v.mode == "reference" {
+					mode = 1
+				}
+				choose(t, "Coordinate range", mode)
+				for _, field := range []struct{ label, value string }{{"Start", strconv.Itoa(v.start)}, {"End", strconv.Itoa(v.end)}} {
+					focus(t, field.label)
+					tt.TypeKey(ui.Cmd, ui.KeyA, "")
+					tt.Type(field.value)
+					tt.Key(0, ui.KeyTab)
+				}
+				choose(t, "Resolution", 3) // 25 nt
+				if err := tt.Click("Apply"); err != nil {
+					t.Fatal(err)
+				}
+				waitFor(t, app, tt, func() bool {
+					return strings.Contains(strings.Join(tt.Texts(), "\n"), views.FormatNumber(int64(v.records))+" matching records")
+				})
+				text := exportFile(t, "Coverage bins · TSV…", "viewpoint-"+v.name+".tsv")
+				if string(text) != web[i+1]["viewpoint.tsv"] {
+					t.Errorf("Viewpoint TSV differs from Web: desktop %.140q, web %.140q", text, web[i+1]["viewpoint.tsv"])
+				}
+				r := csv.NewReader(bytes.NewReader(text))
+				r.Comma, r.Comment = '\t', '#'
+				bins, err := r.ReadAll()
+				if err != nil || len(bins) != v.bins+1 {
+					t.Fatalf("coverage bins %d, want %d: %v", len(bins)-1, v.bins, err)
+				}
+				last := bins[len(bins)-1]
+				if value, err := strconv.ParseFloat(last[2], 64); err != nil || value != v.lastValue || last[0] != strconv.Itoa(v.lastStart) || last[1] != strconv.Itoa(v.effectiveEnd) {
+					t.Errorf("last bin %v, want %d–%d = %g", last, v.lastStart, v.effectiveEnd, v.lastValue)
+				}
+				args := []string{"viewpoint", "--bin-size", "25", "-d", reference}
+				if v.mode == "coordinates" {
+					args = append(args, "--start", strconv.Itoa(v.start), "--end", strconv.Itoa(v.end))
+				}
+				cli := cliRows(t, args...)
+				if len(cli) != v.bins {
+					t.Fatalf("CLI has %d bins, want %d", len(cli), v.bins)
+				}
+				for j, row := range cli {
+					x, _ := strconv.ParseFloat(row[1], 64)
+					y, _ := strconv.ParseFloat(bins[j+1][2], 64)
+					if row[0] != bins[j+1][0] || x != y {
+						t.Fatalf("CLI bin %v differs from desktop %v", row, bins[j+1])
+					}
+				}
+				document := exportFile(t, "Parameters · JSON…", "viewpoint-"+v.name+".json")
+				native := fields(t, document, "parameters")
+				browser := fields(t, []byte(web[i+1]["viewpoint-parameters.json"]), "parameters")
+				if !reflect.DeepEqual(native, browser) {
+					t.Errorf("viewpoint parameters differ: desktop %v, web %v", native, browser)
+				}
+				for _, parameters := range []map[string]any{native, browser} {
+					checkFields(t, parameters, core.Obj{"rangeMode": v.mode, "requestedStart": v.effectiveStart, "requestedEnd": v.effectiveEnd,
+						"effectiveStart": v.effectiveStart, "effectiveEnd": v.effectiveEnd, "chimeraType": "all", "requestedBinSize": 25, "effectiveBinSize": 25})
+				}
+				checkFields(t, fields(t, document, "result"), core.Obj{"matchingRecords": v.records, "armContributions": v.arms})
+			})
+		}
+		t.Run("region-fasta", func(t *testing.T) {
+			app.Navigate("explore", core.Obj{"tab": "region", "x": 10783, "xEnd": 10807})
+			waitFor(t, app, tt, func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), "222 matching records") })
+			text := exportFile(t, "Sequence · FASTA…", "region.fasta")
+			want := fmt.Sprintf(">%s:10783-10807\nCGGUGUGGGGAAAUCCAUGGUUUCU\n", gene)
+			if string(text) != want || web[len(web)-1][gene+"_10783-10807.fasta"] != want {
+				t.Errorf("RNA FASTA differs: desktop %q, web %v", text, web[len(web)-1])
+			}
+		})
+	})
 }
 
 func waitFor(t *testing.T, app *views.App, tt *ui.Tester, ok func() bool) {

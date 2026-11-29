@@ -61,7 +61,9 @@ def read_contact(path: PathLike) -> Tuple[np.ndarray, np.ndarray]:
     if len(values) % 3:
         raise ValueError(f"{path}: expected x, y, count on every line")
     values = values.reshape(-1, 3)
-    if (values[:, :2] < 0).any() or (values[:, :2] >= _SHIFT).any():
+    # x occupies the high half of a signed int64 key. Accepting uint32 x
+    # would wrap its sign and move contacts to negative coordinates.
+    if (values[:, :2] < 0).any() or (values[:, :2] > 2 ** 31 - 1).any():
         raise ValueError(f"{path}: cell coordinates out of range")
     return values[:, 0] * _SHIFT + values[:, 1], values[:, 2]
 

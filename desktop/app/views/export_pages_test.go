@@ -78,6 +78,11 @@ func exportWith(t *testing.T, a *App, tt *ui.Tester, click func()) (string, stri
 	waitToast(a, before)
 	text := readExport(t, asked)
 	path := (*asked)[0]
+	if ext := filepath.Ext(path); (ext == ".csv" || ext == ".tsv") && text != "" {
+		if !strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\n\n") {
+			t.Fatalf("%s must end with exactly one newline", filepath.Base(path))
+		}
+	}
 	if want := "Saved " + path; len(a.toasts) == 0 || a.toasts[len(a.toasts)-1].Text != want {
 		t.Fatalf("toasts %q, want %q", a.toasts, want)
 	}
@@ -145,7 +150,7 @@ func TestExploreContactExportSVGAndTSV(t *testing.T) {
 	before := f.count("analysis_contact_bins")
 	_, text := exportMenuClick(t, a, tt, "Contact cells · TSV…")
 	lines := strings.Split(text, "\n")
-	if len(lines) != len(d.count)+1 || lines[0] != "x_start\tx_end\ty_start\ty_end\trecords\tsupport_count" || strings.HasSuffix(text, "\n") {
+	if len(lines) != len(d.count)+2 || lines[0] != "x_start\tx_end\ty_start\ty_end\trecords\tsupport_count" || lines[len(lines)-1] != "" {
 		t.Fatalf("%d lines for %d cells: %.200q", len(lines), len(d.count), text)
 	}
 	if want := fmt.Sprintf("%d\t%d\t", d.x[0], d.x[0]+d.bin-1); !strings.HasPrefix(lines[1], want) {
@@ -162,9 +167,23 @@ func TestExploreContactExportSVGAndTSV(t *testing.T) {
 func TestContactTSVMatchesWeb(t *testing.T) {
 	records := contactMeasure{total: 4, x: []int{25, 0, 0}, y: []int{50, 25, 0}, count: []int{1, 2, 3}}
 	support := contactMeasure{total: 9, x: []int{0, 0, 25}, y: []int{0, 25, 50}, count: []int{5, 3, 1}}
-	want := "x_start\tx_end\ty_start\ty_end\trecords\tsupport_count\n0\t24\t0\t24\t3\t5\n0\t24\t25\t49\t2\t3\n25\t49\t50\t74\t1\t1"
-	if got := string(contactTSV(25, records, support)); got != want {
-		t.Fatalf("got %q", got)
+	const prefix = "x_start\tx_end\ty_start\ty_end\trecords\tsupport_count\n0\t24\t0\t24\t3\t5\n0\t24\t25\t49\t2\t3\n"
+	for _, tc := range []struct {
+		name             string
+		lengthX, lengthY int
+		last             string
+	}{
+		{"unknown lengths", 0, 0, "25\t49\t50\t74\t1\t1"},
+		{"different RNA ends", 31, 62, "25\t31\t50\t62\t1\t1"},
+		{"only X known", 31, 0, "25\t31\t50\t74\t1\t1"},
+		{"only Y known", 0, 62, "25\t49\t50\t62\t1\t1"},
+		{"ends at bin boundaries", 50, 75, "25\t49\t50\t74\t1\t1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := string(contactTSV(25, tc.lengthX, tc.lengthY, records, support)); got != prefix+tc.last+"\n" {
+				t.Fatalf("got %q", got)
+			}
+		})
 	}
 }
 
@@ -249,9 +268,22 @@ func TestExploreViewpointAndRegionExports(t *testing.T) {
 	settle(a, tt)
 	name, text := exportMenuClick(t, a, tt, "Coverage bins · TSV…")
 	rows := tsvRecords(t, text)
-	if !strings.HasSuffix(name, "_viewpoint.tsv") || strings.Join(rows[0], ",") != "start,end,mean_interaction_coverage" ||
+	if !strings.HasSuffix(name, "_viewpoint.tsv") || !strings.HasPrefix(text, "start\tend\tmean_interaction_coverage\n") ||
 		len(rows) != p.vp.profile.Len()+1 {
 		t.Fatalf("%s: %d rows, first %q", name, len(rows), rows[0])
+	}
+	// Exported coverage is numeric data, not the rounded chart readout.
+	values := []float64{0.00002, 2.0 / 30000, 0}
+	p.vp.profile.Set([]int{1, 100001, 200001}, []int{100000, 200000, 300000}, values)
+	_, text = exportMenuClick(t, a, tt, "Coverage bins · TSV…")
+	rows = tsvRecords(t, text)
+	if len(rows) != len(values)+1 {
+		t.Fatalf("coverage rows: %q", rows)
+	}
+	for i, want := range values {
+		if got, err := strconv.ParseFloat(rows[i+1][2], 64); err != nil || got != want {
+			t.Errorf("coverage bin %d = %q, want %g", i, rows[i+1][2], want)
+		}
 	}
 
 	p.exploreRegion(3000, 3600)
@@ -480,9 +512,9 @@ func TestStructureExportsMatchWeb(t *testing.T) {
 
 // The web's region FASTA (parseFasta + extractReference, Node) for a region
 // that ends past the sequence: the FASTA id, capitals, no whitespace, the
-// end clamped.
+// end clamped, DNA T exported as RNA U.
 func TestRegionFASTAMatchesWeb(t *testing.T) {
-	got, err := regionFASTA("ZIKV", "KX377335.1 Zika virus strain", "acgu acguACGUAC", 5, 40)
+	got, err := regionFASTA("ZIKV", "KX377335.1 Zika virus strain", "acgt acguACGtAC", 5, 40)
 	if err != nil || got != ">KX377335.1:5-14\nACGUACGUAC\n" {
 		t.Fatalf("%q %v", got, err)
 	}

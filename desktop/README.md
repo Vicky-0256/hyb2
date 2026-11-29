@@ -15,8 +15,10 @@ packages and the project format.
 | `spec/` | Project, task, capability and result schemas (`PROTOCOL.md`) |
 | `task-runner/` | The structured child-process contract, staged with the runtime |
 
-See `../MYGO_DESKTOP_PLAN.md` for the migration from the former Tauri shell and
-`../RAWDATA_APP_PLAN.md` for the product plan.
+The original migration and product plans, `MYGO_DESKTOP_PLAN.md` and
+`RAWDATA_APP_PLAN.md`, are historical references not included in this repository.
+The current architecture and build steps are below; the runtime interface is
+documented in [spec/PROTOCOL.md](spec/PROTOCOL.md).
 
 ## Prerequisites
 
@@ -178,5 +180,10 @@ commands that clear or override the environment can bypass the isolation.
 
 The view tests run headless (`ui.NewTester`) against a fake backend with
 fixtures captured from a real project; `integration_test.go` and the e2e test
-drive the views against the real core and bridge. CI runs all of this on
-Windows, Linux and macOS (`.github/workflows/desktop-native.yml`).
+drive the views against the real core and bridge. CI invokes `go test ./...`
+on Windows, Linux and macOS (`.github/workflows/desktop-native.yml`). It does
+not enable the `e2e` build tag. The real-data tests in `e2e_test.go` and
+`flow_acceptance_test.go` are separate manual checks: use `-tags e2e`, a staged
+runtime, and their input settings (`HYB2_E2E_SHEET` or `HYB2_FLOW_DATA`).
+[VERIFICATION.md](VERIFICATION.md) preserves the recorded manual runs, not
+evidence that those runs are repeated by CI.

@@ -196,9 +196,9 @@ class CompareCliTests(unittest.TestCase):
             json.loads((out3 / "summary.json").read_text())["significant_up"],
         )
 
-        # A fourth column is the gene of the row's map (each desktop sample has
-        # its own), and -a overrides it: b2's contact.txt, of another gene, is
-        # then not used and b2's map is made from its .hyb, as the desktop does.
+        # Each row's fourth column selects its RNA; -a overrides it. Both
+        # RNAs are present in b2's HYB, and neither may reuse the wrong cache.
+        b2.write_text(b2.read_text() + b2.read_text().replace(GENE, GENE_C), encoding="utf-8")
         wrong = coverage.write_contact(a1, GENE, self.dir / "wrong.contact.txt")  # a1's map, not b2's
         table4 = self.dir / "samples_4col.tsv"
         table4.write_text(
@@ -211,11 +211,12 @@ class CompareCliTests(unittest.TestCase):
         out4 = self.dir / "out4"
         self.assertEqual(compare_cli.main(["compare", "-i", str(table4), "-a", GENE, "-o", str(out4)]), 0)
         self.assertEqual((out4 / "results.tsv").read_bytes(), (out3 / "results.tsv").read_bytes())
-        # without -a each row's map is of its own gene: b2's is the given contact.txt
+        # Without -a every map is still rebuilt, using each row's own gene.
         out5 = self.dir / "out5"
         self.assertEqual(compare_cli.main(["compare", "-i", str(table4), "-o", str(out5)]), 0)
         self.assertEqual(sorted(path.name for path in (out5 / "contacts").iterdir()),
-                         [f"a1.{GENE}.contact.txt", f"a2.{GENE}.contact.txt", f"b1.{GENE}.contact.txt"])
+                         [f"a1.{GENE}.contact.txt", f"a2.{GENE}.contact.txt", f"b1.{GENE}.contact.txt", f"b2.{GENE_C}.contact.txt"])
+        self.assertEqual((out5 / "results.tsv").read_bytes(), (out3 / "results.tsv").read_bytes())
 
     def test_legacy_compare_input_table(self):
         # data/hyb2_compare_input.table is hyb2_compare's layout: <hyb> <contact.txt>
@@ -311,6 +312,12 @@ class CompareCliTests(unittest.TestCase):
         h3 = _make_intra_hyb(self.dir / "h3.hyb", seed=3)
         bad_table = self.dir / "bad.tsv"
         bad_table.write_text(f"{h1}\t-\tcondition_three\n", encoding="utf-8")
+        cached_table = self.dir / "cached.tsv"
+        cached_table.write_text("".join(
+            f"{hyb}\t{coverage.write_contact(hyb, GENE, self.dir / (hyb.stem + '.contact.txt'))}\t{condition}\n"
+            for hyb, condition in ((h1, "one"), (h2, "one"), (h3, "two"))))
+        missing_hyb_table = self.dir / "missing_hyb.tsv"
+        missing_hyb_table.write_text(cached_table.read_text().replace(str(h1), str(self.dir / "missing.hyb")))
         truncated = self.dir / "truncated.hyb"
         truncated.write_bytes(gzip.compress(h1.read_bytes())[:200])
         reference = gzip.compress(f">{GENE}\n{h1.read_text()[:4000]}\n".encode())
@@ -318,6 +325,9 @@ class CompareCliTests(unittest.TestCase):
         truncated_reference.write_bytes(reference[:len(reference) // 2])
         blocker = self.dir / "a_file"
         blocker.write_text("", encoding="utf-8")
+        huge = self.dir / "huge.hyb"
+        huge.write_text(_row("huge", GENE, 1, 1_000_000, GENE, 1, 1_000_000))
+        huge_out = self.dir / "huge.tsv"
         not_written = self.dir / "not_written"
         cases = {
             "no command": [],
@@ -325,6 +335,8 @@ class CompareCliTests(unittest.TestCase):
             "no -a": ["coverage", "-i", str(h1)],
             "unknown measure": ["viewpoint", "-i", str(h1), "-a", GENE, "--measure", "hybrids"],
             "no gene for maps from .hyb files": ["compare", "--one", str(h1), str(h2), "--two", str(h3), "-o", str(not_written)],
+            "cached contacts do not replace a required gene": ["compare", "-i", str(cached_table), "-o", str(not_written)],
+            "cached contacts do not replace a missing HYB": ["compare", "-i", str(missing_hyb_table), "-a", GENE, "-o", str(not_written)],
             "unknown condition": ["compare", "-i", str(bad_table), "-a", GENE, "-o", str(not_written)],
             "negative minimum count": ["compare", "--one", str(h1), str(h2), "--two", str(h3), "-a", GENE,
                                        "-m", "-1", "-o", str(not_written)],
@@ -335,7 +347,17 @@ class CompareCliTests(unittest.TestCase):
                                          "-o", str(not_written)],
             "missing input": ["viewpoint", "-i", str(self.dir / "missing.hyb"), "-a", GENE, "-o", str(not_written)],
             "output under a file (OSError)": ["coverage", "-i", str(h1), "-a", GENE, "-o", str(blocker / "out")],
+            "oversized default map": ["coverage", "-i", str(huge), "-a", GENE, "-o", str(huge_out)],
+            "oversized custom map": ["coverage", "-i", str(huge), "-a", GENE, "--bin-size", "20", "-o", str(huge_out)],
         }
+        for coordinate in (2 ** 31, 2 ** 32 + 11, 2 ** 40):
+            overflow = self.dir / f"overflow-{coordinate}.hyb"
+            overflow.write_text(_row("valid", GENE, 5, 14, GENE, 21, 29) +
+                                _row("overflow", GENE, coordinate, coordinate, GENE, 1, 1))
+            for bin_size in (10, 20):
+                cases[f"coordinate {coordinate}, bin {bin_size}"] = [
+                    "coverage", "-i", str(overflow), "-a", GENE,
+                    "--bin-size", str(bin_size), "-o", str(huge_out)]
         for label, argv in cases.items():
             with self.subTest(label):
                 stderr = io.StringIO()
@@ -347,6 +369,7 @@ class CompareCliTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertEqual(len(stderr.getvalue().splitlines()), 1, stderr.getvalue())
         self.assertFalse(not_written.exists())  # the checks come before any output
+        self.assertFalse(huge_out.exists())  # never publish a partial map on resource failure
 
     def test_coverage_hyb_gz_inter_rna_and_sqlite(self):
         hyb = _make_intra_hyb(self.dir / "sample.hyb", seed=31, enriched=30)
@@ -471,7 +494,8 @@ class CompareCliTests(unittest.TestCase):
         header, values = profile(gplot)
         self.assertEqual((header, len(values), values[125], values[150]), (f"#edge_{GENE}_150", 150, 2.0, 1.0))
         run("viewpoint", "-a", GENE, "-b", GENE_C, "--bin-size", "7", "--measure", "reads", "--homodimer", "exclude")
-        run("viewpoint", "-a", GENE_B, "-d", str(ref), "--end", "1000", "--measure", "support")
+        run("viewpoint", "-a", GENE_B, "-d", str(ref), "--end", "300", "--measure", "support")
+        run("viewpoint", "-a", GENE_B, "--end", "1000", "--measure", "support")  # no reference: no upper bound
         self.assertEqual(run("viewpoint", "-a", "ABSENT")[0], "#edge_ABSENT_0\n")
 
     def test_viewpoint_hyb_and_sqlite_and_reference(self):

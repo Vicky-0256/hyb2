@@ -69,35 +69,22 @@ RECT_COLUMNS = ("s1", "e1", "s2", "e2", "type", "count", "reads", "support")
 RECT_COLUMNS_V1 = RECT_COLUMNS[:-1]
 
 
-def _number(value: bytes):
-    try:
-        number = int(value)
-    except ValueError:
-        return hybfile._optional_number(value)
-    return number if abs(number) <= hybfile._SAFE_INTEGER else float(number)  # SQLite integers are 64-bit
-
-
 def _fast_parse(cols: List[bytes]):
     """The common 18-column sam2hyb layout; ``None`` sends the line to hybfile.parse."""
-    if len(cols) != 18 or cols[15] or cols[0].lstrip().startswith((b"#", b"\xef\xbb\xbf")):
+    if len(cols) != 18 or cols[15] or hybfile.strip_field(cols[0]).startswith(b"#"):
         return None
     if not (cols[6].isdigit() and cols[7].isdigit() and cols[12].isdigit() and cols[13].isdigit()):
         return None
-    g1, g2 = cols[3], cols[9]
-    if not g1 or not g2 or g1 != g1.strip() or g2 != g2.strip():
+    g1, g2 = hybfile.strip_field(cols[3]), hybfile.strip_field(cols[9])
+    if not g1 or not g2:
         return None
     s1, e1, s2, e2 = int(cols[6]), int(cols[7]), int(cols[12]), int(cols[13])
     if s1 < 1 or s2 < 1 or s1 > e1 or s2 > e2 or max(e1, e2) > hybfile._SAFE_INTEGER:
         return None  # hybfile.parse says why
-    name = cols[0].split(b"_", 2)
-    reads = int(name[1]) if len(name) > 1 and name[1].isdigit() else 0
-    if reads > hybfile._SAFE_INTEGER:
-        reads = 0  # as hybfile.raw_read_count
+    reads = hybfile.raw_read_count(cols[0])
     dg = None if cols[2] == b"." else hybfile._optional_number(cols[2])
-    ctype = cols[17].rstrip(b"\r\n").strip()
-    if not ctype or ctype == b"." or ctype.lower() == b"na":
-        ctype = hybfile.infer_type(g1, s1, e1, g2, s2, e2)
-    overlap = _number(cols[16].strip()) if cols[16].strip() and cols[16] != b"." else None
+    ctype = hybfile._type_name(cols[17]) or hybfile.infer_type(g1, s1, e1, g2, s2, e2)
+    overlap = hybfile._optional_number(cols[16])
     return g1, s1, e1, g2, s2, e2, reads, dg, overlap, ctype, 1
 
 
@@ -183,7 +170,7 @@ def _build(con: sqlite3.Connection, hyb: Path, total_bytes: int, progress) -> Di
                     continue
                 if record is None:
                     counters["skipped"] += 1
-                    counters["skipped_comment" if line.strip() else "skipped_blank"] += 1
+                    counters["skipped_comment" if hybfile.strip_field(line) else "skipped_blank"] += 1
                     continue
                 parsed = tuple(record)
                 canonical, legacy = hybfile.layout(line)

@@ -13,6 +13,6 @@ energy implementation or parameters are unrelated to HotKnots, and it does not
 require the full HotKnots source tree, wrapper, shared libraries, or executable.
 
 The model provenance and parameter layout are documented in
-[`docs/hotknots_energy_analysis.md`](../../docs/hotknots_energy_analysis.md).
+[`docs/hotknots_energy_analysis.md`](../../../docs/hotknots_energy_analysis.md).
 The upstream package is available from the
 [HotKnots project page](https://www.cs.ubc.ca/labs/algorithms/Software/HotKnots/).

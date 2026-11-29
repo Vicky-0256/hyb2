@@ -5,11 +5,9 @@
 counts it) and runs :func:`differential.compare`.  ``coverage`` and
 ``viewpoint`` read a .hyb(.gz) or an analysis index (:func:`index.build`) and
 give the same cells and profiles from either (:func:`query.contact_bins`,
-:func:`query.viewpoint`), except for malformed rows: a .hyb's default
-contact.txt (one gene, 10-nt bins, records) is
-:func:`coverage.write_contact`'s, which reads every line as hyb2_coverage
-did, and its other maps skip a row with a position past ``_MAX_POSITION``
-or an arm of ``_MAX_ARM`` nt or more, as the desktop's inter-RNA maps do.
+:func:`query.viewpoint`). All HYB paths use the web/index record parser.
+Packed contact keys require positions no greater than ``_MAX_POSITION``;
+oversized per-record expansions fail rather than silently dropping long arms.
 Each command also draws a small SVG.  They take over from the removed
 ``hyb2_compare``, ``hyb2_coverage`` and ``plot_viewpoint`` scripts.
 """
@@ -33,7 +31,6 @@ from . import coverage, differential, hybfile, query
 BIN_SIZE = coverage.BIN_SIZE
 _SQLITE_MAGIC = b"SQLite format 3\x00"
 _MAX_POSITION = 2 ** 31 - 1
-_MAX_ARM = 10_000
 _CHUNK = 16384
 _BATCH_CELLS = 1 << 22
 _SHIFT = 1 << 32
@@ -116,9 +113,6 @@ def _records(hyb: Path, skipped: Dict[str, int]) -> Iterator[hybfile.Record]:
 def _warn_skipped(hyb: Path, skipped: Dict[str, int]) -> None:
     if skipped.get("invalid"):
         print(f"warning: {hyb}: skipped {skipped['invalid']} lines that are not .hyb records", file=sys.stderr)
-    if skipped.get("out_of_range"):
-        print(f"warning: {hyb}: skipped {skipped['out_of_range']} rows with a position past {_MAX_POSITION} "
-              f"or an arm of {_MAX_ARM} nt or more", file=sys.stderr)
 
 
 def _is_homodimer(record: hybfile.Record) -> bool:
@@ -221,9 +215,8 @@ def _iter_hyb_pair_arms(
     always belongs to ``gene_x`` and ``y`` to ``gene_y``.  ``homodimer``
     ``"only"`` keeps the homodimer-proxy hybrids and ``"exclude"`` drops them,
     so ``"only"`` leaves an inter-RNA map empty (as ``query.contact_bins``).
-    Rows with a position past ``_MAX_POSITION`` or an arm of ``_MAX_ARM`` nt
-    or more are malformed: left out (as the desktop's inter-RNA maps) and
-    counted in ``skipped["out_of_range"]``.
+    Positions past ``_MAX_POSITION`` fail the map instead of dropping records
+    or overflowing packed keys. Arm length does not change eligibility.
     """
     gx = gene_x.encode("utf-8")
     gy = gene_y.encode("utf-8")
@@ -237,9 +230,8 @@ def _iter_hyb_pair_arms(
             continue
         if homodimer is not None and _is_homodimer(rec) != (homodimer == "only"):
             continue
-        if max(s1, e1, s2, e2) > _MAX_POSITION or (e1 - s1) >= _MAX_ARM or (e2 - s2) >= _MAX_ARM:
-            skipped["out_of_range"] = skipped.get("out_of_range", 0) + 1
-            continue
+        if max(s1, e1, s2, e2) > _MAX_POSITION:
+            raise ValueError(f"contact arm coordinates exceed {_MAX_POSITION}")
         if measure == "reads":
             w = int(rec.reads)
         elif measure == "support":
@@ -284,12 +276,15 @@ def _hyb_contact_cells(
     batch: List[Tuple[int, int, int, int, int]] = []
     cells = 0
     for s1, e1, s2, e2, w in _iter_hyb_pair_arms(hyb, gene_x, gene_y, skipped, homodimer=homodimer, measure=measure):
-        batch.append((s1, e1, s2, e2, w))
-        records += 1
-        cells += (e1 // bin_size - s1 // bin_size + 1) * (e2 // bin_size - s2 // bin_size + 1)
-        if len(batch) >= _CHUNK or cells >= _BATCH_CELLS:
+        size = (e1 // bin_size - s1 // bin_size + 1) * (e2 // bin_size - s2 // bin_size + 1)
+        if size > _BATCH_CELLS:
+            raise ValueError("a hybrid covers too many contact cells; use coverage with a larger --bin-size")
+        if batch and (len(batch) >= _CHUNK or cells + size > _BATCH_CELLS):
             flush(batch)
             batch, cells = [], 0
+        batch.append((s1, e1, s2, e2, w))
+        records += 1
+        cells += size
     if batch:
         flush(batch)
     if not parts_keys:
@@ -333,29 +328,13 @@ def _read_fasta_gene_length(fasta: Path, gene: str) -> Optional[int]:
     if not fasta.is_file():
         raise ValueError(f"reference FASTA not found: {fasta}")
     opener = gzip.open if fasta.name.lower().endswith(".gz") else open
-    has_pipe = False
-    with opener(fasta, "rt", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            if line.lstrip().startswith(">") and reference.FASTA_NAMES["trigger"] in line:
-                has_pipe = True
-                break
-    seen: set[str] = set()
-    current_name: Optional[str] = None
-    length = 0
-    with opener(fasta, "rt", encoding="utf-8", errors="replace") as handle:
-        for raw in handle:
-            line = reference.unindent_fasta_header(raw)
-            if line.startswith(">"):
-                if current_name == gene:
-                    return length
-                header = line[1:].strip()
-                current_name = reference.unique_fasta_id(header, has_pipe, seen)
-                length = 0
-            elif current_name == gene:
-                length += len("".join(line.split()))
-    if current_name == gene:
-        return length
-    return None
+    length = None
+    # Exhaust all records: a duplicate after the requested RNA is invalid too.
+    for name, _, chunks in reference.fasta_record_chunks(
+            fasta, open_text=lambda path: opener(path, "rt", encoding="utf-8", errors="replace")):
+        if name == gene:
+            length = sum(len(chunk) for chunk in chunks)
+    return length
 
 
 def _hyb_viewpoint(
@@ -404,6 +383,7 @@ def _hyb_viewpoint(
     hi = end if end is not None else (ref_length if ref_length is not None else obs_max)
     if hi is not None and lo > hi:
         raise ValueError("start must not exceed end")
+    query._check_range_limit(gene, lo, hi, ref_length, obs_max)
     out = {
         "gene": gene,
         "partner": partner,
@@ -794,22 +774,18 @@ def run_compare(args: argparse.Namespace) -> int:
         raise ValueError("a comparison needs both conditions and at least three samples")
     # As the desktop's comparisons (desktop/runtime/compare.py): a sample's map
     # is of its own gene (-a overrides the table's gene column) and, with -b,
-    # of that gene x -b.  A row's contact.txt is used when it is that map (no
-    # -b, and no -a naming another gene than the row's) or when the row has
-    # no .hyb; otherwise, or when it does not exist, the map is made from the
-    # .hyb.
+    # of that gene x -b. Always rebuild from a supplied HYB: cached contacts
+    # may contain counts from older parsers. Contact-only inputs stay usable.
     plan = []
     for name, (hyb, contact, _, row_gene) in zip(names, entries):
         gene = args.gene or row_gene
         partner = args.gene2 or gene
-        own_map = partner == gene and row_gene in (None, gene)
-        if contact is not None and (hyb is None or (own_map and contact.is_file())):
+        if hyb is None:
             if not contact.is_file():
                 raise ValueError(f"contact file not found: {contact}")
             plan.append((name, None, contact, gene, partner))
         elif not gene:
-            missing = f"contact file not found: {contact}; " if contact is not None else ""
-            raise ValueError(f"{missing}{name}: give the gene of its contact map (-a/--gene, or the fourth column "
+            raise ValueError(f"{name}: give the gene of its contact map (-a/--gene, or the fourth column "
                              "of the -i table) to make the map from the .hyb")
         elif not hyb.is_file():
             raise ValueError(f"HYB file not found: {hyb}")
@@ -981,13 +957,13 @@ def run_coverage(args: argparse.Namespace) -> int:
             _write_contact_tsv(tsv_path, args.gene, partner, xs, ys, counts)
 
     cap = float(np.quantile(counts, args.quantile)) if counts else 0.0
-    total = int(sum(counts))
+    cell_contributions = int(sum(counts))
     pair_label = args.gene if partner == args.gene else f"{args.gene} x {partner}"
     _render_heatmap_svg(
         svg_path,
         title=f"Contact Density Map: {pair_label}",
         subtitle=(
-            f"cells: {len(counts)} | total ({args.measure}): {total} | bin: {args.bin_size} nt | "
+            f"cells: {len(counts)} | cell contributions ({args.measure}): {cell_contributions} | bin: {args.bin_size} nt | "
             f"{int(round(args.quantile * 100))}% cap: {_fmt_tick(cap)}"
         ),
         xlabel=f"{args.gene} (nt)",
@@ -1084,7 +1060,7 @@ def run_viewpoint(args: argparse.Namespace) -> int:
             handle.write(f"#{stem}_{gene_tag}_{span_end}\n")
             for pos, val in zip(starts, values):
                 fval = float(val)
-                val_str = str(int(round(fval))) if abs(fval - round(fval)) < 1e-9 else f"{fval:.4f}"
+                val_str = str(int(fval)) if fval.is_integer() else str(fval)
                 handle.write(f"{int(pos)}\t{val_str}\n")
         os.replace(tmp, gplot_path)
     except BaseException:
@@ -1128,8 +1104,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp = sub.add_parser("compare", help="Differential interaction analysis and SVG heatmaps")
     p_cmp.add_argument("-i", "--input", type=Path, default=None,
                        help="Sample table: <hyb or contact.txt> <condition>, or <hyb> <contact.txt or -> <condition> "
-                            "[<gene>]; condition is condition_one or condition_two. A contact.txt that is missing, "
-                            "or not the map asked for (-a naming another gene, or -b), is made from the .hyb")
+                            "[<gene>]; condition is condition_one or condition_two. A supplied HYB always rebuilds "
+                            "the map (-a or the gene column is required); contact.txt is used only without a HYB")
     p_cmp.add_argument("--one", action="extend", nargs="+", type=Path, default=[],
                        help="Condition 1 .hyb or .contact.txt files")
     p_cmp.add_argument("--two", action="extend", nargs="+", type=Path, default=[],

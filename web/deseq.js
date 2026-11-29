@@ -2824,6 +2824,16 @@
     let maxX = 0;
     let maxY = 0;
     for (let r = 0; r < records; r += 1) {
+      for (let k = 0; k < 4; k += 1) {
+        const value = arms[4 * r + k];
+        if (!Number.isInteger(value) || value < 1 || value > 2147483647) {
+          throw new Error("comparison arm coordinates must be integers from 1 to 2147483647");
+        }
+      }
+      if (Math.floor(arms[4 * r + 3] / b) >= KEY_SHIFT ||
+          !Number.isSafeInteger(Math.floor(arms[4 * r + 1] / b) * KEY_SHIFT + Math.floor(arms[4 * r + 3] / b))) {
+        throw new Error("comparison coordinates exceed the safe cell-key range; increase the bin size");
+      }
       maxX = Math.max(maxX, arms[4 * r + 1]);
       maxY = Math.max(maxY, arms[4 * r + 3]);
     }
@@ -2896,8 +2906,12 @@
     let maxX = 0;
     let maxY = 0;
     for (let i = 0; i < x.length; i += 1) {
-      if (x[i] < 0 || y[i] < 0 || x[i] % b || y[i] % b) {
+      if (!Number.isInteger(x[i]) || !Number.isInteger(y[i]) || x[i] < 0 || y[i] < 0 || x[i] % b || y[i] % b) {
         throw new Error("cell coordinates must be non-negative multiples of the bin size");
+      }
+      if (x[i] > 2147483647 || y[i] > 2147483647 || y[i] / b >= KEY_SHIFT ||
+          !Number.isSafeInteger(x[i] / b * KEY_SHIFT + y[i] / b)) {
+        throw new Error("comparison coordinates exceed the safe cell-key range; increase the bin size");
       }
       maxX = Math.max(maxX, x[i]);
       maxY = Math.max(maxY, y[i]);

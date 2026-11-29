@@ -2,10 +2,14 @@ package views
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"hyb2desktop/core"
+	"hyb2desktop/model"
 )
 
 // The web Explore's format(): two decimals at most, thousands grouped.
@@ -52,11 +56,28 @@ func TestInteractionRecordDrawerMatchesWeb(t *testing.T) {
 			t.Fatalf("drawer lacks %q: %q", text, tt.Texts())
 		}
 	}
-	if got := sourceReads(hybridRow{Name: "abc_x"}); got != "—" {
-		t.Fatalf("source reads %q", got)
-	}
-	if got := sourceReads(hybridRow{Name: "abc_12_3"}); got != "12" {
-		t.Fatalf("source reads %q", got)
+	for _, row := range []struct {
+		name  string
+		reads int
+		shown string
+	}{
+		{"sample_lane_7", 7, "7"}, {"sample_12_3", 3, "3"}, {"legacy_4_lane7", 4, "4"},
+		{"abc_x", 0, "—"}, {"zero_0", 0, "—"}, {"line_8", 0, "—"},
+	} {
+		r.Name, r.Reads = row.name, row.reads
+		settle(a, tt)
+		s.chosen = 0
+		settle(a, tt)
+		texts, shown := tt.Texts(), ""
+		for i, text := range texts {
+			if text == "Source reads" && i+1 < len(texts) {
+				shown = texts[i+1]
+				break
+			}
+		}
+		if shown != row.shown || !tt.HasText(row.name) {
+			t.Errorf("drawer for %s: reads=%q, want %q; texts=%q", row.name, shown, row.shown, texts)
+		}
 	}
 }
 
@@ -280,6 +301,197 @@ func TestViewpointWebControls(t *testing.T) {
 	if p.vp.from != 0 || p.vp.to != 0 || p.vp.start != "" || p.vp.partner != allPartners || p.vp.fullReference() {
 		t.Fatalf("kept %+v", p.vp)
 	}
+}
+
+func TestExploreRejectsZeroSequenceCoordinates(t *testing.T) {
+	a, _, p, tt := openExplore(t)
+	tt.SetSize(1300, 1600)
+	p.rg.start, p.rg.end, p.rg.partner = "1", "32", zikvGene
+	// Count thresholds retain zero as before; they are not coordinates.
+	p.ix.minReads, p.ix.minSupport = "0", "0"
+	for _, test := range []struct {
+		name            string
+		tab             int
+		button          string
+		start, end, err *string
+	}{
+		{"viewpoint", tabViewpoint, "Apply", &p.vp.start, &p.vp.end, &p.vp.inputErr},
+		{"region partner", tabRegion, "Explore", &p.rg.partnerStart, &p.rg.partnerEnd, &p.rg.inputErr},
+		{"interaction arms", tabInteractions, "Apply", &p.ix.x0, &p.ix.x1, &p.ix.inputErr},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p.tab = test.tab
+			settle(a, tt)
+			for _, bounds := range [][2]string{{"0", "32"}, {"0", "0"}, {"", "0"}, {"1", "32"}, {"", ""}} {
+				*test.start, *test.end = bounds[0], bounds[1]
+				// "Explore" also labels the page heading. Keyboard focus
+				// selects the action, not the first matching text element.
+				for i := 0; i < len(tt.Texts()) && !tt.Focused(test.button); i++ {
+					tt.Key(0, ui.KeyTab)
+				}
+				if !tt.Focused(test.button) {
+					t.Fatalf("cannot focus %q", test.button)
+				}
+				tt.Key(0, ui.KeyEnter)
+				settle(a, tt)
+				invalid := bounds[0] == "0" || bounds[1] == "0"
+				if invalid && (*test.err == "" || !tt.HasText(*test.err)) {
+					t.Errorf("zero coordinate %q has no visible error: %q", bounds, tt.Texts())
+				}
+				if !invalid && *test.err != "" {
+					t.Errorf("valid/omitted coordinates %q: %s", bounds, *test.err)
+				}
+			}
+		})
+	}
+	// Full-reference mode ignores the coordinate inputs, rather than treating
+	// zero as an invalid coordinate or silently switching back to defaults.
+	p.tab, p.vp.rangeMode, p.vp.start, p.vp.end = tabViewpoint, rangeModes[1], "0", "0"
+	settle(a, tt)
+	if err := tt.Click("Apply"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	if p.vp.inputErr != "" {
+		t.Fatal(p.vp.inputErr)
+	}
+}
+
+func TestExploreReferenceRangeLimits(t *testing.T) {
+	for _, page := range []string{"viewpoint", "region", "partner"} {
+		t.Run(page, func(t *testing.T) {
+			a, _, p, tt := openExplore(t)
+			tt.SetSize(1300, 1800)
+			const partner = "PartnerRNA"
+			refID := stReferenceOf(a.Project, zikvGene)
+			// A different, unselected reference has the same RNA names.
+			a.Project.References = append([]model.Reference{{ID: "unselected", Sequences: []model.Sequence{
+				{Name: zikvGene, Length: 8}, {Name: partner, Length: 8}}}}, a.Project.References...)
+			ref := a.Project.Reference(refID)
+			ref.RNASequences = []model.Sequence{{Name: zikvGene, Length: 40}, {Name: partner, Length: 40}}
+			p.summary.genes = []string{zikvGene, partner}
+			p.summary.extents = map[string][2]int{zikvGene: {3, 32}, partner: {5, 32}}
+			gene, button := zikvGene, "Apply"
+			start, end, problem := &p.vp.start, &p.vp.end, &p.vp.inputErr
+			p.tab = tabViewpoint
+			if page != "viewpoint" {
+				p.tab, button = tabRegion, "Explore"
+				start, end, problem = &p.rg.start, &p.rg.end, &p.rg.inputErr
+			}
+			settle(a, tt)
+			if page == "partner" {
+				p.rg.start, p.rg.end, p.rg.partner = "1", "32", partner
+				gene, start, end = partner, &p.rg.partnerStart, &p.rg.partnerEnd
+			}
+			for _, bounds := range []struct {
+				length, end int
+				invalid     bool
+			}{{40, 40, false}, {40, 41, true}, {30, 32, false}, {30, 33, true}, {0, 41, false}} {
+				for i := range ref.RNASequences {
+					if ref.RNASequences[i].Name == gene {
+						ref.RNASequences[i].Length = bounds.length
+					}
+				}
+				*start, *end = "1", strconv.Itoa(bounds.end)
+				tt.Frame()
+				for i := 0; i < len(tt.Texts()) && !tt.Focused(button); i++ {
+					tt.Key(0, ui.KeyTab)
+				}
+				if !tt.Focused(button) {
+					t.Fatalf("cannot focus %q", button)
+				}
+				tt.Key(0, ui.KeyEnter)
+				settle(a, tt)
+				if (*problem != "") != bounds.invalid || (*problem != "" && !tt.HasText(*problem)) {
+					t.Errorf("reference=%d, observed end=32, input end=%d: invalid=%v, message=%q",
+						bounds.length, bounds.end, bounds.invalid, *problem)
+				}
+			}
+		})
+	}
+}
+
+// Region preview and FASTA export use the same reference as the selected
+// samples, even when the top bar, project order or pinned group disagrees.
+func TestExploreReferenceFollowsSamples(t *testing.T) {
+	a, base, p, tt := openExplore(t)
+	tt.SetSize(1300, 1800)
+	a.Project.References = []model.Reference{
+		{ID: "R1", RNASequences: []model.Sequence{{Name: zikvGene, Length: 40}}},
+		{ID: "R2", RNASequences: []model.Sequence{{Name: zikvGene, Length: 100}}},
+	}
+	a.Project.Samples = []model.Sample{
+		{ID: "one", ReferenceID: "R1", Ready: true}, {ID: "two", ReferenceID: "R2", Ready: true},
+		{ID: "unmapped", Ready: true},
+	}
+	a.Project.Conditions = nil
+	a.Selected.ReferenceID, a.Selected.Gene = "R1", zikvGene
+	f := &stIdentityFake{csFake: &csFake{fakeBackend: base.fakeBackend}, sequences: map[string]map[string]string{
+		"R1": {zikvGene: strings.Repeat("A", 40)}, "R2": {zikvGene: strings.Repeat("C", 100)},
+	}}
+	a.B = f
+	f.queries["analysis_summary"] = core.Obj{"merged": core.Obj{"genes": []core.Obj{{"name": zikvGene, "records": 1}},
+		"extents": core.Obj{zikvGene: core.Obj{"min": 11, "max": 23}}}}
+	f.queries["analysis_region"] = core.Obj{"start": 11, "end": 23}
+	for _, test := range []struct {
+		name, selection, bases string
+		pinned                 []string
+	}{
+		{"selected", "s:two", "CCCCCCCCCCCCC", nil},
+		{"switched", "s:one", "AAAAAAAAAAAAA", nil},
+		{"pinned", "s:one", "CCCCCCCCCCCCC", []string{"two"}},
+		{"merged", AllSelection, "AAAAAAAAAAAAA", nil},
+		{"no reference", "s:unmapped", "", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a.Selected.Key = test.selection
+			p.pinSamples(test.pinned, "Compare")
+			p.exploreRegion(11, 23)
+			settle(a, tt)
+			if test.bases == "" {
+				if !tt.HasText("Add a reference FASTA to extract this region.") {
+					t.Fatalf("unmapped sample borrowed a reference: %q", tt.Texts())
+				}
+				return
+			}
+			if want := test.bases[:10] + " " + test.bases[10:]; !tt.HasText(want) {
+				t.Errorf("reference preview lacks %q: %q", want, tt.Texts())
+			}
+			_, text := exportMenuClick(t, a, tt, "Sequence · FASTA…")
+			if want := ">" + zikvGene + ":11-23\n" + test.bases + "\n"; text != want {
+				t.Errorf("region FASTA = %q, want %q", text, want)
+			}
+		})
+		// Reference order must not choose the sequence or the merged length.
+		a.Project.References[0], a.Project.References[1] = a.Project.References[1], a.Project.References[0]
+	}
+	t.Run("contact dataset", func(t *testing.T) {
+		// The map can draw a different dataset from the top-bar selection.
+		a.Selected.Key = "s:two"
+		p.pinSamples(nil, "")
+		p.cm.dataset, p.cm.bin = "one", "25 nt"
+		f.queries["analysis_contact_bins"] = core.Obj{"gene": zikvGene, "gene2": zikvGene,
+			"bin_size": 25, "length": 40, "length2": 40, "total": 1,
+			"x": []any{25}, "y": []any{25}, "count": []any{1}}
+		if err := tt.Click("Contact map"); err != nil {
+			t.Fatal(err)
+		}
+		settle(a, tt)
+		_, text := exportMenuClick(t, a, tt, "Contact cells · TSV…")
+		if want := "x_start\tx_end\ty_start\ty_end\trecords\tsupport_count\n25\t40\t25\t40\t1\t1\n"; text != want {
+			t.Errorf("contact export borrowed the top-bar reference: %q, want %q", text, want)
+		}
+		// Reassigning the drawn sample's reference refreshes the map even
+		// though the top-bar selection and the index have not changed.
+		a.Project.Sample("one").ReferenceID = "R2"
+		f.queries["analysis_contact_bins"].(core.Obj)["length"] = 100
+		f.queries["analysis_contact_bins"].(core.Obj)["length2"] = 100
+		settle(a, tt)
+		_, text = exportMenuClick(t, a, tt, "Contact cells · TSV…")
+		if want := "x_start\tx_end\ty_start\ty_end\trecords\tsupport_count\n25\t49\t25\t49\t1\t1\n"; text != want {
+			t.Errorf("contact export kept the old reference length: %q, want %q", text, want)
+		}
+	})
 }
 
 // Compare's tested group: Explore queries those samples when the

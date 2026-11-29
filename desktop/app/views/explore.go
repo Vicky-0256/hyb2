@@ -247,7 +247,7 @@ func (p *explorePage) track() {
 	for _, id := range ids {
 		updated := ""
 		if s := a.Project.Sample(id); s != nil {
-			updated = s.Stages["index"].UpdatedAt + s.Outputs.Index
+			updated = s.Stages["index"].UpdatedAt + s.Outputs.Index + "|" + s.ReferenceID + "|" + regionRefStamp(a, s.ReferenceID)
 		}
 		stamp = append(stamp, id+"@"+updated)
 	}
@@ -375,7 +375,8 @@ func (p *explorePage) preferPopulatedGene() {
 	}
 	best, most := "", int64(0)
 	for _, g := range p.summary.genes {
-		if n := p.summary.geneRecords[g]; n > most && stReferenceOf(a.Project, g) != "" {
+		ref, _ := p.referenceFor(g)
+		if n := p.summary.geneRecords[g]; n > most && ref != "" {
 			best, most = g, n
 		}
 	}
@@ -387,12 +388,47 @@ func (p *explorePage) preferPopulatedGene() {
 	}
 }
 
-// geneLength is the reference length of a gene (0 when unknown).
-func (p *explorePage) geneLength(gene string) int {
-	if p.a.Project == nil {
-		return 0
+// referenceFor follows the bridge's _reference_lengths: the first selected
+// sample with a mapped RNA, in project sample order. Pinned samples replace
+// the top-bar selection; unselected references never supply a sequence or cap.
+func (p *explorePage) referenceFor(gene string) (string, int) {
+	a := p.a
+	if a.Project == nil {
+		return "", 0
 	}
-	return p.a.Project.GeneLength(gene)
+	ids := a.SelectionIDs(a.Selected.Key)
+	if p.pinned != nil && p.pinnedKey == a.Selected.Key {
+		ids = p.pinned
+	}
+	for _, sample := range a.Project.Samples {
+		if !slices.Contains(ids, sample.ID) {
+			continue
+		}
+		if ref, length := a.Project.GeneReference(gene, sample.ReferenceID); ref != nil {
+			return ref.ID, length
+		}
+	}
+	return "", 0
+}
+
+// geneLength is the selected samples' reference length (0 when unknown).
+func (p *explorePage) geneLength(gene string) int {
+	_, length := p.referenceFor(gene)
+	return length
+}
+
+// coordinateLimitIssue follows the web's reference bound, retaining
+// observed coordinates past a shorter reference. No reference means no cap.
+func (p *explorePage) coordinateLimitIssue(gene string, start, end int) string {
+	length := p.geneLength(gene)
+	if length <= 0 {
+		return ""
+	}
+	limit := max(length, p.summary.extents[gene][1])
+	if max(start, end) > limit {
+		return fmt.Sprintf("Coordinates for %s must not exceed %s.", gene, FormatNumber(int64(limit)))
+	}
+	return ""
 }
 
 // genes for the pickers: the summary's, else the reference's.
@@ -563,8 +599,14 @@ func filterGrid(c *ui.Context, width float32, n, need int, fields, actions func(
 	})
 }
 
-// parseCoord reads a coordinate field: (0, true) when empty.
+// parseCoord reads a 1-based position: (0, true) only when empty.
 func parseCoord(s string) (int, bool) {
+	n, ok := parseCount(s)
+	return n, ok && (n > 0 || strings.TrimSpace(s) == "")
+}
+
+// parseCount reads a nonnegative count, defaulting to zero when empty.
+func parseCount(s string) (int, bool) {
 	s = strings.TrimSpace(strings.ReplaceAll(s, ",", ""))
 	if s == "" {
 		return 0, true

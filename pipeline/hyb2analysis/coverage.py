@@ -15,11 +15,10 @@ the cells in one-true-awk ``for (k in a)`` order (``/usr/bin/awk`` on macOS).
 That order depends only on the order in which cells were first touched, so the
 port records each cell's first touch and replays the hash table at the end.
 
+Both counting paths accept the same records as the web and analysis index.
 The fast path streams the file in chunks with numpy and keeps two dense
-cell grids (count and first touch); memory is bounded by the gene length, not
-by the number of hybrids.  Unusual input (negative or non-integer
-coordinates, genes too long for a dense grid) falls back to an exact
-line-by-line port built on :class:`hyb2pipe.awk.BwkArray`'s rules.
+cell grids (count and first touch). Genes too long for a dense grid fall
+back to sparse counting with the same legacy output order.
 """
 from __future__ import annotations
 
@@ -36,6 +35,7 @@ PathLike = Union[str, "os.PathLike[str]"]
 
 BIN_SIZE = 10
 _CHUNK = 16384
+_BATCH_CELLS = 1 << 22
 _MAX_GRID_CELLS = 64_000_000  # about 1 GB for the two grids; beyond this use the exact fallback
 _NO_TOUCH = np.iinfo(np.int64).max
 
@@ -55,27 +55,6 @@ def contact_path(hyb: PathLike, gene_id: str) -> Path:
     would take."""
     hyb = Path(hyb)
     return hyb.with_name(hyb.name.replace(".hyb", "." + gene_id + ".contact.txt", 1))
-
-
-# --------------------------------------------------------------------------
-# awk number semantics for the few values we read
-
-
-def _awk_num(value: bytes) -> float:
-    from hyb2pipe import awk  # local import: hyb2pipe sits next to this package
-    return awk.to_num(value.decode("utf-8", "replace"))
-
-
-def _awk_bin(value: bytes) -> int:
-    """``BIN_SIZE * int($n / BIN_SIZE)`` (awk int() truncates toward zero)."""
-    try:
-        number = int(value)
-    except ValueError:
-        number = _awk_num(value)
-        quotient = number / BIN_SIZE
-        return BIN_SIZE * int(quotient)
-    quotient = abs(number) // BIN_SIZE
-    return BIN_SIZE * (quotient if number >= 0 else -quotient)
 
 
 # --------------------------------------------------------------------------
@@ -132,12 +111,20 @@ def bwk_order(hashes: np.ndarray) -> np.ndarray:
 
 
 def _iter_matching(handle: BinaryIO, gene: bytes):
-    """Yield (s1, e1, s2, e2) byte fields of hybrids with $4 == $10 == gene."""
+    """Yield validated (s1, e1, s2, e2), as the web and index readers do."""
     for line in hybfile.lines(handle):
-        parts = line.split(None, 14)
-        if len(parts) < 14 or parts[3] != gene or parts[9] != gene:
+        try:
+            rec = hybfile.parse(line)
+        except ValueError:
             continue
-        yield parts[6], parts[7], parts[12], parts[13]
+        if rec is None or rec.gene1 != gene or rec.gene2 != gene:
+            continue
+        if max(rec.start1, rec.end1, rec.start2, rec.end2) > 2 ** 31 - 1:
+            raise ValueError("contact arm coordinates exceed 2147483647")
+        cells = (rec.end1 // BIN_SIZE - rec.start1 // BIN_SIZE + 1) * (rec.end2 // BIN_SIZE - rec.start2 // BIN_SIZE + 1)
+        if cells > _BATCH_CELLS:
+            raise ValueError("a hybrid covers too many contact cells; use coverage with a larger --bin-size")
+        yield rec.start1, rec.end1, rec.start2, rec.end2
 
 
 def _count_dense(path: PathLike, gene: bytes):
@@ -164,8 +151,6 @@ def _count_dense(path: PathLike, gene: bytes):
     def flush(batch: List[Tuple[int, int, int, int]]):
         nonlocal position
         arr = np.asarray(batch, dtype=np.int64)
-        if arr.min() < 0:
-            raise _Fallback("negative coordinates")
         a, b, e, f = (arr[:, k] // BIN_SIZE for k in range(4))
         na = np.maximum(b - a + 1, 0)
         ne = np.maximum(f - e + 1, 0)
@@ -191,15 +176,15 @@ def _count_dense(path: PathLike, gene: bytes):
         position += total
 
     batch: List[Tuple[int, int, int, int]] = []
+    cells = 0
     with open(path, "rb") as handle:
         for s1, e1, s2, e2 in _iter_matching(handle, gene):
-            try:
-                batch.append((int(s1), int(e1), int(s2), int(e2)))
-            except ValueError:
-                raise _Fallback("non-integer coordinates")
-            if len(batch) >= _CHUNK:
+            size = (e1 // BIN_SIZE - s1 // BIN_SIZE + 1) * (e2 // BIN_SIZE - s2 // BIN_SIZE + 1)
+            if batch and (len(batch) >= _CHUNK or cells + size > _BATCH_CELLS):
                 flush(batch)
-                batch = []
+                batch, cells = [], 0
+            batch.append((s1, e1, s2, e2))
+            cells += size
         if batch:
             flush(batch)
     touched = np.flatnonzero(first.reshape(-1) != _NO_TOUCH) if rows else np.zeros(0, dtype=np.int64)
@@ -224,12 +209,8 @@ def _contact_lines_fast(path: PathLike, gene: bytes) -> Iterable[bytes]:
 def _contact_lines_reference(path: PathLike, gene: bytes) -> Iterable[bytes]:
     order: dict = {}
     with open(path, "rb") as handle:
-        for line in hybfile.lines(handle):
-            parts = line.split()
-            field = lambda n: parts[n - 1] if n <= len(parts) else b""  # noqa: E731
-            if field(4) != gene or field(10) != gene:
-                continue
-            a, b, e, f = (_awk_bin(field(n)) for n in (7, 8, 13, 14))
+        for arms in _iter_matching(handle, gene):
+            a, b, e, f = (value // BIN_SIZE * BIN_SIZE for value in arms)
             for i in range(a, b + 1, BIN_SIZE) if b >= a else ():
                 for j in range(e, f + 1, BIN_SIZE) if f >= e else ():
                     key = b"%d\t%d" % (i, j)
@@ -256,7 +237,7 @@ def _atomic_writer(out: Path):
 
 
 def write_contact(hyb: PathLike, gene_id: str, out: Optional[PathLike] = None) -> Path:
-    """Write ``<hyb>.<gene_id>.contact.txt`` byte-identical to ``hyb2_coverage``."""
+    """Write contact.txt in legacy order, counting only valid HYB records."""
     target = Path(out) if out is not None else contact_path(hyb, gene_id)
     handle, tmp = _atomic_writer(target)
     try:

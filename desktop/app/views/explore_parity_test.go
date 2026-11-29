@@ -143,7 +143,7 @@ func TestInteractionsExportEveryFilteredRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 2*hybridsPageMax+6 || strings.HasSuffix(text, "\n") || !strings.HasPrefix(text, `"sequence_id","rna_1",`) {
+	if len(records) != 2*hybridsPageMax+6 || !strings.HasSuffix(text, "\n") || !strings.HasPrefix(text, `"sequence_id","rna_1",`) {
 		t.Fatalf("%d records: %.200q", len(records), text)
 	}
 	want := []string{"100_1", "A", "10", "20", "A", "30", "40", "1", "1", "7", "true", "Type_2", "-12.5", "1e-9", "", "SUB_REP1"}
@@ -329,7 +329,7 @@ func TestContactExportsAndColourStyle(t *testing.T) {
 	filters := sent["filters"].(map[string]any)
 	region := filters["region"].(map[string]any)
 	if !strings.HasSuffix(name, "_records.csv") || filters["gene1"] != d.gene || filters["gene2"] != d.gene2 ||
-		fmt.Sprint(region["x"]) != fmt.Sprint([]any{float64(d.x[0]), float64(d.x[0] + d.bin - 1)}) || strings.Count(text, "\n") != 3 {
+		fmt.Sprint(region["x"]) != fmt.Sprint([]any{float64(d.x[0]), float64(d.x[0] + d.bin - 1)}) || strings.Count(text, "\n") != 4 {
 		t.Fatalf("%s: %v\n%s", name, sent, text)
 	}
 	two := *d
@@ -356,15 +356,50 @@ func TestContactExportsAndColourStyle(t *testing.T) {
 	}
 	got := params["parameters"].(map[string]any)
 	if params["analysis"] != "contact-map" || got["palette"] != "monochrome" || got["binSize"] != float64(d.bin) ||
+		got["effectiveBinSize"] != float64(d.bin) || got["binSizeAdjusted"] != false ||
 		got["rnaX"] != d.gene || got["selectedCell"].(map[string]any)["xStart"] != float64(d.x[0]) || got["measure"] != "record-count" {
 		t.Fatalf("params %s", text)
+	}
+	// A zoom retains its bin edges, but RNA coordinates are bounded by
+	// each drawn RNA's length, not the gene selected in the application.
+	v := s.cmap.View()
+	v.XStart, v.XEnd, v.YStart, v.YEnd = 100, 300, 200, 400
+	s.cmap.SetView(&v)
+	s.cmap.Selection = &[2]int{300, 400}
+	for _, tc := range []struct {
+		name             string
+		lengthX, lengthY int
+		xEnd, yEnd       float64
+	}{
+		{"different-lengths", 355, 438, 355, 438},
+		{"unknown-x", 0, 438, 399, 438},
+		{"unknown-y", 355, 0, 355, 499},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d.lengthX, d.lengthY = tc.lengthX, tc.lengthY
+			_, text := exportMenuClick(t, a, tt, "Parameters · JSON…")
+			var document struct{ Parameters map[string]any }
+			if err := json.Unmarshal([]byte(text), &document); err != nil {
+				t.Fatal(err)
+			}
+			view := document.Parameters["exportedView"].(map[string]any)
+			if view["xStart"] != 100.0 || view["xEnd"] != tc.xEnd || view["yStart"] != 200.0 || view["yEnd"] != tc.yEnd ||
+				view["firstBinXStart"] != 100.0 || view["lastBinXEnd"] != 399.0 || view["firstBinYStart"] != 200.0 || view["lastBinYEnd"] != 499.0 ||
+				(tc.lengthX == 0) != (view["rnaXLength"] == nil) || (tc.lengthY == 0) != (view["rnaYLength"] == nil) {
+				t.Errorf("view coordinates: %v", view)
+			}
+			cell := document.Parameters["selectedCell"].(map[string]any)
+			if cell["xStart"] != 300.0 || cell["xEnd"] != 399.0 || cell["yStart"] != 400.0 || cell["yEnd"] != 499.0 {
+				t.Errorf("selected cell must keep its grid coordinates: %v", cell)
+			}
+		})
 	}
 }
 
 func TestContactMatrixCSVMatchesWeb(t *testing.T) {
 	// the web's contactMatrixToCsv on the same cells (no extent padding)
 	got, err := contactMatrixCSV(25, []int{25, 0, 0}, []int{50, 25, 0}, []int{1, 2, 3})
-	want := "y_start/x_start,0,25\n0,3,0\n25,2,0\n50,0,1"
+	want := "y_start/x_start,0,25\n0,3,0\n25,2,0\n50,0,1\n"
 	if err != nil || string(got) != want {
 		t.Fatalf("got %q, %v", got, err)
 	}
@@ -395,8 +430,15 @@ func TestViewpointAndRegionParityExports(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := params["parameters"].(map[string]any); params["analysis"] != "viewpoint" || got["rna"] != zikvGene ||
-		got["effectiveBinSize"] != float64(p.vp.data.bin) || got["partner"] != nil {
+		got["effectiveBinSize"] != float64(p.vp.data.bin) || got["partner"] != nil || got["chimeraType"] != "all" ||
+		got["rangeMode"] != "coordinates" || got["requestedStart"] != nil || got["requestedEnd"] != nil {
 		t.Fatalf("params %s", text)
+	}
+	p.vp.typ = "Type_2"
+	settle(a, tt)
+	_, text = exportMenuClick(t, a, tt, "Parameters · JSON…")
+	if err := json.Unmarshal([]byte(text), &params); err != nil || params["parameters"].(map[string]any)["chimeraType"] != "Type_2" {
+		t.Fatalf("specific chimera type: %s, %v", text, err)
 	}
 
 	p.exploreRegion(3000, 3600)
@@ -407,7 +449,7 @@ func TestViewpointAndRegionParityExports(t *testing.T) {
 	sent := f.last("analysis_hybrids")
 	anchor := sent["filters"].(map[string]any)["anchor"].(map[string]any)
 	if !strings.HasSuffix(name, "_records.csv") || anchor["gene"] != zikvGene || anchor["start"] != float64(d.f.start) ||
-		anchor["end"] != float64(d.f.end) || anchor["overlap"] != "any" || anchor["partner"] != nil || strings.Count(text, "\n") != 4 {
+		anchor["end"] != float64(d.f.end) || anchor["overlap"] != "any" || anchor["partner"] != nil || strings.Count(text, "\n") != 5 {
 		t.Fatalf("%s: %v", name, sent)
 	}
 	name, hyb := exportMenuClick(t, a, tt, "Records · HYB…")

@@ -101,6 +101,16 @@ the website shell registers each parsed file with `addDataset()` (Compare
 files become extra datasets). `page-data.js` turns provider results into the
 view state the synchronous page renderers use.
 
+Query ordering matches the Desktop analysis API: `reads` sorts source reads
+descending (missing means zero), `support` sorts cluster support descending,
+`position` sorts the first arm's start ascending, and `dg` sorts ascending
+with missing values last. Ties retain selection dataset order, then original
+file order. `reads` is not an alias for `support`. Type searches match the
+stored code (`Type_1`), display code (`Type 1`) and pattern name (`Separated`).
+Contact `records`/`support` metadata and their selection totals include rows
+with missing or zero reads, regardless of the chosen measure; zero-valued
+cells are omitted from the map.
+
 `app.js` auto-mounts the website on `#app`. A host can instead mount only the
 analysis pages:
 
@@ -241,8 +251,8 @@ FASTA parsing removes layout whitespace only. Unsupported symbols are preserved 
 ## HYB semantics and analysis coverage
 
 - Standard 17-column HYB2 files retain column 16 as `overlap_score` and column 17 as `chimera_type`. Overlap scores are annotations, not read counts.
-- For collapsed HYB2 IDs, the second underscore-delimited ID field is recovered separately as the source raw-read count. It is provenance/summary information, never a Contact Map or Viewpoint weight; those views count one per row in record mode or use explicitly selected legacy cluster support.
-- Legacy clustered 16-column files retain `count_total=…` metadata as cluster support. Positive-integer legacy column 16 inputs are marked as ambiguous in Validation because they lack the standard column-17 type field; zero, negative, or decimal numeric values are retained as overlap scores from a partial 17-column row.
+- For collapsed HYB2 IDs, the terminal numeric `_<count>` is recovered as the source raw-read count, including IDs with earlier underscores (`sample_read_7` → 7). A nonnumeric final field retains the legacy second-field convention (`read_12_lane7` → 12). The Web's Contact Map and Viewpoint controls count one per row or explicitly selected cluster support. The Contact API also accepts `measure: "reads"` to weight by source reads, as the CLI and Desktop analysis API do.
+- Legacy clustered 16-column files retain `count_total=…` metadata as cluster support. Positive-integer legacy column 16 inputs are marked as ambiguous in Validation because they lack the standard column-17 type field; finite zero, negative, or decimal numeric values are retained as overlap scores from a partial 17-column row. Overflowing numeric annotations such as `1e309` reject the legacy row on all three clients; a missing/non-finite optional overlap in a standard 17/18-column row does not reject that row.
 - The original HYB2 homodimer proxy is exposed separately from chimera type: both arms must name the same RNA and the column-16 overlap score must be at least 5.
 - The Contact Map has eight colour styles: Mint–navy (follows the page theme), White–red (Juicebox style), White–blue, Heat (yellow–red), Viridis, Magma reversed, White and black, and Black and white (inverted); every style but Mint–navy is drawn on its own paper (white, or black for the inverted greys) on screen and in exports. It downloads as SVG (vector), PDF (one page, lossless image), PNG (2×) and print PNG (4×), all in the chosen style and visible extent, plus the contact cells (TSV), the bins × bins matrix of the whole map (CSV) and the parameters (JSON).
 - The workspace includes interaction filtering by chimera type and homodimer proxy, a single large, zoomable contact map, a per-nucleotide Viewpoint graph, and local multi-file comparison maps. Viewpoint can use selected coordinates or the full mapped reference range after a matching FASTA is loaded.
@@ -323,13 +333,23 @@ browser assets and license texts are stored under `vendor/fornac/` and
 FASTQ/SAM alignment and HYB construction remain in the local CLI. The static application starts at `.hyb`; it never uploads those files or invokes a backend.
 
 For an engine-enabled local preview, install `curl`, `tar`, `zip`, `sha256sum`,
-`pkg-config`, and Node, activate Emscripten, then run
-`bash scripts/build/build-vienna-wasm.sh` and `bash scripts/build/build-cplfold-web.sh`
-before serving `web/`. The deployment workflow pins Emscripten 3.1.57,
-Pyodide 0.29.4, Python 3.13.2, and NumPy 2.2.5, verifies downloaded hashes,
-packages the Python bridge under a content-addressed filename, verifies that
-archive again inside the browser worker, and performs both builds
-automatically.
+`pkg-config`, Node and Python 3.13 (`python3.13` on `PATH`, or set
+`HYB2_PYTHON313` to its executable). Activate Emscripten 3.1.57 for the
+standalone ViennaRNA WebAssembly engine, then run from the repository root:
+
+```bash
+bash scripts/build/build-vienna-wasm.sh
+bash scripts/build/build-vienna-pyodide.sh
+bash scripts/build/build-cplfold-web.sh
+```
+
+The Pyodide wheel builder sets up its own pinned Emscripten 4.0.9 toolchain.
+`build-cplfold-web.sh` requires that wheel before it can assemble the browser
+runtime. Serve `web/` after all three steps complete. The deployment workflow
+runs the same sequence, pins Pyodide 0.29.4, Python 3.13.2 and NumPy 2.2.5 in
+the browser runtime, verifies downloaded hashes, packages the Python bridge
+under a content-addressed filename, and verifies that archive again inside
+the browser worker.
 
 ### IRIS ensemble prediction
 

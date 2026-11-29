@@ -108,7 +108,9 @@ worker loads ViennaRNA's own Python module, built for Pyodide by
 `scripts/build/build-vienna-pyodide.sh` (about 1.9 MB, loaded on first use), and
 gives the same pairs as the desktop. A host may instead pass the counts as
 `evidencePairs` (`[[one, two, rows], ...]`, 1-based).
-Desktop tasks saved with the old kernel name `hybridmin` run as `duplex`.
+Re-running Desktop tasks saved with the old kernel name `hybridmin` uses
+`comrades` (RNAcofold cross-arm support), ignoring the obsolete executable
+path. Saved results retain their original engine names and citations.
 The removed `rnacofold` kernel applied `log1p` to RNAcofold counts; a request
 that names it is refused, not converted to `comrades`.
 
@@ -399,14 +401,13 @@ Numba cache. To check the pure-Python implementation, set
 
 ### Browser input and coordinates
 
-In **RNA Structure**, select **CPLfold** and **Folding layout → Two local
-regions · CPLcofold**. With **Reference region** as the source, set the RNA
+In **RNA Structure**, select **Evidence → Guided by HYB chimeras**,
+**Regions → Two regions** and **Algorithm → CPLcofold · Hyb2**. Set the RNA
 name and 1-based inclusive start/end for **Region 1** and **Region 2**. Both
 can refer to the same RNA with different coordinates, or to different RNAs.
-The **Folding workflow** presets also support one region, two regions of the
-same RNA, and two regions of different RNAs while keeping CPLfold selected.
-Switching to two regions preserves reads mode, alpha, beta, and pseudoknot
-settings. The resulting calculation uses CPLcofold.
+The two-region **Folding workflow** presets also select CPLcofold, including
+the homodimer preset that uses the same region twice. Switching to two regions
+preserves reads mode, alpha, beta, and pseudoknot settings.
 
 Only the two extracted fragments are folded as separate strands. For example,
 two 30-nt windows count as 60 nt even if separated by thousands of reference
@@ -416,11 +417,11 @@ not block cofold; invalid symbols inside a window are rejected without
 shifting coordinates. The reference path retains eligible HYB reads and
 remaps them to the two selected fragments.
 
-You can also paste two sequences. Region Explorer's **Send both regions to
-CPLcofold** transfers the anchor and an explicitly bounded partner region
-when CPLfold is selected, including a partner on the same RNA. Sending a
-single region clears any previous second region. Both lengths count toward
-the browser limit. Capacity estimates are
+With **Evidence → Sequence only**, two pasted sequences use **RNAcofold**,
+not CPLcofold. Region Explorer's **Send both regions to RNA Structure**
+transfers the anchor and an explicitly bounded partner region, including a
+partner on the same RNA. Sending a single region clears any previous second
+region. Both lengths count toward the browser limit. Capacity estimates are
 kept separately for single- and two-strand settings. Browser execution uses
 Pyodide without Numba; use `bin/cplcofold` locally for JIT acceleration.
 
@@ -434,8 +435,10 @@ The same alpha/beta scoring and experimental pseudoknot-energy metadata are
 retained. When a request names the Gaussian kernel, each arm's Gaussian is
 clipped at its strand boundary.
 
-After building the browser runtime, verify the actual worker, parameter
-effects, and input/render/export paths with:
+Build prerequisites and the complete asset sequence are in the
+[Web build instructions](../web/README.md#local-structure-prediction).
+With those prerequisites in place, rebuild the source bundle and verify the
+actual worker, parameter effects, and input/render/export paths with:
 
 ```bash
 bash scripts/build/build-cplfold-web.sh
@@ -472,9 +475,15 @@ with a nonzero status. Valid equal-energy alternatives are recorded as
 `equal_energy_tie`; only matching structures are labelled `identical`.
 The source-annotated panel contains three human mature/star miRNA duplexes
 and yeast U4/U6 RNAs from PDB 5GAP; an upstream README example is recorded
-separately because its biological identity is unverified. See
-[the comparison report](../artifacts/cplcofold-comparison/report.md) and
-[the exact results](../artifacts/cplcofold-comparison/results.json).
+separately because its biological identity is unverified. The recorded local
+comparison report and exact results are `artifacts/cplcofold-comparison/report.md`
+and `artifacts/cplcofold-comparison/results.json`.
+
+The `artifacts/` reports and fixture snapshots cited here and below are local
+validation outputs, not tracked repository files; a fresh clone does not
+include them. Commands that name a local fixture require that snapshot.
+Use a fresh `--output` directory when rerunning to preserve historical outputs.
+
 This is an implementation-agreement check, not a comparison with experimentally
 measured energies or native secondary structures. The finite-beam parsers
 prune different state families, so agreement on the panel does not guarantee
@@ -514,9 +523,9 @@ It records an empty-cache first call, warmed API/parser calls, and actual
 fresh-process CLI runs with the Numba disk cache populated. The C++ parser is
 timed through a thin wrapper that includes the unchanged reference source;
 its original executable also checks results and CLI timings. All measured
-outputs must match the reference structure and energy. See the
-[timing report](../artifacts/cplcofold-local-benchmark/report.md) for timing
-scopes, raw-sample locations, and reproduction options.
+outputs must match the reference structure and energy. The recorded timing
+scopes, raw-sample locations and reproduction options are in the local output
+`artifacts/cplcofold-local-benchmark/report.md`.
 
 For the optimized single-candidate path, excluding cold compilation:
 
@@ -527,9 +536,9 @@ For the optimized single-candidate path, excluding cold compilation:
 ```
 
 This retains per-setting warmups and reports warmed API latency separately
-from cached CLI startup. The earlier benchmark remains available as the
-pre-optimization record; current measurements are in the
-[optimized comparison](../artifacts/cplcofold-local-optimized/report.md).
+from cached CLI startup. The earlier benchmark is the pre-optimization record;
+the recorded optimized comparison is the local output
+`artifacts/cplcofold-local-optimized/report.md`.
 
 ## Generated consistency checks
 
@@ -555,13 +564,15 @@ crashes as validation successes, and requires every printed energy to be finite.
 
 The generated C++ comparison runs 80 synthetic pairs and two pinned U4/U6
 windows at beams 0, 1, 20 and 100. It preserves energy differences and
-equal-energy alternative structures as distinct outcomes. Its current full
+equal-energy alternative structures as distinct outcomes. The recorded full
 panel reports differences, including one energy difference at beam 0/100;
 it therefore exits with status 1. This is a failed implementation-agreement
-check, not a reason to discard the cases or redefine them as passes. See the
-[full generated comparison](../artifacts/cplcofold-generated/full/report.md),
-[single-chain comparison](../artifacts/cplfold-single-expanded/report.md),
-and [combined validation record](../artifacts/cplcofold-expanded-validation/report.md).
+check, not a reason to discard the cases or redefine them as passes. The local
+validation records are:
+
+- Full generated comparison: `artifacts/cplcofold-generated/full/report.md`.
+- Single-chain comparison: `artifacts/cplfold-single-expanded/report.md`.
+- Combined validation record: `artifacts/cplcofold-expanded-validation/report.md`.
 
 ## Development
 

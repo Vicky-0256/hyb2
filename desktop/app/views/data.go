@@ -195,6 +195,10 @@ func (p *dataPage) Show() {
 
 func dataStage(s model.Sample, name string) model.Stage {
 	if st, ok := s.Stages[name]; ok && st.Status != "" {
+		// A successful run is history, not proof that its index still exists.
+		if name == "index" && st.Status == "succeeded" && !s.IsReady() {
+			st.Status = "pending"
+		}
 		return st
 	}
 	return model.Stage{Status: "pending"}

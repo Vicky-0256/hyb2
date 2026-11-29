@@ -407,7 +407,7 @@ class DesktopParameterTests(unittest.TestCase):
     def test_tasks_saved_before_rnaduplex(self):
         old_kernel, old_path = "hybridmin", "hybrid_min"  # legacy-name: kernel and path of tasks before RNAduplex
         params = structure._parameters({"support_kernel": old_kernel, old_path: "/nonexistent/x", "beam": 20}, "genome")
-        self.assertEqual(params["support_kernel"], "duplex")
+        self.assertEqual(params["support_kernel"], "comrades")
         self.assertNotIn(old_path, params)
 
     @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")

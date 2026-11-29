@@ -18,8 +18,8 @@ and `hyb2analysis` commands and no `PYTHONPATH`:
 hyb2analysis's IRIS and engine settings and is not on PyPI).
 
 `-v` and `-m` accept scientific notation such as `1e-5`. With `-e 1`, dG
-comes from RNAduplex, as in the desktop app and the web pages;
-`--energy-engine rnacofold` gives the RNAcofold values of the original hyb2
+comes from RNAcofold, as in the desktop app and the web pages;
+`--energy-engine rnaduplex` explicitly selects intermolecular pairs only
 (see [Differences from the original scripts](#differences-from-the-original-scripts)).
 The command writes `<out>.hyb`, `<out>_homodimers.hyb` and
 `<out>_hybrids.hyb_stats.txt`, plus `<out>.sam` or `<out>.sam.gz` with
@@ -111,6 +111,8 @@ A SAM input is not renamed, so its read names must carry the count:
 a read name starts with `@` (its lines would read as SAM header lines); give
 it the reads instead. A read name with colons (`a:b:c:d:e`) becomes its last
 three fields joined by `-`, with `_1` (`c-d-e_1`).
+Earlier underscores are allowed: `sample_read_7` and `sample_2_7` both
+contribute seven reads to statistics and reference ranking.
 
 When a header of the reference FASTA contains `|`, `hyb2pipe` maps to a copy,
 `<out>.reference.hyb.fasta`, whose headers are rewritten in this order: `_`
@@ -122,13 +124,15 @@ contains `unknown` or `pseudogene` are left out. The `.hyb` uses these IDs.
 
 `hyb2pipe` deliberately differs from the original HYB2 scripts in these places:
 
-- With `-e 1`, dG comes from ViennaRNA's RNAduplex (37 °C, pairs between
-  the two arms only, the hybridisation step of the original Hyb pipeline)
+- With `-e 1`, dG comes from ViennaRNA's RNAcofold (37 °C, including
+  arm-internal pairs)
   for each line's own two arms, so it does not depend on the read-name
-  format. Arms that form no pair get an empty dG. `--energy-engine
-  rnacofold` gives the legacy hyb2 behaviour (RNAcofold, keyed by the first
-  two `_` fields of the read ID). The desktop app always runs with `-e 1`
-  and RNAduplex. `Result.energy` and the checkpoint's `energy` stage record
+  format. Older RNAcofold checkpoints keyed energies by the first two `_`
+  fields of the read ID; resuming them now recomputes the energy stage.
+  `--energy-engine rnaduplex` restricts folding to intermolecular pairs;
+  arms that form no intermolecular pair get an empty dG. The desktop app
+  always runs with `-e 1` and RNAcofold. Historical results are not relabelled.
+  `Result.energy` and the checkpoint's `energy` stage record
   the engine, program, ViennaRNA version, parameters and scope. For a CLI run,
   `executable` is the path used to calculate dG and `version` comes from
   that program's `--version` output. For a Python run, `executable` is
@@ -159,8 +163,8 @@ contains `unknown` or `pseudogene` are left out. The `.hyb` uses these IDs.
   more). These are gk-dev's mapping defaults from the U2 benchmark on the
   Brr2 CLASH data. The report goes to `<out>.cutadapt.log`.
 - **ViennaRNA:** needed for `-e 1` (and so for every desktop sample run).
-  The pipeline uses the Python `RNA` module, or `RNAduplex` (`RNAcofold`
-  with `--energy-engine rnacofold`) on the PATH if the module is missing. A
+  The pipeline uses the Python `RNA` module, or `RNAcofold` (`RNAduplex`
+  with `--energy-engine rnaduplex`) on the PATH if the module is missing. A
   run without it stops before mapping; a run resumed past its `energy` stage
   (same energy settings) does not need it, and
   `energy_stage_pending(input, reference, out, options)` tells which, from
@@ -169,8 +173,9 @@ contains `unknown` or `pseudogene` are left out. The `.hyb` uses these IDs.
   runtime bundles the ViennaRNA 2.7.2 wheel, which exists for Windows, macOS
   and Linux. ViennaRNA's licence allows free redistribution with credit; a
   commercial product needs the authors' permission. In-process RNAduplex
-  (and cofolding) is spread over one worker process per CPU: about 13 s for
-  the 10k hybrids in `testData.sam` on 10 workers. Cite Lorenz et al. (2011),
+  and cofolding can use one worker process per CPU. The earlier measurement
+  of about 13 s for the 10k hybrids in `testData.sam` on 10 workers used
+  RNAduplex; it is not an RNAcofold timing. Cite Lorenz et al. (2011),
   ViennaRNA Package 2.0, Algorithms Mol Biol 6:26.
 
 HYB2's later steps (contact maps, viewpoints, the differential comparison)
@@ -183,12 +188,16 @@ also fold.
 .hyb files without loading them into the WebView:
 
 - `coverage.write_contact(hyb, gene_id, out)` writes `hyb2_coverage`'s
-  `contact.txt` byte-for-byte (one-true-awk `for (k in a)` order included);
+  `contact.txt` byte-for-byte for valid records (one-true-awk order included);
   `coverage.write_for_table(contact, out, name)` writes `hyb2_compare`'s
   forTable. Both stream; memory depends on gene length, not file size.
 - `index.build(hyb, index_path)` writes a per-sample SQLite index (hybrid
   coordinates, read counts, dG, type, and per gene pair the distinct arm
   rectangles that every contact map is drawn from).
+  Read counts use the terminal numeric `_<count>`, with the legacy second
+  field retained for nonnumeric trailing metadata (`read_12_lane7` → 12).
+  Rebuild existing indexes to correct counts for IDs with earlier underscores;
+  saved indexes are not migrated automatically.
 - `query.summary / contact_bins / hybrids / top_interactions` accept a list
   of indexes and sum replicates.
 - `differential.compare(contacts, names, condition_one, out_dir)` is
@@ -220,6 +229,41 @@ message. `coverage` and `viewpoint` read (`-i`) a `.hyb`, gzip-compressed or
 not, or an index from `index.build`; for valid records both give the same
 cells and profiles.
 
+Contact maps use the Web/index HYB parser, including comment, coordinate and
+legacy support-metadata validation. Unlike Tom's `gk-dev` coverage reader,
+they exclude invalid records rather than counting them. For valid records,
+the `gk-dev` binning rule is unchanged: every covered cell gets one count,
+with the target RNA on x for inter-RNA maps. Long arms are not dropped at
+10,000 nt. Native HYB counting fails explicitly if a single record would
+expand to more than 4,194,304 cells; use a larger CLI bin size in that case.
+Packed native maps and Web Compare reject positions above 2,147,483,647
+instead of truncating coordinates or silently omitting records. Web Compare
+also rejects bins outside its safe numeric cell-key range; increase the bin
+size for that case. Explore/query can retain larger coordinates without
+using the Compare key format.
+CLI and Desktop Compare rebuild contacts whenever a HYB path is supplied,
+so cached maps cannot retain the previous parser's counts. A missing HYB is
+an error, not a reason to fall back to a cache; historical runs are not rewritten.
+
+Optional dG, overlap, e-value and read-coordinate annotations accept finite
+decimal/scientific numbers only. Blank/dot, non-decimal forms (`0x10`, `1_0`)
+and overflowing values are missing; canonical 17/18-column records remain
+valid. Non-finite numeric annotations in legacy 16-column records remain
+invalid. Indexes store parsed annotations: rebuild affected older indexes
+to apply the corrected parsing.
+
+Viewpoint and Region sequence ranges are 1-based inclusive: zero is invalid,
+while omitted optional bounds keep their defaults. Contact bin origins can
+still be zero. Full-reference Viewpoint mode ignores typed range bounds.
+
+Across CLI, Web and Desktop, `records` gives each record weight 1, `support`
+uses legacy cluster support, and `reads` uses the raw-read suffix of its ID
+(missing or zero reads contribute zero). Provider/query `total` sums each
+selected record's weight once, not once per covered cell. A region selects
+records whose bins intersect it and clips the returned cells to that region.
+Thus the sum of cell counts can exceed `total` when arms span several bins.
+The CLI SVG labels that sum as `cell contributions (MEASURE)`, not a record total.
+
 - `coverage -i IN -a GENE [-b GENE2] [-o DIR or FILE.contact.txt]`: the
   contact map of GENE (x = arm 1, y = arm 2) or of GENE x GENE2 (GENE on x,
   whichever arm it is), as `x<TAB>y<TAB>count` cells of `--bin-size` nt
@@ -243,9 +287,10 @@ cells and profiles.
   <condition_one|condition_two> [<gene>]` (TAB- or space-separated, as in
   `data/hyb2_compare_input.table`), or `<hyb or contact.txt> <condition>`.
   Relative paths are also looked up next to the table. The fourth column is
-  the gene of the row's map (`-a` overrides it). A contact.txt is used when it
-  exists and is the map asked for, or when the row has no `.hyb`; otherwise
-  the map is made from the `.hyb`.
+  the gene of the row's map (`-a` overrides it). A supplied HYB always rebuilds
+  the map and requires a gene, even when contact.txt exists. To use a contact
+  file directly, omit the HYB path: `- contact.txt condition` or
+  `contact.txt condition` (no gene is required).
 
 On the bundled test data:
 

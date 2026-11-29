@@ -70,9 +70,9 @@ from hyb2analysis import vienna as _vienna
 
 MAX_WINDOWS = 512
 _ENGINES = engine_parameters("desktop")
-# Tasks saved before RNAduplex counted the read support: the old name of the
-# duplex kernel, and the executable path they could carry (now ignored).
-LEGACY_SUPPORT_KERNELS = {"hybridmin": "duplex"}  # legacy-name: kernel of tasks saved before RNAduplex
+# Re-running a legacy task uses RNAcofold cross-arm support. Stored results
+# retain their original engine names; obsolete executable paths are ignored.
+LEGACY_SUPPORT_KERNELS = {"hybridmin": "comrades"}  # legacy-name: kernel of tasks saved before ViennaRNA
 LEGACY_PARAMETERS = ("hybrid_min", "hybridMin")  # legacy-name: hybrid-min path of tasks saved before RNAduplex
 _NUMERIC_PARAMETERS = {"alpha": ("alpha", float), "beam": ("beamSize", int),
                        "max_phase1": ("maxPhase1", int), "energy_delta": ("energyDelta", float),

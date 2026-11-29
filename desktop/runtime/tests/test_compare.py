@@ -3,9 +3,13 @@ import os
 import random
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier, Lock
+from unittest.mock import patch
 
 from desktop.runtime.bridge import handle
 from desktop.runtime.project import load_manifest, new_project, register_task_run, validate_project_directory
@@ -61,13 +65,30 @@ class CompareRunTests(unittest.TestCase):
         return request
 
     def test_run_register_list_and_read(self):
+        # Existing projects may carry contacts made by the old permissive
+        # parser. With HYB available, those stale counts must not be reused.
+        manifest = load_manifest(self.project)
+        first = manifest["samples"][0]
+        source = self.project / first["reads"]["path"]
+        valid_lines = source.read_text().splitlines()
+        expected_total = sum((int(f[7]) // 10 - int(f[6]) // 10 + 1) *
+                             (int(f[13]) // 10 - int(f[12]) // 10 + 1)
+                             for f in (line.split("\t") for line in valid_lines))
+        with source.open("a") as stream:
+            stream.write("#" + valid_lines[0] + "\n")
+        stale = self.project / "stale.contact.txt"
+        stale.write_text("# old contact\nx\ty\tcount\n10\t30\t999999\n")
+        first.setdefault("outputs", {})["contact"] = "stale.contact.txt"
+        (self.project / "project.json").write_text(json.dumps(manifest))
         result = handle(self._request(), repo_root=ROOT)
         self.assertTrue(result["ok"], result)
         out = self.project / "comparisons" / "cmp1"
         for name in ("results.tsv", "significant.tsv", "interactions.tsv", "similarity.tsv", "summary.json"):
             self.assertTrue((out / name).is_file(), name)
-        # linked .hyb samples have no contact.txt: the comparison makes them
+        # Contact counts are rebuilt from valid records, including old projects.
         self.assertEqual(len(list((out / "contacts").glob("*.contact.txt"))), 5)
+        self.assertEqual(sum(_cells(out / "contacts" / f"{self.ids[0]}.{GENE}.contact.txt").values()), expected_total)
+        self.assertIn("999999", stale.read_text())  # do not overwrite the old output
         summary = json.loads((out / "summary.json").read_text())
         self.assertEqual(summary["label_one"], "A")
         self.assertGreater(summary["significant_up"], 0)
@@ -101,6 +122,62 @@ class CompareRunTests(unittest.TestCase):
         self.assertEqual(read["similarity"]["count"], sorted(read["similarity"]["count"], reverse=True))
         with self.assertRaisesRegex(ValueError, "does not exist"):
             handle({"operation": "read_comparison", "path": str(self.project), "comparison_id": "nope"})
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for three-client Compare parity")
+    def test_hyb_precedes_stale_contacts_in_all_clients(self):
+        sys.path.insert(0, str(ROOT / "pipeline"))
+        from hyb2analysis import coverage
+
+        manifest = load_manifest(self.project)
+        samples = manifest["samples"]
+        sources = [self.project / sample["reads"]["path"] for sample in samples]
+        stale = self.project / "stale.contact.txt"
+        coverage.write_contact(sources[0], GENE, stale)
+        stale.write_text("# stale counts\nx\ty\tcount\n" + "".join(
+            f"{x}\t{y}\t{count + 37}\n" for (x, y), count in _cells(stale).items()))
+        original = stale.read_bytes()
+        samples[0].setdefault("outputs", {})["contact"] = stale.name
+        (self.project / "project.json").write_text(json.dumps(manifest))
+
+        native = handle(self._request(), repo_root=ROOT)
+        self.assertTrue(native["ok"], native)
+        out = self.project / "comparisons" / "cmp1"
+        table = Path(self.tmp.name) / "samples.tsv"
+        table.write_text("".join(f"{source}\t{stale if i == 0 else '-'}\t{'one' if i < 3 else 'two'}\n"
+                                 for i, source in enumerate(sources)))
+        cli_out = Path(self.tmp.name) / "cli"
+        cli = subprocess.run([sys.executable, "-B", "-m", "hyb2analysis", "compare", "-i", str(table),
+            "-a", GENE, "-o", str(cli_out)], cwd=ROOT, text=True, capture_output=True,
+            env={**os.environ, "PYTHONPATH": str(ROOT / "pipeline")})
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        request = Path(self.tmp.name) / "web.json"
+        request.write_text(json.dumps({"samples": [
+            {"id": sample["id"], "label": sample["name"], "fileName": source.name,
+             "path": str(source), "condition": "A" if i < 3 else "B", "rnaX": GENE, "rnaY": GENE}
+            for i, (sample, source) in enumerate(zip(samples, sources))],
+            "labels": {"A": "A", "B": "B"}, "options": {}, "probability": 0.95}))
+        web = json.loads(subprocess.check_output([shutil.which("node"), str(REFERENCE_JS), str(request)],
+                                                  cwd=ROOT, text=True))
+        for sample, source, cells in zip(samples, sources, web["cells"]):
+            expected = {}
+            for line in source.read_text().splitlines():
+                fields = line.split("\t")
+                for x in range(int(fields[6]) // 10 * 10, int(fields[7]) + 1, 10):
+                    for y in range(int(fields[12]) // 10 * 10, int(fields[13]) + 1, 10):
+                        expected[x, y] = expected.get((x, y), 0) + 1
+            self.assertEqual({(x, y): count for x, y, count in cells}, expected)
+            self.assertEqual(_cells(out / "contacts" / f"{sample['id']}.{GENE}.contact.txt"), expected)
+            self.assertEqual(_cells(cli_out / "contacts" / f"{source.stem}.{GENE}.contact.txt"), expected)
+        self.assertEqual((cli_out / "results.tsv").read_bytes(), (out / "results.tsv").read_bytes())
+        self.assertEqual((out / "counts.table.txt").read_text(), web["counts"])
+        for directory in (out, cli_out):
+            summary = json.loads((directory / "summary.json").read_text())
+            self.assertGreater(summary["significant_up"], 0)
+            for key, web_key in (("cells_total", "cellsTotal"), ("cells_tested", "cellsTested"),
+                                 ("significant", "significant"), ("significant_up", "significantUp"),
+                                 ("interactions_up", "interactionsUp"), ("interactions_down", "interactionsDown")):
+                self.assertEqual(summary[key], web["summary"][web_key], key)
+        self.assertEqual(stale.read_bytes(), original)
 
     def test_rejects_bad_requests(self):
         with self.assertRaisesRegex(ValueError, "both conditions"):
@@ -213,6 +290,57 @@ class InterRnaCompareTests(unittest.TestCase):
         self.assertEqual({(k >> 32, k & 0xFFFFFFFF): int(c) for k, c in zip(keys.tolist(), counts.tolist())},
                          {(0, 20): 1, (10, 20): 2})
 
+    def test_concurrent_pair_contact_writes_publish_complete_files(self):
+        from desktop.runtime import compare
+
+        base = Path(self.tmp.name)
+        first, second = base / "first.hyb", base / "second.hyb"
+        tail = "\t1e-5\t\t-10\tType_1\n"
+        first.write_text(f"r1\tA\t.\t{GENE_X}\t1\t2\t5\t14\t1\t{GENE_Y}\t1\t2\t21\t29{tail}" * 2)
+        second.write_text(f"r2\tA\t.\t{GENE_X}\t1\t2\t31\t49\t1\t{GENE_Y}\t1\t2\t51\t69{tail}")
+        out = base / "shared.contact.txt"
+        before = set(base.iterdir())
+        header = f"# hybrids between {GENE_X} and {GENE_Y}\nx\ty\tcount\n".encode("utf-8")
+        expected = [header + b"0\t20\t2\n10\t20\t2\n",
+                    header + b"30\t50\t1\n30\t60\t1\n40\t50\t1\n40\t60\t1\n"]
+        ready, publish_lock = Barrier(2, timeout=30), Lock()
+        real_replace = os.replace
+        published = []
+
+        def replace_together(source, target):
+            ready.wait()  # Both writers have finished writing before either publishes.
+            with publish_lock:  # Observe each real replacement before the next one.
+                real_replace(source, target)
+                published.append(Path(target).read_bytes())
+
+        with patch.object(compare.os, "replace", side_effect=replace_together):
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [executor.submit(compare.write_pair_contact, hyb, GENE_X, GENE_Y, out)
+                           for hyb in (first, second)]
+                self.assertEqual([future.result() for future in futures], [2, 1])
+        self.assertCountEqual(published, expected)
+        self.assertIn(out.read_bytes(), expected)
+        self.assertEqual(set(base.iterdir()), before | {out})
+
+    def test_pair_contact_replace_failure_preserves_files(self):
+        from desktop.runtime import compare
+
+        base = Path(self.tmp.name)
+        hyb = base / "replace.hyb"
+        hyb.write_text(f"r1\tA\t.\t{GENE_X}\t1\t2\t5\t14\t1\t{GENE_Y}\t1\t2\t21\t29\t1e-5\n")
+        out = base / "replace.contact.txt"
+        out.write_bytes(b"previous contact output\n")
+        sentinel = out.with_name("." + out.name + ".tmp")
+        sentinel.write_bytes(b"another writer's temporary data\n")
+        before = set(base.iterdir())
+
+        with patch.object(compare.os, "replace", side_effect=PermissionError("replacement denied")):
+            with self.assertRaisesRegex(PermissionError, "replacement denied"):
+                compare.write_pair_contact(hyb, GENE_X, GENE_Y, out)
+        self.assertEqual(out.read_bytes(), b"previous contact output\n")
+        self.assertEqual(sentinel.read_bytes(), b"another writer's temporary data\n")
+        self.assertEqual(set(base.iterdir()), before)
+
     def test_pair_cells_skip_malformed_rows(self):
         from desktop.runtime import compare
 
@@ -220,16 +348,26 @@ class InterRnaCompareTests(unittest.TestCase):
         out = Path(self.tmp.name) / "huge.contact.txt"
         tail = "\t1e-5\t\t-10\tType_1\n"
         hyb.write_text(f"r1\tA\t.\t{GENE_X}\t1\t2\t5\t14\t1\t{GENE_Y}\t1\t2\t21\t29{tail}"
-                       f"r2\tA\t.\t{GENE_X}\t1\t2\t1\t{2 ** 40}\t1\t{GENE_Y}\t1\t2\t1\t{2 ** 40}{tail}"  # would be 10^22 cells
-                       f"r3\tA\t.\t{GENE_X}\t1\t2\t{2 ** 31}\t{2 ** 31}\t1\t{GENE_Y}\t1\t2\t1\t1{tail}"  # overflows the key
                        f"r4\tA\t.\t{GENE_X}\t1\t2\t1\t20000\t1\t{GENE_Y}\t1\t2\t1\t9{tail}")  # an arm of 20,000 nt
-        skipped = {}
-        keys, counts, records = compare.pair_cells(hyb, GENE_X, GENE_Y, skipped)
-        self.assertEqual((records, skipped), (1, {"out_of_range": 3}))
+        keys, counts, records = compare.pair_cells(hyb, GENE_X, GENE_Y)
+        self.assertEqual(records, 2)
         self.assertEqual({(k >> 32, k & 0xFFFFFFFF): int(c) for k, c in zip(keys.tolist(), counts.tolist())},
-                         {(0, 20): 1, (10, 20): 1})
-        self.assertEqual(compare.write_pair_contact(hyb, GENE_X, GENE_Y, out), 1)
-        self.assertIn("# 3 malformed rows skipped", out.read_text())
+                         {(0, 20): 1, (10, 20): 1, **{(x, 0): 1 for x in range(0, 20001, 10)}})
+        self.assertEqual(compare.write_pair_contact(hyb, GENE_X, GENE_Y, out), 2)
+        original = out.read_bytes()
+        valid = hyb.read_text()
+        for coordinate in (2 ** 31, 2 ** 32 + 11, 2 ** 40):
+            with self.subTest(coordinate=coordinate):
+                hyb.write_text(valid + f"bad\tA\t.\t{GENE_X}\t1\t2\t{coordinate}\t{coordinate}\t1\t{GENE_Y}\t1\t2\t1\t1{tail}")
+                with self.assertRaisesRegex(ValueError, "coordinate"):
+                    compare.write_pair_contact(hyb, GENE_X, GENE_Y, out)
+                self.assertEqual(out.read_bytes(), original)
+
+        # Removing the length cut-off must not permit an unbounded temporary
+        # allocation. Fail the map, rather than reporting a partial count.
+        hyb.write_text(f"r1\tA\t.\t{GENE_X}\t1\t2\t1\t1000000\t1\t{GENE_Y}\t1\t2\t1\t1000000{tail}")
+        with self.assertRaisesRegex(ValueError, "too many contact cells"):
+            compare.write_pair_contact(hyb, GENE_X, GENE_Y, out)
 
     def test_run_writes_pair_maps_and_exports(self):
         out = self._run()

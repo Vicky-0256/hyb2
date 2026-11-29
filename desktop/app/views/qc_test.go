@@ -162,13 +162,19 @@ func TestQCPageEmpty(t *testing.T) {
 func TestOverviewCSV(t *testing.T) {
 	rows := []ovCount{{Name: `a"b`, Records: 3, Support: 4, OverlapTotal: 2.5, OverlapRecords: 1}}
 	want := `"rna","arm_occurrences","source_reads","source_read_count_arms","cluster_support","overlap_score_total","overlap_score_arms"` +
-		"\n" + `"a""b","3","","0","4","2.5","1"`
+		"\n" + `"a""b","3","","0","4","2.5","1"` + "\n"
 	if got := string(ovRNAsCSV(rows)); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 	pairs := []ovCount{{Gene1: "A", Gene2: "B", Records: 2, Support: 2, Reads: 5, ReadRecords: 2}}
-	if got := string(ovPairsCSV(pairs)); !strings.HasSuffix(got, "\n"+`"A","B","2","5","2","2","","0"`) {
+	if got := string(ovPairsCSV(pairs)); !strings.HasSuffix(got, "\n"+`"A","B","2","5","2","2","","0"`+"\n") {
 		t.Fatalf("pairs %q", got)
+	}
+	if got := string(ovRNAsCSV(nil)); !strings.HasSuffix(got, "\n") || strings.Count(got, "\n") != 1 {
+		t.Fatalf("header-only CSV %q", got)
+	}
+	if got := quotedCSV(nil); len(got) != 0 {
+		t.Fatalf("empty CSV %q", got)
 	}
 }
 
@@ -344,7 +350,7 @@ func TestQCImportCheck(t *testing.T) {
 	name, text := exportClick(t, a, tt, "Download validation report…")
 	want := `"line","error","content","sample"` + "\n" +
 		`"12","expected at least 15 tab-separated columns, got 3","bad` + "\trow\there" + `","SUB_REP1"` + "\n" +
-		`"40","invalid RNA coordinates","x_1` + "\tAC\t1\t2\tZIKV\t0\t0" + `","AFR_REP1"`
+		`"40","invalid RNA coordinates","x_1` + "\tAC\t1\t2\tZIKV\t0\t0" + `","AFR_REP1"` + "\n"
 	if name != "SUB_hyb2-validation-report.csv" || text != want {
 		t.Fatalf("%s:\n%s", name, text)
 	}
@@ -368,11 +374,11 @@ func TestQCImportCheck(t *testing.T) {
 		t.Fatalf("split counts of an old index: %q", tt.Texts())
 	}
 	// rows of one sample: exactly the web's three columns
-	if got := string(ovValidationCSV(nil, nil)); got != `"line","error","content"` {
+	if got := string(ovValidationCSV(nil, nil)); got != `"line","error","content"`+"\n" {
 		t.Fatalf("empty report %q", got)
 	}
 	one := []ovError{{Line: 3, Error: "bad", Content: "x", SampleID: "SUB_REP1"}, {Line: 5, Error: "bad", Content: "y", SampleID: "SUB_REP1"}}
-	if got := string(ovValidationCSV(one, []string{"SUB_REP1", "SUB_REP1"})); got != `"line","error","content"`+"\n"+`"3","bad","x"`+"\n"+`"5","bad","y"` {
+	if got := string(ovValidationCSV(one, []string{"SUB_REP1", "SUB_REP1"})); got != `"line","error","content"`+"\n"+`"3","bad","x"`+"\n"+`"5","bad","y"`+"\n" {
 		t.Fatalf("one sample's report %q", got)
 	}
 }

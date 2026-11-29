@@ -1,4 +1,4 @@
-# HYB2 Desktop runtime prototype
+# HYB2 Desktop runtime
 
 `detector.py` is a no-dependency reference implementation for the desktop
 runtime bridge. It detects the host platform, the WSL adapter, commands on
@@ -14,9 +14,11 @@ python3 -m desktop.runtime.detector --repo-root . --pretty
 
 The output is JSON with `platform`, `probes`, and user-facing `capabilities`.
 Capability statuses are `available`, `degraded`, `unavailable`, or `unknown`.
-`web.analysis` and `web.structure` are always available because they run in the
-embedded web layer. Native capabilities only become available when their
-required executable or repository component is found.
+`web.analysis` describes the separate browser app. `web.structure` depends on
+generated ViennaRNA browser assets; their presence does not verify browser
+execution. The desktop uses native Go/MyGo views, not an embedded web layer.
+Native capabilities depend on their required executables, packages and
+repository components.
 
 The detector uses `subprocess.run([executable, *args], shell=False)` and bounds
 version probes with a timeout. It is safe to use as a diagnostic source, but a
@@ -25,17 +27,15 @@ paths. The `CapabilityMatrix.supports(id, allow_degraded=False)` helper makes
 this distinction explicit.
 
 `language.numpy` and `language.numba` are probed with the detector's Python
-interpreter. The desktop CPLfold capability is available when the native
-CPLfold entry point, Python, and NumPy are present. Numba is reported as a
-separate acceleration capability: if it is missing, the runtime remains usable
-with NumPy but is marked `degraded` and reports that JIT acceleration is off.
-The desktop shell can use the native capability to skip the browser-only
-CPLfold capacity benchmark; the web build continues to measure Pyodide
-capacity in the browser.
+interpreter. `structure.cplfold_native` and `structure.cplfold_numba` report
+the bundled interpreter's folding and JIT capabilities separately. Startup
+detection is diagnostic; staging and release preflight exercise real folding.
+The native desktop uses the scheduler's CPU/memory budget rather than the
+browser-only Pyodide capacity benchmark.
 
-[`bundle-manifest.json`](bundle-manifest.json) is the contract for the future
-per-platform sidecar. Its startup checks must pass before the adapter advertises
-`cplfoldNative=true`.
+[`bundle-manifest.json`](bundle-manifest.json) records the sidecar specification.
+Staging writes the actual interpreter, package versions, source provenance and
+verification results to `native-manifest.json`, as described below.
 
 ## Platform behavior
 
@@ -62,18 +62,24 @@ file validation do not block the interface. `project_open` accepts a
 project directory or its `project.json` and returns `{ok, path, manifest}` only
 after validation. Missing or invalid manifests return readable errors.
 
-Release builds resolve `native/desktop/runtime/bridge.py` and
-`native/python/bin/python3` (`native/python/python.exe` on Windows) beneath
-the app's resource directory (`App.Path(PathResources)`). Missing bundled resources are reported explicitly.
-Development builds can fall back to the checkout. For an explicit development
-override set `HYB2_REPOSITORY_ROOT` and optionally `HYB2_PYTHON`; an override
-does not make the bundle portable or establish native folding support.
+Packaged builds unpack `native.tar.gz` from the app's resources into the app
+cache, then run `desktop/runtime/bridge.py` with `python/bin/python3`
+(`python/python.exe` on Windows) inside that extracted runtime. Missing bundled
+resources are reported explicitly. See the [Desktop build instructions](../README.md#run-and-build)
+for the archive and cache layout. Development builds can fall back to the
+staged checkout runtime. `HYB2_REPOSITORY_ROOT` and optionally `HYB2_PYTHON`
+select an explicit development override; packaged builds ignore them. An
+override does not make the bundle portable or establish native folding support.
 
 ## Native runtime staging
 
 `python3 desktop/scripts/stage-native.py` stages the Python bridge, CPLfold source,
-parameter tables, licenses and a runtime into `desktop/resources/native/`. `go tool mygo build`
-copies this directory (a platform resource of `desktop/app`) into the application resources under `native/`.
+parameter tables, licenses and a runtime into `desktop/resources/native/` by
+default, or a fresh directory selected with `--output`. Staging does not update
+the app's bundled archive. For packaging, `pack-runtime.py` writes
+`desktop/app/resources/<platform>/native.tar.gz` and its `.sha256` from the
+selected staging directory; `go tool mygo build` includes that archive. A MyGo
+rebuild alone can therefore still include an older runtime.
 
 The earlier proposed Python 3.13 / Numba 0.60 combination was incompatible. Release
 staging now requires CPython 3.11.x with the exact wheel versions in
@@ -90,31 +96,33 @@ python3 desktop/scripts/stage-native.py \
 This uses the existing host interpreter via a small launcher. The manifest says
 `portable: false` and `mode: development-external-python`. An app built from
 this staging directory **still requires that original local environment**. It is
-not a standalone installer. The checked local environment is CPython 3.9.6 with
+not a standalone installer. The recorded development check used CPython 3.9.6 with
 NumPy 1.24.4, Numba 0.58.1 and llvmlite 0.41.1.
 
 ### Standalone release candidate
 
 Obtain a pinned, relocatable CPython 3.11 distribution for the target platform
 (for example a verified python-build-standalone install-only archive). Record
-its exact source URL and SHA256. Install dependencies into that distribution
-using its own interpreter and a target-platform wheelhouse:
+its exact source URL and SHA256. Follow the [native runtime acquisition guide](../scripts/README-native-release.md#acquire-a-verified-archive)
+to install the native and evidence-worker dependencies into that distribution
+and acquire the target's Bowtie2 binaries. Then stage them into a fresh directory:
 
 ```bash
-/path/to/python/bin/python3 -m pip install --no-index --only-binary=:all: \
-  --find-links /path/to/wheelhouse -r desktop/runtime/requirements-native.txt
 python3 desktop/scripts/stage-native.py \
   --standalone-python /path/to/python \
+  --bowtie2 /path/to/bowtie2 \
   --source-id 'exact archive URL; sha256=verified archive digest' \
   --output desktop/resources/native-release
 ```
 
-Use a fresh destination: staging refuses to overwrite existing resources. Once
-validated, arrange the selected release directory at `desktop/resources/native`
-before building the app (`go tool mygo build`). Do not copy a Homebrew installation or a venv and label it
-portable. The script rejects venvs, escaping Python symlinks and imported modules
-or base prefixes outside the staged bundle. No download or dependency install is
-silently performed by staging.
+Use a fresh destination: staging refuses to overwrite existing resources.
+After preflight, pass this directory directly as `--runtime` to the archive
+packing step in the [Desktop build instructions](../README.md#run-and-build),
+then build with MyGo. There is no need to replace `desktop/resources/native`.
+Do not copy a Homebrew installation or a venv and label it portable. The script
+rejects venvs, escaping Python symlinks and imported modules or base prefixes
+outside the staged bundle. No download or dependency install is silently
+performed by staging.
 
 Every staging operation checks exact package versions, executes real Numba
 `njit` code, and runs the CPLfold reference sequence, expecting the reference
@@ -133,25 +141,30 @@ Before a release build, run:
 
 ```bash
 python3 desktop/scripts/verify-native-release.py \
-  --resource-root desktop/resources/native
+  --resource-root desktop/resources/native-release
 ```
+
+Use the fresh staging directory from the preceding example, or substitute your
+own `--output` path. Preflight does not pack or replace the app's archive.
 
 The preflight is intentionally strict. It fails when the directory is missing,
 the manifest is absent or nonportable, the source archive SHA256 is missing,
 the target architecture differs, any manifest hash or required license notice is
 missing, or the bundled interpreter cannot import the pinned packages, execute
 Numba JIT, and reproduce the CPLfold reference fold. A development manifest that
-points at `.venv-cplfold` always fails. On this checkout the expected result is a
-failure until a real relocatable CPython 3.11 runtime is supplied; this is
-intentional and prevents a developer build from being released as a standalone
-APP.
+points at `.venv-cplfold` always fails. Earlier checks against that development
+runtime were expected to fail; release preflight requires a real relocatable
+CPython 3.11 runtime. This prevents a developer build from being released as a
+standalone app.
 
 ## Task lifecycle IPC
 
-The desktop IPC exposes `task_start`, `task_status`, and `task_cancel`. The
-current release allowlists `validate_project` and invokes the bundled Python
-bridge through an argv array; unsupported engines return an explicit
-unavailable error. Every task has `runs/<task-id>/status.json` (written only
+The desktop IPC exposes `task_start`, `task_status`, and `task_cancel`. The Go
+scheduler allowlists `validate_project`, `cplfold`, `pipeline`, `sample_pipeline`,
+`analysis_index`, `structure`, `compare`, `energy`, and `batch_energy`
+(`desktop/app/core/tasks.go`). It invokes the bundled Python bridge through an
+argv array; unavailable engines return an explicit error. Every task has
+`runs/<task-id>/status.json` (written only
 by the Go task scheduler, `desktop/app/core/tasks.go`), `stdout.log`, and `stderr.log`; the Python child
 (`bridge --request runs/<task-id>/task-request.json`) writes its own response
 to `runs/<task-id>/result.json`. When a task finishes, the scheduler calls the bridge
@@ -187,6 +200,17 @@ when the task record says so). Queued/running task records are left alone.
 - `analysis_contact_bins` also takes `orientation: "oriented"|"both"` and
   `fixed_bin`; `analysis_summary` reports `extents: {gene: {min, max}}` and
   reference `length`s for genes of the samples' references.
+- `analysis_hybrids` orders `reads` and `support` descending on source reads
+  and cluster support, respectively; missing reads count as zero. `position`
+  orders the first arm's start, `dg` orders ascending with missing values
+  last, and all ties retain sample selection order, then file order. These
+  rules match the Web provider. Type searches include the stored code,
+  display code and pattern name (`Type_1`, `Type 1`, `Separated`).
+
+The CLI and Desktop parser reject overflowing numeric legacy column-16
+annotations (for example `1e309`), as the Web parser does. Existing indexes
+are snapshots: rebuild an index made from affected input to apply the new
+validation. No project or index is rewritten automatically.
 
 ## Sidecar mode
 

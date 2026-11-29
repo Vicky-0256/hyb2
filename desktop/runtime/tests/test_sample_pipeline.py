@@ -73,10 +73,21 @@ class SamplePipelineTest(unittest.TestCase):
         import sys
         from unittest import mock
         sample = self.add(SAM, condition="test", replicate=1)
-        with mock.patch.dict(sys.modules, {"RNA": None}), mock.patch.object(shutil, "which", lambda name: None):
-            result, _ = self.run_sample(sample["id"], "sample-novienna")
+        # Restore only RNA: reverting all of sys.modules discards imports
+        # made by preflight and breaks multiprocessing's spawn class identity.
+        missing = object()
+        previous = sys.modules.get("RNA", missing)
+        sys.modules["RNA"] = None
+        try:
+            with mock.patch.object(shutil, "which", lambda name: None):
+                result, _ = self.run_sample(sample["id"], "sample-novienna")
+        finally:
+            if previous is missing:
+                sys.modules.pop("RNA", None)
+            else:
+                sys.modules["RNA"] = previous
         self.assertFalse(result["ok"], result)
-        self.assertIn("RNAduplex", result["error"])
+        self.assertIn("RNAcofold", result["error"])
         self.assertEqual(self.sample(sample["id"])["stages"]["hyb"]["status"], "failed")
         self.assertIsNone(self.sample(sample["id"])["outputs"].get("hyb"))
 
@@ -88,7 +99,7 @@ class SamplePipelineTest(unittest.TestCase):
         produced = Path(result["output"])
         self.assertEqual(produced.parent, (self.project / "samples" / sample["id"]).resolve())
         # the legacy golden file, except the dG column (col 3): sample runs
-        # always fill it with RNAduplex's dG of the two arms
+        # always fill it with RNAcofold's dG of the two arms
         got, want = produced.read_text().splitlines(), GOLDEN.read_text().splitlines()
         self.assertEqual(len(got), len(want))
         strip = lambda line: line.split("\t")[:2] + line.split("\t")[3:]  # noqa: E731
@@ -105,8 +116,8 @@ class SamplePipelineTest(unittest.TestCase):
         self.assertEqual(stored["outputs"]["hyb"], "samples/%s/testData.hyb" % sample["id"])
         self.assertEqual(stored["outputs"]["stats"], "samples/%s/testData_hybrids.hyb_stats.txt" % sample["id"])
         # how the dG column was computed is kept with the sample (provenance)
-        self.assertEqual((stored["energy"]["engine"], stored["energy"]["source"]), ("rnaduplex", "computed"))
-        self.assertEqual(stored["energy"]["scope"], "each hybrid's two arms, intermolecular pairs only")
+        self.assertEqual((stored["energy"]["engine"], stored["energy"]["source"]), ("rnacofold", "computed"))
+        self.assertEqual(stored["energy"]["scope"], "each hybrid's two arms, including intramolecular pairs")
         progress = json.loads((run_dir / "progress.json").read_text(encoding="utf-8"))
         self.assertEqual(progress["stage"], "done")
         self.assertEqual(set(progress), {"stage", "detail", "bytes_done", "bytes_total", "updated_at", "work"})
@@ -120,7 +131,7 @@ class SamplePipelineTest(unittest.TestCase):
         self.assertGreater(performance["seconds"], 0)
         self.assertIn("hybrids", performance["stage_seconds"])
         self.assertNotIn("wait", performance["stage_seconds"])
-        self.assertEqual(performance["energy"], {"engine": "rnaduplex", "ran": True})
+        self.assertEqual(performance["energy"], {"engine": "rnacofold", "ran": True})
         # The shell-owned status.json + result.json still register as a project run.
         (run_dir / "status.json").write_text(json.dumps({"task_id": "sample-t1", "kind": "sample_pipeline", "status": "succeeded"}))
         run = self.call("register_task_run", task_id="sample-t1")["run"]

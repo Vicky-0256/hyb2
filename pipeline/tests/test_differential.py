@@ -285,6 +285,20 @@ class Helpers(unittest.TestCase):
 
 
 class SplitAndCompare(unittest.TestCase):
+    def test_contact_coordinate_bounds_preserve_packed_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bounds.contact.txt"
+            path.write_text("x\ty\tcount\n2147483640\t10\t3\n0\t2147483640\t5\n")
+            keys, counts = differential.count_table([path])
+            self.assertEqual(keys.tolist(), [2147483640, (2147483640 << 32) + 10])
+            self.assertEqual(counts.tolist(), [[5], [3]])
+            for coordinate in (2 ** 31, 2 ** 32 + 11, 2 ** 40):
+                for x, y in ((coordinate, 0), (0, coordinate)):
+                    with self.subTest(x=x, y=y):
+                        path.write_text(f"x\ty\tcount\n0\t0\t1\n{x}\t{y}\t3\n")
+                        with self.assertRaisesRegex(ValueError, "coordinates out of range"):
+                            differential.count_table([path])
+
     def test_split_keeps_best_cell_per_neighbourhood_and_direction(self):
         x = np.array([100, 150, 400, 120, 1000])
         y = np.array([500, 520, 900, 510, 1000])

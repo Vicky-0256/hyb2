@@ -800,17 +800,22 @@
     for (let row = 0; row < total; row += 1) {
       const one = arms.rnaOne[row];
       const two = arms.rnaTwo[row];
-      if (one === plan.rnaX && two === plan.rnaY) {
+      const forward = one === plan.rnaX && two === plan.rnaY;
+      const reverse = plan.rnaX !== plan.rnaY && one === plan.rnaY && two === plan.rnaX;
+      if (!forward && !reverse) continue;
+      // Validate before assigning to Int32Array: 2^32 + 11 otherwise becomes
+      // 11, passes a later sign check, and silently moves the contact.
+      for (const value of [arms.oneStart[row], arms.oneEnd[row], arms.twoStart[row], arms.twoEnd[row]]) {
+        if (!Number.isInteger(value) || value < 1 || value > 2147483647) {
+          throw new Error("comparison arm coordinates must be integers from 1 to 2147483647");
+        }
+      }
+      if (forward) {
         out[k] = arms.oneStart[row]; out[k + 1] = arms.oneEnd[row]; out[k + 2] = arms.twoStart[row]; out[k + 3] = arms.twoEnd[row];
         k += 4;
-      } else if (plan.rnaX !== plan.rnaY && one === plan.rnaY && two === plan.rnaX) {
+      } else {
         out[k] = arms.twoStart[row]; out[k + 1] = arms.twoEnd[row]; out[k + 2] = arms.oneStart[row]; out[k + 3] = arms.oneEnd[row];
         k += 4;
-      }
-    }
-    for (let i = 0; i < k; i += 1) {
-      if (!(out[i] >= 0)) {
-        throw new Error("negative arm coordinates cannot be binned");
       }
     }
     return out.slice(0, k);

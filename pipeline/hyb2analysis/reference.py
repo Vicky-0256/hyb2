@@ -24,10 +24,11 @@ FASTA_NAMES = {
     "replacements": (("_", "-"), ("protein-coding", "mRNA"), ("|", "_"), ("__", "_unknown_")),
 }
 
-# cplfold.sequence.WHITESPACE is Unicode White_Space plus BOM. Python's \s includes
-# four additional information separators. Keep this header-only operation
-# dependency-free: standalone hyb2pipe does not ship the folding runtime.
-_HEADER_INDENT = re.compile(r"^(?:[^\S\x1c-\x1f]|\ufeff)+(?=>)")
+# Unicode White_Space plus BOM, as cplfold.sequence.WHITESPACE. Keep FASTA
+# reading independent of the folding runtime for standalone analysis CLIs.
+_FASTA_SPACE = (" \t\n\r\v\f\u0085\u00a0\u1680" + "".join(chr(n) for n in range(0x2000, 0x200b))
+                + "\u2028\u2029\u202f\u205f\u3000\ufeff")
+_HEADER_INDENT = re.compile(r"^[" + _FASTA_SPACE + r"]+(?=>)")
 
 
 def unindent_fasta_header(line: str) -> str:
@@ -53,9 +54,7 @@ def unique_fasta_id(header: str, formatted: bool, seen: set[str]) -> str:
 
 def fasta_chunks(handle: TextIO, name: str) -> Iterator[tuple[bool, str]]:
     """Yield headers and coordinate-bearing sequence chunks without changing case or DNA T."""
-    from cplfold.sequence import WHITESPACE as space
-
-    remove_layout = dict.fromkeys(map(ord, space))
+    remove_layout = dict.fromkeys(map(ord, _FASTA_SPACE))
     at_start = True
     for piece in iter(lambda: handle.readline(MAX_HEADER), ""):
         ends = piece.endswith("\n")
@@ -63,7 +62,7 @@ def fasta_chunks(handle: TextIO, name: str) -> Iterator[tuple[bool, str]]:
         if at_start and line.startswith(">"):
             if not ends and len(piece) >= MAX_HEADER:
                 raise ValueError(f"reference header line is longer than {MAX_HEADER} bytes: {name}")
-            yield True, line[1:].strip(space)
+            yield True, line[1:].strip(_FASTA_SPACE)
         else:
             yield False, line.translate(remove_layout)
         at_start = ends

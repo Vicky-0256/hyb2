@@ -1,8 +1,10 @@
 # External evidence (RNAcentral MCP), first version — contract
 
-Design: `../../RNACENTRAL_MCP_TASK.md` is the task book; this file is the
-interface the Go shell and the Python evidence worker share. Status:
-implemented in desktop/app/core/evidence.go and desktop/runtime/evidence/.
+This file defines the interface the Go shell and the Python evidence worker
+share, implemented in desktop/app/core/evidence.go and desktop/runtime/evidence/.
+The original design referred to `RNACENTRAL_MCP_TASK.md`, a task book not
+included in this repository. The dated observations below remain historical
+verification records.
 
 HYB2 is an MCP **client host**. A separate Python process (the *evidence
 worker*) speaks HYB2's newline JSON to Go and the official MCP Python SDK

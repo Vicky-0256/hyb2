@@ -2,6 +2,7 @@
 
 const ERROR_SAMPLE_LIMIT = 100;
 const PROGRESS_INTERVAL = 2000;
+const NUMBER_SYNTAX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 self.onmessage = async function (event) {
   const file = event.data && event.data.file;
@@ -588,18 +589,20 @@ function parseCoordinate(value) {
 }
 
 function parseRawReadCount(id) {
-  const fields = String(id || "").split("_");
-  if (fields.length < 2 || !/^\d+$/.test(fields[1])) {
+  const fields = String(id || "").trim().split("_");
+  if (fields.length < 2) {
     return null;
   }
-
-  const count = Number(fields[1]);
+  // Prefer the terminal count; retain read_12_lane7-style legacy metadata.
+  const value = /^\d+$/.test(fields[fields.length - 1]) ? fields[fields.length - 1] : fields[1];
+  if (!/^\d+$/.test(value)) return null;
+  const count = Number(value);
   return Number.isSafeInteger(count) && count >= 1 ? count : null;
 }
 
 function parseOptionalNumber(value) {
   const trimmed = String(value || "").trim();
-  if (!trimmed || trimmed === ".") {
+  if (!NUMBER_SYNTAX.test(trimmed)) {
     return null;
   }
 
@@ -614,7 +617,7 @@ function parseAnnotations(columns) {
   const integerSyntax = /^\d+$/.test(column16);
   const integerValue = integerSyntax ? Number(column16) : null;
   const directInteger = Number.isSafeInteger(integerValue) ? integerValue : null;
-  const numberSyntax = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(column16);
+  const numberSyntax = NUMBER_SYNTAX.test(column16);
   const numberValue = numberSyntax ? Number(column16) : null;
   const directNumber = Number.isFinite(numberValue) ? numberValue : null;
 

@@ -13,7 +13,7 @@ func near(a, b float64) bool { return math.Abs(a-b) <= 1e-6*math.Max(1, math.Abs
 
 func TestSampleEstimatePriorAndMeasured(t *testing.T) {
 	// No history: the built-in rate, scaled by CPUs.
-	// The energy stage (RNAduplex dG) adds 1.0 s + 2000 MB x 135
+	// The approximate energy prior (from RNAduplex) adds 1.0 s + 2000 MB x 135
 	// hybrids/MB x 1.15 ms = 311.5 s at 10 CPUs.
 	seconds, measured := SampleEstimate(nil, "fastq.gz", 2_000_000_000, 10)
 	if energy := energySeconds("fastq.gz", 2_000_000_000, 10); measured || !near(energy, 1.0+2000*135*1.15e-3) || !near(seconds, sampleOverhead+940+energy) {
@@ -29,6 +29,9 @@ func TestSampleEstimatePriorAndMeasured(t *testing.T) {
 		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 50},
 		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 200e6, CPU: 10, Seconds: 80},
 		{Kind: "sample_pipeline", Format: "fastq", InputBytes: 100e6, CPU: 10, Seconds: 999},
+		// Totals that include old/unknown dG engines must not calibrate RNAcofold.
+		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 999, Energy: true},
+		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 999, Energy: true, EnergyEngine: "rnaduplex"},
 	}
 	seconds, measured = SampleEstimate(history, "fastq.gz", 1e9, 10)
 	if !measured || !near(seconds, sampleOverhead+(80+energySeconds("fastq.gz", 200e6, 10)-sampleOverhead)*5) { // median rate: the 200 MB run
@@ -39,8 +42,8 @@ func TestSampleEstimatePriorAndMeasured(t *testing.T) {
 	if !near(seconds, sampleOverhead+(10-sampleOverhead)*math.Pow(0.5, perfCPUExponent)) {
 		t.Fatalf("scaled %v", seconds)
 	}
-	// A run measured with the energy stage is taken as it is.
-	withEnergy := []PerfRecord{{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 50, Energy: true}}
+	// A run measured with the current energy stage is taken as it is.
+	withEnergy := []PerfRecord{{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 50, Energy: true, EnergyEngine: "rnacofold"}}
 	if seconds, _ = SampleEstimate(withEnergy, "fastq.gz", 200e6, 10); !near(seconds, sampleOverhead+(50-sampleOverhead)*2) {
 		t.Fatalf("measured with energy %v", seconds)
 	}
@@ -107,9 +110,9 @@ func TestPerfHistoryFile(t *testing.T) {
 	if !ok || record.Format != "fastq.gz" || record.InputBytes != 160000000 || record.CPU != 10 || record.Seconds != 76.5 || record.Energy {
 		t.Fatalf("%+v %v", record, ok)
 	}
-	// a run with the energy stage says so
+	// Without engine provenance, retain only the other stages' measured time.
 	os.WriteFile(filepath.Join(run, "result.json"), []byte(`{"ok":true,"performance":{"format":"fastq.gz","input_bytes":160000000,"cpu":10,"seconds":78,"stage_seconds":{"map":66,"energy":1.5}}}`), 0o644)
-	if record, ok = perfFromResult("sample_pipeline", run); !ok || !record.Energy {
+	if record, ok = perfFromResult("sample_pipeline", run); !ok || record.Energy || record.Seconds != 76.5 {
 		t.Fatalf("energy run %+v %v", record, ok)
 	}
 	// performance.energy decides when present
@@ -118,15 +121,15 @@ func TestPerfHistoryFile(t *testing.T) {
 		seconds float64
 		with    bool
 	}{
-		{`{"engine":"rnaduplex","ran":true}`, 78, true},
+		{`{"engine":"rnacofold","ran":true}`, 78, true},
 		// resumed past the stage: no key, the model is added later
-		{`{"engine":"rnaduplex","ran":false}`, 76.5, false},
-		// an old run's RNAcofold time is not RNAduplex's: taken out
-		{`{"engine":"rnacofold","ran":true}`, 76.5, false},
+		{`{"engine":"rnacofold","ran":false}`, 76.5, false},
+		// An old run's RNAduplex time is not RNAcofold's: taken out.
+		{`{"engine":"rnaduplex","ran":true}`, 76.5, false},
 		{`{"engine":null,"ran":true}`, 76.5, false},
 	} {
 		stages := `{"map":66,"energy":1.5}`
-		if c.energy == `{"engine":"rnaduplex","ran":false}` {
+		if c.energy == `{"engine":"rnacofold","ran":false}` {
 			stages = `{"map":66}`
 		}
 		seconds := 78.0
@@ -136,6 +139,9 @@ func TestPerfHistoryFile(t *testing.T) {
 		os.WriteFile(filepath.Join(run, "result.json"), []byte(fmt.Sprintf(`{"ok":true,"performance":{"format":"fastq.gz","input_bytes":160000000,"cpu":10,"seconds":%v,"stage_seconds":%s,"energy":%s}}`, seconds, stages, c.energy)), 0o644)
 		if record, ok = perfFromResult("sample_pipeline", run); !ok || record.Energy != c.with || !near(record.Seconds, c.seconds) {
 			t.Fatalf("energy %s: %+v %v", c.energy, record, ok)
+		}
+		if c.with && record.EnergyEngine != "rnacofold" {
+			t.Fatalf("energy provenance missing: %+v", record)
 		}
 	}
 	os.WriteFile(filepath.Join(run, "result.json"), []byte(`{"ok":false,"performance":{"format":"fastq","input_bytes":1,"seconds":1}}`), 0o644)

@@ -296,11 +296,18 @@ CC 的 Python double 与原 C++ float 在未格式化内部值上最多约有 `2
 当前分支自身不含 `Utils/HotKnots_v2.0`；删除该目录后，26 个测试仍全部通过。
 这证明的是“无 HotKnots 运行时依赖”，而不是“能量实现与 HotKnots 无来源关系”。
 README 示例序列还通过了真实 Numba JIT 的两阶段端到端运行，并生成、计分和排序了
-三个 pseudoknot 候选。日常验证命令为：
+三个 pseudoknot 候选。以下保留当时的验证命令（旧版 CLI 接口）：
 
 ```bash
 python3 -m unittest discover -s tests
 python3 -m cplfold.cli -s GGCGCGGCACCGUCCGCGGAACAAACGG -b 20 -n1 3 -n2 2
+```
+
+当前在 `third_party/cplfold/` 下仍可运行上面的 unittest 命令。单链 CLI 不再接受
+`-n2`（该参数仅用于双链）；当前单链验证命令为：
+
+```bash
+python3 -m cplfold.cli -s GGCGCGGCACCGUCCGCGGAACAAACGG -b 20 -n1 3
 ```
 
 ## 10. 使用方式

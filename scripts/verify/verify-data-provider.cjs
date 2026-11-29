@@ -111,6 +111,82 @@ async function verifyReferenceCoordinates(context) {
   } finally { rules.alphabet = alphabet; }
 }
 
+async function verifyContactWeights(context) {
+  const { Hyb2Data: data, Hyb2Provider } = context.window;
+  const provider = new Hyb2Provider.BrowserProvider({ data });
+  const records = [
+    { rnaOne: "A", rnaOneStart: 11, rnaOneEnd: 29, rnaTwo: "A", rnaTwoStart: 31, rnaTwoEnd: 49, supportCount: 3, rawReadCount: 7 },
+    { rnaOne: "A", rnaOneStart: 61, rnaOneEnd: 69, rnaTwo: "A", rnaTwoStart: 71, rnaTwoEnd: 79, supportCount: 2 }
+  ];
+  for (const id of ["one", "two"]) provider.addDataset({ id, records, summary: { rnaNames: ["A"] } });
+  const base = { rnaX: "A", rnaY: "A", binSize: 10, orientation: "normalised" };
+  for (const [measure, total, cellSum, firstWeight] of [["records", 2, 5, 1], ["support", 5, 14, 3], ["reads", 7, 28, 7]]) {
+    const q = { ...base, measure };
+    const bins = await provider.getContactBins("one", q);
+    assert.equal(bins.measure, measure);
+    assert.equal(bins.total, total, "total counts each record weight once");
+    assert.deepEqual([bins.recordsUsed, bins.totalSupport], [2, 5], "metadata counts rows without raw reads too");
+    assert.equal(bins.count.reduce((sum, n) => sum + n, 0), cellSum);
+    assert.ok(bins.count.every(n => n > 0), "missing raw counts must not create zero-valued cells");
+    const region = await provider.getContactBins("one", { ...q, region: { x: [15, 19], y: [35, 39] } });
+    assert.equal(region.total, firstWeight);
+    assert.deepEqual([region.recordsUsed, region.totalSupport], [1, 3]);
+    assert.deepEqual(plain([region.x, region.y, region.count]), [[10], [30], [firstWeight]]);
+    const empty = await provider.getContactBins("one", { ...q, region: { x: [80, 89], y: [80, 89] } });
+    assert.equal(empty.total, 0);
+    assert.deepEqual([empty.recordsUsed, empty.totalSupport], [0, 0]);
+    assert.equal(empty.count.length, 0);
+    assert.equal((await provider.getContactBins(["one", "two"], q)).total, 2 * total);
+  }
+  await assert.rejects(provider.getContactBins("one", { ...base, measure: "unknown" }), /measure must be/);
+}
+
+async function verifyContactFiltersAndBudgets(context) {
+  const { Hyb2Data: data, Hyb2Provider } = context.window;
+  const provider = new Hyb2Provider.BrowserProvider({ data });
+  const row = { rnaOne: "A", rnaOneStart: 11, rnaOneEnd: 19, rnaTwo: "B", rnaTwoStart: 31, rnaTwoEnd: 39, supportCount: 1 };
+  provider.addDataset({ id: "types", summary: { rnaNames: ["A", "B"] },
+    records: [1, 2, 3].map(n => ({ ...row, chimeraType: "Type_" + n })) });
+  const base = { gene: "A", gene2: "B", binSize: 10, measure: "records" };
+  for (const [filter, total] of [
+    [{ types: ["Type_1", "Type_2"] }, 2], [{ types: ["Type_2"] }, 1],
+    [{ types: [] }, 3], [{ types: ["missing"] }, 0],
+    [{ types: ["Type_1", "Type_1", "missing"] }, 1],
+    [{ types: ["Type_1", "Type_2"], chimeraType: "all" }, 2],
+    [{ types: ["Type_1", "Type_2"], chimeraType: "Type_3" }, 1]
+  ]) {
+    const b = await provider.getContactBins("types", { ...base, ...filter });
+    assert.equal(b.total, total);
+    assert.deepEqual(plain([b.x, b.y, b.count]), total ? [[10], [30], [total]] : [[], [], []]);
+  }
+  for (const types of ["Type_1", [1]]) {
+    await assert.rejects(provider.getContactBins("types", { ...base, types }), /types must be/);
+  }
+  provider.addDataset({ id: "long", summary: { rnaNames: ["A", "B"] },
+    records: [{ ...row, rnaOneStart: 1, rnaOneEnd: 6000, rnaTwoStart: 1, rnaTwoEnd: 4000 }] });
+  const budget = data.getContactResourceBudget();
+  data.setContactResourceBudget({ maximumCells: 64, maximumBinContributions: 128 });
+  try {
+    for (const [region, maxCells, binSize, cells] of [
+      [{ x: [15, 19], y: [35, 39] }, 1, 10, [[10, 30, 1]]],
+      [{ x: [15, 20], y: [35, 39] }, 2, 10, [[10, 30, 1], [20, 30, 1]]],
+      [{ x: [7000, 7009] }, 1, 10, []],
+      [{ x: [15, 19] }, 4, 1280, [[0, 0, 1], [0, 1280, 1], [0, 2560, 1], [0, 3840, 1]]],
+      [{ y: [35, 39] }, 4, 2560, [[0, 0, 1], [2560, 0, 1], [5120, 0, 1]]]
+    ]) {
+      const b = await provider.getContactBins("long", { ...base, region, maxCells });
+      assert.equal(b.ready, true, b.reason);
+      assert.equal(b.binSize, binSize);
+      assert.equal(b.total, cells.length ? 1 : 0);
+      assert.deepEqual(plain(Array.from(b.x, (x, i) => [x, b.y[i], b.count[i]])), cells);
+      assert.deepEqual([b.lengthX, b.lengthY], [6000, 4000], "cropping must not shorten the RNAs");
+    }
+    const full = await provider.getContactBins("long", base);
+    assert.equal(full.ready, false, "uncapped fixed-resolution requests still enforce the resource budget");
+    assert.equal(full.limitExceeded, true);
+  } finally { data.setContactResourceBudget(budget); }
+}
+
 async function main() {
   const parsed = await parseExample();
   const context = loadAnalysisContext();
@@ -119,6 +195,8 @@ async function main() {
   const pageDataApi = context.window.Hyb2PageData;
   assert.ok(data && api && pageDataApi, "analysis-data.js, data-provider.js and page-data.js must load in one context");
   await verifyReferenceCoordinates(context);
+  await verifyContactWeights(context);
+  await verifyContactFiltersAndBudgets(context);
 
   const records = parsed.records.map(function (record, index) { record.index = index; return record; });
   const summary = parsed.summary;
@@ -169,7 +247,7 @@ async function main() {
   });
   assert.equal(bins.binSize, 10);
   assert.equal(bins.length, sequences[0].sequence.length, "length is the mapped reference length");
-  assert.equal(bins.total, bins.count.reduce(function (sum, value) { return sum + value; }, 0));
+  assert.equal(bins.total, bins.recordsUsed);
   const legacyMatrix = data.buildContactMatrix(records, contact);
   const providerMatrix = data.contactMatrixFromBins(bins, contact);
   assert.deepEqual(plain(providerMatrix.cells), plain(legacyMatrix.cells), "provider contact cells must equal the legacy matrix");
@@ -193,7 +271,8 @@ async function main() {
   const byIndex = await provider.queryHybrids(primary, { indices: [42] });
   assert.equal(byIndex.rows[0].index, 42);
   const top = await provider.queryHybrids(primary, { order: "reads", limit: 3 });
-  assert.ok(top.rows[0].supportCount >= top.rows[2].supportCount, "order=reads sorts by support");
+  assert.equal(top.order, "reads");
+  assert.ok(top.rows[0].rawReadCount >= top.rows[2].rawReadCount, "order=reads sorts by source reads, not cluster support");
   const region = { rna: zikv, start: 100, end: 400, partner: "", partnerStart: "", partnerEnd: "", overlap: "any" };
   const regionRows = await provider.queryHybrids(primary, { region: region, limit: null });
   assert.deepEqual(

@@ -10,7 +10,7 @@ import math
 import sys
 from pathlib import Path
 
-from .energy import EnergyUnavailable
+from .energy import DEFAULT_ENGINE, ENGINES, EnergyUnavailable
 from .inputs import MAPPING_DEFAULTS, MappingUnavailable
 from .pipeline import Options, run
 
@@ -26,9 +26,9 @@ def main(argv=None) -> int:
     parser.add_argument("-m", dest="max_overlap", type=float, default=4, help="maximum overlap (4)")
     parser.add_argument("-h", dest="max_hits", type=int, default=10, help="maximum hits per sequence (10)")
     parser.add_argument("-e", dest="energy", type=int, choices=(0, 1), default=0, help="1 = add folding energy")
-    parser.add_argument("--energy-engine", choices=("rnaduplex", "rnacofold"), default="rnaduplex",
-                        help="dG with -e 1: rnaduplex (ViennaRNA, intermolecular pairs as Hyb; default) "
-                             "or rnacofold (legacy hyb2)")
+    parser.add_argument("--energy-engine", choices=ENGINES, default=DEFAULT_ENGINE,
+                        help="dG with -e 1: rnacofold (ViennaRNA, including arm-internal pairs; default) "
+                             "or rnaduplex (intermolecular pairs only)")
     parser.add_argument("--adapter", default=MAPPING_DEFAULTS["adapter"],
                         help="3' adapter trimmed with cutadapt before mapping; 'none' to skip (default %(default)s)")
     parser.add_argument("--min-length", type=int, default=MAPPING_DEFAULTS["min_length"],
@@ -130,8 +130,8 @@ def _warnings(result, energy: bool, source: Path):
         shown = sorted(absent)
         message += " These genes are not in the -d reference: %s%s." % (
             ", ".join(shown[:5]), " and %d more" % (len(shown) - 5) if len(shown) > 5 else "")
-    message += (" A hybrid also has no dG when its arms form no duplex or when an arm maps antisense"
-                " (or, with --energy-engine rnacofold, when the read ID does not key the legacy energy table).")
+    message += (" A hybrid also has no dG when an arm maps antisense"
+                " or, with --energy-engine rnaduplex, when its arms form no duplex (no intermolecular pair).")
     yield message
 
 

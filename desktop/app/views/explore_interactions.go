@@ -247,12 +247,12 @@ func (s *interactionsState) fromInputs() (ixFilters, error) {
 	if s.gene2 != anyGene {
 		f.gene2 = s.gene2
 	}
-	reads, ok := parseCoord(s.minReads)
+	reads, ok := parseCount(s.minReads)
 	if !ok {
 		return f, fmt.Errorf("minimum reads must be a whole number")
 	}
 	f.minReads = max(reads, 1)
-	support, ok := parseCoord(s.minSupport)
+	support, ok := parseCount(s.minSupport)
 	if !ok {
 		return f, fmt.Errorf("minimum support must be a whole number")
 	}
@@ -858,20 +858,9 @@ func nullableSpan(start, end *float64) string {
 	return webFormat(start) + "–" + webFormat(end)
 }
 
-// sourceReads is the web's rawReadCount: the read count in the .hyb name
-// (<id>_<count>), "—" without one.
+// sourceReads displays the parser's raw read count, not a count inferred
+// again from the display ID (which may be a generated line_N label).
 func sourceReads(r hybridRow) string {
-	if r.Name != "" {
-		fields := strings.Split(r.Name, "_")
-		if len(fields) < 2 {
-			return "—"
-		}
-		n, err := strconv.ParseInt(fields[1], 10, 64)
-		if err != nil || n < 1 || n > 1<<53-1 || strings.TrimLeft(fields[1], "0123456789") != "" {
-			return "—"
-		}
-		return FormatNumber(n)
-	}
 	if r.Reads > 0 {
 		return FormatNumber(int64(r.Reads))
 	}
@@ -999,7 +988,7 @@ func (p *explorePage) selectGene(gene string) bool {
 	a := p.a
 	if gene != a.Selected.Gene {
 		reference, previous := a.Selected.ReferenceID, a.Selected.Gene
-		if ref := stReferenceOf(a.Project, gene); ref != "" {
+		if ref, _ := p.referenceFor(gene); ref != "" {
 			a.Selected.ReferenceID = ref
 		}
 		a.Selected.Gene = gene

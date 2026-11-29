@@ -255,7 +255,7 @@ class BatchEnergyTests(unittest.TestCase):
         self.assertEqual(meta["cplcofold"], dict(preset, evidence="none"))
 
     def test_rnaduplex_engine(self):
-        """RNAduplex, as the pipeline's dG column (bundled ViennaRNA); arms that
+        """Explicit RNAduplex (bundled ViennaRNA); arms that
         form no pair keep the row's energy."""
         from unittest import mock
 

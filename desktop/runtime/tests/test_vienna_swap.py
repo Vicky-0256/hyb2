@@ -12,8 +12,9 @@ saturating transform, the fold it drives, and the path that receives counts
 from the host. Gaussian's subsequently adopted IRIS precision and cutoff
 are checked against an independent reference in test_support_kernels.py.
 
-``Targets`` check the RNAduplex support kernel, default energy engines and
-the energy column in .hyb output.
+``Targets`` keep the explicit RNAduplex scientific regressions and check
+the current RNAcofold energy defaults. RNAcofold per-row output and resume
+are checked in pipeline/tests/test_pipeline.py.
 
 ``ZikvRegression`` compares the new C_ij with the cached hybrid-min C_ij of
 the ZIKV genome folds (kernel_experiments/jobs/zikv_new_b, skipped when
@@ -48,7 +49,7 @@ if str(ROOT / "pipeline") not in sys.path:
     sys.path.insert(0, str(ROOT / "pipeline"))
 
 NEW_KERNEL = "duplex"             # replaces the support kernel "hybridmin"
-NEW_ENERGY_ENGINE = "rnaduplex"   # replaces the .hyb dG engine "hybrid-min"
+NEW_ENERGY_ENGINE = "rnacofold"   # current .hyb dG default; RNAduplex remains an explicit alternative
 
 SLOW = os.environ.get("HYB2_SLOW") == "1"
 VIENNA_VERSION = "2.7.2"          # every reference value below was computed with it
@@ -301,8 +302,8 @@ class Targets(_Web):
         with tempfile.TemporaryDirectory() as tmp, no_hybrid_min(tmp):
             src, dst = Path(tmp) / "in.hyb", Path(tmp) / "out.hyb"
             src.write_text("\n".join(rows) + "\n")
-            # the path the pipeline takes for its default engine: each line's own two arms
-            energy.add_line_energies_file(src, dst, fasta.splitlines(), energy.engine_folder(NEW_ENERGY_ENGINE, 1))
+            # RNAduplex's no-pair sentinel must still be written as missing.
+            energy.add_line_energies_file(src, dst, fasta.splitlines(), energy.engine_folder("rnaduplex", 1))
             out = [line.split("\t") for line in dst.read_text().splitlines()]
         self.assertEqual(out[0][2], ".")
         self.assertAlmostEqual(float(out[1][2]), reference_duplex_dg(SEQUENCE[0:9], SEQUENCE[19:28]), places=2)
@@ -311,7 +312,8 @@ class Targets(_Web):
         from hyb2pipe import Options, awk, energy, sam2hyb  # noqa: PLC0415
         fasta = ROOT / "data/Zika_18S_formatted.fasta"
         with tempfile.TemporaryDirectory() as tmp, no_hybrid_min(tmp):
-            result = sam2hyb(ROOT / "data/testData.sam", fasta, Path(tmp) / "out/testData", Options(energy=True))
+            result = sam2hyb(ROOT / "data/testData.sam", fasta, Path(tmp) / "out/testData",
+                             Options(energy=True, energy_engine="rnaduplex"))
             lines = result.hyb.read_text().splitlines()
         golden = (ROOT / "pipeline/tests/golden/testData.hyb").read_text().splitlines()
         self.assertEqual(len(lines), len(golden))
@@ -320,7 +322,7 @@ class Targets(_Web):
             new_cols, old_cols = line.split("\t"), old.split("\t")
             self.assertEqual(new_cols[:2] + new_cols[3:], old_cols[:2] + old_cols[3:], f"line {number}")
         # 2. the run records ViennaRNA
-        self.assertEqual(result.energy["engine"], NEW_ENERGY_ENGINE)
+        self.assertEqual(result.energy["engine"], "rnaduplex")
         self.assertIn("ViennaRNA", result.energy["program"])
         # 3. every dG is the RNAduplex dG of the line's two arms
         table = energy.reference_table(fasta.read_text().splitlines())

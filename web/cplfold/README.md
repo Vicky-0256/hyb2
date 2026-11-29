@@ -43,6 +43,6 @@ The browser runtime is intentionally conservative:
   `web/cplfold/` and track them in Git. Both builds include package files,
   including nested `data/` directories. Top-level example datasets are excluded.
 
-CPLfold's own code is GPL-2.0-or-later (`third_party/cplfold/LICENSE`); the
+CPLfold's own code is GPL-3.0-or-later (`third_party/cplfold/LICENSE`); the
 LinearFold terms of its parser and the remaining licensing question are
 documented in `third_party/cplfold/THIRD_PARTY_NOTICES.md`.

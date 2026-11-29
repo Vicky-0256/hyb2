@@ -286,6 +286,15 @@ const viewpointReport = context.window.Hyb2UI.viewpointParameters(reproducibilit
 assert.equal(viewpointReport.sourceFasta.mappedReferenceId, "ref_A");
 assert.equal(viewpointReport.parameters.measure, "cluster-support");
 assert.equal(viewpointReport.parameters.effectiveEnd, 80);
+assert.equal(viewpointReport.parameters.rangeMode, "reference");
+assert.equal(viewpointReport.parameters.requestedStart, 1, "full-reference exports do not retain the ignored local start");
+assert.equal(viewpointReport.parameters.requestedEnd, 80, "full-reference exports use the mapped reference end");
+const localViewpointReport = context.window.Hyb2UI.viewpointParameters({
+  ...reproducibilityState,
+  viewpoint: { ...reproducibilityState.viewpoint, rangeMode: "coordinates" }
+});
+assert.equal(localViewpointReport.parameters.requestedStart, 5, "coordinate mode keeps the explicit requested range");
+assert.equal(localViewpointReport.parameters.requestedEnd, 40);
 const regionReport = context.window.Hyb2UI.regionParameters(reproducibilityState);
 assert.equal(regionReport.parameters.overlapRule, "contained");
 assert.equal(regionReport.result.clusterSupport, 7);

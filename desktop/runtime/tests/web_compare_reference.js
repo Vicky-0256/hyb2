@@ -43,6 +43,89 @@ function readArms(file) {
 }
 
 const request = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+// Query regressions exercise the real import worker, Explore provider and
+// Compare binning without requiring enough samples for a DESeq fit.
+if (request.contactQueries || request.hybridQueries || request.viewpointQueries || request.pageQueries) {
+  for (const name of ["ui-kit.js", "support-kernels.js", "comrades-analysis.js", "data-provider.js", "page-data.js", "analysis-pages.js", "analysis-ui.js"]) {
+    vm.runInThisContext(fs.readFileSync(path.join(web, name), "utf8"), { filename: name });
+  }
+  (async function () {
+    const provider = new window.Hyb2Provider.BrowserProvider({ data: window.Hyb2Data });
+    const samples = request.samples || [{ id: "sample", path: request.path }];
+    for (const sample of samples) {
+      const parsed = await new Promise(function (resolve, reject) {
+        self.postMessage = function (message) {
+          if (message.type === "complete") { resolve(message); }
+          if (message.type === "error") { reject(new Error(message.message)); }
+        };
+        self.onmessage({ data: { file: new File([fs.readFileSync(sample.path)], path.basename(sample.path)) } });
+      });
+      provider.addDataset({ id: sample.id, records: parsed.records, summary: parsed.summary });
+    }
+    if (request.reference) {
+      const sequences = window.Hyb2Data.parseFasta(fs.readFileSync(request.reference, "utf8"));
+      const names = (await provider.listDatasets()).flatMap(dataset => dataset.rnaNames);
+      provider.setReference({ fileName: path.basename(request.reference), sequences,
+        mapping: window.Hyb2Data.buildFastaMapping(names, sequences) });
+    }
+    if (request.contactBudget) window.Hyb2Data.setContactResourceBudget(request.contactBudget);
+    const results = [];
+    for (const query of request.contactQueries || []) {
+      const bins = await provider.getContactBins("sample", query);
+      const arms = window.Hyb2DeseqCard.collectArms(readArms(request.path), query);
+      const compare = D.binArms(arms, query.binSize);
+      results.push({ ready: bins.ready, reason: bins.reason, binSize: bins.binSize,
+        total: bins.total, measure: bins.measure,
+        records: Array.from(bins.records), support: Array.from(bins.support),
+        recordsUsed: bins.recordsUsed, totalSupport: bins.totalSupport,
+        explore: Array.from(bins.x, (x, i) => [x, bins.y[i], bins.count[i]]),
+        compare: Array.from(compare.x, (x, i) => [x, compare.y[i], compare.count[i]]) });
+    }
+    for (const entry of request.hybridQueries || []) {
+      results.push(await provider.queryHybrids(entry.selection, entry.query));
+    }
+    for (const query of request.viewpointQueries || []) {
+      const summary = await provider.getSummary("sample");
+      const context = { extent: summary.rnaExtents[query.rna], referenceLength: request.referenceLength };
+      const range = window.Hyb2Data.viewpointRange(query, context);
+      const arms = range ? await provider.getArms("sample", Object.assign({}, query, range)) : null;
+      results.push(window.Hyb2Data.viewpointResultsFromRecords(query, window.Hyb2Provider.armsToRecords(arms), context));
+    }
+    for (const entry of request.pageQueries || []) {
+      const state = {};
+      const controller = window.Hyb2PageData.createController({ state, initialiseOnSelection: true });
+      controller.setProvider(provider);
+      try {
+        await controller.setSelection(entry.selection || "sample");
+        state[entry.kind] = Object.assign({}, state[entry.kind], entry.query, { results: null });
+        for (let round = 0; round < 8; round++) {
+          const pending = controller.ensure(entry.kind === "contact" ? "contact-map" : entry.kind);
+          if (!pending) break;
+          await pending;
+          if (round === 7) throw new Error("page did not settle");
+        }
+        if (entry.exportActions) {
+          const files = {};
+          for (const action of entry.exportActions) {
+            const handled = window.Hyb2UI.handleAction(state, { dataset: { featureAction: action } }, {
+              download: function (name, text) { files[name] = text; },
+              showToast: function () {}
+            });
+            if (!handled) throw new Error("export action not handled: " + action);
+          }
+          results.push(files);
+          continue;
+        }
+        const result = state[entry.kind].results;
+        results.push(entry.kind === "viewpoint"
+          ? { ...result, tsv: window.Hyb2Data.viewpointToTsv(result) } : result);
+      } finally {
+        controller.destroy();
+      }
+    }
+    process.stdout.write(JSON.stringify(results));
+  }()).catch(function (error) { console.error(error); process.exitCode = 1; });
+} else {
 const out = {};
 const samples = request.samples.map(function (s) {
   const arms = globalThis.Hyb2DeseqCard.collectArms(readArms(s.path), s);
@@ -108,3 +191,4 @@ if (request.topMaps) {
   out.files = globalThis.Hyb2Batch.mapFiles(desktopBatch, { labels: request.labels, datasets: [], summary: { parameters: {} } });
 }
 process.stdout.write(JSON.stringify(out));
+}

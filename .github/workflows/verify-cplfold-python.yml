@@ -6,7 +6,6 @@ on:
       - main
       - CPLcofold
       - integration/unified-release
-      - feature/cplfold-python
     paths:
       - "third_party/cplfold/**"
       - "web/cplfold/**"

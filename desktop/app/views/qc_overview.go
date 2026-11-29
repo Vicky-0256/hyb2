@@ -882,8 +882,8 @@ func ovPairsCSV(rows []ovCount) []byte {
 
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }
 
-// quotedCSV is the web's csvRows: every cell quoted, rows joined by "\n"
-// with no final line break.
+// quotedCSV is the web's csvRows: every cell quoted, a newline after
+// every row. An empty table stays empty.
 func quotedCSV(rows [][]string) []byte {
 	lines := make([]string, len(rows))
 	for i, row := range rows {
@@ -891,7 +891,7 @@ func quotedCSV(rows [][]string) []byte {
 		for j, cell := range row {
 			cells[j] = `"` + strings.ReplaceAll(cell, `"`, `""`) + `"`
 		}
-		lines[i] = strings.Join(cells, ",")
+		lines[i] = strings.Join(cells, ",") + "\n"
 	}
-	return []byte(strings.Join(lines, "\n"))
+	return []byte(strings.Join(lines, ""))
 }

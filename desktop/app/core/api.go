@@ -107,7 +107,7 @@ type Backend interface {
 	// pipeline_energy_check (control lane): how each sample's
 	// sample_pipeline run (resumed, or fresh) would compute the .hyb dG
 	// column, decided by Python as the run will (sample_run.build_options:
-	// per-sample settings; RNAduplex, bundled with ViennaRNA).
+	// per-sample settings; RNAcofold, bundled with ViennaRNA).
 	// Every id has an answer, or the call fails.
 	PipelineEnergyCheck(path string, sampleIDs []string, resuming bool) (map[string]EnergyCheck, error)
 	// analysis_query: an allowlisted analysis operation on the compute lane;

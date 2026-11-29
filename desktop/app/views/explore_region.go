@@ -311,7 +311,7 @@ func regionRefStamp(a *App, ref string) string {
 func (p *explorePage) loadRegionSequence(d *regionData) {
 	s := &p.rg
 	a := p.a
-	ref := stReferenceOf(a.Project, d.gene)
+	ref, _ := p.referenceFor(d.gene)
 	start, end := p.regionSequenceRange(d)
 	key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d-%d", a.Project.Path, ref, regionRefStamp(a, ref), d.gene, start, end)
 	if key != s.seqWant {
@@ -358,6 +358,14 @@ func (p *explorePage) regionView(c *ui.Context) {
 		f, err := s.fromInputs()
 		if err != nil {
 			s.inputErr = err.Error()
+			return
+		}
+		if issue := p.coordinateLimitIssue(p.gene, f.start, f.end); issue != "" {
+			s.inputErr = issue
+			return
+		}
+		if issue := p.coordinateLimitIssue(f.partner, f.partnerStart, f.pEnd); issue != "" {
+			s.inputErr = issue
 			return
 		}
 		s.inputErr, s.applied = "", f
@@ -427,13 +435,14 @@ func (p *explorePage) regionView(c *ui.Context) {
 						p.showRegionHybrids(d)
 					}
 					ui.Row(c).Grow(1)
+					ref, _ := p.referenceFor(d.gene)
 					exportMenu(c,
 						exportItem{"Records · CSV…", d.records == 0, func() { p.exportRegionRecords(d, false) }},
 						exportItem{"Records · HYB…", d.records == 0, func() { p.exportRegionRecords(d, true) }},
 						exportItem{"Profile · SVG…", false, func() { p.exportRegionProfileSVG(d) }},
 						exportItem{"Profile · TSV…", false, func() { p.exportRegionProfileTSV(d) }},
 						exportItem{"Strongest interactions · TSV…", len(d.rows) == 0, func() { p.exportRegionInteractionsTSV(d) }},
-						exportItem{"Sequence · FASTA…", stReferenceOf(p.a.Project, d.gene) == "", func() { p.exportRegionFASTA(d) }},
+						exportItem{"Sequence · FASTA…", ref == "", func() { p.exportRegionFASTA(d) }},
 						exportItem{"Parameters · JSON…", false, func() { p.exportRegionParams(d) }})
 				})
 			})

@@ -17,6 +17,7 @@ import heapq
 import itertools
 import json
 import os
+import re
 import sqlite3
 import threading
 import unicodedata
@@ -26,6 +27,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from . import hybfile
+from .differential import js_number
 from .index import FORMAT, RECT_COLUMNS, RECT_COLUMNS_V1, VERSION
 
 PathLike = Union[str, "os.PathLike[str]"]
@@ -857,10 +860,9 @@ def _drop_found(index: _Index, table: str) -> None:
         pass
 
 
-def _js_number(value: Any) -> str:
-    if value is None:
-        return ""
-    return str(int(value)) if float(value).is_integer() else repr(float(value))
+def _field_text(value: bytes) -> str:
+    """A HYB text field, trimmed with JavaScript's String.trim whitespace."""
+    return hybfile.strip_field(value).decode("utf-8", "replace")
 
 
 def _search_table(index: _Index, query: str) -> str:
@@ -941,34 +943,61 @@ def _scan_evalue(index: _Index, max_evalue: float) -> List[int]:
 
 def _evalue(cols: List[bytes], k: int) -> Optional[float]:
     """Column ``k`` of a split .hyb line as an optional number (the web's
-    parseOptionalNumber: none for empty, "." or not a finite number)."""
+    parseOptionalNumber: none unless it is a finite decimal/scientific value)."""
     if len(cols) <= k:
         return None
-    value = cols[k].strip()
-    if not value or value == b".":
-        return None
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return number if number == number and abs(number) != float("inf") else None
+    return hybfile._optional_number(cols[k])
+
+
+# Display labels from web/ui-kit.js; the bridge parity test searches every
+# pattern category using that production UI catalog, not a browser mock.
+_CHIMERA_LABELS = {
+    "Type 1": "Separated · 5′ arm first",
+    "Type 2": "Separated · 3′ arm first",
+    "Type 3": "Overlap · 5′ arm starts first",
+    "Type 4": "Shared end · 5′ arm longer",
+    "Type 5": "5′ arm contains 3′ arm",
+    "Type 6": "Shared start · 5′ arm longer",
+    "Type 7": "Overlap · 3′ arm starts first",
+    "Type 8": "Identical intervals",
+    "Type 9": "Shared end · 3′ arm longer",
+    "Type 10": "Shared start · 3′ arm longer",
+    "Type 11": "3′ arm contains 5′ arm",
+    "Type 12": "Touching · 5′ arm first",
+    "Type 13": "Touching · 3′ arm first",
+    "Intermolecular": "Different RNAs",
+}
+
+
+def _chimera_search_text(value: str) -> str:
+    """Stored type, display code and pattern name, as the Web search sees them."""
+    code = re.sub(r"^Type[_ ]?([0-9]+)$", r"Type \1", value, flags=re.I | re.ASCII)
+    return " ".join(dict.fromkeys((value, code, _CHIMERA_LABELS.get(code, value))))
 
 
 def _scan_search(index: _Index, query: str) -> List[int]:
     """The ids of the hybrids whose text contains ``query``, read from the .hyb."""
     source = _checked_source(index, "search")
-    names, types = index.gene_names, index.type_names
+    names = index.gene_names
+    types = {key: _chimera_search_text(value) for key, value in index.type_names.items()}
     found = []
+    rows = iter(index.con.execute("SELECT id, offset, g1, g2, type, overlap FROM hybrids ORDER BY offset"))
+    row = next(rows, None)
+    offset = 0
     with open(source, "rb") as handle:
-        for rid, offset, g1, g2, ctype, overlap in index.con.execute(
-                "SELECT id, offset, g1, g2, type, overlap FROM hybrids ORDER BY offset"):
-            handle.seek(offset)
-            cols = handle.readline().rstrip(b"\r\n").split(b"\t", 2)
-            text = " ".join((cols[0].strip().decode("utf-8", "replace"),
-                             cols[1].strip().decode("utf-8", "replace") if len(cols) > 1 else "",
-                             names[g1], names[g2], types.get(ctype, ""), _js_number(overlap))).lower()
-            if query in text:
-                found.append(rid)
+        for line_number, line in enumerate(handle, 1):
+            if row is None:
+                break
+            if offset == row[1]:
+                rid, _, g1, g2, ctype, overlap = row
+                cols = line.rstrip(b"\r\n").split(b"\t", 2)
+                text = " ".join((_field_text(cols[0]) or "line_%d" % line_number, _field_text(cols[1]),
+                                 names[g1], names[g2], types.get(ctype, ""),
+                                 "" if overlap is None else js_number(float(overlap)))).lower()
+                if query in text:
+                    found.append(rid)
+                row = next(rows, None)
+            offset += len(line)
     return found
 
 
@@ -1061,6 +1090,8 @@ def _filter_sql(index: _Index, filters: Dict[str, Any]) -> Optional[Tuple[str, l
     if max_evalue is not None:
         if isinstance(max_evalue, bool) or not isinstance(max_evalue, (int, float)) or max_evalue != max_evalue:
             raise ValueError("max_evalue must be a number")
+        if max_evalue < 0:
+            return None  # an impossible filter also excludes missing e-values
         clauses.append("id IN temp.%s" % _evalue_table(index, max_evalue))
     region = _region(filters.get("region"))
     if region is not None:
@@ -1148,33 +1179,37 @@ def _type_source(cols: List[bytes]) -> str:
     """Where a line's chimera type comes from, as the web's parseAnnotations:
     ``column_17`` when the HYB2 layout names one (column 17, or column 18 of
     sam2hyb's 18 columns with an empty column 16), else ``inferred``."""
-    if len(cols) >= 18 and not cols[15].strip():
+    if len(cols) >= 18 and not hybfile.strip_field(cols[15]):
         named = cols[17]
     elif len(cols) >= 17:
         named = cols[16]
     else:
         return "inferred"
-    return "column_17" if named.strip() else "inferred"
+    return "column_17" if hybfile._type_name(named) else "inferred"
 
 
-def _line_number(source: str, offset: int) -> int:
-    """The 1-based line of the .hyb starting at byte ``offset``."""
-    count, left = 0, offset
+def _line_numbers(source: str, offsets: Iterable[int]) -> Dict[int, int]:
+    """1-based source lines at byte offsets, counted in one forward scan."""
+    count, out = 0, {}
     with open(source, "rb") as handle:
-        while left > 0:
-            chunk = handle.read(min(left, 1 << 22))
-            if not chunk:
-                break
-            count += chunk.count(b"\n")
-            left -= len(chunk)
-    return count + 1
+        for offset in sorted(set(offsets)):
+            left = offset - handle.tell()
+            while left > 0:
+                chunk = handle.read(min(left, 1 << 22))
+                if not chunk:
+                    break
+                count += chunk.count(b"\n")
+                left -= len(chunk)
+            out[offset] = count + 1
+    return out
 
 
 def _read_lines(source: Optional[str], meta: Dict[str, Any], offsets: List[int], line_numbers: bool = False) -> Dict[int, Dict[str, Any]]:
     """What the index does not keep of each row, read back from the .hyb
     when it is unchanged: ``{name, sequence, evalue1, evalue2, raw,
     read_start1, read_end1, read_start2, read_end2, type_source}`` and, with
-    ``line_numbers``, ``line``."""
+    ``line_numbers``, ``line``. Names and sequences are trimmed; a blank name
+    becomes ``line_N`` at its physical source line. ``raw`` stays unchanged."""
     if not source or not offsets:
         return {}
     try:
@@ -1187,15 +1222,19 @@ def _read_lines(source: Optional[str], meta: Dict[str, Any], offsets: List[int],
                 handle.seek(offset)
                 line = handle.readline().rstrip(b"\r\n")
                 cols = line.split(b"\t")
-                out[offset] = {"name": cols[0].decode("utf-8", "replace"),
-                               "sequence": cols[1].decode("utf-8", "replace") if len(cols) > 1 else "",
+                out[offset] = {"name": _field_text(cols[0]),
+                               "sequence": _field_text(cols[1]) if len(cols) > 1 else "",
                                "evalue1": _evalue(cols, 8), "evalue2": _evalue(cols, 14), "raw": line.decode("utf-8", "replace"),
                                "read_start1": _evalue(cols, 4), "read_end1": _evalue(cols, 5),
                                "read_start2": _evalue(cols, 10), "read_end2": _evalue(cols, 11),
                                "type_source": _type_source(cols)}
-        if line_numbers:
-            for offset, item in out.items():
-                item["line"] = _line_number(source, offset)
+        needed = [offset for offset, item in out.items() if line_numbers or not item["name"]]
+        if needed:
+            for offset, number in _line_numbers(source, needed).items():
+                item = out[offset]
+                item["name"] = item["name"] or "line_%d" % number
+                if line_numbers:
+                    item["line"] = number
         return out
     except OSError:
         return {}
@@ -1247,13 +1286,16 @@ def hybrids(indexes: Sequence[PathLike], filters: Optional[Dict[str, Any]] = Non
     ``types`` (list), ``min_reads``/``max_reads``, ``min_support``,
     ``min_dg``/``max_dg`` (a row without dG never matches these),
     ``max_evalue`` (no arm e-value above it; read from the .hyb, see
-    ``_evalue_table``), ``anchor`` (``{gene, start, end, overlap?, partner?,
+    ``_evalue_table``; a negative cap matches nothing),
+    ``anchor`` (``{gene, start, end, overlap?, partner?,
     partner_start?, partner_end?}``: the rows ``region`` counts, see
     ``_anchor_sql``), ``id`` (a row id: that row of each index), ``either``
     (a list of filter objects: the rows matching any of them, e.g. both arm
     orders of a contact map cell).
     ``order``: ``file`` (index order, then file order), ``reads`` / ``support``
-    (desc), ``position`` (arm 1 start), ``dg`` (asc, missing last).
+    (raw reads / cluster support, desc; missing reads count as zero),
+    ``position`` (arm 1 start), ``dg`` (asc, missing last). All ties keep
+    index selection order, then file order, as the Web provider does.
     Returns ``{total, limit, offset, order, rows: [{index, id, name, sequence,
     evalue1, evalue2, read_start1, read_end1, read_start2, read_end2,
     type_source, gene1, start1, end1, gene2, start2, end2, reads, support,
@@ -1430,13 +1472,22 @@ def _anchor_range(opened: List[_Index], gene: str, lengths: Dict[str, int]) -> T
     return (min(lows) if lows else None), observed_max, lengths.get(gene, observed_max)
 
 
+def _check_range_limit(gene: str, start: Optional[int], end: Optional[int],
+                       reference_length: Optional[int], observed_end: Optional[int]) -> None:
+    """A mapped reference caps typed ranges, but never excludes observed arms."""
+    if reference_length is not None and reference_length > 0:
+        limit = max(reference_length, observed_end or 0)
+        if max(start or 0, end or 0) > limit:
+            raise ValueError("coordinates for %s must not exceed its last position (%d)" % (gene, limit))
+
+
 def _span(value: Any, name: str) -> Optional[int]:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
         raise ValueError("%s must be an integer" % name)
-    if value < 0:
-        raise ValueError("%s must not be negative" % name)
+    if value < 1:
+        raise ValueError("%s must be at least 1" % name)
     return int(value)
 
 
@@ -1487,6 +1538,8 @@ def viewpoint(indexes: Sequence[PathLike], gene: str, start: Optional[int] = Non
     weight (1 per record, its cluster support or its reads, by ``measure``) to each
     nucleotide it covers inside ``[start, end]`` (inclusive; default: the
     observed start to the observed end, as the web's Viewpoint).
+    A positive mapped reference length caps the range at the larger of
+    that length and the unfiltered observed end; without it there is no cap.
     ``full_reference`` is the web's "Full mapped reference": 1 to the
     reference length in ``lengths`` (``start``/``end`` are ignored; nothing
     when the length is unknown).  ``bin_size`` > 1 reports the
@@ -1506,13 +1559,14 @@ def viewpoint(indexes: Sequence[PathLike], gene: str, start: Optional[int] = Non
     lengths = _check_lengths(lengths)
     opened = _indexes(indexes)
     low, observed_max, length = _anchor_range(opened, gene, lengths)
-    lo = _span(start, "start")
-    hi = _span(end, "end")
     if full_reference:
         lo, hi = 1, lengths.get(gene)
     else:
+        lo = _span(start, "start")
+        hi = _span(end, "end")
         lo = lo if lo is not None else (low if low is not None else 1)
         hi = hi if hi is not None else observed_max
+        _check_range_limit(gene, lo, hi, lengths.get(gene), observed_max)
     if hi is not None and lo > hi:
         raise ValueError("start must not exceed end")
     out = {"gene": gene, "partner": partner, "length": length, "measure": measure, "requested_bin_size": bin_size,
@@ -1602,12 +1656,14 @@ def _lookup(part: Dict[str, Any], key: tuple) -> Tuple[int, int]:
 
 def region(indexes: Sequence[PathLike], gene: str, start: int, end: int, *, partner: Optional[str] = None,
            partner_start: Optional[int] = None, partner_end: Optional[int] = None, overlap: str = "any",
-           types: Optional[Sequence[str]] = None, limit: int = 100, measure: str = "support") -> Dict[str, Any]:
+           types: Optional[Sequence[str]] = None, limit: int = 100, measure: str = "support",
+           lengths: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
     """Hybrids with an arm on ``gene:[start, end]`` (and the other arm on
     ``partner``, inside ``[partner_start, partner_end]`` when given), as the
     web Region Explorer: either arm order matches.
 
     ``overlap``: ``any`` (the arm overlaps the range) or ``contained``.
+    ``lengths`` supplies mapped reference bounds, as for ``viewpoint``.
     Returns ``{gene, start, end, partner, partner_start, partner_end, overlap,
     measure, records, support, reads, distinct, partners: [{name, records,
     support, reads}], profile: {bin_size, adjusted, start: [], end: [],
@@ -1639,7 +1695,12 @@ def region(indexes: Sequence[PathLike], gene: str, start: int, end: int, *, part
     _check_measure(measure)
     if isinstance(limit, bool) or not isinstance(limit, int) or not 0 <= limit <= MAX_LIMIT:
         raise ValueError("limit must be an integer between 0 and %d" % MAX_LIMIT)
+    lengths = _check_lengths(lengths)
     opened = _indexes(indexes)
+    for name, lower, upper in ((gene, lo, hi), (partner, plo, phi)):
+        if lower is not None and lengths.get(name, 0) > 0:
+            _, observed_end, _ = _anchor_range(opened, name, lengths)
+            _check_range_limit(name, lower, upper, lengths[name], observed_end)
     span = hi - lo + 1
     requested = 50 if span > 1000 else 25 if span > 500 else 10
     width = max(requested, -(-span // MAX_PROFILE_BINS))

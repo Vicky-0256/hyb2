@@ -288,7 +288,9 @@ func TestEndToEnd(t *testing.T) {
 	d.click("Run fold")
 	d.shot("structure-started")
 	d.until("fold finishes", 20*time.Minute, func() bool { return d.tasksDone("structure", 1) })
-	d.until("arc viewer", 2*time.Minute, func() bool { return d.has("Base pairs") })
+	d.until("structure viewer", 2*time.Minute, func() bool {
+		return d.has("Base pairs") && !d.has("Laying out the structure") && !d.has("Could not lay out the structure")
+	})
 	d.shot("structure")
 	lap("structure fold")
 }

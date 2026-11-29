@@ -41,17 +41,22 @@
  *   non-enumerable on single-dataset summaries so JSON exports are unchanged.)
  *
  * getContactBins(selection, query) -> ContactBins
- *   query = { rnaX, rnaY, binSize, measure: "records"|"support",
+ *   query = { rnaX, rnaY, binSize, measure: "records"|"support"|"reads",
  *     orientation: "normalised"|"original", chimeraType: "all"|<type>,
  *     homodimer: "all"|"only"|"exclude",
  *     maxCells?,              // double binSize until the map has <= maxCells
  *     region?: { x: [start, end], y: [start, end] } }  // keep cells in window
- *   (Backend spellings gene/gene2, measure "reads", types: [type] accepted.)
+ *   Backend spellings gene/gene2 and types: [type, ...] are accepted.
+ *   Non-empty types matches any listed type; [] is unrestricted. A specific
+ *   chimeraType takes precedence. Region clipping precedes budget checks.
+ *   reads is rawReadCount, support is legacy cluster support.
+ *   records/support metadata includes selected rows with missing/zero reads;
+ *   cells whose chosen measure is zero are omitted, as on the native backend.
  *   ContactBins = { ready, reason, limitExceeded, gene, gene2,
  *     binSize, requestedBinSize, binSizeAdjusted,
  *     length, length2,        // RNA X / RNA Y length (reference if mapped,
  *                             // otherwise the largest observed coordinate)
- *     region, measure, total, max,
+ *     region, measure, total, max, // total counts each selected record's weight once
  *     x: [], y: [],           // bin start coordinates (multiples of binSize)
  *     count: [],              // value of the chosen measure per cell
  *     records: [], support: [],  // rows and cluster support per cell
@@ -66,9 +71,13 @@
  *       overlap: "any"|"contained" },
  *     cell?: { rnaX, rnaY, binSize, orientation, chimeraType, homodimer, x, y },
  *     indices?: number[],     // fetch specific rows by index
- *     order?: "file"|"support"("reads")|"position"|"dg" (alias: sort),
+ *     order?: "file"|"reads"|"support"|"position"|"dg" (alias: sort),
  *     offset = 0, limit = 100 (null = all rows) }
  *   Conditions combine with AND. `total` counts all matches.
+ *   reads/support sort descending on source reads/cluster support; missing
+ *   reads count as zero. position sorts by arm 1 start, dg ascending (missing
+ *   last). Ties keep selection dataset order, then original file order.
+ *   Type searches include the stored code, display code and pattern label.
  *   HybridRow = parser record: { index, id, sequence, rnaOne, rnaOneStart,
  *     rnaOneEnd, rnaOneReadStart, rnaOneReadEnd, rnaOneEvalue, rnaTwo, ...,
  *     dg, supportCount, rawReadCount, overlapScore, isHomodimer, chimeraType,
@@ -391,16 +400,10 @@
     return merged;
   }
 
-  function sortBySupport(left, right) {
-    return (Number(right.supportCount) || 0) - (Number(left.supportCount) || 0) ||
-      (Number(right.rawReadCount) || 0) - (Number(left.rawReadCount) || 0) ||
-      String(left.id || "").localeCompare(String(right.id || ""));
-  }
-
-  // order (backend spelling) or sort: "file" | "support" ("reads") | "position" | "dg"
+  // order (backend spelling) or sort; reads and cluster support are distinct.
   function queryOrder(options) {
     const order = String(options.order || options.sort || "file");
-    return order === "reads" ? "support" : (["support", "position", "dg"].indexOf(order) !== -1 ? order : "file");
+    return ["reads", "support", "position", "dg"].indexOf(order) !== -1 ? order : "file";
   }
 
   function normaliseLimit(value) {
@@ -648,18 +651,22 @@
         matches = data.getCellRecords(matches, options.cell, Number(options.cell.x), Number(options.cell.y));
       }
       const order = queryOrder(options);
-      if (order === "support") {
-        matches = matches.slice().sort(sortBySupport);
+      // Stable sorts preserve dataset/file order on ties, including paging
+      // across merged selections, as the native query's final index/id keys.
+      if (order === "reads" || order === "support") {
+        const field = order === "reads" ? "rawReadCount" : "supportCount";
+        matches = matches.slice().sort(function (left, right) {
+          return (Number(right[field]) || 0) - (Number(left[field]) || 0);
+        });
       } else if (order === "position") {
         matches = matches.slice().sort(function (left, right) {
-          return String(left.rnaOne).localeCompare(String(right.rnaOne)) || left.rnaOneStart - right.rnaOneStart ||
-            String(left.rnaTwo).localeCompare(String(right.rnaTwo)) || left.rnaTwoStart - right.rnaTwoStart || left.index - right.index;
+          return left.rnaOneStart - right.rnaOneStart;
         });
       } else if (order === "dg") {
         matches = matches.slice().sort(function (left, right) {
           const leftDg = left.dg === null || left.dg === undefined ? Infinity : left.dg;
           const rightDg = right.dg === null || right.dg === undefined ? Infinity : right.dg;
-          return leftDg - rightDg || left.index - right.index;
+          return leftDg - rightDg;
         });
       }
       return matches;
@@ -720,14 +727,11 @@
     // budget is exceeded, as merged replicates can).
     for (let attempt = 0; attempt < 12; attempt += 1) {
       bins = data.buildContactBins(rows, Object.assign({}, contact, { binSize: binSize }));
-      const tooManyCells = bins.ready ? bins.x.length > maxCells : /distinct cells|bin contributions/.test(bins.reason || "");
+      const tooManyCells = bins.ready ? bins.x.length > maxCells : bins.limitExceeded;
       if (!tooManyCells || maxCells === Infinity) {
         break;
       }
       binSize *= 2;
-    }
-    if (contact.region && bins.ready) {
-      restrictBinsToRegion(bins, contact.region);
     }
     const fasta = this.reference;
     const lengthOf = function (rna, fallback) {
@@ -744,41 +748,25 @@
     bins.requestedBinSize = requestedBinSize;
     bins.binSizeAdjusted = bins.binSize !== requestedBinSize;
     bins.region = contact.region || null;
-    bins.measure = contact.measure === "support" ? "support" : "records";
-    bins.total = (bins.count || []).reduce(function (sum, value) { return sum + value; }, 0);
+    bins.measure = contact.measure;
     bins.max = (bins.count || []).reduce(function (maximum, value) { return Math.max(maximum, value); }, 0);
     return bins;
   };
 
   // Accepts the page query and the analysis-backend spellings
-  // (gene/gene2, measure "reads", types: [...]).
+  // (gene/gene2, types: [...]). Measures have the same meaning on every host.
   function normaliseContactQuery(query) {
     const contact = Object.assign({}, query || {});
     if (!contact.rnaX && contact.gene) contact.rnaX = contact.gene;
     if (!contact.rnaY) contact.rnaY = contact.gene2 || contact.rnaX;
-    if (contact.measure === "reads") contact.measure = "support";
-    if (!contact.chimeraType && Array.isArray(contact.types) && contact.types.length === 1) {
-      contact.chimeraType = contact.types[0];
+    if (contact.measure == null) contact.measure = "records";
+    if (!["records", "support", "reads"].includes(contact.measure)) {
+      throw new Error("measure must be 'records', 'support' or 'reads'");
+    }
+    if (contact.types != null && (!Array.isArray(contact.types) || contact.types.some(function (type) { return typeof type !== "string"; }))) {
+      throw new Error("types must be a list of chimera type names");
     }
     return contact;
-  }
-
-  // region = { x: [start, end], y: [start, end] } (1-based, inclusive).
-  function restrictBinsToRegion(bins, region) {
-    const xRange = Array.isArray(region.x) ? region.x : null;
-    const yRange = Array.isArray(region.y) ? region.y : xRange;
-    const keep = [];
-    for (let index = 0; index < bins.x.length; index += 1) {
-      const x = bins.x[index];
-      const y = bins.y[index];
-      const inX = !xRange || (x + bins.binSize - 1 >= xRange[0] && x <= xRange[1]);
-      const inY = !yRange || (y + bins.binSize - 1 >= yRange[0] && y <= yRange[1]);
-      if (inX && inY) keep.push(index);
-    }
-    ["x", "y", "count", "records", "support"].forEach(function (key) {
-      const source = bins[key];
-      bins[key] = keep.map(function (index) { return source[index]; });
-    });
   }
 
   BrowserProvider.prototype.queryHybrids = async function (selection, query) {

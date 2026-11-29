@@ -8,6 +8,11 @@ from typing import Dict, Iterable, List, Sequence
 from . import awk, extsort
 from .collapse import iter_file
 
+if __package__ == "hyb2pipe":
+    from hyb2analysis.hybfile import raw_read_count
+else:
+    from ..hyb2analysis.hybfile import raw_read_count
+
 
 def mtophits(lines: Iterable[str]) -> List[str]:
     """Port of ``mtophits_blast``.  Note the original keeps a single global
@@ -40,11 +45,11 @@ def reference_ranking(lines: Sequence[str]) -> List[str]:
         fld = awk.perl_split(line, "\t")
         if fld[0] not in seen:
             seen.add(fld[0])
-            total += awk.to_num((awk.perl_split(fld[0], "_") or [""])[-1])
+            total += raw_read_count(fld[0].encode("utf-8"))
     counts: Dict[str, float] = {}
     for line in lines:
         fld = awk.perl_split(line, "\t")
-        current = awk.to_num((awk.perl_split(fld[0], "_") or [""])[-1])
+        current = raw_read_count(fld[0].encode("utf-8"))
         if len(fld) > 9 and awk.to_num(fld[9]) > awk.to_num(fld[8]) and not _EXCLUDED.search(line):
             counts[fld[1]] = counts.get(fld[1], 0.0) + current
     ranked = sorted(counts, key=lambda name: -counts[name])
@@ -83,7 +88,7 @@ def ranking_file(collapsed: Path, tmp_dir: Path, memory_mb: float) -> List[str]:
             continue
         # create_reference_file.pl on a line mtophits kept
         fld = awk.perl_split(line, "\t")
-        current = awk.to_num((awk.perl_split(fld[0], "_") or [""])[-1])
+        current = raw_read_count(fld[0].encode("utf-8"))
         if len(fld) > 9 and awk.to_num(fld[9]) > awk.to_num(fld[8]) and not _EXCLUDED.search(line):
             counts[fld[1]] = counts.get(fld[1], 0.0) + current
     return sorted(counts, key=lambda name: -counts[name])

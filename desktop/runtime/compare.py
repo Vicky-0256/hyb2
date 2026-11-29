@@ -42,6 +42,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -64,13 +65,9 @@ TOP_PER_DIRECTION = 10
 TOP_FLANK = 150
 _SHIFT = 1 << 32
 _CHUNK = 16384
-_MAX_SAFE = 2 ** 53 - 1  # Number.isSafeInteger
-# Bounds of an inter-RNA map's rows, past which a row is malformed (and
-# skipped): a position fits the 32-bit half of a cell key, and an arm spans
-# at most _MAX_ARM nt, so one row adds at most (_MAX_ARM / BIN + 1)^2 cells;
-# a batch is folded into the map before it holds _BATCH_CELLS cells.
+# Positions must fit the packed cell key. Bound expansion memory by cells,
+# not arm length: long, narrow rectangles remain valid contacts.
 _MAX_POSITION = 2 ** 31 - 1
-_MAX_ARM = 10_000
 _BATCH_CELLS = 1 << 22
 
 
@@ -151,7 +148,9 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
         hyb = _sample_hyb(sample)
         contact: Optional[Path] = None
         records: Optional[int] = None
-        if outputs.get("contact") and gene == sample.get("gene_id") and partner == gene:
+        # Older contact files used permissive parsing. Rebuild from HYB when
+        # available so Compare cannot reuse counts that Explore rejects.
+        if not hyb and outputs.get("contact") and gene == sample.get("gene_id") and partner == gene:
             try:
                 contact = input_file(project, outputs["contact"], f"sample {sample_id} contact map")
             except ValueError:
@@ -187,63 +186,40 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
 # inter-RNA contact maps (the web's collectArms + binArms)
 # ---------------------------------------------------------------------------
 
-def _coordinate(field: bytes) -> Optional[int]:
-    """parser.worker.js parseCoordinate: digits only, a safe integer >= 1."""
-    text = field.strip()
-    if not text or not text.isdigit():
-        return None
-    value = int(text)
-    return value if 1 <= value <= _MAX_SAFE else None
-
-
-def _pair_arms(handle, gene_x: bytes, gene_y: bytes,
-               skipped: Optional[Dict[str, int]] = None) -> Iterable[Tuple[int, int, int, int]]:
+def _pair_arms(handle, gene_x: bytes, gene_y: bytes) -> Iterable[Tuple[int, int, int, int]]:
     """(x start, x end, y start, y end) of the X x Y hybrids, Y x X ones swapped.
 
-    Rows the web's parser rejects are skipped as it skips them: blank and
-    ``#`` lines, fewer than 15 tab-separated columns, an empty RNA name, a
-    coordinate that is not a whole number >= 1, or an arm whose start is
-    after its end.  An X x Y row with a position past ``_MAX_POSITION`` or
-    an arm longer than ``_MAX_ARM`` nt is malformed: it is skipped too (a
-    single one would otherwise fill memory) and counted in
-    ``skipped["out_of_range"]``.
+    Use the same parser as Explore and CLI. A position past ``_MAX_POSITION``
+    fails the map rather than overflowing keys or silently losing records.
     """
     from hyb2analysis import hybfile
 
-    for number, line in enumerate(hybfile.lines(handle)):
-        line = line.rstrip(b"\r\n")
-        if number == 0 and line.startswith(b"\xef\xbb\xbf"):
-            line = line[3:]
-        if not line.strip() or line.lstrip().startswith(b"#"):
+    for line in hybfile.lines(handle):
+        try:
+            rec = hybfile.parse(line)
+        except ValueError:
             continue
-        columns = line.split(b"\t")
-        if len(columns) < 15:
+        if rec is None:
             continue
-        one, two = columns[3].strip(), columns[9].strip()
-        if one == gene_x and two == gene_y:
+        if rec.gene1 == gene_x and rec.gene2 == gene_y:
             swap = False
-        elif one == gene_y and two == gene_x:
+        elif rec.gene1 == gene_y and rec.gene2 == gene_x:
             swap = True
         else:
             continue
-        arms = [_coordinate(columns[k]) for k in (6, 7, 12, 13)]
-        if any(value is None for value in arms) or arms[0] > arms[1] or arms[2] > arms[3]:
-            continue
-        if max(arms) > _MAX_POSITION or arms[1] - arms[0] >= _MAX_ARM or arms[3] - arms[2] >= _MAX_ARM:
-            if skipped is not None:
-                skipped["out_of_range"] = skipped.get("out_of_range", 0) + 1
-            continue
+        arms = (rec.start1, rec.end1, rec.start2, rec.end2)
+        if max(arms) > _MAX_POSITION:
+            raise ValueError(f"comparison arm coordinates exceed {_MAX_POSITION}")
         yield (arms[2], arms[3], arms[0], arms[1]) if swap else (arms[0], arms[1], arms[2], arms[3])
 
 
-def pair_cells(hyb: Path, gene_x: str, gene_y: str,
-               skipped: Optional[Dict[str, int]] = None) -> Tuple[np.ndarray, np.ndarray, int]:
+def pair_cells(hyb: Path, gene_x: str, gene_y: str) -> Tuple[np.ndarray, np.ndarray, int]:
     """``(keys, counts, records)`` of the 10-nt X x Y cells of a .hyb.
 
     Each hybrid adds one to every cell its x arm x y arm covers (bins
     ``floor(position / 10)``, as binArms); ``keys`` pack ``x << 32 | y`` of
-    the cell starts, sorted.  Malformed rows (``_pair_arms``) are left out
-    and counted in ``skipped``.
+    the cell starts, sorted. Malformed rows are left out; valid coordinates
+    that cannot be represented fail the comparison.
     """
     if gene_x == gene_y:
         raise ValueError("an inter-RNA map needs two different RNAs")
@@ -266,13 +242,16 @@ def pair_cells(hyb: Path, gene_x: str, gene_y: str,
     batch: List[Tuple[int, int, int, int]] = []
     cells = 0
     with open(hyb, "rb") as handle:
-        for arms in _pair_arms(handle, gene_x.encode("utf-8"), gene_y.encode("utf-8"), skipped):
-            batch.append(arms)
-            records += 1
-            cells += (arms[1] // BIN - arms[0] // BIN + 1) * (arms[3] // BIN - arms[2] // BIN + 1)
-            if len(batch) >= _CHUNK or cells >= _BATCH_CELLS:
+        for arms in _pair_arms(handle, gene_x.encode("utf-8"), gene_y.encode("utf-8")):
+            size = (arms[1] // BIN - arms[0] // BIN + 1) * (arms[3] // BIN - arms[2] // BIN + 1)
+            if size > _BATCH_CELLS:
+                raise ValueError("a hybrid covers too many contact cells for a 10-nt comparison")
+            if batch and (len(batch) >= _CHUNK or cells + size > _BATCH_CELLS):
                 flush(batch)
                 batch, cells = [], 0
+            batch.append(arms)
+            records += 1
+            cells += size
     if batch:
         flush(batch)
     if not parts_keys:
@@ -286,17 +265,18 @@ def pair_cells(hyb: Path, gene_x: str, gene_y: str,
 def write_pair_contact(hyb: Path, gene_x: str, gene_y: str, out: Path) -> int:
     """Write the X x Y cells as a contact.txt (``x y count`` by x, then y);
     returns the number of hybrids counted."""
-    skipped: Dict[str, int] = {}
-    keys, counts, records = pair_cells(hyb, gene_x, gene_y, skipped)
+    keys, counts, records = pair_cells(hyb, gene_x, gene_y)
     lines = ["# hybrids between %s and %s\n" % (gene_x, gene_y), "x\ty\tcount\n"]
-    if skipped.get("out_of_range"):
-        lines.insert(1, "# %d malformed rows skipped (a position past %d or an arm longer than %d nt)\n"
-                     % (skipped["out_of_range"], _MAX_POSITION, _MAX_ARM))
     lines.extend("%d\t%d\t%d\n" % (key >> 32, key & 0xFFFFFFFF, count)
                  for key, count in zip(keys.tolist(), counts.tolist()))
-    tmp = out.with_name("." + out.name + ".tmp")
-    tmp.write_text("".join(lines), encoding="utf-8")
-    os.replace(tmp, out)
+    fd, tmp = tempfile.mkstemp(prefix="." + out.name + ".", suffix=".tmp", dir=str(out.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("".join(lines))
+        os.replace(tmp, out)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     return records
 
 

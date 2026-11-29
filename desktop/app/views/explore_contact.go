@@ -217,7 +217,7 @@ func (p *explorePage) contactDatasetIDs() []string {
 }
 
 // contactStamp identifies the map's data: the project, the gene and the
-// dataset with its index.
+// dataset with its index and reference.
 func (p *explorePage) contactStamp() string {
 	a := p.a
 	if a.Project == nil {
@@ -227,7 +227,7 @@ func (p *explorePage) contactStamp() string {
 	for _, id := range p.contactDatasetIDs() {
 		updated := ""
 		if s := a.Project.Sample(id); s != nil {
-			updated = s.Stages["index"].UpdatedAt + s.Outputs.Index
+			updated = s.Stages["index"].UpdatedAt + s.Outputs.Index + "|" + s.ReferenceID + "|" + regionRefStamp(a, s.ReferenceID)
 		}
 		parts = append(parts, id+"@"+updated)
 	}
@@ -339,7 +339,6 @@ func (p *explorePage) loadContact() {
 	s.stamp = p.contactStamp() // a dataset chosen here is the one drawn
 	path, gene, gene2 := p.a.Project.Path, p.gene, p.contactGene2()
 	bin, measure, orientation, typ, homodimer := s.bin, s.measure, s.orientation, patternCode(s.typ, p.summary.types), s.homodimer
-	lengthX, lengthY := p.geneLength(gene), p.geneLength(gene2)
 	p.ensure(&s.load, p.contactKey(), func() (func(), error) {
 		var size int
 		fmt.Sscanf(bin, "%d", &size)
@@ -349,7 +348,7 @@ func (p *explorePage) loadContact() {
 		if err != nil {
 			return nil, err
 		}
-		d := decodeContact(got, measure, orientation, typ, lengthX, lengthY)
+		d := decodeContact(got, measure, orientation, typ)
 		d.path, d.ids, d.homodimer = path, append([]string(nil), ids...), homodimer
 		// every cell's records and cluster support, whatever the measure
 		records, err := p.contactCells(d, cmRecords)
@@ -428,7 +427,7 @@ func (p *explorePage) contactCells(d *contactData, measure string) (contactMeasu
 	return m, nil
 }
 
-func decodeContact(got map[string]any, measure, orientation, typ string, lengthX, lengthY int) *contactData {
+func decodeContact(got map[string]any, measure, orientation, typ string) *contactData {
 	d := &contactData{
 		gene: str(got["gene"]), gene2: str(got["gene2"]),
 		bin: int(num(got["bin_size"])), requested: int(num(got["requested_bin_size"])),
@@ -441,13 +440,14 @@ func decodeContact(got map[string]any, measure, orientation, typ string, lengthX
 	}
 	n := min(len(d.x), len(d.y), len(d.count))
 	d.x, d.y, d.count = d.x[:n], d.y[:n], d.count[:n]
-	d.lengthX = max(lengthX, int(num(got["length"])))
-	d.lengthY = max(lengthY, int(num(got["length2"])))
+	// The bridge resolves lengths for the drawn datasets, which may differ
+	// from the top-bar selection. Do not mix another reference into them.
+	d.lengthX = int(num(got["length"]))
+	d.lengthY = int(num(got["length2"]))
 	d.at = make(map[[2]int]int, n)
 	for i := range n {
 		d.at[[2]int{d.x[i], d.y[i]}] = i
-		d.lengthX = max(d.lengthX, d.x[i]+d.bin)
-		d.lengthY = max(d.lengthY, d.y[i]+d.bin)
+		// The plot covers whole bins; RNA lengths retain their actual ends.
 		if i == 0 {
 			d.base = widgets.BinView{XStart: d.x[0], XEnd: d.x[0], YStart: d.y[0], YEnd: d.y[0]}
 		}

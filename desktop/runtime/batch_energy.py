@@ -11,11 +11,11 @@ As the web's "HYB binding energies" tool (web/batch-tools.js): the two arms
 of each chosen record are cut from the sample's reference (columns 4, 7, 8
 and 10, 13, 14; 1-based, inclusive, T read as U) and cofolded with
 
-* ``rnaduplex``: ViennaRNA RNAduplex (intermolecular pairs only, 37 C), as
-  the HYB2 pipeline computes the dG column (hyb2pipe.energy).  A pair whose
-  arms form no pair keeps its energy (noted in the audit);
-* ``rnacofold``: ViennaRNA RNAcofold MFE, default model (37 C), the legacy
-  hyb2 pipeline's method, in which each arm may also pair with itself;
+* ``rnacofold``: ViennaRNA RNAcofold MFE, default model (37 C), as the
+  HYB2 pipeline computes the dG column (hyb2pipe.energy). Each arm may also
+  pair with itself;
+* ``rnaduplex``: explicit ViennaRNA RNAduplex (intermolecular pairs only,
+  37 C). Arms that form no pair keep their energy (noted in the audit);
 * ``cplcofold``: CPLcofold (``cplfold.fold`` through
   web/cplfold/cplfold_web.py) with the web batch's settings: DP09, no HYB
   evidence, beam 200, energy delta 5, three phase-1 candidates, pseudoknots
@@ -209,7 +209,7 @@ def _worker_init(root: str, engine: str) -> None:
 
 
 def _pipe_energy(root: Path) -> Any:
-    """hyb2pipe.energy, whose RNAduplex folder the pipeline's dG column uses."""
+    """The shared pipeline's ViennaRNA energy backends."""
     package = Path(root) / "pipeline"
     if str(package) not in sys.path:
         sys.path.insert(0, str(package))
@@ -447,7 +447,7 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
         "temperature": 37,
         "minimumLoop": 3 if params["engine"] == "rnacofold" else None,
         "energyModel": {"rnacofold": "Turner 2004 (ViennaRNA default)",
-                        "rnaduplex": "Turner 2004 (ViennaRNA default), intermolecular pairs only, as the HYB2 pipeline"}.get(params["engine"], "CPLfold DP09"),
+                        "rnaduplex": "Turner 2004 (ViennaRNA default), intermolecular pairs only"}.get(params["engine"], "CPLfold DP09"),
         "pseudoknots": params["engine"] == "cplcofold-pk",
         "cplcofold": dict(CPLCOFOLD_SETTINGS, evidence="none") if params["engine"].startswith("cplcofold") else None,
         "executable": None,  # every engine runs in-process

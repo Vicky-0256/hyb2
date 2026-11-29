@@ -17,7 +17,7 @@ func TestBatchEnergyStartsTaskAndSavesOutputs(t *testing.T) {
 	if p.tab != tabEnergies {
 		t.Fatalf("tab %d", p.tab)
 	}
-	for _, text := range []string{"HYB binding energies", "Sample", "Engine", "Records", "RNAduplex (ViennaRNA), as the HYB2 pipeline", "Calculate binding energies"} {
+	for _, text := range []string{"HYB binding energies", "Sample", "Engine", "Records", "RNAcofold (ViennaRNA), as the HYB2 pipeline", "Calculate binding energies"} {
 		if !tt.HasText(text) {
 			t.Fatalf("binding energies lack %q: %q", text, tt.Texts())
 		}
@@ -114,14 +114,14 @@ func TestBatchEnergyCountsFollowTheIndex(t *testing.T) {
 	}
 }
 
-// RNAduplex, the pipeline's dG method, is the default engine: bundled, it
+// RNAcofold, the pipeline's dG method, is the default engine: bundled, it
 // starts with nothing installed (PATH empty).
-func TestBatchEnergyRNAduplexDefault(t *testing.T) {
+func TestBatchEnergyRNAcofoldDefault(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	a, f, p, tt := openExplore(t)
 	a.Navigate("explore", map[string]any{"tab": "energies"})
 	settle(a, tt)
-	if p.be.engine != batchEngines[0][1] || !tt.HasText("RNAduplex (ViennaRNA), as the HYB2 pipeline") {
+	if p.be.engine != batchEngines[0][1] || !tt.HasText("RNAcofold (ViennaRNA), as the HYB2 pipeline") {
 		t.Fatalf("default %q: %q", p.be.engine, tt.Texts())
 	}
 	if err := tt.Click("Calculate binding energies"); err != nil {
@@ -131,7 +131,7 @@ func TestBatchEnergyRNAduplexDefault(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	params, _ := json.Marshal(f.started[0].Parameters)
-	if len(f.started) != 1 || string(params) != `{"engine":"rnaduplex","records":"all"}` {
+	if len(f.started) != 1 || string(params) != `{"engine":"rnacofold","records":"all"}` {
 		t.Fatalf("request %s", params)
 	}
 }

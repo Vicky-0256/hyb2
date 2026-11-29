@@ -7,6 +7,11 @@ from typing import Dict, Iterable, List
 
 from . import awk
 
+if __package__ == "hyb2pipe":
+    from hyb2analysis.hybfile import raw_read_count
+else:
+    from ..hyb2analysis.hybfile import raw_read_count
+
 _HOMOPOLYMER = re.compile("|".join(base * 15 for base in "ACGTacgt"))
 
 
@@ -87,9 +92,9 @@ def hybrid_stats(lines: Iterable[str]) -> List[str]:
     total: Dict[str, float] = {}
     for line in lines:
         f = awk.fields(line)
-        count = awk.split(awk.field(f, 1), "_")
+        count = raw_read_count(awk.field(f, 1).encode("utf-8"))
         name = _type_name(awk.field(f, 4)) + ":" + _type_name(awk.field(f, 10))
         collapsed[name] = collapsed.get(name, 0) + 1
-        total[name] = total.get(name, 0) + awk.to_num(count[1] if len(count) > 1 else "")
+        total[name] = total.get(name, 0) + count
     rows = ["%s\t%s\t%s" % (name, awk.num_str(collapsed[name]), awk.num_str(total[name])) for name in collapsed]
     return ["type1:type2\tcollapsed\tall"] + awk.sort_numeric_desc_by_field2(rows)

@@ -97,6 +97,20 @@ assert.equal(D.median(Float64Array.from([3, 1, 2, 10])), 2.5);
   const table = D.countTable([cells, D.cellsFromColumns([0, 30], [0, 30], [5, 7], 10)]);
   same(Array.from(table.table), [1, 5, 1, 0, 2, 0, 0, 7]);
   assert.throws(function () { D.cellsFromColumns([5], [0], [1], 10); }, /multiples of the bin size/);
+  const boundary = D.binArms([2147483647, 2147483647, 1, 1], 10);
+  same(Array.from(boundary.x), [2147483640]);
+  same(Array.from(boundary.count), [1]);
+  for (const coordinate of [2147483648, 4294967307, 2 ** 40]) {
+    assert.throws(() => D.binArms([coordinate, coordinate, 1, 1], 10), /coordinates/);
+    assert.throws(() => D.cellsFromColumns([coordinate], [0], [1], 1), /range/);
+  }
+  // y occupies 25 bits of the numeric key; an extra bit would collide with x.
+  const yLimit = 2 ** 25;
+  same(Array.from(D.binArms([1, 1, yLimit - 1, yLimit - 1], 1).y), [yLimit - 1]);
+  assert.throws(() => D.binArms([1, 1, yLimit, yLimit], 1), /safe cell-key range/);
+  assert.throws(() => D.cellsFromColumns([0], [yLimit], [1], 1), /safe cell-key range/);
+  assert.throws(() => D.binArms([2 ** 28, 2 ** 28, 1, 1], 1), /safe cell-key range/);
+  assert.throws(() => D.cellsFromColumns([2 ** 28], [0], [1], 1), /safe cell-key range/);
 }
 
 // ---- greedy interaction split (padj order, per direction, both axes within range)
@@ -569,6 +583,18 @@ async function workerAndCard() {
   same(plan.map(function (item) { return [item.rnaX, item.substituted]; }), [[afr, false], [afr, false], [ilm, true], [ilm, true]]);
   same(Array.from(card.collectArms({ index: [0, 1, 2], rnaOne: [ilm, ilm, "host"], rnaTwo: [ilm, "host", ilm], oneStart: [5, 1, 1], oneEnd: [9, 2, 2], twoStart: [30, 3, 3], twoEnd: [44, 4, 4] }, plan[2])),
     [5, 9, 30, 44], "only the homodimer rows of the chosen RNA, in file orientation");
+  for (const reverse of [false, true]) {
+    const pair = { rnaX: "target", rnaY: "partner" };
+    const arms = { index: [0], rnaOne: [reverse ? "partner" : "target"], rnaTwo: [reverse ? "target" : "partner"],
+      oneStart: [2147483647], oneEnd: [2147483647], twoStart: [5], twoEnd: [9] };
+    same(Array.from(card.collectArms(arms, pair)), reverse ? [5, 9, 2147483647, 2147483647] : [2147483647, 2147483647, 5, 9]);
+    for (const coordinate of [2147483648, 4294967307, 2 ** 40]) {
+      arms.oneStart[0] = arms.oneEnd[0] = coordinate;
+      assert.throws(() => card.collectArms(arms, pair), /coordinates/);
+    }
+    arms.rnaOne[0] = "unrelated";
+    same(Array.from(card.collectArms(arms, pair)), [], "unselected rows cannot fail a comparison");
+  }
   const html0 = card.renderCard(state);
   assert.match(html0, /data-feature-action="deseq-run"/);
   assert.match(html0, /JavaScript port of HYB2 Desktop/);

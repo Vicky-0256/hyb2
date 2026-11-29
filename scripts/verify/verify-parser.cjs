@@ -71,6 +71,12 @@ assert.equal(canonical.record.overlapScore, 7);
 assert.equal(canonical.record.chimeraType, "Type_9");
 assert.equal(canonical.record.rawReadCount, 12);
 assert.equal(canonical.record.isHomodimer, true);
+// The documented terminal count wins over underscores in the original read
+// name; nonnumeric trailing metadata keeps the older read_12_lane7 convention.
+for (const [id, count] of [["sample_read_7", 7], ["sample_2_7", 7], ["read_12_lane7", 12],
+  ["read", null], ["sample_2_0", null], ["sample_2_9007199254740992", null]]) {
+  assert.equal(parse(line({ id })).record.rawReadCount, count, id);
+}
 // Real sam2hyb output: an empty column 16, then overlap and chimera type (18 fields).
 const sam2hybColumns = line({ overlap: "-3", type: "Type_2" }).split("\t");
 sam2hybColumns.splice(15, 0, "");

@@ -1020,6 +1020,14 @@
     const resourceBudget = contact.budget === "comparison" ? COMPARISON_DATASET_BUDGET : getContactResourceBudget();
     const maximumCells = resourceBudget.maximumCells;
     const maximumBinContributions = resourceBudget.maximumBinContributions;
+    // A specific page selection takes precedence over the backend's type list;
+    // an empty list, like "all", leaves the types unrestricted.
+    const types = contact.chimeraType && contact.chimeraType !== "all" ? [contact.chimeraType] : contact.types;
+    const region = contact.region || {};
+    const xLower = region.x ? binSize * Math.floor(region.x[0] / binSize) : -Infinity;
+    const xUpper = region.x ? binSize * Math.floor(region.x[1] / binSize) : Infinity;
+    const yLower = region.y ? binSize * Math.floor(region.y[0] / binSize) : -Infinity;
+    const yUpper = region.y ? binSize * Math.floor(region.y[1] / binSize) : Infinity;
     // records that pass the filters, oriented, with their bin box; the box
     // sizes the cell index below
     const kept = [];
@@ -1029,7 +1037,7 @@
     let boxYMax = -Infinity;
     for (let recordIndex = 0; recordIndex < records.length; recordIndex += 1) {
       const record = records[recordIndex];
-      if (contact.chimeraType && contact.chimeraType !== "all" && record.chimeraType !== contact.chimeraType) {
+      if (types && types.length && !types.includes(record.chimeraType)) {
         continue;
       }
       if (!matchesHomodimerSubset(record, contact.homodimer)) {
@@ -1039,11 +1047,20 @@
       if (!oriented) {
         continue;
       }
+      // Clip to the region's bins before allocating or checking the budget,
+      // as the native query does. Keep original coordinates for RNA extents.
+      const xs = Math.max(xLower, binSize * Math.floor(oriented.xStart / binSize));
+      const xe = Math.min(xUpper, binSize * Math.floor(oriented.xEnd / binSize));
+      const ys = Math.max(yLower, binSize * Math.floor(oriented.yStart / binSize));
+      const ye = Math.min(yUpper, binSize * Math.floor(oriented.yEnd / binSize));
+      if (xs > xe || ys > ye) {
+        continue;
+      }
+      oriented.xStartBin = xs;
+      oriented.xEndBin = xe;
+      oriented.yStartBin = ys;
+      oriented.yEndBin = ye;
       kept.push(oriented);
-      const xs = binSize * Math.floor(oriented.xStart / binSize);
-      const xe = binSize * Math.floor(oriented.xEnd / binSize);
-      const ys = binSize * Math.floor(oriented.yStart / binSize);
-      const ye = binSize * Math.floor(oriented.yEnd / binSize);
       if (xs < boxXMin) boxXMin = xs;
       if (xe > boxXMax) boxXMax = xe;
       if (ys < boxYMin) boxYMin = ys;
@@ -1062,6 +1079,7 @@
     let yMax = -Infinity;
     let recordsUsed = 0;
     let totalSupport = 0;
+    let total = 0;
     let cellCount = 0;
     let binContributions = 0;
     let limitReason = "";
@@ -1071,14 +1089,12 @@
       const oriented = kept[keptIndex];
       const record = oriented.record;
 
-      const xStartBin = binSize * Math.floor(oriented.xStart / binSize);
-      const xEndBin = binSize * Math.floor(oriented.xEnd / binSize);
-      const yStartBin = binSize * Math.floor(oriented.yStart / binSize);
-      const yEndBin = binSize * Math.floor(oriented.yEnd / binSize);
+      const { xStartBin, xEndBin, yStartBin, yEndBin } = oriented;
       const xBinCount = Math.floor((xEndBin - xStartBin) / binSize) + 1;
       const yBinCount = Math.floor((yEndBin - yStartBin) / binSize) + 1;
       const recordContributions = xBinCount * yBinCount;
-      const value = contact.measure === "records" ? 1 : record.supportCount;
+      const value = contact.measure === "reads" ? (record.rawReadCount || 0) :
+        contact.measure === "support" ? record.supportCount : 1;
 
       if (!Number.isSafeInteger(xBinCount) || !Number.isSafeInteger(yBinCount) ||
           !Number.isSafeInteger(recordContributions) || recordContributions > maximumCells) {
@@ -1116,6 +1132,7 @@
       binContributions += recordContributions;
       recordsUsed += 1;
       totalSupport += record.supportCount;
+      total += value;
       xMin = Math.min(xMin, oriented.xStart);
       xMax = Math.max(xMax, oriented.xEnd);
       yMin = Math.min(yMin, oriented.yStart);
@@ -1143,9 +1160,27 @@
         support: [],
         recordsUsed: 0,
         totalSupport: 0,
+        total: 0,
         extent: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
         limits: limits
       };
+    }
+
+    // Missing reads still contribute records and support to shared cells and
+    // selection totals. Only the final zero-valued cells are omitted. Compact
+    // every column together so metadata stays aligned with its coordinates.
+    if (contact.measure === "reads") {
+      let nonempty = 0;
+      for (let row = 0; row < cellCount; row += 1) {
+        if (cellValue[row] === 0) continue;
+        cellX[nonempty] = cellX[row];
+        cellY[nonempty] = cellY[row];
+        cellRecords[nonempty] = cellRecords[row];
+        cellSupport[nonempty] = cellSupport[row];
+        cellValue[nonempty] = cellValue[row];
+        nonempty += 1;
+      }
+      cellX.length = cellY.length = cellRecords.length = cellSupport.length = cellValue.length = nonempty;
     }
 
     const bins = {
@@ -1161,6 +1196,7 @@
       support: cellSupport,
       recordsUsed: recordsUsed,
       totalSupport: totalSupport,
+      total: total,
       extent: {
         xMin: Number.isFinite(xMin) ? xMin : 0,
         xMax: Number.isFinite(xMax) ? xMax : 0,

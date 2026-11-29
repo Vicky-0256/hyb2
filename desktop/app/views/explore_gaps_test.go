@@ -124,10 +124,10 @@ func TestBindingEnergiesEstimateAndReference(t *testing.T) {
 	f.mu.Unlock()
 	a.Navigate("explore", map[string]any{"tab": "energies"})
 	settle(a, tt)
-	p.be.engine = batchEngines[1][1] // RNAcofold
+	p.be.engine = batchEngines[0][1] // RNAcofold
 	tt.Frame()
 	// 1,724 records at the web's 15 ms on the budget's 10 CPUs
-	note := batchEngines[1][2] + " All 1,724 records: about 3 s with 10 parallel workers here."
+	note := batchEngines[0][2] + " All 1,724 records: about 3 s with 10 parallel workers here."
 	if !tt.HasText(note) {
 		t.Fatalf("no estimate %q: %q", note, tt.Texts())
 	}

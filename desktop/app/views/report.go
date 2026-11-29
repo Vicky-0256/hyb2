@@ -30,6 +30,15 @@ import (
 
 func init() {
 	RegisterPageFactory("report", func(a *App) Page { return &reportPage{a: a} })
+	OnTaskFinished(func(a *App, _ model.Task) {
+		// Hidden reports reload on Show; do not gather them in the background.
+		if a.Page != "report" {
+			return
+		}
+		if p, ok := a.pages["report"].(*reportPage); ok {
+			p.load()
+		}
+	})
 }
 
 // reportAppVersion is the running app's version ("" in development).
@@ -40,7 +49,7 @@ type reportPage struct {
 	project string
 	data    *reportData
 	loading bool
-	again   bool // Show ran while loading
+	again   bool // a reload was requested while loading
 	// steps are the whole project's result steps; choice what the
 	// researcher chose for the exports (report_choices.go).
 	steps  []reportStepRow
@@ -125,8 +134,17 @@ type reportStructureEntry struct {
 
 func gatherReport(b core.Backend, in reportInput) *reportData {
 	pr := &in.project
+	// A finished task can precede the UI's project-refresh reply. Read the
+	// current samples into this report's copy, not the window's old snapshot.
+	listed, err := b.ProjectOp(pr.Path, "list_samples", nil)
+	if err == nil {
+		applySamples(pr, listed)
+	}
 	d := &reportData{Name: pr.Name, Path: pr.Path, Description: pr.Description, References: pr.References,
 		AppVersion: reportAppVersion(), Runtime: strings.TrimPrefix(in.runtime, "Runtime: "), Generated: in.now.Format("2006-01-02 15:04")}
+	if err != nil {
+		d.Notes = append(d.Notes, "Could not refresh the samples: "+err.Error())
+	}
 	if manifest := reportManifest(b, pr.Path); manifest != nil {
 		d.Created, _ = manifest["created_at"].(string)
 		d.Updated, _ = manifest["updated_at"].(string)

@@ -421,6 +421,11 @@ func TestAcceptanceFlow(t *testing.T) {
 	d.frame()
 	app.Navigate("structure", nil)
 	d.until("research panel", 30*time.Second, func() bool { return d.has("Public identifier") })
+	// Related research is below Setup and Results; scroll it into view
+	// before typing or clicking (Texts also includes off-screen controls).
+	d.tt.Scroll(800, 600, 0, 4000)
+	d.frame()
+	d.frame()
 	d.clickField("Public identifier")
 	d.tt.Type("hsa-mir-21")
 	d.clickField("Species (taxon)")
@@ -430,6 +435,10 @@ func TestAcceptanceFlow(t *testing.T) {
 	d.until("lookup answer", 2*time.Minute, func() bool {
 		return !d.has("Asking RNAcentral…") && d.has("Nothing is concluded") || d.has("Summary found") || d.has("Not found or no summary") || d.has("No summary available")
 	})
+	// The answer extends the panel below the inputs; include it in the capture.
+	d.tt.Scroll(800, 600, 0, 4000)
+	d.frame()
+	d.frame()
 	d.shot("flow-offline-lookup")
 	falseEmpty := d.has("Not found or no summary") || d.has("No summary available") || d.has("Summary found")
 	record("offline", map[string]any{"test_connection": prefsTexts, "lookup_failed_visibly": d.has("Nothing is concluded"), "shown_as_empty_or_found": falseEmpty,
@@ -485,8 +494,8 @@ func TestAcceptanceFlow(t *testing.T) {
 	reportOK := d.has("5 (1 analysed)")
 	// The settings ok_rep1 was run with come from its real checkpoint; a
 	// failed sample is not shown as "not run".
-	// Desktop runs always write dG with RNAduplex.
-	settingsOK := d.has("blast_threshold 0.1 · max_overlap 4 · max_hits 10 · energy on (rnaduplex) · pipeline format ")
+	// Desktop runs always write dG with RNAcofold.
+	settingsOK := d.has("blast_threshold 0.1 · max_overlap 4 · max_hits 10 · energy on (rnacofold) · pipeline format ")
 	failedOK := d.has("no hybrids: the last run failed at map")
 	record("reopen_report", map[string]any{"partial_shown": reportOK, "settings_shown": settingsOK, "failed_run_shown": failedOK})
 	if !reportOK {

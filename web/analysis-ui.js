@@ -3699,8 +3699,8 @@
         exportedView: view ? {
           stage: exportStage,
           // bins start at multiples of the bin size, so the first bin edge is 0
-          // and the last can pass the RNA end (as in contact-map.tsv)
-          coordinates: "xStart-yEnd: 1-based positions within each RNA; firstBin*/lastBin*: bin edges as in contact-map.tsv",
+          // and the untrimmed last bin edge can pass the RNA end
+          coordinates: "xStart-yEnd: 1-based positions within each RNA; firstBin*/lastBin*: untrimmed bin edges",
           xStart: Math.max(1, view.xStart),
           xEnd: clampEnd(view.xEnd + binSize - 1, lengthX),
           yStart: Math.max(1, view.yStart),
@@ -3754,8 +3754,8 @@
         chimeraType: viewpoint.chimeraType || "all",
         homodimerSubset: viewpoint.homodimer || "all",
         rangeMode: viewpoint.rangeMode || "coordinates",
-        requestedStart: nullableNumber(viewpoint.start),
-        requestedEnd: nullableNumber(viewpoint.end),
+        requestedStart: viewpoint.rangeMode === "reference" ? 1 : nullableNumber(viewpoint.start),
+        requestedEnd: nullableNumber(viewpoint.rangeMode === "reference" ? result.end : viewpoint.end),
         effectiveStart: nullableNumber(result.start),
         effectiveEnd: nullableNumber(result.end),
         requestedBinSize: nullableNumber(viewpoint.binSize),

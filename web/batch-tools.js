@@ -275,7 +275,8 @@
       :total&&lengths&&folded===0?' '+subject+': no records are within the '+count(engine.maxLength)+'\u00a0nt limit, so nothing would be recalculated.'
       :total&&runMs!==null?' '+subject+': '+time(runMs)+' with '+count(workers)+(workers===1?' worker':' parallel workers')+' here.':'';
     const select=(key,label,value,options)=>'<label class="control-field"><span>'+label+'</span><select data-feature="batch-energy-setting" data-key="'+key+'"'+(s.running?' disabled':'')+'>'+options.map(o=>'<option value="'+o[0]+'"'+(o[0]===value?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></label>';
-    return '<section class="data-card"><div class="card-title-row"><div><h2>HYB binding energies</h2><p class="card-note">Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) for records of the primary file'+file+', from the mapped FASTA arms. Download a new HYB; the loaded dataset stays unchanged.</p></div></div>'+
+    const completion=state.shell===false?'Download the updated HYB to load through the host; the loaded dataset stays unchanged.':'When complete, the table uses the updated working copy.';
+    return '<section class="data-card"><div class="card-title-row"><div><h2>HYB binding energies</h2><p class="card-note">Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) for records of the primary file'+file+', from the mapped FASTA arms. '+completion+' The original file stays unchanged; you can download the updated HYB and audit.</p></div></div>'+
       '<div class="control-grid">'+select('engine','Engine',settings.engine,Object.keys(ENERGY_ENGINES).map(key=>[key,ENERGY_ENGINES[key].label]))+
       select('records','Records',settings.records,[['all','All records of the primary file'],['filtered','Records matching the Interactions filters']])+'</div>'+
       '<p class="card-note">'+esc((settings.engine==='rnaduplex'?'Only pairs between the two arms (ViennaRNA RNAduplex, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy.':settings.engine==='rnacofold'?'The HYB2 pipeline\'s method for the dG column: ViennaRNA\'s MFE cofold (37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt.':settings.engine==='cplcofold'?'Same Turner energy model as RNAcofold, beam search; runs as pure Python in this browser, so it is slow.':'Adds CPLfold\'s pseudoknot phase: its DP09 pseudoknot term is an experimental ranking score, not a validated free energy.')+estimate+(settings.engine.startsWith('cplcofold')?' For many records, filter first or use HYB2 Desktop / the cplcofold command.':''))+'</p>'+
@@ -364,6 +365,17 @@
         audit.push([entry.line,entry.record.id,'updated',entry.old,energy.toFixed(2),''].map(tsv).join('\t'));
       });
       const hyb=rewriteEnergy(source,updates);
+      if(updated && api.applyEnergyResult){
+        progress(status,'Updating the analysis table…',api);
+        const workingFile=new File([hyb],'hyb2-energies-'+settings.engine+'.hyb',{type:'text/plain'});
+        const parsed=await callWorker(job,'parser.worker.js',{file:workingFile});
+        if(job.cancelled)return;
+        if(job.stale||unchanged())throw new Error('Dataset or reference mapping changed; calculate again.');
+        if(!parsed.summary||parsed.summary.validRecords!==records.length)throw new Error('Updated HYB could not be parsed completely.');
+        api.applyEnergyResult(workingFile,parsed);
+        // The successful replacement belongs to this result, not a new run.
+        status.summary=primaryOf(state);
+      }
       status.result={hyb,engine:settings.engine,audit:audit.join('\n')+'\n',metadata:{engine:engine.name,engineVersion:folded.version,temperature:37,minimumLoop:settings.engine==='rnacofold'?3:null,energyModel:settings.engine==='rnacofold'?'Turner 2004 (ViennaRNA default)':settings.engine==='rnaduplex'?'Turner 2004 (ViennaRNA default), intermolecular pairs only':'CPLfold DP09',pseudoknots:settings.engine==='cplcofold-pk',records:settings.records==='filtered'?'interaction-filters':'all',filters,updated,unchanged:skipped,validRecords:records.length,workers:folded.workers,elapsedSeconds:Math.round((Date.now()-started)/100)/10,sourceFile:file&&file.name,reference:fasta.fileName,mapping:fasta.mapping,maximumCombinedArmLength:engine.maxLength,completedAt:new Date().toISOString()}};
       status.message=count(updated)+' energies updated with '+engine.name+' in '+duration(Date.now()-started)+'; '+count(skipped)+' valid rows unchanged. Comments and unparsed source lines are preserved. Download the audit for details.';
     }catch(error){if(!job.cancelled)status.message='Energy calculation failed: '+error.message+' Check the FASTA mapping, then select Calculate binding energies again; for many records, filter first or use HYB2 Desktop.';}

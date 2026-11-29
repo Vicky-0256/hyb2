@@ -35,16 +35,17 @@ FakeElement.prototype.removeEventListener = function (type, listener) {
 };
 FakeElement.prototype.contains = function () { return false; };
 FakeElement.prototype.appendChild = function () {};
+FakeElement.prototype.setAttribute = function (name, value) { this[name] = value; };
 FakeElement.prototype.listenerCount = function () {
   const listeners = this.listeners;
   return Object.keys(listeners).reduce(function (total, type) { return total + listeners[type].length; }, 0);
 };
 
-function createContext() {
+function createContext(options = {}) {
   const windowListeners = Object.create(null);
   const context = {
     Intl, Number, String, Boolean, Object, Array, Math, RegExp, Set, Map, JSON, Promise, Float64Array, Date, Error,
-    URLSearchParams, TextDecoder, Blob, File, console,
+    URLSearchParams, TextDecoder, TextEncoder, Blob, File, console, Worker: options.Worker,
     setTimeout, clearTimeout,
     navigator: {},
     history: { replaceState: function () { throw new Error("embedded pages must not rewrite the URL"); } },
@@ -77,7 +78,7 @@ function createContext() {
   vm.createContext(context);
   [
     "support-kernels.js", "desktop-adapter.js", "analysis-data.js", "example.js", "data-provider.js", "page-data.js", "comrades-analysis.js",
-    "analysis-pages.js", "analysis-ui.js", "overview-page.js", "report-page.js", "app.js"
+    "batch-tools.js", "analysis-pages.js", "analysis-ui.js", "overview-page.js", "report-page.js", "app.js"
   ].forEach(function (file) {
     vm.runInContext(fs.readFileSync(web(file), "utf8"), context, { filename: file });
   });
@@ -262,7 +263,114 @@ async function main() {
   assert.match(siteHost.innerHTML, /data-action="load-example"/);
   assert.equal((context.windowListeners.hashchange || []).length, 1, "the website keeps hash routing");
 
+  await energyRefresh();
   process.stdout.write("embedded-mount-contract: ok\n");
+}
+
+// Real mounted shell, parser, provider and page queries; only the folding
+// worker is stubbed. Chromium exercises the actual ViennaRNA build separately.
+async function energyRefresh() {
+  let failParse = false, pauseParse = false, release;
+  class Worker {
+    constructor(url) {
+      this.dead = false;
+      if (url.includes("parser.worker.js")) {
+        this.parser = vm.createContext({ TextDecoder, TransformStream, DecompressionStream,
+          self: { postMessage: data => { if (!this.dead) this.onmessage({data}); } } });
+        vm.runInContext(fs.readFileSync(web("parser.worker.js"), "utf8"), this.parser);
+      }
+    }
+    terminate() { this.dead = true; }
+    postMessage(message) {
+      const reply = () => {
+        if (this.dead) return;
+        if (this.parser) this.parser.self.onmessage({data: message});
+        else this.onmessage({data: {type: "result", version: "test", energies: message.pairs.map(pair => pair[0] === "ACG" ? -2.25 : -7.5)}});
+      };
+      if (this.parser && message.file.name.startsWith("hyb2-energies-") && message.type !== "read-text") {
+        if (failParse) { setTimeout(() => this.onmessage({data: {type: "error", message: "test parse failure"}}), 0); return; }
+        if (pauseParse) { release = reply; return; }
+      }
+      setTimeout(reply, 0);
+    }
+  }
+  const context = createContext({Worker});
+  context.history.replaceState = function (_, __, url) { context.location.hash = url; };
+  const host = new FakeElement("div");
+  const controller = context.Hyb2Web.mount(host, {});
+  const provider = controller.provider;
+  const row = (id, start, partner) => [id, "ACGU", ".", "one", 1, 3, start, start + 2, 0, partner, 4, 6, 1, 3, 0].join("\t");
+  const source = "# retained\r\n" + row("red", 2, "two") + "\r\ninvalid\n" + row("blue", 1, "two") + "\n" + row("unmapped", 1, "missing");
+  const original = new File([source], "original.hyb");
+  const wait = async predicate => {
+    for (let i = 0; i < 300; i++) {
+      if (await predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error("energy refresh timed out: " + host.innerHTML.slice(-4000));
+  };
+  const change = (feature, key, value) => {
+    const target = {tagName: "SELECT", dataset: {feature, key}, value, hasAttribute: () => false,
+      closest: selector => selector === "[data-feature]" ? target : null};
+    host.listeners.change.forEach(listener => listener({target}));
+  };
+  context.Hyb2Web.loadProjectFiles({hyb: original, fasta: {name: "refs.fa", content: ">one\nAACGUAC\n>two\nGCUAAA\n"}});
+  await wait(() => host.innerHTML.includes("Enter analysis") && provider.reference);
+  click(host, {action: "enter-analysis"});
+  controller.navigate("interactions");
+  context.windowListeners.hashchange.forEach(listener => listener());
+  await wait(() => host.innerHTML.includes('class="virtual-row"'));
+  const selection = controller.getSelection();
+  const primary = (await provider.listDatasets()).find(dataset => dataset.primary);
+  const before = (await provider.queryHybrids(selection, {limit: null})).rows;
+  assert.deepEqual(Array.from(before, row => row.dg), [null, null, null]);
+  // Prime energy-dependent caches before the update.
+  assert.equal((await provider.queryHybrids(selection, {filters: {maxDg: -3}})).total, 0);
+  await provider.getContactRecords(selection);
+  provider.addDataset({id: "control", label: "Control", condition: "B", summary: {...await provider.getSummary(selection)}, records: before.map(row => ({...row}))});
+  await settle();
+  change("interaction-filter", "search", "red");
+  change("batch-energy-setting", "records", "filtered");
+  await settle();
+  click(host, {featureAction: "batch-energy-run"});
+  await wait(() => /1 energies updated/.test(host.innerHTML));
+  const rows = (await provider.queryHybrids(selection, {limit: null})).rows;
+  assert.deepEqual(Array.from(rows, row => row.dg), [-2.25, null, null], "successful calculation must replace the table's data");
+  assert.match(host.innerHTML, /class="num">-2\.25<\/span>/, "the rendered table refreshes without reimporting");
+  assert.equal((await provider.getSummary(selection)).withDg, 1);
+  assert.equal((await provider.listDatasets()).find(dataset => dataset.primary).label, primary.label);
+  assert.deepEqual(Array.from((await provider.queryHybrids({datasetIds: ["control"]}, {limit: null})).rows, row => row.dg), [null, null, null]);
+  assert.deepEqual(JSON.parse(JSON.stringify(controller.getSelection())), JSON.parse(JSON.stringify(selection)));
+  assert.equal(await original.text(), source);
+
+  // A second filtered run must start from the working copy, retain red's
+  // earlier result and rebuild energy filters and the summary for blue.
+  change("interaction-filter", "search", "blue");
+  await settle();
+  click(host, {featureAction: "batch-energy-run"});
+  await wait(() => host.innerHTML.includes("Download updated HYB"));
+  assert.deepEqual(Array.from((await provider.queryHybrids(selection, {limit: null})).rows, row => row.dg), [-2.25, -7.5, null]);
+  assert.equal((await provider.getSummary(selection)).withDg, 2);
+  assert.deepEqual(Array.from((await provider.queryHybrids(selection, {filters: {maxDg: -3}})).rows, row => row.id), ["blue"]);
+  assert.equal((await provider.queryHybrids(selection, {filters: {search: "red"}})).rows[0].raw, row("red", 2, "two").replace("\t.\t", "\t-2.25\t"));
+  const stableSummary = JSON.stringify(await provider.getSummary(selection));
+  failParse = true;
+  click(host, {featureAction: "batch-energy-run"});
+  await wait(() => host.innerHTML.includes("test parse failure"));
+  assert.equal(JSON.stringify(await provider.getSummary(selection)), stableSummary, "parser failure must not replace the working dataset");
+  failParse = false;
+  pauseParse = true;
+  click(host, {featureAction: "batch-energy-run"});
+  await wait(() => !!release);
+  click(host, {featureAction: "batch-energy-cancel"});
+  click(host, {action: "confirm-generic"});
+  release();
+  await settle();
+  assert.equal(JSON.stringify(await provider.getSummary(selection)), stableSummary, "cancellation while parsing must not publish the working copy");
+  assert.match(host.innerHTML, /Cancelled/);
+  assert.equal(await original.text(), source);
+  controller.destroy();
+  process.stdout.write("mounted energy refresh, filtered rerun, preservation and failed/cancelled publication: ok\n");
 }
 
 main().catch(function (error) {

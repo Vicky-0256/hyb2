@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -365,6 +369,189 @@ func TestRealStackHeadless(t *testing.T) {
 			}
 		})
 	})
+}
+
+// A real Calculate button -> task -> table refresh, including cached rows,
+// ordinary exports and reopening the project. Only the energy column of a
+// small real-data fixture is cleared; the folding engine is not mocked.
+func TestBatchEnergyRefreshRealStack(t *testing.T) {
+	root := repoRoot()
+	python := filepath.Join(root, "desktop", "resources", "native", "python", "bin", "python3")
+	if goruntime.GOOS == "windows" {
+		python = filepath.Join(root, "desktop", "resources", "native", "python", "python.exe")
+	}
+	if _, err := os.Stat(python); err != nil {
+		t.Skip("staged runtime not available")
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	example := filepath.Join(root, "web", "assets", "examples", "zikv-virion")
+	gz, err := gzip.NewReader(bytes.NewReader(read(filepath.Join(example, "ZAFR_REP1_1in10.hyb.gz"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	scanner := bufio.NewScanner(gz)
+	var records []string
+	for scanner.Scan() && len(records) < 24 {
+		cols := strings.Split(scanner.Text(), "\t")
+		if len(cols) < 15 {
+			continue
+		}
+		a, _ := strconv.Atoi(cols[6])
+		b, _ := strconv.Atoi(cols[7])
+		c, _ := strconv.Atoi(cols[12])
+		d, _ := strconv.Atoi(cols[13])
+		if a < 1 || b < a || c < 1 || d < c || b-a+d-c+2 > 250 {
+			continue
+		}
+		cols[2] = "."
+		records = append(records, strings.Join(cols, "\t"))
+	}
+	if scanner.Err() != nil || len(records) != 24 {
+		t.Fatalf("fixture: %d records, %v", len(records), scanner.Err())
+	}
+	original := []byte("# ZIKV example: first 24 forward pairs up to 250 nt; energy column cleared\n" + strings.Join(records, "\n") + "\n")
+	source := filepath.Join(t.TempDir(), "energy-refresh.hyb")
+	if err := os.WriteFile(source, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reference := filepath.Join(example, "ZAFR.fasta")
+	refHash := sha256.Sum256(read(reference))
+	rt, err := core.NewRuntime(core.Bridge{Root: root, Python: python}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := core.NewService(rt, core.ServiceOptions{PreferencesPath: filepath.Join(t.TempDir(), "preferences.json")})
+	t.Cleanup(service.Shutdown)
+	project := filepath.Join(t.TempDir(), "energy.hyb2proj")
+	if _, err := service.CreateProject(project, "Energy refresh", ""); err != nil {
+		t.Fatal(err)
+	}
+	added, err := service.ProjectOp(project, "add_sample", core.Obj{"source": source, "name": "ZIKV energy refresh",
+		"reference": reference, "gene_id": "ZIKV_African_KX377335-1_virusRNA", "mode": "linked"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := added["sample"].(map[string]any)["id"].(string)
+	app := views.New(service, nil, t.TempDir())
+	t.Cleanup(app.Stop)
+	tt := ui.NewTester(app.View, 1440, 1000)
+	waitTasks := func(count int) {
+		t.Helper()
+		waitFor(t, app, tt, func() bool {
+			app.RefreshTasks() // Same poll as the window's timer.
+			if len(app.Tasks) != count {
+				return false
+			}
+			for _, task := range app.Tasks {
+				if task.Active() {
+					return false
+				}
+				if task.Status != "succeeded" {
+					t.Fatalf("task %s: %s", task.Status, task.ErrorText())
+				}
+			}
+			return true
+		})
+	}
+	snapshot := func(name string) {
+		t.Helper()
+		if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
+			f, err := os.Create(filepath.Join(dir, name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err := png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	app.Open(project)
+	waitFor(t, app, tt, func() bool { return app.Project != nil })
+	app.StartTask(core.TaskStartRequest{Kind: "analysis_index", SampleID: &sample}, "Index", nil)
+	waitTasks(1)
+	waitFor(t, app, tt, func() bool { return app.Project.Sample(sample).IsReady() })
+	oldIndex := filepath.Join(project, app.Project.Sample(sample).Outputs.Index)
+	oldIndexHash := sha256.Sum256(read(oldIndex))
+	app.Navigate("explore", core.Obj{"tab": "interactions"})
+	waitFor(t, app, tt, func() bool { return tt.HasText("Showing 24 of 24 hybrids") })
+	if tt.HasText("-28.1") || !tt.HasText("—") {
+		t.Fatalf("fixture must start without energies: %q", tt.Texts())
+	}
+	snapshot("native-before-calculation")
+	app.Navigate("explore", core.Obj{"tab": "energies"})
+	waitFor(t, app, tt, func() bool { return tt.HasText("Calculate binding energies") })
+	if err := tt.Click("Calculate binding energies"); err != nil {
+		t.Fatal(err)
+	}
+	app.Navigate("explore", core.Obj{"tab": "interactions"})
+	waitTasks(2)
+	// Do not manually refresh the project or table: completion must do it.
+	waitFor(t, app, tt, func() bool { return tt.HasText("-28.1") && tt.HasText("-39.7") })
+	snapshot("native-after-calculation")
+	working := filepath.Join(project, app.Project.Sample(sample).Outputs.Hyb)
+	output := read(working)
+	var updated []string
+	for _, line := range strings.Split(string(output), "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			updated = append(updated, line)
+		}
+	}
+	if len(updated) != len(records) {
+		t.Fatalf("updated records: %d", len(updated))
+	}
+	for i, line := range updated {
+		cols := strings.Split(line, "\t")
+		energy, err := strconv.ParseFloat(cols[2], 64)
+		if err != nil || energy >= 0 {
+			t.Fatalf("missing/invalid energy at row %d: %q", i, cols[2])
+		}
+		cols[2] = "."
+		if strings.Join(cols, "\t") != records[i] {
+			t.Fatalf("non-energy data changed at row %d", i)
+		}
+	}
+	if !bytes.Equal(read(source), original) || sha256.Sum256(read(reference)) != refHash || sha256.Sum256(read(oldIndex)) != oldIndexHash {
+		t.Fatal("original HYB, FASTA or previous index changed")
+	}
+	previous := views.PickSave
+	t.Cleanup(func() { views.PickSave = previous })
+	exported := filepath.Join(t.TempDir(), "filtered.hyb")
+	views.PickSave = func(string, string) string { return exported }
+	if err := tt.Click("Export"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Filtered records · HYB…"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, app, tt, func() bool { info, err := os.Stat(exported); return err == nil && info.Size() > 0 })
+	if string(read(exported)) != strings.Join(updated, "\n")+"\n" {
+		t.Fatal("ordinary table export does not use the calculated energies")
+	}
+	if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, "native-updated.hyb"), output, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.Navigate("explore", core.Obj{"tab": "energies"})
+	waitFor(t, app, tt, func() bool { return tt.HasText("Save updated HYB…") })
+	snapshot("native-calculation-result")
+	reopened := views.New(service, nil, t.TempDir())
+	t.Cleanup(reopened.Stop)
+	view := ui.NewTester(reopened.View, 1440, 1000)
+	reopened.Open(project)
+	waitFor(t, reopened, view, func() bool { return reopened.Project != nil })
+	reopened.Navigate("explore", core.Obj{"tab": "interactions"})
+	waitFor(t, reopened, view, func() bool { return view.HasText("-28.1") && view.HasText("-39.7") })
+	t.Logf("24 real ZIKV energies refreshed and persisted; source SHA256 %x and FASTA %x unchanged", sha256.Sum256(original), refHash)
 }
 
 func waitFor(t *testing.T, app *views.App, tt *ui.Tester, ok func() bool) {

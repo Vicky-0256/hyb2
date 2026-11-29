@@ -69,6 +69,15 @@ class BatchEnergyTests(unittest.TestCase):
 
     def test_rnacofold_all_records(self):
         from desktop.runtime.energy import cofold
+        from desktop.runtime.project import load_manifest
+
+        built = handle({"operation": "analysis_index_build", "project_path": str(self.project), "sample_id": self.sample,
+                        "task_id": "index-1", "run_dir": str(self._mkrun("index-1"))}, repo_root=ROOT)
+        self.assertTrue(built["ok"], built)
+        original = self.hyb.read_bytes()
+        before = load_manifest(self.project)["samples"][0]
+        old_index = self.project / before["outputs"]["index"]
+        old_index_bytes = old_index.read_bytes()
 
         result, run = self._run("batch-energy-1", parameters={"engine": "rnacofold"})
         self.assertTrue(result["ok"], result)
@@ -97,6 +106,91 @@ class BatchEnergyTests(unittest.TestCase):
         self.assertEqual(json.loads((run / "result.json").read_text())["outputs"]["hyb"], str((run / "energies.hyb").resolve()))
         self.assertTrue((run / "progress.json").is_file())
 
+        # The table, raw-row exports and later filtered calculations must all
+        # read the working copy, without changing the input or its old index.
+        after = load_manifest(self.project)["samples"][0]
+        self.assertEqual(after["reads"], before["reads"])
+        self.assertEqual(self.hyb.read_bytes(), original)
+        self.assertEqual(old_index.read_bytes(), old_index_bytes)
+        query = {"operation": "analysis_hybrids", "project_path": str(self.project), "sample_ids": [self.sample],
+                 "limit": 100, "with_raw": True}
+        rows = handle(query, repo_root=ROOT)["result"]["rows"]
+        self.assertEqual([r["dg"] for r in rows], [float(f"{one:.2f}"), -10.5, -10.5, float(f"{four:.2f}")])
+        self.assertEqual([r["raw"] for r in rows], [want[i].rstrip("\r\n") for i in (1, 2, 4, 5)])
+        self.assertEqual(self.project / after["outputs"]["hyb"], run / "energies.hyb")
+        self.assertNotEqual(after["outputs"]["index"], before["outputs"]["index"])
+        self.assertEqual(after["stages"]["index"]["status"], "succeeded")
+        again, next_run = self._run("batch-energy-2", parameters={"engine": "rnaduplex", "records": "filtered",
+                                                               "filters": {"min_reads": 3}})
+        self.assertTrue(again["ok"], again)
+        self.assertEqual(self._audit(next_run)[0][2:5], ["unchanged", f"{one:.2f}", f"{one:.2f}"])
+        self.assertEqual(self.hyb.read_bytes(), original)
+        self.assertEqual((run / "energies.hyb").read_bytes().decode(), out)
+
+    def test_failed_publication_keeps_the_active_dataset(self):
+        from unittest.mock import patch
+
+        from desktop.runtime import batch_energy
+        from desktop.runtime.project import load_manifest
+
+        built = handle({"operation": "analysis_index_build", "project_path": str(self.project), "sample_id": self.sample,
+                        "task_id": "index-1", "run_dir": str(self._mkrun("index-1"))}, repo_root=ROOT)
+        self.assertTrue(built["ok"], built)
+        before = load_manifest(self.project)["samples"][0]
+        old_index = self.project / before["outputs"]["index"]
+        original_index = old_index.read_bytes()
+        original_source = self.hyb.read_bytes()
+        _, index, _ = batch_energy._pipeline_modules(ROOT)
+        build, write = index.build, batch_energy._atomic_write_json
+
+        for failure in ("index", "result", "reference", "sample", "cancel", "source"):
+            with self.subTest(failure=failure):
+                task_id = "fail-" + failure
+                expected = load_manifest(self.project)
+
+                def build_with_interference(*args, **kwargs):
+                    nonlocal expected
+                    if failure == "index":
+                        raise OSError("index write failed")
+                    result = build(*args, **kwargs)
+                    if failure == "reference":
+                        changed = handle({"operation": "set_reference_match", "project_path": str(self.project),
+                                          "reference_id": before["reference_id"], "rna": GENE_A, "sequence": GENE_B},
+                                         repo_root=ROOT)
+                        self.assertTrue(changed["ok"], changed)
+                    elif failure == "sample":
+                        # Simulate another index task finishing before publication.
+                        def finish(manifest):
+                            manifest["samples"][0]["stages"]["index"]["task_id"] = "newer-index"
+                        batch_energy._mutate_manifest(self.project, finish)
+                    elif failure == "cancel":
+                        write(self.project / "runs" / task_id / "status.json", {"status": "cancelled"})
+                    elif failure == "source":
+                        self.hyb.write_bytes(original_source + b"# edited while indexing\n")
+                    expected = load_manifest(self.project)
+                    return result
+
+                def write_result(path, value):
+                    if failure == "result" and value.get("ok"):
+                        raise OSError("result write failed")
+                    return write(path, value)
+
+                with patch.object(index, "build", build_with_interference), \
+                        patch.object(batch_energy, "_atomic_write_json", write_result):
+                    result, run = self._run(task_id, parameters={"engine": "rnacofold"})
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(load_manifest(self.project), expected)
+                self.assertEqual(old_index.read_bytes(), original_index)
+                self.assertEqual(self.hyb.read_bytes(), original_source + (b"# edited while indexing\n" if failure == "source" else b""))
+                self.assertFalse(json.loads((run / "result.json").read_text())["ok"])
+                self.assertEqual(load_manifest(self.project)["samples"][0]["outputs"], before["outputs"])
+
+        # A valid retry publishes normally after failed or cancelled runs.
+        result, run = self._run("recovered", parameters={"engine": "rnacofold"})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.project / load_manifest(self.project)["samples"][0]["outputs"]["hyb"], run / "energies.hyb")
+        self.assertEqual(old_index.read_bytes(), original_index)
+
     def test_changed_source_does_not_publish_energies(self):
         import gzip
         from unittest.mock import patch
@@ -120,16 +214,16 @@ class BatchEnergyTests(unittest.TestCase):
             "comment": data.replace(b"a comment", b"a changed comment"),
         }
         fold = batch_energy.fold_pairs
-        plain_sample = self.sample
         reference = load_manifest(self.project)["references"][0]["id"]
         for compressed in (False, True):
             source = self.hyb.with_suffix(".hyb.gz") if compressed else self.hyb
-            source.write_bytes(gzip.compress(data) if compressed else data)
-            self.sample = add_sample(self.project, source, name="gzip", reference_id=reference, gene_id=GENE_A,
-                                     mode="linked")["id"] if compressed else plain_sample
             for name, changed in variants.items():
                 with self.subTest(compressed=compressed, change=name):
                     source.write_bytes(gzip.compress(data) if compressed else data)
+                    # A successful run now switches that sample's working
+                    # copy, so each source-change case needs its own sample.
+                    self.sample = add_sample(self.project, source, name=f"source-{compressed}-{name}",
+                                             reference_id=reference, gene_id=GENE_A, mode="linked")["id"]
                     energies = []
 
                     def change_after_fold(root, engine, pairs):
@@ -222,8 +316,10 @@ class BatchEnergyTests(unittest.TestCase):
             result, run = self._run(task, parameters={"engine": "rnacofold", "records": "filtered", "filters": filters})
             self.assertTrue(result["ok"], result)
             self.assertEqual([r[1] for r in self._audit(run) if r[2] == "updated"], [want], filters)
-        # a .hyb changed after its index was built is refused
-        self.hyb.write_bytes(self.hyb.read_bytes() + b"\n")
+        # A working .hyb changed after its index was built is refused; the
+        # original input is no longer the active dataset after calculation.
+        active = Path(result["outputs"]["hyb"])
+        active.write_bytes(active.read_bytes() + b"\n")
         stale, _ = self._run("batch-energy-2", parameters={"records": "filtered", "filters": {}})
         self.assertFalse(stale["ok"])
         self.assertIn("rebuild the index", stale["error"])

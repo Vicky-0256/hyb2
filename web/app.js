@@ -3777,6 +3777,7 @@
       updateInteractionHash: updateInteractionHash,
       // DataProvider access for page actions (exports, paging).
       queryHybrids: function (query) { return pageData ? pageData.queryHybrids(query) : Promise.resolve({ total: 0, offset: 0, rows: [] }); },
+      applyEnergyResult: state.shell && canRegisterDatasets() ? applyEnergyResult : null,
       getArms: function (selection, query) {
         const current = pageData && pageData.getProvider();
         return current ? current.getArms(selection, query) : Promise.reject(new Error("No data provider is available."));
@@ -3809,6 +3810,37 @@
 
   function canRegisterDatasets() {
     return !!(provider && typeof provider.addDataset === "function");
+  }
+
+  // Replace the primary's working copy, not the uploaded file or the session.
+  // Provider registration invalidates queries for tables, filters and exports;
+  // a fresh record list also invalidates the packed contact-record cache.
+  function applyEnergyResult(file, parsed) {
+    const primary = (state.datasets || []).find(function (dataset) { return dataset.primary; });
+    const previous = state.primarySummary;
+    const summary = parsed.summary;
+    state.file = file;
+    state.primarySummary = summary;
+    state.records = parsed.records;
+    if (state.summary === previous) state.summary = summary;
+    state.reportExport = null;
+    reportExportCache = null;
+    provider.addDataset({
+      id: PRIMARY_DATASET_ID,
+      primary: true,
+      label: primary && primary.label,
+      condition: primary && primary.condition,
+      fileName: file.name,
+      fileSize: file.size,
+      summary: summary,
+      records: parsed.records
+    });
+    digestFile(file).catch(function () { return ""; }).then(function (hash) {
+      if (state.file !== file || state.primarySummary !== summary) return;
+      summary.sha256 = hash;
+      summary.sha256Unavailable = !hash;
+      updatePrimaryFingerprint(hash);
+    });
   }
 
   // Registers the parsed primary HYB as the BrowserProvider's "primary"

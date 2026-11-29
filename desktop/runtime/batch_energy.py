@@ -34,7 +34,10 @@ energy and are listed in the audit.
 The run directory gets ``energies.hyb``, ``audit.tsv`` (line id status
 old_energy new_energy note), ``parameters.json`` and
 ``hyb2-energies-<engine>.zip`` (the three under ``hyb2-energies-<engine>/``,
-as the web's ZIP), plus ``progress.json`` and ``result.json``.
+as the web's ZIP), plus ``progress.json`` and ``result.json``. When energies
+change, a new analysis index is built beside the result and the sample
+switches to this working copy atomically. Original inputs and old outputs
+are never overwritten.
 """
 from __future__ import annotations
 
@@ -57,7 +60,7 @@ from hyb2analysis.fold_text import checked_fold_text
 
 from . import trust as _trust
 from .name_matching import fasta_id_for_rna
-from .project import _atomic_write_json, load_manifest, safe_relative_path, validate_project_directory
+from .project import _atomic_write_json, _mutate_manifest, load_manifest, safe_relative_path, validate_project_directory
 from .structure import ProgressWriter, _now, load_cplfold_web, stop_pool
 from .task_paths import evidence_inputs, resolve_run_dir, safe_task_id
 
@@ -304,9 +307,14 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
     params = _parameters(request.get("parameters"))
     engine = ENGINES[params["engine"]]
     duplex = params["engine"] == "rnaduplex"
+    manifest = load_manifest(project)
+    sample = next((s for s in manifest.get("samples") or [] if isinstance(s, dict) and s.get("id") == sample_id), None)
+    if sample is None:
+        raise ValueError(f"unknown sample: {sample_id}")
+    reference_record = next((r for r in manifest.get("references") or [] if r.get("id") == sample.get("reference_id")), None)
     inputs = evidence_inputs(project, {"sample_ids": [sample_id]})
     hyb_path, reference = inputs["hyb_paths"][0], inputs["reference"]
-    sample = next(s for s in load_manifest(project).get("samples") or [] if isinstance(s, dict) and s.get("id") == sample_id)
+    reference_stat = reference.stat()
     run_dir = resolve_run_dir(project, task_id, request.get("run_dir"))
     state.update(run_dir=run_dir, task_id=task_id)
     progress = ProgressWriter(run_dir)
@@ -422,6 +430,7 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
     temporary = out_hyb.with_name("." + out_hyb.name + ".tmp")
     try:
         written_digest = hashlib.sha256()
+        source_stat = hyb_path.stat()
         with _open_hyb(hyb_path) as source, open(temporary, "wb") as target:
             for line_no, line in enumerate(hybfile.lines(source), 1):
                 written_digest.update(line)
@@ -466,6 +475,36 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
         zf.write(out_hyb, base + "/energies.hyb")
         zf.writestr(base + "/audit.tsv", audit_text)
         zf.writestr(base + "/parameters.json", parameters_text)
+    out_index = run_dir / "energies.index.sqlite"
+    if updated:
+        progress("index", "indexing the updated HYB for the analysis table", None, None, units="none", force=True)
+        index.build(out_hyb, out_index, progress=lambda done, total:
+                    progress("index", "indexing the updated HYB", done, total))
+
+        def publish(current_manifest: Dict[str, Any]) -> None:
+            current = next((s for s in current_manifest["samples"] if s.get("id") == sample_id), None)
+            current_reference = next((r for r in current_manifest["references"] if r.get("id") == sample.get("reference_id")), None)
+            if current is None or any(current.get(key) != sample.get(key) for key in
+                                      ("created_at", "reads", "outputs", "stages", "reference_id")) \
+                    or current_reference != reference_record:
+                raise ValueError("Sample or reference mapping changed during energy calculation; calculate again.")
+            for path, before in ((hyb_path, source_stat), (reference, reference_stat)):
+                after = path.stat()
+                if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                    raise ValueError("Source HYB or reference changed during energy calculation; calculate again.")
+            status_path = run_dir / "status.json"
+            if status_path.is_file() and json.loads(status_path.read_text()).get("status") in ("cancelling", "cancelled"):
+                raise ValueError("Energy calculation cancelled; the active dataset is unchanged.")
+            # One manifest write exposes both the HYB and its index. A failed
+            # build or stale task cannot leave a half-updated analysis dataset.
+            current["outputs"].update(hyb=out_hyb.relative_to(project).as_posix(),
+                                      index=out_index.relative_to(project).as_posix())
+            current["stages"]["index"] = {"status": "succeeded", "task_id": task_id, "updated_at": _now()}
+            current["energy"] = {"source": "computed", "engine": params["engine"], "program": engine["name"],
+                                 "version": metadata["engineVersion"], "parameters": parameters_text.strip(),
+                                 "scope": f"{updated} of {len(notes)} records updated; other rows retain their previous energy",
+                                 "recorded_at": _now()}
+
     summary = {"updated": updated, "unchanged": unchanged, "valid_records": len(notes), "engine": params["engine"],
                "engine_name": engine["name"], "records": params["records"], "sample_id": sample_id,
                "source_file": hyb_path.name, "workers": workers}
@@ -473,10 +512,12 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
                f"{unchanged:,} valid rows unchanged. Comments and unparsed source lines are preserved. Download the audit for details.")
     result = {"ok": True, "status": "succeeded", "task_id": task_id, "run_dir": str(run_dir), "output": str(out_hyb),
               "outputs": {"hyb": str(out_hyb), "audit": str(run_dir / "audit.tsv"), "parameters": str(run_dir / "parameters.json"),
-                          "zip": str(archive)},
+                          "zip": str(archive), **({"index": str(out_index)} if updated else {})},
               "summary": summary, "message": message, "seconds": round(time.monotonic() - started, 2)}
-    progress("done", message, None, None, units="none", force=True)
     _atomic_write_json(run_dir / "result.json", result)
+    if updated:
+        _mutate_manifest(project, publish)
+    progress("done", message, None, None, units="none", force=True)
     return result
 
 

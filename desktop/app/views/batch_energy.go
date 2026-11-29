@@ -6,7 +6,8 @@ package views
 // Interactions filters, with RNAcofold (as the pipeline), RNAduplex,
 // CPLcofold or CPLcofold with pseudoknots, as a `batch_energy` task (desktop/runtime/batch_energy.py).
 // The task writes energies.hyb, audit.tsv, parameters.json and a ZIP of the
-// three to its run folder; the sample's own file is not changed.
+// three to its run folder, then switches the sample to a newly built index
+// of the result. Original inputs and previous outputs are kept.
 
 import (
 	"encoding/json"
@@ -263,7 +264,7 @@ func (p *explorePage) batchEnergyView(c *ui.Context) {
 		ui.Column(c).Gap(Space3).Children(func() {
 			Card(c, "HYB binding energies", func() {
 				ui.Text(c, "Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) of one sample's .hyb from its reference's arm sequences. "+
-					"The task writes an updated HYB, an audit and its parameters to its run folder; the sample's file and index stay unchanged.").
+					"When complete, the analysis table uses the updated HYB and its new index. The original file stays unchanged; the updated HYB, audit and parameters are saved in the run folder.").
 					FontSize(12).TextColor(t.TextMuted)
 				running := cmpTaskRows(c, p.a, "batch_energy")
 				ui.Row(c).Gap(Space3).Wrap().AlignItems(ui.End).Children(func() {

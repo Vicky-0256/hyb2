@@ -125,16 +125,16 @@ assert.equal(state.structure.status, "complete");
 assert.equal(state.structureWorker, null);
 assert.equal(fifth.terminated, false);
 
-// A guided result publishes at once: the fold's own RNAcofold counts score and
+// A guided result publishes at once: the fold's own RNAduplex counts score and
 // colour it, so no second worker scores it afterwards.
 const guided = cplfoldState();
 guided.structure.cplfoldEvidence = "hyb-blocks";
 guided.assembly = prepared.assembly;
 assert.equal(S.predict(guided, api), true);
-assert.equal(fifth.messages.at(-1).supportKernel, "comrades");
+assert.equal(fifth.messages.at(-1).supportKernel, "duplex");
 const counted = { pairs: [], comradesPairCounts: [], comradesScore: 0 };
 fifth.onmessage({ data: { type: "complete", result: { ...complete.result, ...counted, candidates: [counted],
-  evidence: { supportKernel: "comrades", source: "hyb-block-intervals" } } } });
+  evidence: { supportKernel: "duplex", source: "hyb-block-intervals" } } } });
 assert.equal(guided.structure.status, "complete");
 assert.equal(guided.structureWorker, null);
 assert.equal(workers.length, 5, "no scoring worker");

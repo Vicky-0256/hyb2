@@ -161,6 +161,15 @@ class CofoldWebBridgeTests(unittest.TestCase):
         self.assertEqual(explicit["parameters"]["alpha"], 0.5)
         self.assertEqual(bridge.fold(dict(sequence="GGGAAACCC", maxPhase1=1))["parameters"]["alpha"], 0.5)
 
+    def test_reads_without_a_supported_pair_do_not_guide_the_fold(self):
+        # host-supplied counts, which need no ViennaRNA module
+        payload = request(sequence="GGGG&CCCC", evidenceMode="hyb-blocks", supportKernel="duplex",
+                          evidenceArms=[arm(1, 4, 5, 8)], alpha=0.5)
+        unsupported = bridge.fold(dict(payload, evidencePairs=[]))
+        self.assertEqual((unsupported["evidenceSource"], unsupported["evidence"]["supportedPairs"]), ("none", 0))
+        self.assertEqual(unsupported["dotBracket"], bridge.fold(request(sequence="GGGG&CCCC"))["dotBracket"])
+        self.assertEqual(bridge.fold(dict(payload, evidencePairs=[[1, 8, 3]]))["evidenceSource"], "hyb-block-bonus-matrix")
+
     def test_read_gaussians_never_cross_individual_strand_boundaries(self):
         for arms in ([(1, 3, 4, 4)], [(5, 6, 7, 8)], [(3, 4, 5, 6)]):
             with self.subTest(arms=arms):

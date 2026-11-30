@@ -325,7 +325,7 @@ func TestStructureMultiReferenceLayouts(t *testing.T) {
 // The web's "Folding workflow" presets: each sets the three steps, guided,
 // with CPLfold for one region and CPLcofold for two.
 func TestStructureWorkflowPresets(t *testing.T) {
-	_, _, tt, p := stSetupPage(t, 1400)
+	a, _, tt, p := stSetupPage(t, 1400)
 	if p.workflow() != stWorkflowCustom || !tt.HasText("Folding workflow") || !tt.HasText("Custom") {
 		t.Fatalf("workflow %q: %q", p.workflow(), tt.Texts())
 	}
@@ -433,6 +433,18 @@ func TestStructureWorkflowPresets(t *testing.T) {
 	tt.Frame()
 	if p.workflow() != stWorkflowCustom {
 		t.Fatalf("filter change kept %q", p.workflow())
+	}
+	// a fold request from Explore is Custom, as the web's: a same-RNA preset
+	// left on the form keeps neither its filter nor region 1's RNA in region 2
+	want := []core.Region{{GeneID: braGene, Start: 1, End: 45}, {GeneID: africaGene, Start: 100, End: 150}}
+	for _, wf := range []string{stWorkflowLong, stWorkflowHomodimer} {
+		p.applyWorkflow(wf)
+		tt.Frame()
+		a.Navigate("structure", map[string]any{"prefill": map[string]any{"regions": want}})
+		csSettle(a, tt)
+		if pl := p.plan(); p.workflow() != stWorkflowCustom || p.homodimerOnly || !slices.Equal(pl.req.Regions, want) {
+			t.Fatalf("%s, then a prefill of two RNAs: %q, filter %v, regions %v", wf, p.workflow(), p.homodimerOnly, pl.req.Regions)
+		}
 	}
 }
 

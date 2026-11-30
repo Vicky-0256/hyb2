@@ -1205,7 +1205,8 @@ def fold(payload: dict[str, Any], progress: Any = None, *, host: str = "web",
         "constraintCount": 0,
         "constraints": [],
         "evidenceMode": evidence_mode,
-        "evidenceSource": "hyb-block-bonus-matrix" if arms else "none",
+        # Reads without a supported pair give no bonus, so they did not guide the fold.
+        "evidenceSource": "hyb-block-bonus-matrix" if arms and bonus_matrix is not None else "none",
         "selectedCandidate": 0,
         "candidates": candidates,
         "parameters": {

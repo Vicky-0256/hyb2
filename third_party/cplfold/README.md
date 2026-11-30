@@ -201,7 +201,7 @@ python -m cplfold.cli -s 'GGGG&CCCC' --mode standard
 A pip install provides the same command as `cplfold`, and `cplcofold`, which
 requires two strands and accepts two-record FASTA. In Hyb2, `bin/cplfold`
 and `bin/cplcofold` add an input-length limit and a private Numba cache, and
-keep Hyb2's one-strand alpha of 0.5 when `--alpha` is omitted.
+pass Hyb2's alpha of 0.5, for one strand and two, when `--alpha` is omitted.
 
 ### Energy-only API
 

@@ -140,9 +140,9 @@ function assertSelection(state) {
     [state.structure.secondRna, Number(state.structure.secondStart), Number(state.structure.secondEnd), 5, 8]
   ]);
   if (state.structure.cplfoldEvidence === "hyb-blocks") {
+    // each record's own arm order, as COMRADES's: cross-reversed starts in strand B
     assert.deepEqual(info.assembly.evidenceArms.map(a => [a.oneStart, a.oneEnd, a.twoStart, a.twoEnd]),
-                     [[1, 4, 5, 8], [1, 4, 5, 8], [1, 2, 3, 4], [5, 6, 7, 8]]);
-    assert.deepEqual(info.assembly.evidenceArms.map(a => a.reversedFromHyb), [false, true, false, false]);
+                     [[1, 4, 5, 8], [5, 8, 1, 4], [1, 2, 3, 4], [5, 6, 7, 8]]);
     assert.equal(info.assembly.skipped.outsideSelectedRegions, 1);
     assert.equal(info.assembly.skipped.antisense, 1);
   }
@@ -358,7 +358,7 @@ try {
   assert.ok(Math.abs(different.energy + 5.8) < 1e-9);
   assert.equal(different.evidence.supportKernel, "duplex");
   assert.equal(different.evidence.inputRecords, 4);
-  assert.equal(different.evidence.uniqueBlocks, 3, "reversed HYB orientation becomes the same weighted block");
+  assert.equal(different.evidence.uniqueBlocks, 4, "a reversed HYB row keeps its own arm order, as COMRADES's");
   // The page always asks for the RNAduplex support; a request can still name
   // the Gaussian, which must stay inside each strand.
   const pageRequest = workers.at(-1).message;

@@ -533,17 +533,20 @@ class CofoldEntryProcessTests(unittest.TestCase):
         self.assertIn("S-1: (((&)))", reports[0])
         self.assertIn("Secondary Structures: 1", reports[0])
 
-    def test_actual_reads_default_is_zero_for_both_cofold_commands(self):
+    def test_actual_reads_default_is_half_for_both_cofold_wrappers(self):
         matrix = self.directory / "cofold.tsv"
         matrix.write_text("# sequence_length=4\n1\t4\t5\n2\t3\t5\n")
         args = ["-s", "GG&CC", "--mode", "standard", "--bonus-matrix-file", str(matrix)]
         dedicated = self.report(self.run_cli(args).stdout)
         legacy = self.report(self.run_cli(args, entry="bin/cplfold").stdout)
         self.assertEqual(dedicated, legacy)
-        self.assertIn("S-1: ..&..", dedicated)
-        guided = self.report(self.run_cli([*args, "--alpha", "1"]).stdout)
-        self.assertIn("S-1: ((&))", guided)
-        self.assertNotEqual(dedicated, guided)
+        # Hyb2's wrappers pass alpha 0.5 when it is omitted, as the apps do,
+        # so the reads guide the fold; the package command keeps alpha 0.
+        self.assertEqual(dedicated, self.report(self.run_cli([*args, "--alpha", "0.5"]).stdout))
+        self.assertIn("S-1: ((&))", dedicated)
+        package = self.report(self.run_cli(args, module="cplfold.cli").stdout)
+        self.assertEqual(package, self.report(self.run_cli([*args, "--alpha", "0"]).stdout))
+        self.assertIn("S-1: ..&..", package)
         load_modules()
         import numpy as np
         import cplfold

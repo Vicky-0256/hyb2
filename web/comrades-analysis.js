@@ -132,8 +132,7 @@
         oneStart: first.preparedStart,
         oneEnd: first.preparedEnd,
         twoStart: second.preparedStart,
-        twoEnd: second.preparedEnd,
-        reversedFromHyb: orientation.reversed
+        twoEnd: second.preparedEnd
       });
     });
 
@@ -189,28 +188,25 @@
 
     if (segments.length === 1) {
       if (armInSegment(one, segments[0]) && armInSegment(two, segments[0])) {
-        return { first: one, second: two, firstSegment: segments[0], secondSegment: segments[0], reversed: false };
+        return { first: one, second: two, firstSegment: segments[0], secondSegment: segments[0] };
       }
       return null;
     }
 
     if (armInSegment(one, segments[0]) && armInSegment(two, segments[1])) {
-      return { first: one, second: two, firstSegment: segments[0], secondSegment: segments[1], reversed: false };
+      return { first: one, second: two, firstSegment: segments[0], secondSegment: segments[1] };
     }
     if (armInSegment(two, segments[0]) && armInSegment(one, segments[1])) {
-      // CPLcofold's arms go region 1 first. COMRADES keeps the record's arm
-      // order, as hyb2_fold cofolded them: RNAcofold's MFE of one&two can
-      // differ from that of two&one.
-      return cofold
-        ? { first: two, second: one, firstSegment: segments[0], secondSegment: segments[1], reversed: true }
-        : { first: one, second: two, firstSegment: segments[1], secondSegment: segments[0], reversed: false };
+      // CPLcofold and COMRADES keep the record's arm order, as hyb2_fold
+      // cofolded them: RNAduplex can pair one&two differently from two&one.
+      return { first: one, second: two, firstSegment: segments[1], secondSegment: segments[0] };
     }
     if (cofold) {
       const segment = segments.find(function (entry) {
         return armInSegment(one, entry) && armInSegment(two, entry);
       });
       if (segment) {
-        return { first: one, second: two, firstSegment: segment, secondSegment: segment, reversed: false };
+        return { first: one, second: two, firstSegment: segment, secondSegment: segment };
       }
     }
     return null;

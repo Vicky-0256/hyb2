@@ -416,13 +416,14 @@ class ReversedRegionTests(CofoldFixture):
             self.assertIn((i, j), by_rna)
             if record["bonus"]:
                 self.assertEqual(bonus, by_rna[(i, j)])
-        # arms.json in A+B positions; a joining row has its region 1 (A) arm first
+        # arms.json in A+B positions, each arm inside one strand; a row keeps its
+        # .hyb arm order, so some joining rows give their region 2 (B) arm first
         arms = record["arms"]
         self.assertEqual(arms["rows"], sum(b[4] for b in arms["shown"]))
         for a0, a1, b0, b1, _ in arms["shown"]:
             self.assertTrue(1 <= a0 <= a1 <= 121 and 1 <= b0 <= b1 <= 121)
-            if (a0 <= 61) != (b0 <= 61):
-                self.assertLessEqual(a1, 61)
+            self.assertEqual((a0 <= 61, b0 <= 61), (a1 <= 61, b1 <= 61))
+        self.assertTrue(any(a0 > 61 >= b0 for a0, _, b0, _, _ in arms["shown"]))
         return meta, record
 
     def test_cofold(self):

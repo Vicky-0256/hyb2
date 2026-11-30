@@ -1242,7 +1242,8 @@ def _two_regions(request: Dict[str, Any], inputs: Dict[str, Any], *, cofold: boo
 def cofold_arms(rows, regions: List[Dict[str, Any]]) -> Tuple[Counter, Dict[str, int]]:
     """The web's two-region CPLcofold evidence (comrades-analysis.js
     prepareReferenceAssembly with cofold): a row whose arms lie one in each
-    region joins the strands (oriented region 1 first); otherwise a row with
+    region joins the strands, its arms in the row's order as for COMRADES
+    (RNAduplex can pair the two orders differently); otherwise a row with
     both arms in one region is intramolecular evidence of that strand.  As
     the web, the joining test comes first, so a row inside the overlap of two
     overlapping regions joins them.  Returns blocks in A+B coordinates
@@ -1261,7 +1262,7 @@ def cofold_arms(rows, regions: List[Dict[str, Any]]) -> Tuple[Counter, Dict[str,
         if inside(g1, a0, a1, first) and inside(g2, b0, b1, second):
             arms[prepared(a0, a1, first) + prepared(b0, b1, second)] += 1; counts["between"] += 1
         elif inside(g2, b0, b1, first) and inside(g1, a0, a1, second):
-            arms[prepared(b0, b1, first) + prepared(a0, a1, second)] += 1; counts["between"] += 1
+            arms[prepared(a0, a1, second) + prepared(b0, b1, first)] += 1; counts["between"] += 1
         elif inside(g1, a0, a1, first) and inside(g2, b0, b1, first):
             arms[prepared(a0, a1, first) + prepared(b0, b1, first)] += 1; counts["within_one"] += 1
         elif inside(g1, a0, a1, second) and inside(g2, b0, b1, second):
@@ -1568,11 +1569,9 @@ def _paired_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
     positions = cofold_positions(regions)
     # on the RNA, i < j also when region 2 lies before region 1
     hard = [sorted((positions[i - 1], positions[j - 1])) for i, j in joined["hard_pairs"]]
-    # A+B positions, without the spacer; as CPLcofold's, a row gives its region 1
-    # arm first (RNAcofold folded the arms in the .hyb's order)
-    blocks: Counter = Counter()
-    for (a0, a1, b0, b1), rows in _blocks(arms, _comrades.spacer_position(len(one))).items():
-        blocks[(a0, a1, b0, b1) if a0 < b0 else (b0, b1, a0, a1)] += rows
+    # A+B positions, without the spacer; as CPLcofold's, each row keeps the
+    # .hyb's arm order, in which its arms were paired
+    blocks = _blocks(arms, _comrades.spacer_position(len(one)))
     record = dict(folded, structure=joined["structure"], pairs=joined["pairs"], sequence=one + two, start=1,
                   end=len(one) + len(two), arms=_arms_sample(blocks))
     stored = {"engine": _comrades.engine_name(params), **{k: params[k] for k in ("temperature", "min_loop", "constraint_limit",

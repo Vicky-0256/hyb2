@@ -49,7 +49,7 @@ defaults; the desktop runtime and `bin/iris` read the Python definition directly
 For CPLfold and CPLcofold, each numeric task parameter declares its default
 beside its range. Omitting beam size, phase-1 count, energy delta or beta
 selects 200, 1, 5 or 0, respectively. Omitted alpha is 0.5 for single-strand
-tasks and 0 for two-strand tasks. Both guided forms explicitly start at
+and two-strand tasks. Both guided forms explicitly start at
 alpha 0.5; an explicit zero is never replaced by the default.
 On both hosts, omitting `allowPseudoknot` runs only Phase 1. Only JSON `true`
 enables Phase 2; `false` disables it. Strings, numbers and `null` are
@@ -246,8 +246,8 @@ in `details`); `DEFAULT_MODELS` → `default_model()`; `cofold_counts` and
 `build_cofold_bonus_matrix` → `bonus_from_arms`; `gaussian_bonus_matrix(length,
 counts, *, cutpoint=None, sigma=None)`; `gaussian_bonus_stripes`,
 `mean_arm_length`, `strip_structure_break` and `cli.main(cofold_entry=)` are
-private; the package command's one-strand alpha default is 0 (Hyb2's wrapper
-passes 0.5). Hyb2 imports the private bonus helpers it needs, as it pins the package.
+private; the package command's one-strand alpha default is 0 (Hyb2's wrappers
+pass 0.5 for one strand and two). Hyb2 imports the private bonus helpers it needs, as it pins the package.
 
 ## Two-strand CPLcofold (Python and Numba)
 
@@ -273,14 +273,15 @@ bin/cplcofold --mode pseudoknot --sequence-file two-strands.fasta \
 
 `bin/cplcofold` requires two strands and calls the same Python backend as
 `cplfold.fold(a, partner=b)`. Its default is explicitly `pseudoknot` mode, matching
-the existing API: alpha=0, beta=0, beam=100, delta=5, max_phase1=10 and
+the existing API: beta=0, beam=100, delta=5, max_phase1=10 and
 max_phase2=5. Reads affect the search only when a matrix and a nonzero alpha
 are supplied. `--mode standard` selects the single-candidate, pseudoknot-free
 configuration used for the warmed cofold performance comparisons. Multiple
 candidates and pseudoknot search take additional work. The package commands
 (`python -m cplfold.cli`, `cplfold`, `cplcofold`) default to alpha=0 on every
-route, matching `cplfold.fold()`. Hyb2's `bin/cplfold` wrapper keeps alpha=0.5
-for one strand by passing `--alpha 0.5` when `--alpha` is omitted.
+route, matching `cplfold.fold()`. Hyb2's `bin/cplfold` and `bin/cplcofold`
+wrappers pass `--alpha 0.5` when `--alpha` is omitted, for one strand and two,
+as the Hyb2 apps do, so a supplied matrix guides the search.
 Both command help pages describe their defaults and supported input forms.
 
 Alternatively, `--sequence GGGGCCCC --cutpoint 4` supplies the concatenated

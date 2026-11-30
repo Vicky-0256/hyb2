@@ -958,9 +958,11 @@ class PairedComradesTests(CofoldRunTests):
         (self.project / "project.json").write_text(json.dumps(manifest))
         read = read_structure(self.project, "pc1")["records"][0]
         self.assertEqual(read["positions"][60], 170)
-        # the raw HYB arms in A+B positions without the spacer: region 1, then region 2
+        # the raw HYB arms in A+B positions without the spacer: one arm in each
+        # region, in the .hyb's arm order
         self.assertEqual(read["arms"]["rows"], 9)
-        self.assertTrue(all(1 <= b[0] <= b[1] <= 60 < b[2] <= b[3] <= 121 for b in read["arms"]["shown"]))
+        self.assertTrue(all(1 <= b[0] <= b[1] <= 60 < b[2] <= b[3] <= 121 or 1 <= b[2] <= b[3] <= 60 < b[0] <= b[1] <= 121
+                            for b in read["arms"]["shown"]))
         # the fitted stems are pairs of the structure, on the RNA
         pairs = {tuple(p) for p in read["pairs"]}
         self.assertTrue({tuple(p) for p in meta["parameters"]["hard_pairs"]} <= pairs)

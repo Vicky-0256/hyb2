@@ -320,6 +320,32 @@ class SupportKernelTests(unittest.TestCase):
         self.assertEqual(result["evidence"]["inputRecords"], 3)
         self.assertAlmostEqual(result["evidence"]["maximumBonus"], 1.8, places=5)
 
+    @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
+    def test_cplcofold_counts_do_not_depend_on_the_region_order(self):
+        # U2 1145-1171 and 134-156 have two duplexes of equal energy, and
+        # RNAduplex picks one by the order of its arms. A chimera's pairs follow
+        # its own arm order, as COMRADES's do, whichever region is listed first.
+        u2 = "".join(line.strip() for line in (ROOT / "data" / "U2.fasta").read_text().splitlines()[1:])
+        u2 = u2.upper().replace("T", "U")
+        row = ("U2", 1145, 1171, "U2", 134, 156)
+
+        def counted(*windows):
+            regions = [{"gene_id": "U2", "start": s, "end": e, "sequence": u2[s - 1:e]} for s, e in windows]
+            regions[0]["prepared_start"] = 1
+            regions[1]["prepared_start"] = len(regions[0]["sequence"]) + 1
+            arms, _ = structure.cofold_arms([row], regions)
+            counts, _ = self.web.arm_pair_counts(regions[0]["sequence"] + regions[1]["sequence"], arms, kernel="duplex")
+
+            def position(p):
+                region = regions[0] if p < regions[1]["prepared_start"] else regions[1]
+                return region["start"] + p - region["prepared_start"]
+            return {tuple(sorted((position(i), position(j)))): n for (i, j), n in counts.items()}
+
+        first = counted((126, 175), (1126, 1175))
+        self.assertEqual(first, counted((1126, 1175), (126, 175)))
+        self.assertEqual(len(first), 13)
+        self.assertNotIn((138, 1170), first)  # found only with arm 2 first
+
     def test_compressed_two_strand_export_matches_expanded_rows(self):
         blocks = [[1, 3, 7, 9, 4], [4, 4, 8, 9, 1]]
         arms = [dict(oneStart=a, oneEnd=b, twoStart=c, twoEnd=d) for a, b, c, d, n in blocks for _ in range(n)]

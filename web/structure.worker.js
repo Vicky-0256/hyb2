@@ -413,8 +413,7 @@ function normaliseEvidenceArms(value) {
       oneStart: oneStart,
       oneEnd: oneStart + sequenceOne.length - 1,
       twoStart: twoStart,
-      twoEnd: twoStart + sequenceTwo.length - 1,
-      reversedFromHyb: !!job.reversedFromHyb
+      twoEnd: twoStart + sequenceTwo.length - 1
     };
   });
 }

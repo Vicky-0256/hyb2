@@ -403,6 +403,8 @@ assert.equal(structureParameters(ai).hybEvidence, "None (sequence only)");
   assert.equal(structureParameters(guidedFiles).hybEvidence, guidedCase[1]);
 });
 assert.equal(R.structureGuidedByReads(null), false);
+// CPLfold reads that gave no supported pair added no bonus
+assert.equal(R.structureGuidedByReads({ evidence: { source: "hyb-block-intervals" }, evidenceSource: "none" }), false);
 const summaryJson = JSON.parse(byPath(ai, "summary.json").text);
 assert.deepEqual(summaryJson.results, JSON.parse(JSON.stringify(record.results)), "summary.json results = record");
 assert.deepEqual(summaryJson.steps.map(function (s) { return s.status; }), JSON.parse(JSON.stringify(record.steps.map(function (s) { return s.status; }))));

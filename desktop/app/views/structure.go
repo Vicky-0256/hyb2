@@ -810,6 +810,10 @@ func (p *structurePage) applyOptions(opts map[string]any) {
 			p.src.kind = stSourceReference         // a prefill names reference regions
 			p.referenceID, p.referenceID2 = "", "" // resolve against the prefill's samples
 			defer p.pinSamples(prefill.SampleIDs)  // after the selection key
+			// As the web, a fold request sets its own regions under Custom,
+			// without a preset's homodimer filter: a same-RNA preset left on
+			// the form would otherwise copy region 1's RNA into region 2.
+			p.setup.workflow, p.homodimerOnly = stWorkflowCustom, false
 		}
 		switch {
 		case err != nil:

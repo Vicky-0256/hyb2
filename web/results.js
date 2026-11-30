@@ -1021,7 +1021,8 @@
     return Boolean(result && (
       result.constraintMode === "hyb-guided" ||
       result.engine === "IRIS" ||
-      (result.evidence && result.evidence.source === "hyb-block-intervals")
+      // CPLfold: unless the reads gave no supported pair, and so no bonus
+      (result.evidence && result.evidence.source === "hyb-block-intervals" && result.evidenceSource !== "none")
     ));
   }
 

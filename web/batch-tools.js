@@ -10,6 +10,7 @@
   function prepareEnergy(record, fasta) {
     const cols = record.raw.split("\t");
     if (cols.length < 15) throw new Error("Incomplete HYB row");
+    const loci = [];
     const arms = [[3, 6, 7], [9, 12, 13]].map(indices => {
       const name = cols[indices[0]].trim();
       const start = Number(cols[indices[1]]), end = Number(cols[indices[2]]);
@@ -21,10 +22,24 @@
       if (end > reference.length) throw new Error("Interval exceeds FASTA length");
       const { sequence, invalid } = globalThis.Hyb2FoldText.read(reference.rawWindow(start, end));
       if (invalid.length) throw new Error("Unsupported or ambiguous reference bases");
+      loci.push([entry.id, start]);
       return sequence;
     });
     if (arms[0].length + arms[1].length > 2000) throw new Error("Combined arms exceed the 2,000 nt batch limit");
-    return arms;
+    return {arms, loci};
+  }
+
+  // Sparse raw pair observations, ranked by count then reference coordinates.
+  // Keep only a bounded preview in UI state; the TSV contains every pair.
+  function cijResult(counts, evaluatedRecords, recordsWithPairs) {
+    const compare = (a,b) => a === b ? 0 : a < b ? -1 : 1;
+    const rows = Array.from(counts.values()).sort((a,b) => b.count-a.count || compare(a.referenceI,b.referenceI) ||
+      a.positionI-b.positionI || compare(a.referenceJ,b.referenceJ) || a.positionJ-b.positionJ);
+    const cij = {evaluatedRecords,recordsWithPairs,supportedPairs:rows.length,
+      observations:rows.reduce((sum,row)=>sum+row.count,0),maximumCount:rows.length?rows[0].count:0,preview:rows.slice(0,20)};
+    const cijTsv = 'reference_i\tposition_i\treference_j\tposition_j\tCij\n' +
+      rows.map(row=>[row.referenceI,row.positionI,row.referenceJ,row.positionJ,row.count].map(tsv).join('\t')+'\n').join('');
+    return {cij,cijTsv};
   }
 
   // Replace only column 3; preserve comments, blank lines, invalid rows,
@@ -198,18 +213,18 @@
     }
     return state.hybEnergy;
   }
-  // Engines for column 3. RNAcofold is the HYB2 pipeline's default MFE
-  // cofold, in which each arm may also pair with itself. RNAduplex is an
-  // explicit intermolecular-only alternative.
+  // Engines for column 3. RNAduplex is the HYB2 pipeline's default,
+  // with intermolecular pairs only. Explicit RNAcofold also allows
+  // each arm to pair with itself.
   const ENERGY_ENGINES = {
-    rnacofold: {label:'RNAcofold (ViennaRNA), as the HYB2 pipeline',name:'ViennaRNA RNAcofold',worker:'folding-energy.worker.js',chunk:64,maxWorkers:8,maxLength:2000,msPerRecord:15,
-      message:pairs=>({type:'cofold-batch',pairs,temperature:37,minimumLoop:3})},
     rnaduplex: {label:'RNAduplex (ViennaRNA), intermolecular pairs only',name:'ViennaRNA RNAduplex',worker:'folding-energy.worker.js',chunk:500,maxWorkers:8,maxLength:2000,msPerRecord:3,
-      message:pairs=>({type:'duplex-batch',pairs,temperature:37})}
+      message:pairs=>({type:'duplex-batch',pairs,temperature:37,includePairs:true})},
+    rnacofold: {label:'RNAcofold (ViennaRNA), including arm-internal pairs',name:'ViennaRNA RNAcofold',worker:'folding-energy.worker.js',chunk:64,maxWorkers:8,maxLength:2000,msPerRecord:15,
+      message:pairs=>({type:'cofold-batch',pairs,temperature:37,minimumLoop:3,includePairs:true})}
   };
   function energySettings(state) {
-    if (!state.hybEnergySettings) state.hybEnergySettings={engine:'rnacofold',records:'all'};
-    if (!Object.hasOwn(ENERGY_ENGINES,state.hybEnergySettings.engine)) state.hybEnergySettings.engine='rnacofold';
+    if (!state.hybEnergySettings) state.hybEnergySettings={engine:'rnaduplex',records:'all'};
+    if (!Object.hasOwn(ENERGY_ENGINES,state.hybEnergySettings.engine)) state.hybEnergySettings.engine='rnaduplex';
     return state.hybEnergySettings;
   }
   function energyEngine(state) { return ENERGY_ENGINES[energySettings(state).engine]; }
@@ -229,6 +244,27 @@
   function confirmThen(options,run) {
     if(typeof root.Hyb2Confirm==='function')root.Hyb2Confirm(Object.assign({},options,{onConfirm:run}));
     else run();
+  }
+  function renderCij(result) {
+    if (!result) return '';
+    const c = result.cij;
+    const title = '<section class="data-card" data-batch-cij><div class="card-title-row"><h2>Cij pair support</h2>';
+    if (!c) return title+'</div><p class="card-note">Cij was not recorded for this run. Recalculate binding energies to view pair support.</p></section>';
+    const scope = result.metadata.records === 'interaction-filters' ? 'records matching the Interactions filters' : 'all records';
+    let html = title+'<button class="quiet-button" type="button" data-feature-action="batch-energy-cij">Download Cij · TSV</button></div>'+
+      '<p class="card-note">'+esc(result.metadata.engine)+' · '+esc(scope)+' · '+count(c.evaluatedRecords)+' evaluated records in this run. '+
+      'Cij counts cross-arm pair observations, with weight 1 per HYB row, not read multiplicity. It is not ΔG or a candidate structure score.</p>';
+    if (!c.evaluatedRecords) return html+'<p class="card-note">No eligible rows were calculated in this run; Cij is unavailable.</p></section>';
+    html += '<p><strong>'+count(c.supportedPairs)+' supported pairs</strong> · '+count(c.recordsWithPairs)+' records with pairs · '+
+      count(c.observations)+' pair observations · maximum Cij <strong>'+count(c.maximumCount)+'</strong></p>';
+    if (!c.supportedPairs) return html+'<p class="card-note">No cross-arm support was found. Cij is 0 for all pairs; arm-internal pairs do not contribute.</p></section>';
+    html += '<p class="card-note">Top '+count(c.preview.length)+' of '+count(c.supportedPairs)+' pairs, ranked by Cij. '+
+      'Positions are 1-based on the mapped FASTA; reversed endpoints are combined. TSV contains all nonzero pairs.</p>'+
+      '<div class="data-table-wrap" style="max-height:320px;overflow-y:auto"><table class="data-table compact-table"><thead><tr>'+
+      '<th scope="col">Reference i</th><th scope="col" class="num">Position i</th><th scope="col">Reference j</th><th scope="col" class="num">Position j</th><th scope="col" class="num">Cij</th></tr></thead><tbody>';
+    c.preview.forEach(row=>{html+='<tr><td>'+esc(row.referenceI)+'</td><td class="num">'+count(row.positionI)+'</td><td>'+esc(row.referenceJ)+
+      '</td><td class="num">'+count(row.positionJ)+'</td><td class="num">'+count(row.count)+'</td></tr>';});
+    return html+'</tbody></table></div></section>';
   }
   function renderEnergy(state) {
     const s=energyState(state), settings=energySettings(state), engine=energyEngine(state);
@@ -253,14 +289,15 @@
     return '<section class="data-card"><div class="card-title-row"><div><h2>HYB binding energies</h2><p class="card-note">Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) for records of the primary file'+file+', from the mapped FASTA arms. '+completion+' The original file stays unchanged; you can download the updated HYB and audit.</p></div></div>'+
       '<div class="control-grid">'+select('engine','Engine',settings.engine,Object.keys(ENERGY_ENGINES).map(key=>[key,ENERGY_ENGINES[key].label]))+
       select('records','Records',settings.records,[['all','All records of the primary file'],['filtered','Records matching the Interactions filters']])+'</div>'+
-      '<p class="card-note">'+esc((settings.engine==='rnaduplex'?'Only pairs between the two arms (ViennaRNA RNAduplex, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy.':'The HYB2 pipeline\'s method for the dG column: ViennaRNA\'s MFE cofold (37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt.')+estimate)+'</p>'+
-      '<div class="inline-actions"><button class="button" type="button" data-feature-action="batch-energy-run"'+(s.running||!state.fasta?' disabled':'')+'>Calculate binding energies</button>'+(s.running?'<button class="quiet-button" type="button" data-feature-action="batch-energy-cancel">Cancel</button>':'')+(s.result?'<button class="button button-secondary" type="button" data-feature-action="batch-energy-hyb">Download updated HYB</button><button class="quiet-button" type="button" data-feature-action="batch-energy-zip">Download HYB + audit ZIP</button>':'')+'</div><p class="card-note" role="status" data-batch-energy-status>'+esc(s.message||(!state.fasta?'Load and map a reference FASTA first.':'Unmapped, antisense, ambiguous, over-limit or unselected rows retain their original energy and are listed in the audit.'))+'</p></section>';
+      '<p class="card-note">'+esc((settings.engine==='rnaduplex'?'The HYB2 pipeline\'s default: only pairs between the two arms (ViennaRNA RNAduplex, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy.':'ViennaRNA\'s MFE cofold (37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt.')+estimate)+'</p>'+
+      '<div class="inline-actions"><button class="button" type="button" data-feature-action="batch-energy-run"'+(s.running||!state.fasta?' disabled':'')+'>Calculate binding energies</button>'+(s.running?'<button class="quiet-button" type="button" data-feature-action="batch-energy-cancel">Cancel</button>':'')+(s.result?'<button class="button button-secondary" type="button" data-feature-action="batch-energy-hyb">Download updated HYB</button><button class="quiet-button" type="button" data-feature-action="batch-energy-zip">Download HYB + audit ZIP</button>':'')+'</div><p class="card-note" role="status" data-batch-energy-status>'+esc(s.message||(!state.fasta?'Load and map a reference FASTA first.':'Unmapped, antisense, ambiguous, over-limit or unselected rows retain their original energy and are listed in the audit.'))+'</p></section>'+renderCij(s.result);
   }
   // Fold the prepared pairs on a pool of workers, chunk by chunk; energies
   // come back in input order whatever worker finishes first.
   async function foldPool(job, engine, prepared, onChunk) {
     const starts=[];for(let start=0;start<prepared.length;start+=engine.chunk)starts.push(start);
     const energies=new Array(prepared.length);let next=0,version='',failed=null;
+    const counts=new Map();let evaluatedRecords=0,recordsWithPairs=0;
     const size=energyWorkerCount(engine,starts.length);
     const url=(root.HYB2_ASSET_BASE || './')+engine.worker+'?build='+encodeURIComponent(root.HYB2_BUILD && root.HYB2_BUILD.commit || 'local');
     job.workers=[];job.rejects=new Set();
@@ -275,13 +312,25 @@
             worker.onmessage=event=>{const data=event.data;if(data.type==='progress')return;job.rejects.delete(reject);if(data.type==='error')reject(new Error(data.message));else resolve(data);};
             worker.postMessage(engine.message(slice.map(item=>item.arms)));});
         } catch (error) { failed=failed||error; throw error; }
-        if(!reply.energies||reply.energies.length!==slice.length){failed=new Error('Incomplete energy worker result');throw failed;}
-        slice.forEach((item,i)=>{energies[start+i]=reply.energies[i];});version=reply.version||version;onChunk(slice.length,size);
+        if(!reply.energies||reply.energies.length!==slice.length||!reply.basePairs||reply.basePairs.length!==slice.length){failed=new Error('Incomplete energy/pair worker result');throw failed;}
+        slice.forEach((item,i)=>{
+          const energy=reply.energies[i], offsets=reply.basePairs[i];energies[start+i]=energy;
+          if(!Number.isFinite(energy)&&!(engine===ENERGY_ENGINES.rnaduplex&&Number.isNaN(energy)&&!offsets.length))return;
+          evaluatedRecords++;let found=false;
+          offsets.forEach(([a,b])=>{
+            let one=[item.loci[0][0],item.loci[0][1]+a-1],two=[item.loci[1][0],item.loci[1][1]+b-1];
+            if(one[0]===two[0]&&one[1]===two[1])return;
+            if(one[0]>two[0]||one[0]===two[0]&&one[1]>two[1])[one,two]=[two,one];
+            const key=JSON.stringify([one,two]), row=counts.get(key)||{referenceI:one[0],positionI:one[1],referenceJ:two[0],positionJ:two[1],count:0};
+            row.count++;counts.set(key,row);found=true;
+          });
+          if(found)recordsWithPairs++;
+        });version=reply.version||version;onChunk(slice.length,size);
       }
     };
     try { await Promise.all(Array.from({length:size},slot)); }
     finally { job.workers.forEach(worker=>worker.terminate()); job.workers=[]; }
-    return {energies,version,workers:size};
+    return {energies,version,workers:size,...cijResult(counts,evaluatedRecords,recordsWithPairs)};
   }
   async function runEnergy(state,api) {
     stop('energy');const status=energyState(state), job={status};jobs.set('energy',job);status.running=true;status.result=null;
@@ -315,8 +364,8 @@
         const line=file?record.lineNumber:i+1, old=record.raw.split('\t')[2];
         if(!selected.has(record.lineNumber+'\u0000'+record.id)){notes[i]={line,record,old,note:'not selected by the Interactions filters'};return;}
         try {
-          const arms=prepareEnergy(record,fasta);
-          notes[i]={line,record,old,item:prepared.length};prepared.push({arms});
+          const item=prepareEnergy(record,fasta);
+          notes[i]={line,record,old,item:prepared.length};prepared.push(item);
         } catch(error){notes[i]={line,record,old,note:error.message};}
       });
       const started=Date.now();let done=0,lastRender=0;
@@ -325,7 +374,7 @@
       const report=workers=>{const left=prepared.length-done, rate=done/(Date.now()-started);
         quietProgress(status,count(done)+' / '+count(prepared.length)+' energies calculated with '+engine.name+' on '+count(workers)+(workers===1?' worker':' workers')+(done&&left?'; about '+duration(left/rate)+' left…':'…'),api);};
       progress(status,'Starting '+engine.name+' for '+count(prepared.length)+' records…',api);
-      const folded=prepared.length?await foldPool(job,engine,prepared,(count,workers)=>{done+=count;if(Date.now()-lastRender>400||done===prepared.length){lastRender=Date.now();if(unchanged())job.stale=true;report(workers);}}):{energies:[],version:'',workers:0};
+      const folded=prepared.length?await foldPool(job,engine,prepared,(count,workers)=>{done+=count;if(Date.now()-lastRender>400||done===prepared.length){lastRender=Date.now();if(unchanged())job.stale=true;report(workers);}}):{energies:[],version:'',workers:0,...cijResult(new Map(),0,0)};
       if(job.cancelled)return;
       if(job.stale||unchanged())throw new Error('Dataset or reference mapping changed; calculate again.');
       const updates=new Map();let updated=0,skipped=0;
@@ -349,7 +398,8 @@
         // The successful replacement belongs to this result, not a new run.
         status.summary=primaryOf(state);
       }
-      status.result={hyb,engine:settings.engine,audit:audit.join('\n')+'\n',metadata:{engine:engine.name,engineVersion:folded.version,temperature:37,minimumLoop:settings.engine==='rnacofold'?3:null,energyModel:settings.engine==='rnacofold'?'Turner 2004 (ViennaRNA default)':'Turner 2004 (ViennaRNA default), intermolecular pairs only',pseudoknots:false,records:settings.records==='filtered'?'interaction-filters':'all',filters,updated,unchanged:skipped,validRecords:records.length,workers:folded.workers,elapsedSeconds:Math.round((Date.now()-started)/100)/10,sourceFile:file&&file.name,reference:fasta.fileName,mapping:fasta.mapping,maximumCombinedArmLength:engine.maxLength,completedAt:new Date().toISOString()}};
+      const {preview,...cijSummary}=folded.cij;
+      status.result={hyb,engine:settings.engine,audit:audit.join('\n')+'\n',cij:folded.cij,cijTsv:folded.cijTsv,metadata:{engine:engine.name,engineVersion:folded.version,temperature:37,minimumLoop:settings.engine==='rnacofold'?3:null,energyModel:settings.engine==='rnacofold'?'Turner 2004 (ViennaRNA default)':'Turner 2004 (ViennaRNA default), intermolecular pairs only',pseudoknots:false,records:settings.records==='filtered'?'interaction-filters':'all',filters,updated,unchanged:skipped,validRecords:records.length,workers:folded.workers,elapsedSeconds:Math.round((Date.now()-started)/100)/10,sourceFile:file&&file.name,reference:fasta.fileName,mapping:fasta.mapping,maximumCombinedArmLength:engine.maxLength,completedAt:new Date().toISOString(),cij:{...cijSummary,coordinates:'1-based mapped FASTA positions',weighting:'one per cross-arm pair per HYB row; no read-count weighting'}}};
       status.message=count(updated)+' energies updated with '+engine.name+' in '+duration(Date.now()-started)+'; '+count(skipped)+' valid rows unchanged. Comments and unparsed source lines are preserved. Download the audit for details.';
     }catch(error){if(!job.cancelled)status.message='Energy calculation failed: '+error.message+' Check the FASTA mapping, then select Calculate binding energies again; for many records, filter first or use HYB2 Desktop.';}
     finally{if(jobs.get('energy')===job){jobs.delete('energy');status.running=false;api.render();}}
@@ -402,11 +452,12 @@
         :{title:'Cancel the map export?',body:'The maps built so far are discarded and no ZIP is downloaded.',confirmLabel:'Cancel export',cancelLabel:'Keep running'},
         ()=>{stop(energy?'energy':'maps');api.render();});
     }
-    else if(action==='batch-energy-hyb'||action==='batch-energy-zip'){
+    else if(action==='batch-energy-hyb'||action==='batch-energy-zip'||action==='batch-energy-cij'){
       const result=energyState(state).result;if(!result){api.showToast('Calculate energies first.');return true;}
       const base='hyb2-energies-'+(result.engine||'rnacofold');
       if(action.endsWith('-hyb'))api.download(base+'.hyb',result.hyb,'text/plain');
-      else api.downloadBlob(base+'.zip',root.Hyb2Results.zip([{path:'energies.hyb',text:result.hyb},{path:'audit.tsv',text:result.audit},{path:'parameters.json',text:JSON.stringify(result.metadata,null,2)}],base));
+      else if(action.endsWith('-cij'))api.download(base+'-cij.tsv',result.cijTsv,'text/tab-separated-values');
+      else api.downloadBlob(base+'.zip',root.Hyb2Results.zip([{path:'energies.hyb',text:result.hyb},{path:'audit.tsv',text:result.audit},{path:'cij.tsv',text:result.cijTsv},{path:'parameters.json',text:JSON.stringify(result.metadata,null,2)+'\n'}],base));
     }
     return true;
   }

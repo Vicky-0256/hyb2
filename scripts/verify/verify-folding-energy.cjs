@@ -171,7 +171,7 @@ state.interactions = arc.parseInteractions(["x\ty\tlog2FoldChange\tpadj",
   const withFasta = Object.assign(rp.defaultState(), { fastaA: rp.parseFasta(">a\n" + seqA), fastaB: rp.parseFasta(">b\n" + seqB) });
   assert.equal(fe.buildJobs(bare, withFasta, fe.defaultState()).jobs.length, 5);
   // card before folding
-  const html = fe.renderCard(state, rp.defaultState(), fe.defaultState());
+  const html = fe.renderCard(state, rp.defaultState(), Object.assign(fe.defaultState(), { engine: "rnacofold" }));
   assert.match(html, /F, G · Folding energy/);
   assert.match(html, /data-feature-action="energy-run"/);
   assert.match(html, /7 interactions with padj &lt; 0\.01; 5 to fold \(10 RNAcofold runs\); 2 skipped/);
@@ -215,6 +215,31 @@ state.interactions = arc.parseInteractions(["x\ty\tlog2FoldChange\tpadj",
   assert.match(fe.svg(flatResults, { one: "L1", two: "L2" }), /p = NA \(differences are constant\)/);
   assert.doesNotMatch(fe.statsTsv(flatResults, { one: "L1", two: "L2" }), /NaN|Infinity/);
   assert.match(fe.toTsv(flatResults), /\tNA\t-9\n$/);
+}
+
+// ---- default model, historical labels, and complete-pair filtering
+{
+  const current = fe.defaultState(), legacy = {...current, engine: "rnacofold"};
+  assert.equal(current.engine, "rnaduplex");
+  assert.notEqual(fe.buildJobs(state, rp.defaultState(), current).key, fe.buildJobs(state, rp.defaultState(), legacy).key);
+  assert.match(fe.renderCard(state, rp.defaultState(), current), /5 to fold \(10 RNAduplex runs\)/);
+  const jobs = [1,2,3,4].map(x => ({side: "enriched_in_one", x, y: 50, padj: 0.001, log2FoldChange: 2}));
+  const rows = fe.attach(jobs, [-5.8, NaN, -5.8, -5.8, NaN, -4, NaN, NaN]);
+  assert.deepEqual(JSON.parse(JSON.stringify(rows.map(r => [r.dG_one,r.dG_two]))), [[-5.8,null],[-5.8,-5.8],[null,-4],[null,null]]);
+  const stats = fe.summarise(rows)[0];
+  assert.equal(stats.n, 1);
+  assert.equal(stats.excludedMissing, 3);
+  assert.equal(stats.meanOne, -5.8);
+  assert.equal(stats.meanTwo, -5.8);
+  assert.ok(Number.isNaN(stats.p));
+  const result = {rows, length: 4, engine: "rnaduplex"}, labels = {one: "A", two: "B"};
+  assert.match(fe.toTsv(result), /\tNA\tNA\n$/);
+  assert.match(fe.svg(result, labels), /RNAduplex; paired t-test p = NA/);
+  assert.match(fe.svg({...result, engine: undefined}, labels), /RNAcofold; paired t-test p = NA/);
+  const empty = {...result, rows: rows.filter(r => r.x !== 2)};
+  assert.equal(fe.summarise(empty.rows)[0].n, 0);
+  assert.match(fe.svg(empty, labels), /No paired RNAduplex energies available/);
+  assert.doesNotMatch(fe.svg(empty, labels), /NaN|Infinity/);
 }
 
 // ---- stop (exported for app.js): terminates the worker, tolerates no state
@@ -282,6 +307,19 @@ async function main() {
     // a duplex folds to a negative energy, rounded to 2 decimals as the CLI prints
     const duplex = fe.cofold(vienna, "GGGAAACCCGGG", "CCCGGGUUUCCC");
     assert.ok(duplex < 0 && Math.round(duplex * 100) === duplex * 100, "rounded duplex energy " + duplex);
+    for (const engine of ["cofold", "duplex"]) {
+      const fold = (a, b, pairs) => engine === "cofold" ? fe.cofold(vienna, a, b, 37, 3, pairs) : fe.duplex(vienna, a, b, 37, pairs);
+      for (const [a, b, expected] of [
+        ["AAGGG", "CCCAA", [[3, 3], [4, 2], [5, 1]]],
+        ["GGGAAACCC", "AAA", []], // A hairpin lowers RNAcofold energy but contributes no cross-arm pairs.
+        ["AAA", "AAA", []],
+        ["GGGCCC", "GGGCCC", [[1, 6], [2, 5], [3, 4], [4, 3], [5, 2], [6, 1]]]
+      ]) {
+        const pairs = [], energy = fold(a, b, pairs);
+        assert.equal(energy, fold(a, b), engine + " retains the energy-only API (including NaN for no duplex)");
+        assert.deepEqual(pairs.map(pair => Array.from(pair)).sort((x, y) => x[0] - y[0]), expected, engine + " arm-relative pairs");
+      }
+    }
     const plan = fe.buildJobs(state, rp.defaultState(), fe.defaultState());
     const energies = [];
     plan.jobs.forEach(function (job) { energies.push(fe.cofold(vienna, job.one[0], job.one[1]), fe.cofold(vienna, job.two[0], job.two[1])); });

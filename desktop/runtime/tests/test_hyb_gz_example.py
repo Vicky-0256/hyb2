@@ -1,6 +1,8 @@
 """Gzipped .hyb samples, the Import check's invalid rows and the bundled example data set."""
 import gzip
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -113,6 +115,93 @@ class HybGzTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "decompresses to more than"):
             samples.gunzip_file(source, target, limit=100)
         self.assertEqual(list(target.parent.iterdir()), [])
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the Web import worker")
+    def test_compression_is_detected_from_contents_across_interfaces(self):
+        gene = "probe_virusRNA"
+        ref = self.dir / "ref.fa"
+        ref.write_text(f">{gene}\nGGGAAAAAACCC\n")
+        reference = samples.add_reference(self.project, ref, mode="linked")["reference"]
+        text = (f"r1_5\tGGGCCC\t.\t{gene}\t1\t3\t1\t3\t.\t{gene}\t4\t6\t10\t12\t.\t\t-7\tType_1\n"
+                f"r2_2\tGGCC\t.\t{gene}\t1\t2\t2\t3\t.\t{gene}\t3\t4\t10\t11\t.\t\t-7\tType_1\n")
+        counts = {(1, 12): 1, (2, 11): 2, (3, 10): 2}
+        cases = [("plain", "sample.hyb", False), ("gzip", "sample.hyb.gz", True),
+                 ("uppercase", "sample.HYB.GZ", True), ("no-suffix", "sample.hyb", True),
+                 ("plain-gz", "sample.hyb.gz", False)]
+        for name, filename, compressed in cases:
+            folder = self.dir / name
+            folder.mkdir()
+            source = folder / filename
+            original = gzip.compress(text.encode(), mtime=0) if compressed else text.encode()
+            source.write_bytes(original)
+            sample = samples.add_sample(self.project, source, mode="linked", reference_id=reference["id"], gene_id=gene)["id"]
+
+            with self.subTest(case=name, interface="web"):
+                request = folder / "web.json"
+                request.write_text(json.dumps({"path": str(source), "hybridQueries": [
+                    {"selection": "sample", "query": {"limit": 100}}]}))
+                web, = json.loads(subprocess.check_output([
+                    shutil.which("node"), str(Path(__file__).with_name("web_compare_reference.js")), str(request)], text=True))
+                self.assertEqual(web["total"], 2)
+                self.assertEqual([row["raw"] for row in web["rows"]], text.splitlines())
+
+            with self.subTest(case=name, interface="cli-coverage"):
+                out = folder / "contact.txt"
+                cli = subprocess.run([sys.executable, "-B", "-m", "hyb2analysis", "coverage", "-i", str(source),
+                                      "-a", gene, "-o", str(out)], cwd=ROOT / "pipeline", capture_output=True, text=True)
+                self.assertEqual(cli.returncode, 0, cli.stderr)
+                self.assertEqual(out.read_text().splitlines()[2:], ["0\t10\t2"])
+
+            with self.subTest(case=name, interface="cli-structure"):
+                cli = subprocess.run([sys.executable, "-IB", str(ROOT / "bin/comrades"), "--reference", str(ref),
+                                      "--hyb", str(source), "--evidence-engine", "rnaduplex", "--random-folds", "0"],
+                                     capture_output=True, text=True)
+                self.assertEqual(cli.returncode, 0, cli.stderr)
+                result = json.loads(cli.stdout)
+                self.assertEqual(result["evidence"]["inputRecords"], 2)
+                self.assertEqual({(p["one"], p["two"]): p["count"] for p in result["evidence"]["scoredEvidencePairs"]}, counts)
+                self.assertEqual(result["structure"], "(((......)))")
+
+            with self.subTest(case=name, interface="desktop-structure"):
+                task = name + "-structure"
+                self.call("structure_run", project_path=str(self.project), task_id=task, engine="comrades", gene_id=gene,
+                          reference=str(ref), hyb_paths=[str(source)], parameters={"evidence_engine": "rnaduplex", "random_folds": 0})
+                record = json.loads((self.project / "structures" / task / "meta.json").read_text())["records"][0]
+                evidence = record["comrades"]["evidence"]
+                self.assertEqual(evidence["inputRecords"], 2)
+                self.assertEqual({(p["one"], p["two"]): p["count"] for p in evidence["scoredEvidencePairs"]}, counts)
+                self.assertEqual((self.project / "structures" / task / "structure.dbn").read_text().splitlines()[2], "(((......)))")
+
+            with self.subTest(case=name, interface="desktop-index"):
+                run = self.project / "runs" / (name + "-index")
+                run.mkdir(parents=True)
+                self.call("analysis_index_build", project_path=str(self.project), sample_id=sample,
+                          task_id=name + "-index", run_dir=str(run))
+                result = self.call("analysis_hybrids", project_path=str(self.project), sample_ids=[sample],
+                                   limit=100, with_raw=True)["result"]
+                self.assertEqual(result["total"], 2)
+                self.assertEqual([row["raw"] for row in result["rows"]], text.splitlines())
+
+            with self.subTest(case=name, interface="desktop-energy"):
+                # Indexing creates a plain working copy; import separately so
+                # batch energy must read the original compression variant.
+                energy_sample = samples.add_sample(self.project, source, mode="linked", name=name + "-energy",
+                                                   reference_id=reference["id"], gene_id=gene)["id"]
+                run = self.project / "runs" / (name + "-energy")
+                run.mkdir(parents=True)
+                result = self.call("batch_energy_run", project_path=str(self.project), sample_id=energy_sample,
+                                   task_id=name + "-energy", run_dir=str(run), parameters={"engine": "rnaduplex"})
+                self.assertEqual(result["summary"]["updated"], 2)
+                self.assertEqual(result["summary"]["source_file"], source.name)
+                # RNAduplex 2.7.2 CLI: GGG&CCC = -2.50, GG&CC = 0.80 kcal/mol.
+                want = text.replace("\t.\t", "\t-2.50\t", 1)
+                lines = want.splitlines(keepends=True)
+                lines[1] = lines[1].replace("\t.\t", "\t0.80\t", 1)
+                self.assertEqual((run / "energies.hyb").read_text(), "".join(lines))
+                rows = [line.split("\t") for line in (run / "cij.tsv").read_text().splitlines()[1:]]
+                self.assertEqual({(int(row[1]), int(row[3])): int(row[4]) for row in rows}, counts)
+
+            self.assertEqual(source.read_bytes(), original, name + ": original input must not be modified")
 
 
 @unittest.skipUnless((EXAMPLE / "ZAFR_REP1_1in10.hyb.gz").is_file(), "the example data set is not in this checkout")

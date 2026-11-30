@@ -8,7 +8,7 @@ package views
 //     whole-RNA fold forms, its two windows cut from both lineages' folds
 //     and drawn as 2D diagrams (project operation structure_regions,
 //     desktop/runtime/regions.py; another candidate can be chosen).
-//   - Folding energy: RNAcofold dG of 2 x L nt around the arms of every
+//   - Folding energy: RNAduplex dG of 2 x L nt around the arms of every
 //     interaction with padj below a cutoff, in both lineages' sequences,
 //     violins per direction with a paired t-test (an `energy` task,
 //     desktop/runtime/energy.py; read back with read_energy).
@@ -461,8 +461,11 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 				}
 			}
 		})
-		ui.Text(c, fmt.Sprintf("Each merged interaction with padj below the cutoff: a fragment centred on each arm (bin start + 5, %s's reference), the two joined with & and folded with RNAcofold (ViennaRNA defaults, 37 °C), once with %s's sequence and once with %s's at the aligned positions. Paired t-test per direction.",
+		ui.Text(c, fmt.Sprintf("New calculations use RNAduplex (ViennaRNA defaults, 37 °C). Each merged interaction with padj below the cutoff: a fragment centred on each arm (bin start + 5, %s's reference), once with %s's sequence and once with %s's at the aligned positions. Paired t-test per direction; pairs with either dG missing are excluded from both lineages' plots and tests.",
 			labels[0], labels[0], labels[1])).FontSize(FontSmall).TextColor(t.TextMuted)
+		if res != nil && res.Summary != nil {
+			ui.Text(c, fmt.Sprintf("Displayed result: %s · %d interactions excluded (missing dG)", res.Summary.model(), res.Summary.ExcludedMissing)).FontSize(FontSmall).TextColor(t.TextMuted)
+		}
 		running := cmpTaskRows(c, p.a, "energy")
 		lengths := res != nil && len(res.Lengths) > 1
 		fields := 2
@@ -495,7 +498,7 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 			if res != nil && res.Summary != nil {
 				label = "Compute again"
 			}
-			if ui.PrimaryButton(c, label).Tooltip("Runs as a task (about 2 cofolds per interaction)").Disabled(running > 0).Clicked() {
+			if ui.PrimaryButton(c, label).Tooltip("Runs as a task (2 RNAduplex runs per interaction)").Disabled(running > 0).Clicked() {
 				p.runEnergy(e, ctx)
 			}
 		})
@@ -628,7 +631,7 @@ func (p *comparePage) exportEnergyTSV(ctx cmpContext) {
 	labels := p.panelLabels(ctx)
 	sum := res.Summary
 	comments := []string{fmt.Sprintf("HYB2 folding energy · %s (one) vs %s (two) · test %s", labels[0], labels[1], sum.ComparisonID),
-		fmt.Sprintf("RNAcofold (ViennaRNA %s) of 2 x %d nt centred on bin start + 5; padj < %g; dG in kcal/mol", nameOr(sum.ViennaVersion, "?"), sum.Parameters.Length, sum.Parameters.Padj)}
+		fmt.Sprintf("%s (ViennaRNA %s) of 2 x %d nt centred on bin start + 5; padj < %g; dG in kcal/mol; %d interactions excluded from paired statistics (missing dG)", sum.model(), nameOr(sum.ViennaVersion, "?"), sum.Parameters.Length, sum.Parameters.Padj, sum.ExcludedMissing)}
 	for side := range 2 {
 		st := sum.Sides[energySides[side]]
 		comments = append(comments, fmt.Sprintf("%s: n = %d, mean dG_one %s, mean dG_two %s, paired t = %s, p = %s", energySides[side], st.N,

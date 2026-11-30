@@ -674,8 +674,8 @@ func (x *reportTest) energyFigure() (template.HTML, string) {
 		parts = append(parts, fmt.Sprintf("enriched in %s: n = %s, mean dG %s %s vs %s %s kcal/mol, paired t-test p = %s", labels[side],
 			FormatNumber(int64(st.N)), labels[0], formatFloat(st.MeanOne, "%.2f"), labels[1], formatFloat(st.MeanTwo, "%.2f"), formatP(st.P)))
 	}
-	caption := fmt.Sprintf("RNAcofold dG of 2 × %d nt around the arms of each interaction with padj < %g, in %s's sequence and in %s's at the aligned positions; ",
-		r.Summary.Parameters.Length, r.Summary.Parameters.Padj, x.LabelA, x.LabelB) + strings.Join(parts, "; ") + "."
+	caption := fmt.Sprintf("%s dG of 2 × %d nt around the arms of each interaction with padj < %g, in %s's sequence and in %s's at the aligned positions; %d interactions excluded from both lineages (missing dG); ",
+		r.Summary.model(), r.Summary.Parameters.Length, r.Summary.Parameters.Padj, x.LabelA, x.LabelB, r.Summary.ExcludedMissing) + strings.Join(parts, "; ") + "."
 	return template.HTML(svg), caption //nolint:gosec // generated and escaped by energySVG
 }
 

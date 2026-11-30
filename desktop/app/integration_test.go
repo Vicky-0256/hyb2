@@ -443,6 +443,7 @@ func TestBatchEnergyRefreshRealStack(t *testing.T) {
 	app := views.New(service, nil, t.TempDir())
 	t.Cleanup(app.Stop)
 	tt := ui.NewTester(app.View, 1440, 1000)
+	tt.SetFocused(true)
 	waitTasks := func(count int) {
 		t.Helper()
 		waitFor(t, app, tt, func() bool {
@@ -464,6 +465,11 @@ func TestBatchEnergyRefreshRealStack(t *testing.T) {
 	snapshot := func(name string) {
 		t.Helper()
 		if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
+			if strings.HasSuffix(name, "-cij") {
+				tt.Move(210, 350)
+				time.Sleep(4200 * time.Millisecond) // Show the result after transient export toasts expire.
+				tt.Frame()
+			}
 			f, err := os.Create(filepath.Join(dir, name+".png"))
 			if err != nil {
 				t.Fatal(err)
@@ -489,6 +495,14 @@ func TestBatchEnergyRefreshRealStack(t *testing.T) {
 	snapshot("native-before-calculation")
 	app.Navigate("explore", core.Obj{"tab": "energies"})
 	waitFor(t, app, tt, func() bool { return tt.HasText("Calculate binding energies") })
+	// Keep the independently derived RNAcofold control after the default changes.
+	if err := tt.Click("RNAduplex (ViennaRNA), intermolecular pairs only"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("RNAcofold (ViennaRNA), including arm-internal pairs"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.Click("Calculate binding energies"); err != nil {
 		t.Fatal(err)
 	}
@@ -544,14 +558,91 @@ func TestBatchEnergyRefreshRealStack(t *testing.T) {
 	app.Navigate("explore", core.Obj{"tab": "energies"})
 	waitFor(t, app, tt, func() bool { return tt.HasText("Save updated HYB…") })
 	snapshot("native-calculation-result")
+	// Golden files were independently derived from ViennaRNA 2.7.2 folds,
+	// parsing their dot-bracket structures, and checked against the existing raw
+	// support kernels and the real browser/WASM exports on these same 24 rows.
+	for _, test := range []struct {
+		engine, cijHash, hybHash string
+		pairs                    int
+	}{
+		{"rnacofold", "fc3578ffba5e8982156c9327db72833f1ebf9db2b9f899ae00d68400509b6606", "4a107d187ae94894117136875657084e9b26758c4c1e39e2c7b474a29b705a3a", 428},
+		{"rnaduplex", "b1a89e124a1684236027a7f3b6d73d6aaacfd114ef44a25cd5a5240f568ab9a3", "a25b3be149257b2c9d769cc7efea3abf6ab0e63d9fa44f27cd0ca6225f51ccc1", 522},
+	} {
+		if test.engine == "rnaduplex" {
+			tt.Move(210, 350)
+			tt.Scroll(210, 350, 0, -10000)
+			tt.Frame()
+			if err := tt.Click("RNAcofold (ViennaRNA), including arm-internal pairs"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if err := tt.Click("RNAduplex (ViennaRNA), intermolecular pairs only"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("Calculate binding energies"); err != nil {
+				t.Fatal(err)
+			}
+			app.Navigate("explore", core.Obj{"tab": "interactions"})
+			waitTasks(3)
+			waitFor(t, app, tt, func() bool { return tt.HasText("-22") && tt.HasText("-19.9") })
+			app.Navigate("explore", core.Obj{"tab": "energies"})
+		}
+		waitFor(t, app, tt, func() bool { return tt.HasText(fmt.Sprintf("%d supported pairs", test.pairs)) })
+		if !tt.HasText("24 records with pairs") || !tt.HasText("maximum Cij 1") || !tt.HasText("Top 20 of") {
+			t.Fatalf("%s pair support is missing: %q", test.engine, tt.Texts())
+		}
+		working = filepath.Join(project, app.Project.Sample(sample).Outputs.Hyb)
+		run := filepath.Dir(working)
+		cij := read(filepath.Join(run, "cij.tsv"))
+		if got := fmt.Sprintf("%x", sha256.Sum256(cij)); got != test.cijHash {
+			t.Fatalf("%s pair counts differ from the independent reference: %s", test.engine, got)
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(read(working))); got != test.hybHash {
+			t.Fatalf("%s energies differ from the independent reference: %s", test.engine, got)
+		}
+		tt.Move(210, 350)
+		tt.Scroll(210, 350, 0, 500)
+		tt.Frame()
+		snapshot("native-" + test.engine + "-cij")
+		header, ok := tt.Find("Position i")
+		if !ok {
+			t.Fatal("Cij preview table is missing")
+		}
+		tt.Move(header.X+5, header.Y+60)
+		tt.Scroll(header.X+5, header.Y+60, 0, 1000)
+		last := strings.Split(strings.Split(string(cij), "\n")[20], "\t")
+		position, _ := strconv.ParseInt(last[3], 10, 64)
+		if !tt.HasText(views.FormatNumber(position)) {
+			t.Fatal("the final row of the 20-pair preview is not reachable by scrolling")
+		}
+		exported = filepath.Join(t.TempDir(), test.engine+"-cij.tsv")
+		views.PickSave = func(string, string) string { return exported }
+		if err := tt.Click("Save Cij TSV…"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, app, tt, func() bool { data, err := os.ReadFile(exported); return err == nil && bytes.Equal(data, cij) })
+		if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
+			for name, data := range map[string][]byte{test.engine + ".hyb": read(working), test.engine + "-cij.tsv": cij,
+				test.engine + ".zip": read(filepath.Join(run, "hyb2-energies-"+test.engine+".zip"))} {
+				if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if !bytes.Equal(read(source), original) || sha256.Sum256(read(reference)) != refHash || sha256.Sum256(read(oldIndex)) != oldIndexHash {
+			t.Fatal("original HYB, FASTA or previous index changed")
+		}
+	}
 	reopened := views.New(service, nil, t.TempDir())
 	t.Cleanup(reopened.Stop)
 	view := ui.NewTester(reopened.View, 1440, 1000)
 	reopened.Open(project)
 	waitFor(t, reopened, view, func() bool { return reopened.Project != nil })
 	reopened.Navigate("explore", core.Obj{"tab": "interactions"})
-	waitFor(t, reopened, view, func() bool { return view.HasText("-28.1") && view.HasText("-39.7") })
-	t.Logf("24 real ZIKV energies refreshed and persisted; source SHA256 %x and FASTA %x unchanged", sha256.Sum256(original), refHash)
+	waitFor(t, reopened, view, func() bool { return view.HasText("-22") && view.HasText("-19.9") })
+	reopened.Navigate("explore", core.Obj{"tab": "energies"})
+	waitFor(t, reopened, view, func() bool { return view.HasText("522 supported pairs") && view.HasText("Save Cij TSV…") })
+	t.Logf("24 real ZIKV records: both energy models and Cij refreshed, exported and persisted; source SHA256 %x and FASTA %x unchanged", sha256.Sum256(original), refHash)
 }
 
 func waitFor(t *testing.T, app *views.App, tt *ui.Tester, ok func() bool) {

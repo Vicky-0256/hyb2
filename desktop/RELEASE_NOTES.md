@@ -3,6 +3,26 @@ RNA structure, on your own computer. Your data is not uploaded anywhere. The
 only network use is the optional RNAcentral lookup, which is off until you
 turn it on in Preferences.
 
+## Changes in 0.1.5
+
+- Binding-energy calculations refresh the analysis table from a new working
+  copy while preserving the original HYB file. The results show raw Cij
+  pair counts and include a full Cij TSV in the downloadable ZIP.
+- The Structure page displays and exports the same saved Cij counts used
+  for that prediction's folding bonus and candidate scores. Switching
+  candidates does not change the input counts.
+- New HYB and comparison energies, CPLfold/CPLcofold read support and the
+  default COMRADES variant use RNAduplex. RNAcofold remains available for
+  explicit requests; saved RNAcofold results retain their original model
+  labels. The default COMRADES variant does not reproduce the original
+  method's RNAcofold evidence model.
+- Comparison reports and exports record the actual energy model. Missing
+  duplex energies remain missing, and an interaction missing either
+  lineage's energy is excluded from both sides of paired statistics.
+- CLI, web and desktop readers detect gzip-compressed HYB data by its
+  contents rather than its filename. Cross-client regression checks cover
+  counts, coordinates, export metadata and real HYB inputs.
+
 ## Download
 
 | Computer | File |

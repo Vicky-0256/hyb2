@@ -45,7 +45,7 @@ func writeFile(t *testing.T, path string, mode os.FileMode) string {
 	return path
 }
 
-// The RNAcofold read support runs in the bundled ViennaRNA: CPLfold sends
+// The RNAduplex read support runs in the bundled ViennaRNA: CPLfold sends
 // only the kernel's name (no program path), with PATH empty, and the engines
 // without a support kernel send nothing.
 func TestStructureReadSupportNeedsNoProgram(t *testing.T) {
@@ -59,7 +59,7 @@ func TestStructureReadSupportNeedsNoProgram(t *testing.T) {
 	p.engine = engineCPLfold
 	pl := p.plan()
 	params := pl.req.Parameters.(map[string]any)
-	if len(pl.problems) != 0 || params["support_kernel"] != "comrades" {
+	if len(pl.problems) != 0 || params["support_kernel"] != "duplex" {
 		t.Fatalf("cplfold %q %v", pl.problems, params)
 	}
 	for key := range params {
@@ -77,7 +77,7 @@ func TestStructureReadSupportNeedsNoProgram(t *testing.T) {
 	}
 }
 
-// CPLfold and CPLcofold always fold with the RNAcofold read support: the
+// CPLfold and CPLcofold always fold with the RNAduplex read support: the
 // form offers no other, the check before running states it, and the
 // request sends it.
 func TestStructureFixedReadSupport(t *testing.T) {
@@ -102,7 +102,7 @@ func TestStructureFixedReadSupport(t *testing.T) {
 		}
 		tt.Frame()
 		pl := p.plan()
-		if p.engine != engine || len(pl.problems) != 0 || pl.req.Parameters.(map[string]any)["support_kernel"] != "comrades" ||
+		if p.engine != engine || len(pl.problems) != 0 || pl.req.Parameters.(map[string]any)["support_kernel"] != "duplex" ||
 			!slices.Contains(pl.limits, stReadSupport) {
 			t.Fatalf("%s: engine %s, request %v, problems %v, limits %q", engine, p.engine, pl.req.Parameters, pl.problems, pl.limits)
 		}

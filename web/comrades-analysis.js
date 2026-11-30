@@ -566,6 +566,12 @@
     return globalThis.Hyb2SupportKernels.options.find(option => option.value === kernel)?.pairModel || "recorded pair";
   }
 
+  function evidenceModel(result) {
+    if (Array.isArray(result.comradesPairCounts)) return pairCountSource(result);
+    // Before the pairModel field, standalone COMRADES and IRIS support used RNAcofold.
+    return result.comradesEvidence?.pairModel || result.evidence?.pairModel || "RNAcofold";
+  }
+
   return {
     originalLinkerLength: ORIGINAL_LINKER_LENGTH,
     originalEvidenceLimit: ORIGINAL_EVIDENCE_LIMIT,
@@ -585,6 +591,7 @@
     pairScoreContribution: pairScoreContribution,
     scoreCapLabel: scoreCapLabel,
     pairCountSource: pairCountSource,
+    evidenceModel: evidenceModel,
     rawNucleotideSupport: rawNucleotideSupport,
     scoreStructurePairs: scoreStructurePairs
   };

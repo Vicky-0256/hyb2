@@ -29,6 +29,15 @@ type stArms struct {
 // stEngine is a result's engine as the web names it.
 func stEngine(a *structureResult) string { return nameOr(a.Meta.Engine, "CPLfold") }
 
+func stComradesModel(a *structureResult) string {
+	for _, r := range a.Meta.Records {
+		if r.Comrades != nil {
+			return r.Comrades.model()
+		}
+	}
+	return "RNAcofold" // historical results did not record the evidence model
+}
+
 func stIsCPL(a *structureResult) bool {
 	e := stEngine(a)
 	return e == "CPLfold" || e == "CPLcofold"
@@ -520,7 +529,7 @@ func stModeNote(a *structureResult, records []structureRecord) (string, string) 
 		}
 		return title, ranked + "Parentheses show phase-1 pairs; square brackets show the crossing phase-2 layer."
 	case stIsComrades(stEngine(a)):
-		return "HYB-evidence-selected structure", "The selected ensemble member maximises the original nucleotide-summed COMRADES support score. Supported arcs are coloured by RNAcofold evidence; fitted hard-pair arcs remain thicker."
+		return "HYB-evidence-selected structure", "The selected ensemble member maximises the original nucleotide-summed COMRADES support score. Supported arcs are coloured by " + stComradesModel(a) + " evidence; fitted hard-pair arcs remain thicker."
 	case stEngine(a) == "IRIS":
 		return "", "" // the weighted ensemble table is its note (structure_iris.go)
 	case len(stHardPairs(a)) > 0:
@@ -677,6 +686,9 @@ func (p *structurePage) pairList(c *ui.Context, a *structureResult, pairs []stPa
 // their own). The web's "in a local WebAssembly worker" is "on this
 // computer" here.
 func stComputedScope(a *structureResult) string {
+	if stIsComrades(stEngine(a)) && stComradesModel(a) == "RNAduplex" {
+		return "HYB2 COMRADES variant: RNAduplex evidence supplies ranked F-stem constraints and support scores; " + stEngine(a) + " fits the final structure. It does not reproduce the original RNAcofold evidence model."
+	}
 	switch stEngine(a) {
 	case "COMRADES(ViennaRNA)":
 		return "This reproduces the ViennaRNA path after a HYB file: RNAcofold evidence, ranked F-stem constraints, iterative compatibility fitting, seeded randomised folds, COMRADES scoring, and evidence colouring."

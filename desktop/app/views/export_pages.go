@@ -1629,6 +1629,7 @@ var stExportFiles = map[string]string{
 	"scored_evidence": "rna-cofold-scored-evidence.tsv",
 	"constraints":     "hyb-guided-folding-constraints.tsv", "ensemble": "hyb-guided-structure-ensemble.tsv",
 	"bonus": "cplfold-bonus-matrix.tsv", "candidates": "cplfold-candidates.tsv", "candidates_json": "cplfold-candidates.json",
+	"cij":  "cplfold-cij.tsv",
 	"iris": "iris-ensemble.tsv",
 }
 

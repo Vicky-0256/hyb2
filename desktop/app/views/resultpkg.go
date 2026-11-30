@@ -395,7 +395,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		if en := x.Energy; en != nil && en.Summary != nil {
 			sum := en.Summary
 			steps["folding_energy"].Parameters = map[string]any{"padj": sum.Parameters.Padj, "fragmentLength": sum.Parameters.Length, "temperature": 37,
-				"engine": "ViennaRNA RNAcofold " + nameOr(sum.ViennaVersion, "")}
+				"engine": "ViennaRNA " + sum.model() + " " + nameOr(sum.ViennaVersion, ""), "excludedMissing": sum.ExcludedMissing}
 			steps["folding_energy"].Scope = strPtr(fmt.Sprintf("Interactions of test %s with padj below %g, each folded with both lineages' sequences", x.ID, sum.Parameters.Padj))
 			one, two := sum.Sides["enriched_in_one"], sum.Sides["enriched_in_two"]
 			values["energy_n_one"], values["energy_n_two"] = int64(one.N), int64(two.N)
@@ -406,25 +406,27 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 				values["energy_p_two"] = *two.P
 			}
 			st := "ok"
-			if sum.Folded == 0 {
+			if one.N+two.N == 0 {
 				st = "no_result"
 			}
 			status("folding_energy", st, "")
+			length := strconv.Itoa(sum.Parameters.Length)
 			var rowsE [][]string
 			if rr := en.Rows; rr != nil {
 				for k := range rr.Side {
-					rowsE = append(rowsE, []string{rr.Side[k], rpInt(rr.X, k), rpInt(rr.Y, k), rpFloat(rr.LFC, k), rpFloat(rr.Padj, k), rpFloat(rr.DGOne, k), rpFloat(rr.DGTwo, k)})
+					rowsE = append(rowsE, []string{length, rr.Side[k], rpInt(rr.X, k), rpInt(rr.Y, k), rpFloat(rr.LFC, k), rpFloat(rr.Padj, k), rpFloat(rr.DGOne, k), rpFloat(rr.DGTwo, k)})
 				}
 			}
-			table("folding_energy", &rpTable{File: "tables/folding_energy.tsv", Title: "RNAcofold energies per interaction", Audience: []string{"ai", "analysis"},
-				Scope: fmt.Sprintf("all %d folded interactions", len(rowsE)), Header: []string{"side", "x", "y", "log2FoldChange", "padj", "dG_one", "dG_two"}, Rows: rowsE})
+			table("folding_energy", &rpTable{File: "tables/folding_energy.tsv", Title: sum.model() + " energies per interaction", Audience: []string{"ai", "analysis"},
+				Scope: fmt.Sprintf("all %d folded interactions", len(rowsE)), Header: []string{"length", "side", "x", "y", "log2FoldChange", "padj", "dG_one", "dG_two"}, Rows: rowsE})
 			var tests [][]string
-			for _, side := range energySides {
+			labels := [2]string{x.LabelA, x.LabelB}
+			for k, side := range energySides {
 				s := sum.Sides[side]
-				tests = append(tests, []string{side, strconv.Itoa(s.N), rpPtr(s.MeanOne), rpPtr(s.MeanTwo), rpPtr(s.MeanDiff), rpPtr(s.T), rpPtr(s.P)})
+				tests = append(tests, []string{x.LabelA + " vs " + x.LabelB, length, labels[k], strconv.Itoa(s.N), rpPtr(s.MeanOne), rpPtr(s.MeanTwo), rpPtr(s.MeanDiff), rpPtr(s.T), rpPtr(s.P)})
 			}
 			table("folding_energy", &rpTable{File: "tables/folding_energy_tests.tsv", Title: "Paired t-tests", Audience: []string{"ai", "analysis"},
-				Scope: "both sides", Header: []string{"side", "n", "mean_dG_one", "mean_dG_two", "mean_diff_one_minus_two", "t", "p"}, Rows: tests})
+				Scope: "both sides", Header: []string{"comparison", "length", "enriched_in", "n", "mean_dG_one", "mean_dG_two", "mean_diff_one_minus_two", "t", "p"}, Rows: tests})
 		} else {
 			steps["folding_energy"].Detail = strPtr("Not computed for the S08 test (Compare › Folding energy).")
 		}
@@ -773,8 +775,8 @@ var rpColumns = map[string][3]string{
 	"direction": {"string", "", "up = higher in A; down = higher in B."}, "x": {"integer", "nt", "Arm 1 cell start, 1-based."},
 	"y": {"integer", "nt", "Arm 2 cell start, 1-based."}, "log2FoldChange": {"number", "log2", "DESeq2 log2 fold change A/B."},
 	"padj": {"number", "", "Benjamini-Hochberg adjusted p-value; NA when not tested."}, "baseMean": {"number", "normalised count", "Mean normalised count over all samples."},
-	"side": {"string", "", "enriched_in_one or enriched_in_two."}, "dG_one": {"number", "kcal/mol", "RNAcofold energy with condition one's sequence."},
-	"dG_two": {"number", "kcal/mol", "RNAcofold energy with condition two's sequence."}, "n": {"integer", "interactions", "Paired energies."},
+	"side": {"string", "", "enriched_in_one or enriched_in_two."}, "dG_one": {"number", "kcal/mol", "Energy with condition one's sequence; engine recorded in S11; NA without a duplex."},
+	"dG_two": {"number", "kcal/mol", "Energy with condition two's sequence; engine recorded in S11; NA without a duplex."}, "n": {"integer", "interactions", "Paired energies."},
 	"mean_dG_one": {"number", "kcal/mol", "Mean dG with condition one's sequence."}, "mean_dG_two": {"number", "kcal/mol", "Mean dG with condition two's sequence."},
 	"mean_diff_one_minus_two": {"number", "kcal/mol", "Mean of dG(one) − dG(two)."}, "t": {"number", "", "Paired t statistic."},
 	"p": {"number", "", "Two-sided p-value."}, "structure": {"string", "", "Structure id in the project."},
@@ -885,7 +887,7 @@ func (r *rpRecord) provenance() map[string]any {
 		"inputs": inputs, "steps": r.stepsJSON(true),
 		"methods": map[string]any{"parsing": "HYB2 analysis index (hyb2analysis, the web parser's rules)",
 			"differentialTest": "DESeq2 1.46 Wald test, numpy port; hyb2_compare interaction merge",
-			"foldingEnergy":    "ViennaRNA RNAcofold, 37 °C, default parameters (Compare's interaction energies)",
+			"foldingEnergy":    "ViennaRNA, 37 °C; the result's engine is recorded in S11 parameters (Compare's interaction energies)",
 			"hybEnergy":        r.HybEnergy,
 			"structure":        "CPLfold (evidence-guided), ViennaRNA MFE or COMRADES (ViennaRNA or mfold)"},
 		"reproducibility": "Versions, parameters and input names are recorded so results can be traced. Re-running needs the same input files; the package does not contain them."}

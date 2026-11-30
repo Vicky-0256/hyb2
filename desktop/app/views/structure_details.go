@@ -73,6 +73,8 @@ func (c *stCandidate) addRawScore(row map[string]any) {
 // ensemble (runtime comrades.fold), in region positions.
 type stComrades struct {
 	Evidence struct {
+		PairModel                string    `json:"pairModel"`
+		Source                   string    `json:"source"`
 		InputRecords             int       `json:"inputRecords"`
 		UniqueBasePairs          int       `json:"uniqueBasePairs"`
 		SelectedBasePairs        int       `json:"selectedBasePairs"`
@@ -96,6 +98,10 @@ type stComrades struct {
 	} `json:"randomisation"`
 }
 
+func (cm *stComrades) model() string {
+	return nameOr(cm.Evidence.PairModel, "RNAcofold")
+}
+
 // stStem is an F stem constraint (accepted), or a rejected one's id, rank
 // and reason.
 type stStem struct {
@@ -115,6 +121,16 @@ type stCount struct {
 	Count int `json:"count"`
 	// RecordIDs are up to 20 of the HYB records behind the count.
 	RecordIDs []string `json:"recordIds,omitempty"`
+}
+
+// stCij describes the complete input pool of one prediction, independent
+// of the candidate shown. Only its twenty strongest pairs are kept in JSON;
+// structureRecord.CijPath points to the complete sparse table.
+type stCij struct {
+	SupportedPairs int       `json:"supportedPairs"`
+	Observations   int       `json:"observations"`
+	MaximumCount   int       `json:"maximumCount"`
+	Preview        []stCount `json:"preview"`
 }
 
 type stEnsembleEntry struct {
@@ -373,6 +389,67 @@ func (p *structurePage) candidatesPanel(c *ui.Context, a *structureResult) {
 			p.a.Toast("CPLfold candidate %d shown", p.candRow+1)
 		}
 	})
+	p.cijPanel(c, a)
+}
+
+func (p *structurePage) cijPanel(c *ui.Context, a *structureResult) {
+	if !stIsCPL(a) || !stHybEvidence(a) {
+		return
+	}
+	index := p.shownRecord(a)
+	if index < 0 {
+		for _, record := range a.Meta.Records {
+			if record.Evidence.SupportKernel == "comrades" || record.Evidence.SupportKernel == "duplex" {
+				ui.Text(c, "Choose a window to view the Cij used for its prediction.").FontSize(FontSmall).TextColor(c.Theme().TextMuted)
+				break
+			}
+		}
+		return
+	}
+	if index >= len(a.Meta.Records) {
+		return
+	}
+	evidence := a.Meta.Records[index].Evidence
+	if evidence.SupportKernel != "comrades" && evidence.SupportKernel != "duplex" {
+		return
+	}
+	r := a.Records[index]
+	Card(c, "Cij used for this prediction", func() {
+		note := func(text string) { ui.Text(c, text).FontSize(FontSmall).TextColor(c.Theme().TextMuted) }
+		cij := evidence.Cij
+		if cij == nil {
+			note("Cij was not recorded for this prediction. Run it again to view the input counts.")
+			return
+		}
+		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Text(c, fmt.Sprintf("%s · %s · %s HYB rows", stRecordLabel(stGene(a), r),
+				stKernels.option(evidence.SupportKernel).PairModel, FormatNumber(int64(evidence.InputRecords)))).FontSize(FontSmall).Grow(1).Shrink(1).MinWidth(0)
+			if ui.Button(c, "Cij TSV…").Disabled(r.CijPath == "").Tooltip("All input Cij counts saved with this prediction").Clicked() {
+				saveExport(p.a, "Save this prediction's input Cij", stExportFiles["cij"], func() ([]byte, error) { return os.ReadFile(r.CijPath) })
+			}
+		})
+		note("Saved input counts; changing candidates does not change Cij.")
+		ui.Text(c, fmt.Sprintf("%s supported pairs · %s pair observations · maximum Cij %s",
+			FormatNumber(int64(cij.SupportedPairs)), FormatNumber(int64(cij.Observations)), FormatNumber(int64(cij.MaximumCount)))).Bold()
+		if cij.SupportedPairs == 0 {
+			note("No cross-arm support was found. Cij is 0 for all pairs.")
+			return
+		}
+		note(fmt.Sprintf("These counts build B = %g × Cij / (Cij + q), q = %.3g. One observation per HYB row, not read multiplicity. Cij is not ΔG or the candidate score.",
+			evidence.SaturatingScale, evidence.SaturatingQ))
+		coordinates := "1-based in this prepared sequence"
+		if r.Cutpoint > 0 {
+			coordinates += " (compact A+B; & has no coordinate)"
+		}
+		note(fmt.Sprintf("Top %d of %s input pairs. Positions are %s. TSV contains all nonzero counts.",
+			len(cij.Preview), FormatNumber(int64(cij.SupportedPairs)), coordinates))
+		columns := []ui.TableColumn{{Title: "Position i", MinWidth: 110, Align: ui.End},
+			{Title: "Position j", MinWidth: 110, Align: ui.End}, {Title: "Cij", Width: 80, Align: ui.End}}
+		ui.Table(c.Key(fmt.Sprintf("st-cij-%s-%d", p.viewA, index)), &p.cijTable, columns, len(cij.Preview), func(row, col int) {
+			pair := cij.Preview[row]
+			ui.Text(c, FormatNumber(int64([]int{pair.One, pair.Two, pair.Count}[col]))).FontSize(FontSmall)
+		}).Height(float32(min(len(cij.Preview), 8))*28 + 34).Label("Input Cij counts")
+	})
 }
 
 // bonusMatrixButton saves the window's HYB bonus matrix as the sparse
@@ -497,7 +574,7 @@ func (p *structurePage) comradesPanel(c *ui.Context, a *structureResult) {
 				label, tip, file string
 				rows             func(*stComrades) [][]string
 			}{
-				{"Shortlist TSV…", "RNAcofold evidence pairs shortlisted for stem constraints, with their HYB-row observations", "evidence", stEvidenceRows},
+				{"Shortlist TSV…", cm.model() + " evidence pairs shortlisted for stem constraints, with their HYB-row observations", "evidence", stEvidenceRows},
 				{"Scored evidence TSV…", "All orientation-combined raw counts used to score every ensemble structure", "scored_evidence", stScoredEvidenceRows},
 				{"Constraints TSV…", "The F stem constraints, accepted and rejected", "constraints", stConstraintRows},
 				{"Ensemble TSV…", "Every fold of the ensemble with its COMRADES score", "ensemble", stEnsembleRows},
@@ -507,7 +584,11 @@ func (p *structurePage) comradesPanel(c *ui.Context, a *structureResult) {
 				}
 				if ui.Button(c.Key(d.label), d.label).Tooltip(d.tip).Clicked() {
 					rows := d.rows(cm)
-					saveExport(p.a, "Save the COMRADES "+d.label[:len(d.label)-len(" TSV…")], stExportFiles[d.file],
+					file := stExportFiles[d.file]
+					if cm.model() == "RNAduplex" {
+						file = strings.Replace(file, "rna-cofold-", "rna-duplex-", 1)
+					}
+					saveExport(p.a, "Save the COMRADES "+d.label[:len(d.label)-len(" TSV…")], file,
 						func() ([]byte, error) { return webTSV(rows), nil })
 				}
 			}
@@ -534,7 +615,7 @@ func (p *structurePage) comradesPanel(c *ui.Context, a *structureResult) {
 				return []string{strconv.Itoa(s.Rank), fmt.Sprintf("F %d %d %d", s.Left, s.Right, s.Length), strconv.Itoa(s.Length), jsNumber(s.Support)}
 			})
 		})
-		ui.Collapsible(c, fmt.Sprintf("RNAcofold constraint shortlist (%d)", ev.SelectedBasePairs), &p.evidenceOpen, func() {
+		ui.Collapsible(c, fmt.Sprintf("%s constraint shortlist (%d)", cm.model(), ev.SelectedBasePairs), &p.evidenceOpen, func() {
 			if len(ev.Pairs) == 0 {
 				ui.Text(c, "No evidence pair list in this result (folded by an older version); the count is above.").TextColor(t.TextMuted)
 				return
@@ -606,7 +687,7 @@ func stNucleotideText(records []structureRecord, pos int, engine string) string 
 		supportLabel := "chimera support"
 		candidate := r.scoredCandidate()
 		if stIsComrades(engine) {
-			supportLabel = "RNAcofold evidence"
+			supportLabel = nameOr(r.EvidenceModel, "RNAcofold") + " evidence"
 		} else if candidate != nil {
 			supportLabel = "HYB bonus"
 		}

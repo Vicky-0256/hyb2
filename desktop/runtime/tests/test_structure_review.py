@@ -1,10 +1,12 @@
 """Structure runs: code review fixes (pool failure, nested windows, repeated
 windows, COMRADES evidence and progress, region 2 before region 1)."""
+import gzip
 import json
 import os
 import tempfile
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -113,6 +115,18 @@ class PairBonusTests(unittest.TestCase):
                         evidence = loaded["meta"]["records"][0]["evidence"]
                         self.assertIn(estimator, evidence["pairCounter"])
                         record = loaded["records"][0]
+                        # The full input pool, not just the pairs selected by
+                        # the best candidate, survives saving and reopening.
+                        local_counts = {(i - shift, j - shift): count for (i, j), count in counts.items()}
+                        preview = [{"one": i, "two": j, "count": count}
+                                   for (i, j), count in sorted(local_counts.items(), key=lambda item: (-item[1], item[0]))]
+                        self.assertEqual(evidence["cij"], {"supportedPairs": len(counts), "observations": sum(counts.values()),
+                                                           "maximumCount": max(counts.values()), "preview": preview})
+                        raw_text = Path(record["cij_path"]).read_text()
+                        self.assertTrue(raw_text.endswith("\n"))
+                        self.assertIn("prepared_position_1\tprepared_position_2\tCij\n", raw_text)
+                        self.assertEqual({(int(i), int(j)): int(c) for i, j, c in
+                                          (line.split("\t") for line in raw_text.splitlines() if line[:1].isdigit())}, local_counts)
                         rows = Path(record["bonus_matrix_path"]).read_text().splitlines()
                         self.assertIn(f"# support_kernel={kernel}", rows)
                         matrix = {(int(i) + shift, int(j) + shift): float(b) for i, j, b in
@@ -128,6 +142,83 @@ class PairBonusTests(unittest.TestCase):
                             self.assertEqual((cand["comradesScore"], cand["comradesPairCounts"]), (2 * sum(expected), expected))
                             for (i, j, _), b in zip(local, cand["bonus"] or []):
                                 self.assertAlmostEqual(b, matrix.get((i + shift, j + shift), 0), places=6)
+
+    def test_real_cij_snapshot_is_the_window_input_not_a_crop_of_batch_counts(self):
+        import RNA
+        from desktop.runtime import structure
+        from desktop.runtime.project import new_project
+
+        example = ROOT / "web/assets/examples/zikv-virion"
+        rows = []
+        with gzip.open(example / "ZAFR_REP1_1in10.hyb.gz", "rt") as source:
+            for line in source:
+                cells = line.rstrip("\n").split("\t")
+                a, b, c, d = (int(cells[i]) for i in (6, 7, 12, 13))
+                if min(a, c) > 0 and b >= a and d >= c and b - a + d - c + 2 <= 250:
+                    rows.append((line, (a, b, c, d)))
+                if len(rows) == 24:
+                    break
+        self.assertEqual(len(rows), 24)
+        reference = (example / "ZAFR.fasta").read_text()
+        sequence = "".join(reference.splitlines()[1:]).upper().replace("T", "U")
+        # Independent ViennaRNA calls and coordinate mapping, not the
+        # production Counter or a reverse transform of B.
+        # Keep this RNAcofold snapshot as an explicit model control.
+        observed = []
+        for _, (a, b, c, d) in rows:
+            one, two = sequence[a - 1:b], sequence[c - 1:d]
+            dbn, _ = RNA.cofold(one + "&" + two)
+            partners = RNA.ptable(dbn.replace("&", ""))
+            observed.append([tuple(sorted((a + i - 1, c + partners[i] - len(one) - 1)))
+                             for i in range(1, len(one) + 1) if partners[i] > len(one)])
+        with mock.patch.dict(structure._MODULES, clear=True), tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "real.hyb2proj"
+            new_project(project, "Real Cij input")
+            (project / "input.fa").write_text(reference)
+            hyb = project / "input.hyb"
+            hyb.write_text("".join(line for line, _ in rows))
+            windows = [{"start": start, "end": 6218} for start in (6068, 6075)]
+            result = handle({"operation": "structure_run", "project_path": str(project), "task_id": "cij-real",
+                             "mode": "windows", "windows": windows, "workers": 1, "reference": "input.fa",
+                             "hyb_paths": ["input.hyb"], "gene_id": "ZIKV_African_KX377335-1_virusRNA",
+                             "parameters": {"beam": 20, "max_phase1": 3, "allow_pseudoknot": False,
+                                            "support_kernel": "comrades"}}, repo_root=ROOT)
+            self.assertTrue(result["ok"], result)
+            _register(project, "cij-real", result)
+            loaded = structure.read_structure(project, "cij-real")
+            module = structure.load_cplfold_web(ROOT)
+            for index, (window, total, eligible_count) in enumerate(zip(windows, (52, 12), (3, 1))):
+                start, end = window["start"], window["end"]
+                eligible = [k for k, (_, (a, b, c, d)) in enumerate(rows) if start <= min(a, c) and max(b, d) <= end]
+                expected = Counter((i - start + 1, j - start + 1) for k in eligible for i, j in observed[k])
+                self.assertEqual((len(expected), len(eligible)), (total, eligible_count))
+                record, evidence = loaded["records"][index], loaded["meta"]["records"][index]["evidence"]
+                text = Path(record["cij_path"]).read_text()
+                self.assertEqual({(int(i), int(j)): int(c) for i, j, c in
+                                  (line.split("\t") for line in text.splitlines() if line[:1].isdigit())}, expected)
+                self.assertEqual((evidence["cij"]["supportedPairs"], evidence["cij"]["observations"]), (total, total))
+                self.assertEqual(len(evidence["cij"]["preview"]), min(20, total))
+                folded = module.fold({"sequence": sequence[start - 1:end], "maxSequenceLength": end - start + 1,
+                                      "beamSize": 20, "maxPhase1": 3, "allowPseudoknot": False, "evidenceMode": "hyb-blocks",
+                                      "supportKernel": "comrades",
+                                      "evidenceArms": [dict(zip(("oneStart", "oneEnd", "twoStart", "twoEnd"),
+                                                               (p - start + 1 for p in rows[k][1]))) for k in eligible]})
+                self.assertEqual(folded["evidence"]["cij"], evidence["cij"])
+                self.assertEqual({(e["one"], e["two"]): e["count"] for e in folded["evidence"]["bonusEntries"]}, expected)
+                for entry in folded["evidence"]["bonusEntries"]:
+                    count = expected[entry["one"], entry["two"]]
+                    self.assertAlmostEqual(entry["value"], 3.6 * count / (count + evidence["saturatingQ"]), places=6)
+                if index == 0:
+                    self.assertGreater(len(expected), len({(p["left"], p["right"]) for p in folded["pairs"]} & expected.keys()))
+                for candidate in record["candidates"]:
+                    counts = [expected[i, j] for i, j, _ in structure._pairs(candidate["structure"])]
+                    self.assertEqual(candidate["comradesPairCounts"], counts)
+                    self.assertEqual(candidate["comradesScore"], 2 * sum(counts))
+            # Cropping the whole sample's counts would wrongly leave 52,
+            # not 12, pairs in the narrower window.
+            self.assertEqual(len({(i, j) for pairs in observed for i, j in pairs if 6075 <= i < j <= 6218}), 52)
+            hyb.write_text("# changed after prediction\n")
+            self.assertEqual(structure.read_structure(project, "cij-real"), loaded)
 
     def test_nested_windows_keep_their_own_bonus(self):
         from desktop.runtime.structure import _bonus_of, _pair_bonus
@@ -238,7 +329,7 @@ class ComradesEvidenceTests(ComradesFixture):
         folder = mock.Mock(side_effect=[candidate([(1, 20), (3, 18)], -2),
                                         candidate([(1, 20), (2, 19), (3, 18)], -1)])
         with mock.patch.object(comrades, "cofold", return_value=[(1, 5)]), mock.patch.object(comrades, "_folder", return_value=folder):
-            record = comrades.fold(sequence, arms, comrades.parameters({"constraint_limit": 1, "random_folds": 1}))
+            record = comrades.fold(sequence, arms, comrades.parameters({"constraint_limit": 1, "random_folds": 1, "evidence_engine": "rnacofold"}))
         self.assertEqual([call.args[2] for call in folder.call_args_list], [[(1, 20)], [(1, 20)]])
         ev, ensemble = record["evidence"], record["randomisation"]
         shortlisted = [(e["one"], e["two"]) for e in ev["selectedEvidencePairs"]]

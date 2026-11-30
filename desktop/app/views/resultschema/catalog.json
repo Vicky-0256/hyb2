@@ -339,7 +339,7 @@
       "folding_energy",
       "Interactions higher in condition one, folded",
       "interactions",
-      "Paired RNAcofold energies in panel F."
+      "Paired energies in panel F; engine recorded in S11."
     ],
     [
       "R34",
@@ -355,7 +355,7 @@
       "folding_energy",
       "Interactions higher in condition two, folded",
       "interactions",
-      "Paired RNAcofold energies in panel G."
+      "Paired energies in panel G; engine recorded in S11."
     ],
     [
       "R36",

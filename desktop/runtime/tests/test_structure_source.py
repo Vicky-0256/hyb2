@@ -306,7 +306,7 @@ class SequenceSourceTests(unittest.TestCase):
                 with self.subTest(engine=engine, source="reference", length=length):
                     regions = [{"gene_id": gene, "start": 3, "end": length + 2} for gene in ("A", "B")]
                     fields = dict(source="reference", gene_id="A", engine=engine, mode=mode, regions=regions,
-                                  parameters={} if engine == "cplcofold" else {"random_folds": 0})
+                                  parameters={} if engine == "cplcofold" else {"random_folds": 0, "evidence_engine": "rnacofold"})
                     result = self._run(**fields)
                     if engine == "comrades" and length == 1:
                         # The layout is valid, but ViennaRNA 2.7.2 returns an empty

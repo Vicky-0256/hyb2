@@ -412,6 +412,7 @@ type energySummary struct {
 	GeneOne      string `json:"gene_one"`
 	GeneTwo      string `json:"gene_two"`
 	Parameters   struct {
+		Engine string  `json:"engine"`
 		Length int     `json:"length"`
 		Padj   float64 `json:"padj"`
 	} `json:"parameters"`
@@ -421,12 +422,20 @@ type energySummary struct {
 		Mismatches int     `json:"mismatches"`
 		Gaps       int     `json:"gaps"`
 	} `json:"alignment"`
-	Interactions int                   `json:"interactions"`
-	Folded       int                   `json:"folded"`
-	Skipped      int                   `json:"skipped"`
-	Sides        map[string]energySide `json:"sides"`
-	Files        map[string]string     `json:"files"`
-	CreatedAt    string                `json:"created_at"`
+	Interactions    int                   `json:"interactions"`
+	Folded          int                   `json:"folded"`
+	Skipped         int                   `json:"skipped"`
+	ExcludedMissing int                   `json:"excluded_missing"`
+	Sides           map[string]energySide `json:"sides"`
+	Files           map[string]string     `json:"files"`
+	CreatedAt       string                `json:"created_at"`
+}
+
+func (s *energySummary) model() string {
+	if s.Parameters.Engine == "rnaduplex" {
+		return "RNAduplex"
+	}
+	return "RNAcofold" // historical results did not record an engine field
 }
 
 type energyResult struct {
@@ -653,7 +662,7 @@ func energySideTitle(r *energyResult, side int, labels [2]string) (string, strin
 	s := r.Summary
 	st := s.Sides[energySides[side]]
 	title := fmt.Sprintf("%s-enriched, n = %s", labels[side], FormatNumber(int64(st.N)))
-	subtitle := fmt.Sprintf("2 × %d nt, RNAcofold · paired t-test p = %s", s.Parameters.Length, formatP(st.P))
+	subtitle := fmt.Sprintf("2 × %d nt, %s · paired t-test p = %s", s.Parameters.Length, s.model(), formatP(st.P))
 	return title, subtitle
 }
 
@@ -673,8 +682,8 @@ func energySVG(r *energyResult, labels [2]string, title string) string {
 		fig.svg(&b, left+float64(side)*(panelW+gap), top, 1)
 	}
 	s := r.Summary
-	note := fmt.Sprintf("%s of %s interactions with padj < %g folded (%d ran off an end); ViennaRNA %s RNAcofold, default model, 37 °C; %s fragments at the aligned positions.",
-		FormatNumber(int64(s.Folded)), FormatNumber(int64(s.Interactions)), s.Parameters.Padj, s.Skipped, nameOr(s.ViennaVersion, "?"), labels[1])
+	note := fmt.Sprintf("%s of %s interactions with padj < %g folded (%d ran off an end); ViennaRNA %s %s, default model, 37 °C; %s fragments at the aligned positions.",
+		FormatNumber(int64(s.Folded)), FormatNumber(int64(s.Interactions)), s.Parameters.Padj, s.Skipped, nameOr(s.ViennaVersion, "?"), s.model(), labels[1])
 	for i, line := range wrapText(note, 130) {
 		fmt.Fprintf(&b, `<text x="%s" y="%s" font-size="10" fill="%s">%s</text>`, svgNum(left), svgNum(height-26+float64(i)*13), svgMuted, svgText(line))
 	}

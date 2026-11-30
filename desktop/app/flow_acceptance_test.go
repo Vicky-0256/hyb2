@@ -494,8 +494,8 @@ func TestAcceptanceFlow(t *testing.T) {
 	reportOK := d.has("5 (1 analysed)")
 	// The settings ok_rep1 was run with come from its real checkpoint; a
 	// failed sample is not shown as "not run".
-	// Desktop runs always write dG with RNAcofold.
-	settingsOK := d.has("blast_threshold 0.1 · max_overlap 4 · max_hits 10 · energy on (rnacofold) · pipeline format ")
+	// New desktop sample runs default to RNAduplex.
+	settingsOK := d.has("blast_threshold 0.1 · max_overlap 4 · max_hits 10 · energy on (rnaduplex) · pipeline format ")
 	failedOK := d.has("no hybrids: the last run failed at map")
 	record("reopen_report", map[string]any{"partial_shown": reportOK, "settings_shown": settingsOK, "failed_run_shown": failedOK})
 	if !reportOK {

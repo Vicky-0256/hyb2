@@ -3,10 +3,10 @@ package views
 // Explore › Binding energies: the web's "HYB binding energies" batch tool
 // (web/batch-tools.js). Column 3 of one sample's .hyb (the ΔG of the two
 // arms) is recalculated for all its records, or for those matching the
-// Interactions filters, with RNAcofold (as the pipeline) or RNAduplex,
+// Interactions filters, with RNAduplex (as the pipeline) or RNAcofold,
 // as a `batch_energy` task (desktop/runtime/batch_energy.py).
-// The task writes energies.hyb, audit.tsv, parameters.json and a ZIP of the
-// three to its run folder, then switches the sample to a newly built index
+// The task writes energies.hyb, audit.tsv, cij.tsv, parameters.json and a ZIP
+// to its run folder, then switches the sample to a newly built index
 // of the result. Original inputs and previous outputs are kept.
 
 import (
@@ -25,8 +25,8 @@ import (
 
 // batchEngines are the web's engines: value, label and what to know.
 var batchEngines = [][3]string{
-	{"rnacofold", "RNAcofold (ViennaRNA), as the HYB2 pipeline", "The HYB2 pipeline's method for the dG column: ViennaRNA's MFE cofold (bundled, 37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt."},
-	{"rnaduplex", "RNAduplex (ViennaRNA), intermolecular pairs only", "Only pairs between the two arms (bundled, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy."},
+	{"rnaduplex", "RNAduplex (ViennaRNA), intermolecular pairs only", "The HYB2 pipeline's default: only pairs between the two arms (bundled, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy."},
+	{"rnacofold", "RNAcofold (ViennaRNA), including arm-internal pairs", "ViennaRNA's MFE cofold (bundled, 37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt."},
 }
 
 // batchCost is an engine's records per job and time per record, for the
@@ -37,7 +37,7 @@ type batchCost struct {
 }
 
 var batchEngineCost = map[string]batchCost{
-	"rnaduplex": {chunk: 2000, ms: 3},
+	"rnaduplex": {chunk: 500, ms: 3},
 	"rnacofold": {chunk: 64, ms: 15},
 }
 
@@ -63,6 +63,7 @@ type batchEnergyState struct {
 	resultFor string
 	result    *batchEnergyResult
 	loading   bool
+	cijList   ui.ListState
 }
 
 // batchEnergyResult is the part of result.json the page shows.
@@ -74,9 +75,24 @@ type batchEnergyResult struct {
 		Unchanged  int64  `json:"unchanged"`
 		Engine     string `json:"engine"`
 		EngineName string `json:"engine_name"`
+		Records    string `json:"records"`
 		SampleID   string `json:"sample_id"`
 		SourceFile string `json:"source_file"`
 	} `json:"summary"`
+	Cij *struct {
+		EvaluatedRecords int64 `json:"evaluatedRecords"`
+		RecordsWithPairs int64 `json:"recordsWithPairs"`
+		SupportedPairs   int64 `json:"supportedPairs"`
+		Observations     int64 `json:"observations"`
+		MaximumCount     int64 `json:"maximumCount"`
+		Preview          []struct {
+			ReferenceI string `json:"referenceI"`
+			PositionI  int64  `json:"positionI"`
+			ReferenceJ string `json:"referenceJ"`
+			PositionJ  int64  `json:"positionJ"`
+			Count      int64  `json:"count"`
+		} `json:"preview"`
+	} `json:"cij"`
 }
 
 func batchEngineOf(label string) [3]string {
@@ -282,6 +298,7 @@ func (p *explorePage) batchEnergyResultCard(c *ui.Context) {
 			res, err := readBatchEnergyResult(filepath.Join(filepath.Dir(output), "result.json"))
 			return func() {
 				s.loading, s.resultFor, s.result = false, id, res
+				s.cijList = ui.ListState{}
 				if err != nil {
 					s.result = &batchEnergyResult{Message: "Could not read the result: " + ShortError(err.Error())}
 				}
@@ -302,7 +319,11 @@ func (p *explorePage) batchEnergyResultCard(c *ui.Context) {
 			if path := res.Outputs["hyb"]; path != "" && ui.Button(c, "Save updated HYB…").Clicked() {
 				saveExport(p.a, "Save the updated HYB", base+".hyb", func() ([]byte, error) { return os.ReadFile(path) })
 			}
-			if path := res.Outputs["zip"]; path != "" && ui.Button(c, "Save HYB + audit ZIP…").Tooltip("energies.hyb, audit.tsv and parameters.json").Clicked() {
+			tip := "energies.hyb, audit.tsv and parameters.json"
+			if res.Outputs["cij"] != "" {
+				tip = "energies.hyb, audit.tsv, cij.tsv and parameters.json"
+			}
+			if path := res.Outputs["zip"]; path != "" && ui.Button(c, "Save HYB + audit ZIP…").Tooltip(tip).Clicked() {
 				saveExport(p.a, "Save the HYB and its audit", base+".zip", func() ([]byte, error) { return os.ReadFile(path) })
 			}
 		})
@@ -310,9 +331,57 @@ func (p *explorePage) batchEnergyResultCard(c *ui.Context) {
 			ui.Text(c, res.Message).FontSize(FontSmall)
 		}
 		if dir := filepath.Dir(output); dir != "" {
-			ui.Text(c, "Files: "+strings.Join([]string{"energies.hyb", "audit.tsv", "parameters.json", batchEnergyBase(res) + ".zip"}, ", ")+" in "+dir).
+			files := []string{"energies.hyb", "audit.tsv", "parameters.json", batchEnergyBase(res) + ".zip"}
+			if res.Outputs["cij"] != "" {
+				files = append(files, "cij.tsv")
+			}
+			ui.Text(c, "Files: "+strings.Join(files, ", ")+" in "+dir).
 				FontSize(11).TextColor(t.TextMuted).Selectable()
 		}
+	})
+	p.batchCijCard(c, res)
+}
+
+func (p *explorePage) batchCijCard(c *ui.Context, res *batchEnergyResult) {
+	t := c.Theme()
+	Card(c, "Cij pair support", func() {
+		cij := res.Cij
+		if cij == nil {
+			ui.Text(c, "Cij was not recorded for this run. Recalculate binding energies to view pair support.").FontSize(FontSmall).TextColor(t.TextMuted)
+			return
+		}
+		scope := "all records"
+		if res.Summary.Records == "filtered" {
+			scope = "records matching the Interactions filters"
+		}
+		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, res.Summary.EngineName+" · "+scope+" · "+FormatNumber(cij.EvaluatedRecords)+" evaluated records in this run.").
+				FontSize(FontSmall).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
+			if path := res.Outputs["cij"]; path != "" && ui.Button(c, "Save Cij TSV…").Clicked() {
+				saveExport(p.a, "Save the Cij pair counts", batchEnergyBase(res)+"-cij.tsv", func() ([]byte, error) { return os.ReadFile(path) })
+			}
+		})
+		ui.Text(c, "Cij counts cross-arm pair observations, with weight 1 per HYB row, not read multiplicity. It is not ΔG or a candidate structure score.").
+			FontSize(FontSmall).TextColor(t.TextMuted)
+		if cij.EvaluatedRecords == 0 {
+			ui.Text(c, "No eligible rows were calculated in this run; Cij is unavailable.").FontSize(FontSmall).TextColor(t.TextMuted)
+			return
+		}
+		ui.Text(c, fmt.Sprintf("%s supported pairs · %s records with pairs · %s pair observations · maximum Cij %s",
+			FormatNumber(cij.SupportedPairs), FormatNumber(cij.RecordsWithPairs), FormatNumber(cij.Observations), FormatNumber(cij.MaximumCount))).FontSize(FontBody).Bold()
+		if cij.SupportedPairs == 0 {
+			ui.Text(c, "No cross-arm support was found. Cij is 0 for all pairs; arm-internal pairs do not contribute.").FontSize(FontSmall).TextColor(t.TextMuted)
+			return
+		}
+		ui.Text(c, fmt.Sprintf("Top %d of %s pairs, ranked by Cij. Positions are 1-based on the mapped FASTA; reversed endpoints are combined. TSV contains all nonzero pairs.",
+			len(cij.Preview), FormatNumber(cij.SupportedPairs))).FontSize(FontSmall).TextColor(t.TextMuted)
+		columns := []ui.TableColumn{{Title: "Reference i", MinWidth: 120}, {Title: "Position i", Width: 100, Align: ui.End},
+			{Title: "Reference j", MinWidth: 120}, {Title: "Position j", Width: 100, Align: ui.End}, {Title: "Cij", Width: 70, Align: ui.End}}
+		ui.Table(c.Key("be-cij-table"), &p.be.cijList, columns, len(cij.Preview), func(row, col int) {
+			r := cij.Preview[row]
+			values := []string{r.ReferenceI, FormatNumber(r.PositionI), r.ReferenceJ, FormatNumber(r.PositionJ), FormatNumber(r.Count)}
+			ui.Text(c, values[col]).FontSize(FontSmall).SingleLine().Tooltip(values[col])
+		}).Height(float32(min(len(cij.Preview), 8))*28 + 34).Label("Cij pair support")
 	})
 }
 

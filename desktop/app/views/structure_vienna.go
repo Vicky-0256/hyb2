@@ -4,7 +4,7 @@ package views
 // ViennaRNA MFE mode (temperature, minimum hairpin loop, manual hard base
 // pairs; engine "viennarna", pipeline/hyb2analysis/vienna.py), RNAcofold of
 // two regions from their sequences alone (engine "viennarna", mode
-// "cofold") and COMRADES (ViennaRNA), guided by RNAcofold of the chimeras
+// "cofold") and HYB2's COMRADES variant, guided by RNAduplex arm pairs
 // (engine "comrades", pipeline/hyb2analysis/comrades.py), each run as a
 // structure task.
 
@@ -198,7 +198,7 @@ func (p *structurePage) comradesPlan(pl *foldPlan) {
 	pl.req.Parameters = map[string]any{"temperature": p.temperature, "min_loop": int(p.minLoop),
 		"constraint_limit": int(p.stems), "random_folds": int(p.randomFolds), "seed": seed, "homodimer_only": p.homodimerOnly,
 		"fold_program": p.comradesProgram()}
-	pl.limits = []string{"Each chimera inside a window is cofolded (RNAcofold); its intermolecular pairs are the evidence, merged into stems; weak stem ends are trimmed.",
+	pl.limits = []string{"RNAduplex predicts each chimera's intermolecular pairs as evidence, merged into stems; weak stem ends are trimmed.",
 		"Stems are added as hard pairs one by one, ranked by support, then in seeded random orders, each fitted with " + p.comradesProgramName() +
 			"; the structure matching most evidence wins.",
 		"No pseudoknots: " + p.comradesProgramName() + " returns a nested structure."}
@@ -234,7 +234,7 @@ func (p *structurePage) pairedPlan(pl *foldPlan) {
 	pl.req.Mode, pl.req.Windows, pl.req.Regions = &mode, nil, []core.Region{r1, r2}
 	pl.what, pl.windows, pl.lengths = "2 regions joined by the spacer", nil, nil
 	pl.limits = []string{"The regions are joined by the web's 100-nt A/U spacer and folded together; the result keeps the two regions.",
-		"Only chimeras with one arm in each region are evidence; each is cofolded (RNAcofold).",
+		"Only chimeras with one arm in each region are evidence; RNAduplex predicts their intermolecular pairs.",
 		"No pseudoknots: " + p.comradesProgramName() + " returns a nested structure."}
 	if !ok {
 		return
@@ -345,7 +345,7 @@ func (p *structurePage) viennaAdvanced(c *ui.Context) {
 			foldNumberRow(c, "st-loop", "Minimum hairpin loop", &p.minLoop, loop, 1, loopHelp)
 			if comrades {
 				foldNumberRow(c, "st-stems", "Ranked stem constraints", &p.stems, r["constraintLimit"], 1,
-					fmt.Sprintf("Strongest RNAcofold stems tried as hard pairs, %s. Default %g.", r["constraintLimit"], d.ConstraintLimit))
+					fmt.Sprintf("Strongest RNAduplex stems tried as hard pairs, %s. Default %g.", r["constraintLimit"], d.ConstraintLimit))
 				foldNumberRow(c, "st-random", "Randomised folds", &p.randomFolds, r["randomFoldCount"], 1,
 					fmt.Sprintf("Extra fits with the stems in seeded random orders, %s; each takes about as long as the ranked fit. Default %g.", r["randomFoldCount"], d.RandomFoldCount))
 				if p.randomFolds > stLargeEnsemble {

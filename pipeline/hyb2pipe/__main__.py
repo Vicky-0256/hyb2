@@ -27,8 +27,8 @@ def main(argv=None) -> int:
     parser.add_argument("-h", dest="max_hits", type=int, default=10, help="maximum hits per sequence (10)")
     parser.add_argument("-e", dest="energy", type=int, choices=(0, 1), default=0, help="1 = add folding energy")
     parser.add_argument("--energy-engine", choices=ENGINES, default=DEFAULT_ENGINE,
-                        help="dG with -e 1: rnacofold (ViennaRNA, including arm-internal pairs; default) "
-                             "or rnaduplex (intermolecular pairs only)")
+                        help="dG with -e 1: rnaduplex (ViennaRNA, intermolecular pairs only; default) "
+                             "or rnacofold (including arm-internal pairs)")
     parser.add_argument("--adapter", default=MAPPING_DEFAULTS["adapter"],
                         help="3' adapter trimmed with cutadapt before mapping; 'none' to skip (default %(default)s)")
     parser.add_argument("--min-length", type=int, default=MAPPING_DEFAULTS["min_length"],

@@ -13,7 +13,7 @@ from the host. Gaussian's subsequently adopted IRIS precision and cutoff
 are checked against an independent reference in test_support_kernels.py.
 
 ``Targets`` keep the explicit RNAduplex scientific regressions and check
-the current RNAcofold energy defaults. RNAcofold per-row output and resume
+the current RNAduplex energy defaults. Explicit RNAcofold per-row output and resume
 are checked in pipeline/tests/test_pipeline.py.
 
 ``ZikvRegression`` compares the new C_ij with the cached hybrid-min C_ij of
@@ -49,7 +49,7 @@ if str(ROOT / "pipeline") not in sys.path:
     sys.path.insert(0, str(ROOT / "pipeline"))
 
 NEW_KERNEL = "duplex"             # replaces the support kernel "hybridmin"
-NEW_ENERGY_ENGINE = "rnacofold"   # current .hyb dG default; RNAduplex remains an explicit alternative
+NEW_ENERGY_ENGINE = "rnaduplex"   # current .hyb dG default; RNAcofold remains an explicit alternative
 
 SLOW = os.environ.get("HYB2_SLOW") == "1"
 VIENNA_VERSION = "2.7.2"          # every reference value below was computed with it

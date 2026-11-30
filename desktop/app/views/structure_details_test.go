@@ -230,18 +230,29 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 	if err := os.WriteFile(matrix, []byte("# HYB2 CPLfold bonus matrix\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	cijPath := filepath.Join(t.TempDir(), "cij.tsv")
+	const cijText = "prepared_position_1\tprepared_position_2\tCij\n1\t21\t3\n2\t20\t2\n"
+	if err := os.WriteFile(cijPath, []byte(cijText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	evidence := read["meta"].(map[string]any)["records"].([]any)[0].(map[string]any)["evidence"].(map[string]any)
+	evidence["supportKernel"], evidence["saturatingScale"], evidence["saturatingQ"] = "comrades", 3.6, 2.0
+	evidence["cij"] = map[string]any{"supportedPairs": 2, "observations": 5, "maximumCount": 3,
+		"preview": []any{map[string]any{"one": 1, "two": 21, "count": 3}, map[string]any{"one": 2, "two": 20, "count": 2}}}
 	record["candidates"] = []any{
 		map[string]any{"rank": 0, "type": "phase1", "topology": "nested", "energy": -452.02, "effective_energy": -452.02, "structure": dbn, "pairs": 1055},
 		map[string]any{"rank": 1, "type": "phase1", "topology": "nested", "energy": -440.5, "effective_energy": -441.0, "structure": string(second), "pairs": 1},
 	}
 	record["selected_candidate"] = 0
 	record["bonus_matrix_path"] = matrix
+	record["cij_path"] = cijPath
 	f.structures[structA] = read
 	tt := ui.NewTester(a.View, 1100, 1600)
 	a.Navigate("structure", map[string]any{"structureId": structA})
 	csSettle(a, tt)
 	p := a.PageFor("structure").(*structurePage)
-	for _, text := range []string{"CPLfold candidates", "Candidates TSV…", "Candidates JSON…", "Bonus matrix TSV…", "#2", "-441.00", "Shown"} {
+	for _, text := range []string{"CPLfold candidates", "Candidates TSV…", "Candidates JSON…", "Bonus matrix TSV…", "#2", "-441.00", "Shown",
+		"Cij used for this prediction", "2 supported pairs · 5 pair observations · maximum Cij 3", "Position i", "Position j", "Cij TSV…"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
@@ -255,6 +266,13 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 	csSettle(a, tt)
 	if got := p.cache[structA].Records[0]; got.SelectedCandidate != 1 || got.DBN != string(second) || len(p.arcs.A) != 1 || p.stats.PairsA != 1 {
 		t.Fatalf("selected %d, %d arcs, stats %+v", got.SelectedCandidate, len(p.arcs.A), p.stats)
+	}
+	if !tt.HasText("2 supported pairs · 5 pair observations · maximum Cij 3") {
+		t.Fatal("switching to a one-pair candidate changed the full input Cij pool")
+	}
+	name, text := exportClick(t, a, tt, "Cij TSV…")
+	if name != "cplfold-cij.tsv" || text != cijText {
+		t.Fatalf("input Cij export %q: %q", name, text)
 	}
 	if !strings.Contains(p.dbnText, " (-440.50)\n") {
 		t.Fatalf("dbn text %.120q", p.dbnText)
@@ -274,6 +292,56 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 		return strings.Contains(s, "paired with 3,190")
 	}) {
 		t.Fatalf("no partner: %q", tt.Texts())
+	}
+	// Every window has its own input pool and full-table download. An
+	// all-window view must not silently show the first window's counts.
+	saved := p.cache[structA]
+	other := saved.Records[0]
+	other.WindowStart, other.WindowEnd = 3177, 6236
+	other.CijPath = filepath.Join(t.TempDir(), "cij_3177-6236.tsv")
+	const otherCij = "prepared_position_1\tprepared_position_2\tCij\n4\t20\t9\n"
+	if err := os.WriteFile(other.CijPath, []byte(otherCij), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved.Records = append(saved.Records, other)
+	saved.Meta.Records = append(saved.Meta.Records, saved.Meta.Records[0])
+	saved.Meta.Records[1].Evidence.Cij = &stCij{SupportedPairs: 1, Observations: 9, MaximumCount: 9,
+		Preview: []stCount{{One: 4, Two: 20, Count: 9}}}
+	tt.Frame()
+	if !tt.HasText("Choose a window to view the Cij used for its prediction.") || tt.HasText("Cij TSV…") {
+		t.Fatal("all-window view claims to have a single input pool")
+	}
+	current := "All windows"
+	for _, window := range []struct{ label, summary, text string }{
+		{"Window 3177-6236", "1 supported pairs · 9 pair observations · maximum Cij 9", otherCij},
+		{"Window 3170-6229", "2 supported pairs · 5 pair observations · maximum Cij 3", cijText},
+	} {
+		mustClick(t, tt, current)
+		mustClick(t, tt, window.label)
+		csSettle(a, tt)
+		if !tt.HasText(window.summary) {
+			t.Fatalf("window Cij: %q", tt.Texts())
+		}
+		_, text := exportClick(t, a, tt, "Cij TSV…")
+		if text != window.text {
+			t.Fatalf("%s exported another window's Cij: %q", window.label, text)
+		}
+		current = window.label
+	}
+	// Zero observed support and an older result without a snapshot must not
+	// look alike or fall back to the last nonzero run's table.
+	for _, state := range []struct {
+		cij  *stCij
+		want string
+	}{
+		{&stCij{}, "No cross-arm support was found. Cij is 0 for all pairs."},
+		{nil, "Cij was not recorded for this prediction. Run it again to view the input counts."},
+	} {
+		saved.Meta.Records[0].Evidence.Cij = state.cij
+		tt.Frame()
+		if !tt.HasText(state.want) || tt.HasText("maximum Cij 3") {
+			t.Fatalf("input Cij state: %q", tt.Texts())
+		}
 	}
 
 	// a COMRADES(ViennaRNA) result: score, ensemble, downloads

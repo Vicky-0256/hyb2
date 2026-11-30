@@ -356,13 +356,13 @@ try {
 
   const different = await runController(fixture(false, true, { cplfoldAlpha: "0.5" }));
   assert.ok(Math.abs(different.energy + 5.8) < 1e-9);
-  assert.equal(different.evidence.supportKernel, "comrades");
+  assert.equal(different.evidence.supportKernel, "duplex");
   assert.equal(different.evidence.inputRecords, 4);
   assert.equal(different.evidence.uniqueBlocks, 3, "reversed HYB orientation becomes the same weighted block");
-  // The page always asks for the RNAcofold support; a request can still name
+  // The page always asks for the RNAduplex support; a request can still name
   // the Gaussian, which must stay inside each strand.
   const pageRequest = workers.at(-1).message;
-  assert.equal(pageRequest.supportKernel, "comrades");
+  assert.equal(pageRequest.supportKernel, "duplex");
   const gaussian = await dispatch({ ...pageRequest, supportKernel: "gaussian" });
   const expected = expectedUpperBonus(pageRequest.evidenceArms);
   assert.equal(gaussian.evidence.bonusEntries.length, expected.size);
@@ -443,7 +443,7 @@ try {
     assert.ok(!progress.includes("rna-duplex"));
     // Removing the tail leaves no cross-arm pair under RNAcofold; RNAduplex
     // cannot form the hairpin and predicts three pairs on the same arms.
-    for (const [supportKernel, expected] of [["comrades", 0], ["duplex", 3]]) {
+    for (const [supportKernel, expected] of [["comrades", 0], ["duplex", 3], [undefined, 3]]) {
       const withoutTail = await dispatch({...inputs, supportKernel, evidenceArms: [{...arm, oneEnd: 12}], type: "cplfold-bonus-matrix"});
       assert.equal(withoutTail.evidence.bonusEntries.length, expected);
     }

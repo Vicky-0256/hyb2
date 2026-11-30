@@ -70,9 +70,9 @@ from hyb2analysis import vienna as _vienna
 
 MAX_WINDOWS = 512
 _ENGINES = engine_parameters("desktop")
-# Re-running a legacy task uses RNAcofold cross-arm support. Stored results
+# Re-running a legacy task uses RNAduplex cross-arm support. Stored results
 # retain their original engine names; obsolete executable paths are ignored.
-LEGACY_SUPPORT_KERNELS = {"hybridmin": "comrades"}  # legacy-name: kernel of tasks saved before ViennaRNA
+LEGACY_SUPPORT_KERNELS = {"hybridmin": "duplex"}  # legacy-name: kernel of tasks saved before ViennaRNA
 LEGACY_PARAMETERS = ("hybrid_min", "hybridMin")  # legacy-name: hybrid-min path of tasks saved before RNAduplex
 _NUMERIC_PARAMETERS = {"alpha": ("alpha", float), "beam": ("beamSize", int),
                        "max_phase1": ("maxPhase1", int), "energy_delta": ("energyDelta", float),
@@ -542,6 +542,18 @@ def write_bonus_matrix(path: Path, bonus: Any, label: str, transform: str = BONU
     return cells
 
 
+def write_cij(path: Path, length: int, kernel: str, pairs: Any, cutpoint: Optional[int] = None) -> None:
+    """Save all raw input counts, in prepared coordinates, independently of candidates."""
+    with _atomic_writer(path) as handle:
+        handle.write(f"# HYB2 CPLfold input Cij\n# sequence_length={length}\n"
+                     f"# coordinate_system=prepared-sequence-1-based-inclusive\n# support_kernel={kernel}\n")
+        if cutpoint is not None:
+            handle.write(f"# cutpoint={cutpoint}\n")
+        handle.write("prepared_position_1\tprepared_position_2\tCij\n")
+        for i, j, count in pairs:
+            handle.write(f"{i}\t{j}\t{count}\n")
+
+
 def _nucleotide_support(bonus: Any) -> Optional[List[float]]:
     """Each nucleotide's strongest HYB bonus (the web's nucleotideSupport)."""
     if bonus is None:
@@ -576,6 +588,11 @@ def fold_one(module: Any, sequence: str, arms: Any, params: Dict[str, Any],
     if bonus_path and bonus is not None and int(evidence.get("nonzeroUpperTriangleCells") or 0) <= BONUS_EXPORT_MAX_CELLS:
         write_bonus_matrix(Path(bonus_path), bonus, label, evidence.get("transform") or BONUS_TRANSFORM, kernel)
         bonus_file = Path(bonus_path).name
+    cij_file = None
+    if bonus_path and counts is not None:
+        target = Path(bonus_path).with_name(Path(bonus_path).name.replace("bonus_matrix", "cij", 1))
+        write_cij(target, len(sequence), kernel, ((i, j, counts[i, j]) for i, j in sorted(counts)))
+        cij_file = target.name
     started = time.monotonic()
     results = module.fold_prepared(
         sequence, None, bonus, pseudoknots=params["allow_pseudoknot"], energy_model=params["energy_model"],
@@ -608,6 +625,7 @@ def fold_one(module: Any, sequence: str, arms: Any, params: Dict[str, Any],
         "candidates_found": len(results),
         "nucleotide_support": support,
         "bonus_matrix": bonus_file,
+        "cij_file": cij_file,
         "seconds": {"bonus": round(bonus_seconds, 2), "fold": round(fold_seconds, 2)},
         "peak_rss_bytes": _peak_rss_bytes(),
     }
@@ -679,7 +697,8 @@ def _atomic_write_text(path: Path, text: str) -> None:
 def _describe(params: Dict[str, Any]) -> str:
     """The .dbn header's account of how a record was folded."""
     if str(params.get("engine", "")).startswith("COMRADES("):
-        return (f"{params['engine']}, {params['temperature']:g} °C, min loop {params['min_loop']}, "
+        model = "RNAduplex evidence, " if params.get("evidence_engine") == "rnaduplex" else ""
+        return (f"{params['engine']}, {params['temperature']:g} °C, {model}min loop {params['min_loop']}, "
                 f"{params['random_folds']} randomised folds, seed {_comrades.seed_label(params['seed'])}")
     if params.get("engine") == "IRIS":
         return (f"IRIS ensemble member 1 (heaviest), K {params['K']}, C {params['C']}, support quantile "
@@ -787,7 +806,7 @@ def _summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "source", "builder", "supportKernel", "inputRecords", "uniqueBlocks", "meanArmLength", "gaussianStandardDeviation",
         "nonzeroBonusCells", "nonzeroUpperTriangleCells", "maximumBonus", "truncationTail", "transform", "evidenceWeight")}
     summary.update({key: evidence[key] for key in ("pairCounter", "hybridisedBlocks", "duplexesWithPairs", "duplexWorkers",
-                                                  "supportedPairs", "saturatingQ", "saturatingScale") if key in evidence})
+                                                  "supportedPairs", "saturatingQ", "saturatingScale", "cij") if key in evidence})
     return {
         "start": record["start"], "end": record["end"], "length": len(record["sequence"]),
         "energy": record["energy"], "structure_type": record["type"],
@@ -800,6 +819,7 @@ def _summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "peak_rss_bytes": record.get("peak_rss_bytes"),
         **({"candidates": len(record["candidates"]), "bonus_matrix": record.get("bonus_matrix")}
            if record.get("candidates") else {}),
+        **({"cij_file": record["cij_file"]} if record.get("cij_file") else {}),
         **({"comrades": {"evidence": record["evidence"], "randomisation": record["randomisation"]}} if "randomisation" in record else {}),
     }
 
@@ -1053,7 +1073,7 @@ def _comrades_progress(progress: ProgressWriter, what: str, index: int, count: i
     ``index`` of ``count`` advances from ``index`` to ``index + 1`` windows."""
     def report(stage: str, done: int, total: int) -> None:
         part = done / total if total else 1.0
-        share = _COFOLD_SHARE * part if stage == "RNAcofold evidence" else _COFOLD_SHARE + (1 - _COFOLD_SHARE) * part
+        share = _COFOLD_SHARE * part if stage in ("RNAcofold evidence", "RNAduplex evidence") else _COFOLD_SHARE + (1 - _COFOLD_SHARE) * part
         progress("fold", f"{what}: {stage} {done}/{total}", round(index + share, 4), count, units="windows")
     return report
 
@@ -1127,7 +1147,7 @@ def _vienna_run(request: Dict[str, Any], project: Path, task_id: str, mode: str,
         # the stem constraints the chosen structures were fitted with, on the RNA
         hard = [(record["start"] + i - 1, record["start"] + j - 1) for record in records for i, j in record["hard_pairs"]]
         stored = {"engine": name, **{k: params[k] for k in ("temperature", "min_loop", "constraint_limit", "random_folds",
-                                                              "seed", "homodimer_only", "fold_program")}}
+                                                              "seed", "homodimer_only", "fold_program", "evidence_engine")}}
         stored["seed"] = _comrades.seed_label(stored["seed"])  # stored as UTF-8 text
     else:
         stored = {"engine": name, "temperature": params["temperature"], "min_loop": params["min_loop"]}
@@ -1140,7 +1160,7 @@ def _vienna_run(request: Dict[str, Any], project: Path, task_id: str, mode: str,
         "gene_id": gene_id, "reference": {"path": str(inputs["reference"]), "length": len(sequence)},
         "evidence_inputs": {"samples": inputs["samples"],
                             "hyb": [{"path": str(path), "size_bytes": path.stat().st_size} for path in inputs["hyb_paths"]] if comrades else [],
-                            "rows": ("intramolecular chimeras (both arms on gene_id) inside the window, one RNAcofold each"
+                            "rows": (f"intramolecular chimeras (both arms on gene_id) inside the window, one {_comrades.evidence_model(params)} each"
                                      + (", homodimer proxies only" if params.get("homodimer_only") else "")) if comrades
                             else "none: ViennaRNA MFE uses the sequence (and any hard pairs) only"},
         "parameters": stored,
@@ -1478,12 +1498,17 @@ def _cofold_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
         _atomic_write_text(out_dir / "bonus_matrix.tsv", header + "".join(
             f"{int(entry['one'])}\t{int(entry['two'])}\t{float(entry['value']):.17g}\n" for entry in entries))
         bonus_file = "bonus_matrix.tsv"
+    cij_file = None
+    if arms and "cij" in evidence:
+        cij_file = "cij.tsv"
+        write_cij(out_dir / cij_file, len(sequence), params["support_kernel"],
+                  ((entry["one"], entry["two"], entry["count"]) for entry in entries), regions[0]["prepared_end"])
     support = folded.get("nucleotideSupport") if arms else None
     record = {"structure": folded["dotBracket"], "energy": folded.get("energy"), "type": folded.get("structureType"),
               "pairs": pairs, "evidence": evidence, "sequence": sequence, "start": 1, "end": len(sequence),
               "candidates": candidates, "candidates_found": len(folded.get("candidates") or []),
               "nucleotide_support": [round(float(value), 6) for value in support] if support else None,
-              "bonus_matrix": bonus_file,
+              "bonus_matrix": bonus_file, "cij_file": cij_file,
               # the web's rawHybArms in A+B positions: none mapped for a sequence-only
               # fold of two reference regions, not attached for pasted strands
               "arms": None if request.get("_strands") else _arms_sample(arms),
@@ -1551,10 +1576,10 @@ def _paired_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
     record = dict(folded, structure=joined["structure"], pairs=joined["pairs"], sequence=one + two, start=1,
                   end=len(one) + len(two), arms=_arms_sample(blocks))
     stored = {"engine": _comrades.engine_name(params), **{k: params[k] for k in ("temperature", "min_loop", "constraint_limit",
-                                                                       "random_folds", "seed", "homodimer_only", "fold_program")},
+                                                                       "random_folds", "seed", "homodimer_only", "fold_program", "evidence_engine")},
               "layout": "two regions joined by the 100-nt A/U spacer", "hard_pairs": hard}
     stored["seed"] = _comrades.seed_label(stored["seed"])
-    rows_text = (f"chimeras with one arm in each region ({len(arms)}), one RNAcofold each"
+    rows_text = (f"chimeras with one arm in each region ({len(arms)}), one {_comrades.evidence_model(params)} each"
                  + (", homodimer proxies only" if params["homodimer_only"] else ""))
     return _finish_two_strand(
         task_id=task_id, mode="paired", engine=_comrades.engine_name(params), engine_version=_comrades.fold_program_version(params),
@@ -1731,8 +1756,8 @@ def _bonus_of(bonus: PairBonus, start: int, end: int, i: int, j: int) -> Optiona
 
 def _record_extras(project: Path, entry: Dict[str, Any], meta: Dict[str, Any], count: int) -> List[Dict[str, Any]]:
     """Per record: ``candidates`` (best first, from candidates.json),
-    ``nucleotide_support`` and ``bonus_matrix_path`` (the window's bonus
-    matrix TSV, absolute, when it was written); empty for other engines."""
+    ``nucleotide_support``, ``bonus_matrix_path`` and ``cij_path`` (the window's
+    input TSVs, absolute, when written); empty for other engines."""
     extras: List[Dict[str, Any]] = [{} for _ in range(count)]
     # next to structure.dbn (project.json registers only the files every engine writes)
     dbn = _structure_file(project, entry, "dbn")
@@ -1759,13 +1784,16 @@ def _record_extras(project: Path, entry: Dict[str, Any], meta: Dict[str, Any], c
                 extras[index]["arms"] = row
     summaries = meta.get("records") if isinstance(meta.get("records"), list) else []
     for index, summary in enumerate(summaries[:count]):
-        name = summary.get("bonus_matrix") if isinstance(summary, dict) else None
-        # a bare file name next to structure.dbn, never a path
-        if dbn is None or not isinstance(name, str) or not re.fullmatch(r"bonus_matrix[0-9_-]*\.tsv", name):
-            continue
-        target = dbn.parent / name
-        if target.is_file() and not target.is_symlink():
-            extras[index]["bonus_matrix_path"] = str(target)
+        if isinstance(summary, dict) and summary.get("comrades"):
+            extras[index]["evidence_model"] = summary["comrades"].get("evidence", {}).get("pairModel", "RNAcofold")
+        for key, stem, output in (("bonus_matrix", "bonus_matrix", "bonus_matrix_path"), ("cij_file", "cij", "cij_path")):
+            name = summary.get(key) if isinstance(summary, dict) else None
+            # a bare file name next to structure.dbn, never a path
+            if dbn is None or not isinstance(name, str) or not re.fullmatch(stem + r"[0-9_-]*\.tsv", name):
+                continue
+            target = dbn.parent / name
+            if target.is_file() and not target.is_symlink():
+                extras[index][output] = str(target)
     return extras
 
 

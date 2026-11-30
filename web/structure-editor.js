@@ -38,7 +38,7 @@
   function textOn(fill){const r=parseInt(fill.slice(1,3),16),g=parseInt(fill.slice(3,5),16),b=parseInt(fill.slice(5,7),16);return (.2126*r+.7152*g+.0722*b)<125?'#ffffff':'#222222';}
   // Each paired endpoint takes the raw count for its pair in the shown
   // candidate. A pair-guided fold already has these counts from its arm model;
-  // the other paths use the independent RNAcofold evidence as before.
+  // the other paths use the independently recorded arm-pair evidence.
   function comradesSupport(result){
     if(Array.isArray(result.comradesPairCounts))return root.Hyb2Comrades.rawNucleotideSupport(result);
     if(result.constraintMode==='hyb-guided'&&Array.isArray(result.nucleotideSupport))return Array.from({length:result.sequence.length},(_,i)=>Math.max(0,Number(result.nucleotideSupport[i])||0));
@@ -54,7 +54,7 @@
     const values=comradesSupport(result);
     if(!values)return null;
     const maximum=values.reduce((a,b)=>Math.max(a,b),0);
-    const model=Array.isArray(result.comradesPairCounts)?root.Hyb2Comrades.pairCountSource(result):'RNAcofold';
+    const model=root.Hyb2Comrades.evidenceModel(result);
     return {values,maximum,kind:model+' supporting observations',palette:'lau',source:'COMRADES support'};
   }
   function applyEvidence(drawing, evidence, palette='lau') {
@@ -726,7 +726,8 @@
     },true);
     // Say why a structure with HYB evidence stays uncoloured.
     const support=comradesSupport(result),evidencePairs=result.comradesEvidence?result.comradesEvidence.pairs.length:0;
-    const source=Array.isArray(result.comradesPairCounts)?'the '+root.Hyb2Comrades.pairCountSource(result)+' evidence':(evidencePairs?'any of the '+evidencePairs+' RNAcofold evidence pairs':'the RNAcofold evidence');
+    const model=root.Hyb2Comrades.evidenceModel(result);
+    const source=evidencePairs?'any of the '+evidencePairs+' '+model+' evidence pairs':'the '+model+' evidence';
     const restored=s.restored;delete s.restored;
     sync();draw();message(restored?'Your earlier edits to this prediction are restored. '+status():support&&!support.some(v=>v>0)?'COMRADES support: none of the '+(result.pairs||[]).length+' pairs in this structure matches '+source+'. Every base has a raw count of 0 (white on the evidence scale).':status());
   }

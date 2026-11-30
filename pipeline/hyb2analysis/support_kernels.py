@@ -1,17 +1,18 @@
 """HYB read-support kernels: how the chimeras of a fold become CPLfold's B_ij.
 
-CPLfold and CPLcofold always use DEFAULT_SUPPORT_KERNEL, the paper's evidence:
-the RNAcofold pairs between the two arms of each chimera, the counts COMRADES
-uses, so the bonus, a structure's COMRADES score and the COMRADES method agree.
+CPLfold and CPLcofold use DEFAULT_SUPPORT_KERNEL: RNAduplex pairs between
+the two arms of each chimera, with no arm-internal pairing. The same raw
+counts supply the bonus and a structure's COMRADES-style endpoint score.
 The apps offer no other kernel. The others stay for saved results and for
-runtime requests that name one, such as the kernel comparison.
+runtime requests that name one; ``comrades`` retains the RNAcofold arm model
+of the separate COMRADES comparison method.
 
 Each option names its B_ij transform: ``bonus`` is the kind written to
 bonus-matrix exports and ``transform`` the rule recorded in results.
 ``resultLabel`` is the short name shown for the kernel.
 """
 
-DEFAULT_SUPPORT_KERNEL = "comrades"
+DEFAULT_SUPPORT_KERNEL = "duplex"
 _SATURATING = ("{} cross-arm pairs, C = observed pair counts; symmetric; "
                "s C / (C + q), s = 3.6 kcal/mol, q = mean C of the n/3 best-supported pairs")
 KERNEL_OPTIONS = (

@@ -3,7 +3,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.resolve(__dirname, '..', '..');
 const context=vm.createContext({window:{},self:{},console});
-for(const file of ['region-panels.js','structure-editor.js'])vm.runInContext(fs.readFileSync(path.join(root,'web',file),'utf8'),context,{filename:file});
+context.self=context.window;
+for(const file of ['comrades-analysis.js','region-panels.js','structure-editor.js'])vm.runInContext(fs.readFileSync(path.join(root,'web',file),'utf8'),context,{filename:file});
 const E=context.window.Hyb2StructureEditor;
 const plain=value=>JSON.parse(JSON.stringify(value));
 const dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);

@@ -56,16 +56,19 @@ self.onmessage = async function (event) {
     const version = engine.UTF8ToString(engine._hyb2_vienna_version());
     const pairs = message.pairs || [];
     const energies = new Float64Array(pairs.length);
+    const basePairs = message.includePairs ? [] : null;
     const duplex = message.type === "duplex-batch";
     const fold = duplex ? self.Hyb2FoldingEnergy.duplex : self.Hyb2FoldingEnergy.cofold;
     for (let k = 0; k < pairs.length; k += 1) {
-      energies[k] = duplex ? fold(engine, pairs[k][0], pairs[k][1], message.temperature)
-        : fold(engine, pairs[k][0], pairs[k][1], message.temperature, message.minimumLoop);
+      const offsets = basePairs ? [] : null;
+      energies[k] = duplex ? fold(engine, pairs[k][0], pairs[k][1], message.temperature, offsets)
+        : fold(engine, pairs[k][0], pairs[k][1], message.temperature, message.minimumLoop, offsets);
+      if (basePairs) basePairs.push(offsets);
       if (k % 25 === 24) {
         self.postMessage({ type: "progress", done: k + 1, total: pairs.length });
       }
     }
-    self.postMessage({ type: "result", energies: energies, version: version }, [energies.buffer]);
+    self.postMessage({ type: "result", energies: energies, version: version, ...(basePairs ? {basePairs} : {}) }, [energies.buffer]);
   } catch (error) {
     self.postMessage({ type: "error", message: error && error.message ? error.message : String(error) });
   }

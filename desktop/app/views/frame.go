@@ -633,7 +633,7 @@ var pageHelp = map[string][]string{
 	"explore": {"Interactions lists every record; filter by scope, type, search, support, ΔG or arm position, and click a row for its sequence.",
 		"Contact map: each cell counts the records whose two arms fall in that pair of bins; a diagonal band is local folding, off-diagonal spots are long-range.",
 		"Viewpoint shows where along the RNA the arms bind; Region lists what touches a range and folds it.",
-		"Binding energies recalculates the ΔG column of one sample's .hyb with RNAcofold or CPLcofold, as a task; the sample's own file is not changed."},
+		"Binding energies recalculates the ΔG column of one sample's .hyb with RNAduplex by default (RNAcofold can be selected explicitly), as a task; the sample's own file is not changed."},
 	"compare": {"Contrast two conditions with replicates: the differential test (DESeq2) says whether a contact differs; the quick view only describes normalised counts.",
 		"Pick a merged interaction to locate it, open its region or fold both conditions."},
 	"structure": {"Predict a secondary structure with CPLfold, CPLcofold, ViennaRNA MFE, COMRADES (ViennaRNA or mfold) or IRIS; all but ViennaRNA MFE can be guided by the selected samples' chimeric reads.",
@@ -724,7 +724,7 @@ var methodsText = []textSection{
 	{"Compare", "The differential test is a port of the DESeq2 1.46 Wald test on the 10-nt contact maps of the replicates, followed by hyb2_compare's merge of significant cells into interactions. The quick view is descriptive: each dataset is scaled to counts per million of its library, each condition is the mean of its datasets, and the effect is log2((A + 1) / (B + 1)); it has no statistics."},
 	{"RNA structure", fmt.Sprintf("CPLfold predicts the structure with the web app's defaults: beam 200, one phase-1 candidate, an energy window of 5 kcal/mol, evidence weight α 0.5, pseudoknot penalty β 0, pseudoknots off (candidates ranked with Turner 2004; the %s model ranks them when pseudoknots are on); Advanced changes them. Evidence comes from the selected samples' chimeric reads on the folded region. Long RNAs fold in windows. "+
 		"ViennaRNA MFE (2.7.2, Turner 2004 parameters) folds the sequence alone at a chosen temperature and minimum hairpin loop, with optional hard base pairs enforced in every loop; RNAcofold folds two regions as two strands from their sequences alone. "+
-		"COMRADES(ViennaRNA) cofolds each chimera inside the region with RNAcofold, merges the strongest 1,001 intermolecular pairs into stems (weak stem ends trimmed), fits up to %g stems as hard pairs in ranked and seeded random orders, and keeps the structure whose pairs carry the most evidence (at most 3,000 nt). Its folding program is ViennaRNA (bundled) or mfold 3.6 (installed separately; Preferences › mfold), which applies the stems as forced pairs at %g °C.",
+		"HYB2's COMRADES variant uses RNAduplex to predict cross-arm pairs for each chimera inside the region (the original method uses RNAcofold), merges the strongest 1,001 intermolecular pairs into stems (weak stem ends trimmed), fits up to %g stems as hard pairs in ranked and seeded random orders, and keeps the structure whose pairs carry the most evidence (at most 3,000 nt). Its final folding program is ViennaRNA (bundled) or mfold 3.6 (installed separately; Preferences › mfold), which applies the stems as forced pairs at %g °C.",
 		engineSettings(engineCPLfold).DefaultModel, engineSettings(engineComrades).Ranges["constraintLimit"][1], engineSettings(foldMfold).Ranges["temperature"][0])},
 }
 

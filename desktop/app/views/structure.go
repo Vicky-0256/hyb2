@@ -79,8 +79,9 @@ type structureRecord struct {
 	DBN         string   `json:"dbn"`
 	Pairs       [][2]int `json:"pairs"`
 	// Bonus is each pair's chimera evidence (HYB bonus), aligned with Pairs.
-	Bonus  []*float64 `json:"bonus"`
-	Energy *float64   `json:"energy"`
+	Bonus         []*float64 `json:"bonus"`
+	Energy        *float64   `json:"energy"`
+	EvidenceModel string     `json:"evidence_model,omitempty"`
 	// A CPLcofold record (two strands): Positions is where each nucleotide
 	// is drawn (its RNA position, or its A+B index for two RNAs), Cutpoint
 	// the length of strand A and Segments the two regions.
@@ -95,6 +96,7 @@ type structureRecord struct {
 	SelectedCandidate int           `json:"selected_candidate"`
 	NucleotideSupport []float64     `json:"nucleotide_support"`
 	BonusMatrixPath   string        `json:"bonus_matrix_path"`
+	CijPath           string        `json:"cij_path"`
 	// Arms are the window's HYB evidence drawn under the arcs (arms.json):
 	// its rows, unique arm blocks and the most frequent blocks as
 	// [a0, a1, b0, b1, rows] in window coordinates.
@@ -212,6 +214,10 @@ type structureResult struct {
 				// nil in results folded before it was kept.
 				NonzeroUpperTriangleCells *int    `json:"nonzeroUpperTriangleCells"`
 				MaximumBonus              float64 `json:"maximumBonus"`
+				SupportKernel             string  `json:"supportKernel"`
+				SaturatingQ               float64 `json:"saturatingQ"`
+				SaturatingScale           float64 `json:"saturatingScale"`
+				Cij                       *stCij  `json:"cij,omitempty"`
 			} `json:"evidence"`
 			// Candidates is how many CPLfold candidates the window kept.
 			Candidates int `json:"candidates"`
@@ -682,6 +688,7 @@ type structurePage struct {
 	// the COMRADES tables' open state, and the records the arcs show (for
 	// the nucleotide inspector).
 	candTable               ui.ListState
+	cijTable                ui.ListState
 	candRow                 int
 	stemsOpen, evidenceOpen bool
 	shownA                  []structureRecord

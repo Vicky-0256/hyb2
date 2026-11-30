@@ -955,6 +955,26 @@
   overflow-x: auto;
 }
 
+.structure-cij {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.structure-cij .card-title-row {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.structure-cij h3,
+.structure-cij p {
+  margin: 0;
+}
+
+.structure-cij .data-table-wrap {
+  max-height: 280px;
+  overflow: auto;
+}
+
 /* Rank, Energy, Pairs and Status are sized to their content; Topology gets
    the rest, and the table's least width leaves it the 126px its widest chip
    ("pseudoknotted") needs. Narrower than that, the table scrolls in its wrap

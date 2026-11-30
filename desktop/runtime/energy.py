@@ -9,17 +9,20 @@ operation).  Request of the task::
 As ``reproduce_zikv/analysis/folding_energy.py``: for each merged interaction
 of a Compare test with padj below the cutoff, a fragment of ``length`` nt is
 centred on each arm at (bin start + 5) on condition one's reference; the two
-fragments are joined with "&" and cofolded (ViennaRNA RNAcofold, default
-model, 37 C) once with condition one's sequence and once with condition two's
+fragments are hybridised (ViennaRNA RNAduplex, default model, 37 C;
+explicit RNAcofold for historical reproduction) with each condition's
 sequence at the aligned positions (:mod:`seqmap`, the Structure page's
 alignment; a centre facing a gap takes the base after the previous aligned
 one, as the script's ``align_map``).
 Fragments that run off either end are skipped.  Per direction (enriched in
 one / in two) the dG of the two lineages are compared with a paired t-test.
 
-Results go to ``comparisons/<id>/energy_L<length>.tsv`` (columns length side
+Results go to ``comparisons/<id>/energy_<engine>_L<length>.tsv`` (columns length side
 x y log2FoldChange padj dG_one dG_two, as the script) and
-``energy_L<length>.json`` (parameters, versions, per-side statistics).
+``energy_<engine>_L<length>.json`` (parameters, versions, per-side statistics).
+No duplex means missing dG; a row with either dG missing is kept in the TSV
+but excluded from both sides of the paired comparison. Legacy energy_L files
+remain readable as RNAcofold and are never overwritten by new tasks.
 """
 from __future__ import annotations
 
@@ -36,7 +39,8 @@ from .structure import ProgressWriter, _now
 from .task_paths import resolve_run_dir, safe_task_id
 
 SIDES = ("enriched_in_one", "enriched_in_two")
-DEFAULTS = {"length": 40, "padj": 0.01}
+DEFAULTS = {"length": 40, "padj": 0.01, "engine": "rnaduplex"}
+ENGINES = {"rnaduplex": "RNAduplex", "rnacofold": "RNAcofold"}
 COLUMNS = ("length", "side", "x", "y", "log2FoldChange", "padj", "dG_one", "dG_two")
 
 
@@ -134,6 +138,22 @@ def cofold(a: str, b: str) -> float:
     return round(float(mfe), 2)
 
 
+def duplex(a: str, b: str) -> Optional[float]:
+    """RNAduplex at 37 C, rounded to two decimals; None without a duplex."""
+    import RNA
+    saved = RNA.cvar.temperature
+    try:
+        RNA.cvar.temperature = 37.0
+        hit = RNA.duplexfold(a, b)
+    finally:
+        RNA.cvar.temperature = saved
+    if "(" not in hit.structure:
+        return None
+    if not math.isfinite(hit.energy):
+        raise ValueError("RNAduplex returned a non-finite energy")
+    return round(float(hit.energy), 2)
+
+
 def vienna_version() -> Optional[str]:
     try:
         import RNA
@@ -179,9 +199,10 @@ def fragment_jobs(rows: Sequence[Dict[str, Any]], one: str, two: str, amap: Any,
 def side_stats(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     out = {}
     for side in SIDES:
-        part = [r for r in rows if r["side"] == side]
+        all_rows = [r for r in rows if r["side"] == side]
+        part = [r for r in all_rows if r["dG_one"] is not None and r["dG_two"] is not None]
         test = paired_t_test([r["dG_one"] for r in part], [r["dG_two"] for r in part])
-        out[side] = test or {"n": len(part)}
+        out[side] = {**(test or {"n": len(part)}), "excluded_missing": len(all_rows) - len(part)}
     return out
 
 
@@ -200,7 +221,10 @@ def _parameters(raw: Any) -> Dict[str, Any]:
     padj = raw.get("padj", DEFAULTS["padj"])
     if isinstance(padj, bool) or not isinstance(padj, (int, float)) or not 0 < padj <= 1:
         raise ValueError("padj must be a number in (0, 1]")
-    return {"length": int(length), "padj": float(padj)}
+    engine = raw.get("engine", DEFAULTS["engine"])
+    if not isinstance(engine, str) or engine not in ENGINES:
+        raise ValueError("engine must be rnaduplex or rnacofold")
+    return {"length": int(length), "padj": float(padj), "engine": engine}
 
 
 def _fmt(value: Any) -> str:
@@ -247,13 +271,14 @@ def _energy_run(request: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any
 
     results: List[Dict[str, Any]] = []
     total = len(jobs)
+    folder = duplex if params["engine"] == "rnaduplex" else cofold
     for k, (side, x, y, lfc, padj, frag_one, frag_two) in enumerate(jobs):
         results.append({"length": params["length"], "side": side, "x": x, "y": y, "log2FoldChange": lfc, "padj": padj,
-                         "dG_one": cofold(*frag_one), "dG_two": cofold(*frag_two)})
-        progress("cofold", f"{k + 1} of {total} interactions", k + 1, total, units="interactions")
+                         "dG_one": folder(*frag_one), "dG_two": folder(*frag_two)})
+        progress("fold", f"{ENGINES[params['engine']]}: {k + 1} of {total} interactions", k + 1, total, units="interactions")
 
     progress("write", "writing results", None, None, units="none", force=True)
-    stem = f"energy_L{params['length']}"
+    stem = f"energy_{params['engine']}_L{params['length']}"
     lines = ["\t".join(COLUMNS)]
     for r in results:
         lines.append("\t".join(_fmt(r[c]) for c in COLUMNS))
@@ -265,11 +290,13 @@ def _energy_run(request: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any
         "version": 1, "comparison_id": comparison_id, "task_id": task_id,
         "label_one": entry.get("label_one"), "label_two": entry.get("label_two"),
         "gene_one": gene_one, "gene_two": gene_two,
-        "parameters": {**params, "centre": "bin start + 5 on condition one's reference", "joined": "&",
-                       "folding": "RNAcofold MFE, ViennaRNA default model (37 C)"},
+        "parameters": {**params, "centre": "bin start + 5 on condition one's reference",
+                       "joined": "&" if params["engine"] == "rnacofold" else None,
+                       "folding": ENGINES[params["engine"]] + " MFE, ViennaRNA default model (37 C)"},
         "vienna_version": vienna_version(),
         "alignment": map_note(gene_one, gene_two, amap),
         "interactions": len(rows), "folded": len(results), "skipped": skipped,
+        "excluded_missing": sum(r["dG_one"] is None or r["dG_two"] is None for r in results),
         "sides": side_stats(results),
         "files": {"tsv": f"{entry.get('path') or 'comparisons/' + comparison_id}/{stem}.tsv"},
         "created_at": _now(),
@@ -313,7 +340,7 @@ def energy_run(request: Dict[str, Any]) -> Dict[str, Any]:
 # read_energy
 # ---------------------------------------------------------------------------
 
-def read_energy(project: Path, comparison_id: str, length: Any = None) -> Dict[str, Any]:
+def read_energy(project: Path, comparison_id: str, length: Any = None, engine: Any = None) -> Dict[str, Any]:
     """``{lengths: [...], summary, rows: {side, x, y, log2FoldChange, padj, dG_one, dG_two}}`` of one length
     (the requested one, else 40, else the first); summary and rows are null when none was computed."""
     import json
@@ -324,21 +351,32 @@ def read_energy(project: Path, comparison_id: str, length: Any = None) -> Dict[s
         directory = comparison_dir(project, entry)
     except ValueError:
         return {"comparison_id": comparison_id, "lengths": [], "summary": None, "rows": None}
-    lengths = []
-    for path in directory.glob("energy_L*.json"):
-        try:
-            lengths.append(int(path.stem[len("energy_L"):]))
-        except ValueError:
+    if engine is not None and (not isinstance(engine, str) or engine not in ENGINES):
+        raise ValueError("engine must be rnaduplex or rnacofold")
+    # Prefer a new RNAduplex result of the requested length; never relabel
+    # legacy files, and allow explicit access to either model at that length.
+    files = {}
+    for prefix in ("energy_L", "energy_rnacofold_L", "energy_rnaduplex_L"):
+        model = "rnaduplex" if prefix == "energy_rnaduplex_L" else "rnacofold"
+        if engine is not None and engine != model:
             continue
-    lengths.sort()
+        for path in directory.glob(prefix + "*.json"):
+            try:
+                n = int(path.stem[len(prefix):])
+            except ValueError:
+                continue
+            files[n] = (path, model)
+    lengths = sorted(files)
     if length is not None and (isinstance(length, bool) or not isinstance(length, int)):
         raise ValueError("length must be an integer")
     chosen = length if length in lengths else (40 if 40 in lengths else (lengths[0] if lengths else None))
     if chosen is None:
         return {"comparison_id": comparison_id, "lengths": [], "summary": None, "rows": None}
-    summary = json.loads((directory / f"energy_L{chosen}.json").read_text(encoding="utf-8"))
+    meta, model = files[chosen]
+    summary = json.loads(meta.read_text(encoding="utf-8"))
+    summary.setdefault("parameters", {}).setdefault("engine", model)
     rows: Dict[str, List[Any]] = {"side": [], "x": [], "y": [], "log2FoldChange": [], "padj": [], "dG_one": [], "dG_two": []}
-    tsv = directory / f"energy_L{chosen}.tsv"
+    tsv = meta.with_suffix(".tsv")
     if tsv.is_file():
         with open(tsv, encoding="utf-8") as handle:
             header = handle.readline().rstrip("\n").split("\t")

@@ -23,8 +23,8 @@ baseline, with a 500-nt hard browser ceiling. No server-side execution layer
 is required.
 
 In HYB-guided runs, CPLfold and CPLcofold build the bonus matrix from the
-RNAcofold pairs between the two arms of each eligible row (`comrades`, below),
-the counts the COMRADES method uses. The browser does not use HYB overlap
+RNAduplex pairs between the two arms of each eligible row (`duplex`, below),
+with no arm-internal pairing. The browser does not use HYB overlap
 score or collapsed source-read count as matrix weights.
 
 `pipeline/hyb2analysis/support_kernels.py` owns the kernel IDs, result labels,
@@ -82,7 +82,7 @@ end instead of swapping the bounds, including in two-region layouts.
 
 The request field `supportKernel` (`support_kernel` for desktop structure
 tasks) chooses how a row becomes support. The web and desktop pages always
-send `comrades` and offer no other; the other kernels remain for saved results
+send `duplex` and offer no other; the other kernels remain for saved results
 and for requests that name one, such as a kernel comparison. Every kernel sums
 one contribution per row. Gaussian uses
 the IRIS rule: accumulate in double precision, discard cells below `2^-23`
@@ -94,12 +94,16 @@ after summing all rows, then apply `log1p`. The two block kernels retain their
 | `gaussian` | a Gaussian around each arm centre (sigma = mean arm length / 6, peak 1), symmetric outer product: the IRIS support |
 | `block` | 1 to every pair between its two arms |
 | `block-normalized` | 1 / sqrt(arm one length x arm two length) to every pair between its two arms |
-| `duplex` | 1 to the count C_ij of each pair that ViennaRNA's RNAduplex (37 °C, intermolecular pairs only) forms between its two arms; then B_ij = s C_ij / (C_ij + q), s = 3.6 kcal/mol, q = the mean C of the round(n/3) best-supported pairs |
-| `comrades` (default) | Jointly fold the two arms with ViennaRNA RNAcofold (37 °C, minimum hairpin loop 3). Arm-internal pairs compete in the fold but add no evidence. Add 1 for each cross-arm pair and use the same saturating transform as `duplex`. |
+| `duplex` (default) | 1 to the count C_ij of each pair that ViennaRNA's RNAduplex (37 °C, intermolecular pairs only) forms between its two arms; then B_ij = s C_ij / (C_ij + q), s = 3.6 kcal/mol, q = the mean C of the round(n/3) best-supported pairs |
+| `comrades` | Jointly fold the two arms with ViennaRNA RNAcofold (37 °C, minimum hairpin loop 3). Arm-internal pairs compete in the fold but add no evidence. Add 1 for each cross-arm pair and use the same saturating transform as `duplex`. |
 
-`comrades` is the support of the HYB2 manuscript: the RNAcofold arm model with
-which its ViennaRNA COMRADES replaces UNAFold's `hybrid-min`. IRIS keeps its own
-Gaussian. Arms that cannot pair (RNAduplex's `.&.`) add nothing. Native
+New CPLfold/CPLcofold evidence uses `duplex`. Earlier results may use
+`comrades`; they keep their recorded RNAcofold attribution and are not
+recomputed by this default change. HYB2's standalone COMRADES variant also
+defaults to RNAduplex; explicit RNAcofold evidence reproduces the original
+method. IRIS keeps its own Gaussian predictor; the web's separate support
+colouring uses RNAduplex without changing IRIS predictions or weights.
+Arms that cannot pair (RNAduplex's `.&.`) add nothing. Native
 hosts compute the duplexes with ViennaRNA's Python module (bundled with the
 desktop runtime); from 4,000 unique arm blocks on, the blocks go in chunks of
 1,000 to `duplexWorkers` forked processes (default: `HYB2_DUPLEX_WORKERS`, else
@@ -109,10 +113,10 @@ worker loads ViennaRNA's own Python module, built for Pyodide by
 gives the same pairs as the desktop. A host may instead pass the counts as
 `evidencePairs` (`[[one, two, rows], ...]`, 1-based).
 Re-running Desktop tasks saved with the old kernel name `hybridmin` uses
-`comrades` (RNAcofold cross-arm support), ignoring the obsolete executable
+`duplex` (RNAduplex cross-arm support), ignoring the obsolete executable
 path. Saved results retain their original engine names and citations.
 The removed `rnacofold` kernel applied `log1p` to RNAcofold counts; a request
-that names it is refused, not converted to `comrades`.
+that names it is refused, not converted to `duplex`.
 
 In a HYB-guided `comrades` or `duplex` fold, one table of raw counts serves two purposes.
 CPLfold uses the transformed matrix B during candidate search. Effective energy
@@ -122,7 +126,7 @@ sum `min(C_ij, 1,000,000)` over its pairs and double the sum (both endpoints).
 The ceiling comes from Lau's `bp_score.sh` invocation of `make_VARNA_scores_2.sh`.
 It does not clip B or `comradesPairCounts`, the raw counts aligned with each candidate's pairs.
 This score does not rerank CPLfold candidates. Standalone COMRADES(ViennaRNA)
-at its default settings uses the same RNAcofold arm model as `comrades`, but
+at its default settings uses the same RNAduplex arm model as `duplex`, but
 fits ranked stems as hard constraints instead of using B. Only constraint
 selection is limited to the strongest 1,001 pairs; a pair is counted once,
 whichever arm of the chimera was sequenced first, in selection and in scoring. Neither Vienna model promises the same

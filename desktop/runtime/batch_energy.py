@@ -9,13 +9,13 @@ Bridge operation ``batch_energy_run`` (a task).  Request::
 
 As the web's "HYB binding energies" tool (web/batch-tools.js): the two arms
 of each chosen record are cut from the sample's reference (columns 4, 7, 8
-and 10, 13, 14; 1-based, inclusive, T read as U) and cofolded with
+and 10, 13, 14; 1-based, inclusive, T read as U) and folded with
 
-* ``rnacofold``: ViennaRNA RNAcofold MFE, default model (37 C), as the
-  HYB2 pipeline computes the dG column (hyb2pipe.energy). Each arm may also
-  pair with itself;
-* ``rnaduplex``: explicit ViennaRNA RNAduplex (intermolecular pairs only,
-  37 C). Arms that form no pair keep their energy (noted in the audit).
+* ``rnaduplex``: ViennaRNA RNAduplex (intermolecular pairs only, 37 C),
+  the default, as the HYB2 pipeline computes the dG column (hyb2pipe.energy).
+  Arms that form no pair keep their energy (noted in the audit);
+* ``rnacofold``: explicit ViennaRNA RNAcofold MFE (37 C). Each arm may
+  also pair with itself.
 
 ``records: "filtered"`` takes the rows matching ``filters`` (the Interactions
 page's) in the sample's analysis index, which must be built from the
@@ -24,9 +24,14 @@ comments, invalid rows, extra columns and line endings are kept.  Rows
 that are unmapped, antisense, ambiguous, over the length limit (2,000 nt
 of both arms) or not chosen keep their energy and are listed in the audit.
 
+The same folds supply raw cross-arm pair counts Cij, in mapped FASTA
+coordinates (1-based). Each HYB row has weight one, not its read count.
+Reversed endpoints are combined; arm-internal pairs do not contribute.
+Counts cover only the selected, eligible rows of this run.
+
 The run directory gets ``energies.hyb``, ``audit.tsv`` (line id status
-old_energy new_energy note), ``parameters.json`` and
-``hyb2-energies-<engine>.zip`` (the three under ``hyb2-energies-<engine>/``,
+old_energy new_energy note), ``cij.tsv``, ``parameters.json`` and
+``hyb2-energies-<engine>.zip`` (the four under ``hyb2-energies-<engine>/``,
 as the web's ZIP), plus ``progress.json`` and ``result.json``. When energies
 change, a new analysis index is built beside the result and the sample
 switches to this working copy atomically. Original inputs and old outputs
@@ -43,11 +48,13 @@ import re
 import sys
 import time
 import zipfile
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from hyb2analysis.hybfile import is_gzip
 from hyb2analysis.reference import read_fasta
 from hyb2analysis.fold_text import checked_fold_text
 
@@ -59,19 +66,22 @@ from .task_paths import evidence_inputs, resolve_run_dir, safe_task_id
 
 # The web batch's engines: label, combined arm limit, pairs per job.
 ENGINES: Dict[str, Dict[str, Any]] = {
-    "rnaduplex": {"name": "ViennaRNA RNAduplex", "max_length": 2000, "chunk": 2000},
+    "rnaduplex": {"name": "ViennaRNA RNAduplex", "max_length": 2000, "chunk": 500},
     "rnacofold": {"name": "ViennaRNA RNAcofold", "max_length": 2000, "chunk": 64},
 }
 BATCH_LIMIT = 2000
 AUDIT_HEADER = "line\tid\tstatus\told_energy\tnew_energy\tnote"
+CIJ_HEADER = "reference_i\tposition_i\treference_j\tposition_j\tCij"
 INVALID_ENERGY_NOTE = "invalid energy returned"
 NO_HYBRID_NOTE = "RNAduplex found no pair between the arms"
+
+
 def _parameters(raw: Any) -> Dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
     unknown = sorted(set(raw) - {"engine", "records", "filters"})
     if unknown:
         raise ValueError("unknown batch energy parameters: " + ", ".join(unknown))
-    engine = raw.get("engine", "rnacofold")
+    engine = raw.get("engine", "rnaduplex")
     if engine not in ENGINES:
         raise ValueError("engine must be rnacofold or rnaduplex")
     records = raw.get("records", "all")
@@ -110,7 +120,7 @@ def _is_record(hybfile: Any, index: Any, line: bytes) -> bool:
 
 
 def _open_hyb(path: Path):
-    return gzip.open(path, "rb") if str(path).endswith(".gz") else open(path, "rb", buffering=1 << 20)
+    return gzip.open(path, "rb") if is_gzip(path) else open(path, "rb", buffering=1 << 20)
 
 
 def reference_sequences(path: Path) -> Dict[str, str]:
@@ -160,25 +170,36 @@ def rewrite_energy(line: bytes, energy: float) -> bytes:
 # folding
 # ---------------------------------------------------------------------------
 
-def fold_pairs(pairs: List[Tuple[str, str]]) -> List[float]:
-    """RNAcofold energy of each (arm 1, arm 2), kcal/mol, two decimals."""
-    from .energy import cofold
+def fold_pairs(pairs: List[Tuple[str, str]], engine: str = "rnaduplex"
+               ) -> List[Tuple[Optional[float], List[Tuple[int, int]]]]:
+    """Energy and cross-arm pairs from one fold; pair positions are 1-based within each arm."""
+    try:
+        import RNA
+    except ImportError as error:
+        raise ValueError(ENGINES[engine]["name"] + " needs the ViennaRNA Python package") from error
 
-    return [cofold(a, b) for a, b in pairs]
+    results = []
+    for one, two in pairs:
+        if engine == "rnaduplex":
+            hit = RNA.duplexfold(one, two)
+            left, _, right = hit.structure.partition("&")
+            opens = [i for i, base in enumerate(left) if base == "("]
+            closes = [j for j, base in enumerate(right) if base == ")"]
+            offsets = [(hit.i - len(left) + i + 1, hit.j + j) for i, j in zip(opens, reversed(closes))]
+            energy = None if not offsets and math.isfinite(hit.energy) else round(float(hit.energy), 2)
+        else:
+            structure, value = RNA.cofold(one + "&" + two)
+            energy = round(float(value), 2)
+            # ViennaRNA returns an empty structure for two single nucleotides.
+            partner = RNA.ptable(structure.replace("&", "")) if structure else []
+            offsets = [(i, partner[i] - len(one)) for i in range(1, len(one) + 1)
+                       if partner and partner[i] > len(one)]
+        results.append((energy, offsets))
+    return results
 
 
-def _fold_chunk(start: int, pairs: List[Tuple[str, str]]) -> Tuple[int, List[float]]:
-    return start, fold_pairs(pairs)
-
-
-def _pipe_energy(root: Path) -> Any:
-    """The shared pipeline's ViennaRNA energy backends."""
-    package = Path(root) / "pipeline"
-    if str(package) not in sys.path:
-        sys.path.insert(0, str(package))
-    from hyb2pipe import energy
-
-    return energy
+def _fold_chunk(start: int, pairs: List[Tuple[str, str]], engine: str):
+    return start, fold_pairs(pairs, engine)
 
 
 def engine_version() -> Optional[str]:
@@ -286,6 +307,7 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
     total_bytes = hyb_path.stat().st_size
     notes: List[Tuple[int, str, str, Optional[int], str]] = []  # line, id, old, item, note
     pairs: List[Tuple[str, str]] = []
+    loci = []  # mapped reference ID and 1-based start of each prepared arm
     source_digest = hashlib.sha256()
     with _open_hyb(hyb_path) as handle:
         record = 0
@@ -301,6 +323,8 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
                 continue
             try:
                 pairs.append(arms(cols, sequences, engine["max_length"], "batch", inputs["matches"]))
+                loci.append([(fasta_id_for_rna(cols[name].strip(), inputs["matches"]), int(cols[start]))
+                             for name, start in ((3, 6), (9, 12))])
                 notes.append((line_no, rid, old, len(pairs) - 1, ""))
             except ValueError as error:
                 notes.append((line_no, rid, old, None, str(error)))
@@ -313,9 +337,29 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
     energies: List[Optional[float]] = [None] * len(pairs)
     chunk = engine["chunk"]
     starts = list(range(0, len(pairs), chunk))
-    workers = _workers(request, max(len(pairs) // 500 if duplex else len(starts), 1))
+    workers = _workers(request, max(len(starts), 1))
     fold_started = time.monotonic()
     done = 0
+    counts: Counter = Counter()
+    evaluated = with_pairs = 0
+
+    def accept(start: int, values: List) -> None:
+        nonlocal evaluated, with_pairs
+        for item, (energy, offsets) in enumerate(values, start):
+            energies[item] = energy
+            if (energy is None and not duplex) or (energy is not None and not math.isfinite(energy)):
+                continue
+            evaluated += 1
+            (ref_one, start_one), (ref_two, start_two) = loci[item]
+            found = False
+            for i, j in offsets:
+                one, two = (ref_one, start_one + i - 1), (ref_two, start_two + j - 1)
+                if one == two:
+                    continue
+                left, right = sorted((one, two))
+                counts[(*left, *right)] += 1
+                found = True
+            with_pairs += int(found)
 
     def report() -> None:
         left = len(pairs) - done
@@ -325,29 +369,19 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
                  f"worker{'s' if workers != 1 else ''}{tail}", done, len(pairs), units="records")
 
     progress("fold", f"starting {engine['name']} for {len(pairs):,} records", 0, len(pairs), units="records", force=True)
-    if duplex:
-        # the pipeline's RNAduplex folder, chunk by chunk; None: the arms form no pair
-        energy_module = _pipe_energy(root)
-        try:
-            folder = energy_module.duplex_folder(workers)
-        except energy_module.EnergyUnavailable as error:
-            raise ValueError(str(error)) from error
+    if workers <= 1:
         for start in starts:
-            energies[start:start + chunk] = folder(pairs[start:start + chunk])
-            done += len(pairs[start:start + chunk])
-            report()
-    elif workers <= 1:
-        for start in starts:
-            energies[start:start + chunk] = fold_pairs(pairs[start:start + chunk])
+            accept(start, fold_pairs(pairs[start:start + chunk], params["engine"]))
             done += len(pairs[start:start + chunk])
             report()
     else:
         pool = ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn"))
         try:
-            futures = [pool.submit(_fold_chunk, start, pairs[start:start + chunk]) for start in starts]
+            futures = {pool.submit(_fold_chunk, start, pairs[start:start + chunk], params["engine"]) for start in starts}
             for future in as_completed(futures):
+                futures.remove(future)  # Release completed pair buffers after aggregation.
                 start, values = future.result()
-                energies[start:start + len(values)] = values
+                accept(start, values)
                 done += len(values)
                 report()
         except BaseException:
@@ -398,11 +432,23 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
         # including skipped rows and EOF, before publishing any result files.
         if written_digest.digest() != source_digest.digest():
             raise ValueError("Source HYB changed during energy calculation; calculate again.")
+        after = reference.stat()
+        if (after.st_size, after.st_mtime_ns) != (reference_stat.st_size, reference_stat.st_mtime_ns):
+            raise ValueError("Reference changed during energy calculation; calculate again.")
         os.replace(temporary, out_hyb)
     finally:
         temporary.unlink(missing_ok=True)
     audit_text = "\n".join(audit) + "\n"
     (run_dir / "audit.tsv").write_text(audit_text, encoding="utf-8")
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    cij_summary = {"evaluatedRecords": evaluated, "recordsWithPairs": with_pairs, "supportedPairs": len(counts),
+                   "observations": sum(counts.values()), "maximumCount": max(counts.values(), default=0)}
+    cij = {**cij_summary, "preview": [{"referenceI": a, "positionI": i, "referenceJ": b, "positionJ": j, "count": count}
+                                     for (a, i, b, j), count in ranked[:20]]}
+    cij_text = CIJ_HEADER + "\n" + "".join("\t".join(_tsv(v) for v in (*pair, count)) + "\n"
+                                          for pair, count in ranked)
+    out_cij = run_dir / "cij.tsv"
+    out_cij.write_bytes(cij_text.encode("utf-8"))
     metadata = {
         "engine": engine["name"],
         "engineVersion": engine_version(),
@@ -416,6 +462,8 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
         "records": "interaction-filters" if params["records"] == "filtered" else "all",
         "filters": params["filters"],
         "updated": updated, "unchanged": unchanged, "validRecords": len(notes),
+        "cij": {**cij_summary, "coordinates": "1-based mapped FASTA positions",
+                "weighting": "one per cross-arm pair per HYB row; no read-count weighting"},
         "workers": workers, "elapsedSeconds": round(fold_seconds, 1),
         "sample": sample_id, "sourceFile": hyb_path.name, "reference": reference.name,
         "maximumCombinedArmLength": engine["max_length"], "completedAt": _now(),
@@ -427,6 +475,7 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(out_hyb, base + "/energies.hyb")
         zf.writestr(base + "/audit.tsv", audit_text)
+        zf.writestr(base + "/cij.tsv", cij_text)
         zf.writestr(base + "/parameters.json", parameters_text)
     out_index = run_dir / "energies.index.sqlite"
     if updated:
@@ -464,9 +513,9 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
     message = (f"{updated:,} energies updated with {engine['name']} in {_duration(time.monotonic() - started)}; "
                f"{unchanged:,} valid rows unchanged. Comments and unparsed source lines are preserved. Download the audit for details.")
     result = {"ok": True, "status": "succeeded", "task_id": task_id, "run_dir": str(run_dir), "output": str(out_hyb),
-              "outputs": {"hyb": str(out_hyb), "audit": str(run_dir / "audit.tsv"), "parameters": str(run_dir / "parameters.json"),
+              "outputs": {"hyb": str(out_hyb), "cij": str(out_cij), "audit": str(run_dir / "audit.tsv"), "parameters": str(run_dir / "parameters.json"),
                           "zip": str(archive), **({"index": str(out_index)} if updated else {})},
-              "summary": summary, "message": message, "seconds": round(time.monotonic() - started, 2)}
+              "summary": summary, "cij": cij, "message": message, "seconds": round(time.monotonic() - started, 2)}
     _atomic_write_json(run_dir / "result.json", result)
     if updated:
         _mutate_manifest(project, publish)

@@ -106,11 +106,17 @@ task drawer and Preferences.
    per-sample SQLite indexes.  *Binding energies* is the web's HYB batch
    tool: a `batch_energy` task recalculates column 3 of one sample's .hyb
    (all records, or those matching the Interactions filters) with
-   RNAcofold (the pipeline default) or RNAduplex (intermolecular pairs
-   only) and writes `energies.hyb`, `audit.tsv`, `parameters.json`
-   and a ZIP of the three to its run folder (`runtime/batch_energy.py`).
+   RNAduplex (the pipeline default, intermolecular pairs only) or RNAcofold
+   (also allowing arm-internal pairs) and writes `energies.hyb`, `audit.tsv`, `cij.tsv`, `parameters.json`
+   and a ZIP of the four to its run folder (`runtime/batch_energy.py`).
    On completion, the analysis table uses the updated working copy and
    its new index; the original HYB and previous outputs remain unchanged.
+   **Cij pair support** shows the same folds' raw cross-arm counts, a ranked
+   20-pair preview and a full TSV export in mapped FASTA coordinates (1-based).
+   Each predicted pair contributes one per selected eligible HYB row, not its
+   read multiplicity; arm-internal pairs do not contribute. The card distinguishes
+   zero support, no evaluated rows and older tasks that did not record Cij.
+   Raw Cij counts are not ΔG or a candidate structure score.
 4. **Compare**: the DESeq2 differential test (numpy port, validated against
    R), hyb2's similarity heatmap of the two groups (as the original HYB2's
    plot_similarity_map on each group's merged map, which it matched on the
@@ -127,12 +133,16 @@ task drawer and Preferences.
      `runtime/regions.py`).  B's fold, and cells of condition two, move onto
      A's coordinates by the Structure page's alignment (`runtime/seqmap.py`
      is a port of `app/seqmap`).
-   - *Folding energy*: an `energy` task cofolds (RNAcofold, ViennaRNA
+   - *Folding energy*: an `energy` task hybridises the arms (RNAduplex, ViennaRNA
      defaults) 2 × 40 nt around the arms of every interaction with
      padj < 0.01 in both lineages' sequences and shows violins with a paired
      t-test per direction (`runtime/energy.py`; stored as
-     `comparisons/<id>/energy_L40.tsv/.json`, also in the HTML report).
-   On ZIKV AFR vs ILM both reproduce reproduce_zikv/analysis
+     `comparisons/<id>/energy_rnaduplex_L40.tsv/.json`, also in the HTML report).
+     No duplex is missing dG, not zero: keep the row but exclude the pair
+     from both lineages' plots and statistics. Historical `energy_L40` files
+     remain readable as RNAcofold and are not overwritten.
+   With explicit `parameters.engine: "rnacofold"` for folding energies,
+   the ZIKV AFR vs ILM historical controls reproduce reproduce_zikv/analysis
    (select_regions_cplfold.py, window_from_structure.py,
    folding_energy.py + folding_energy_stats.R).
 5. **Structure**: CPLfold genome and window folds with chimera evidence, and

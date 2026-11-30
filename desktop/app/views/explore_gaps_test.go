@@ -118,17 +118,17 @@ func TestBindingEnergiesEstimateAndReference(t *testing.T) {
 	a, _, p, tt := openExplore(t)
 	a.Navigate("explore", map[string]any{"tab": "energies"})
 	settle(a, tt)
-	p.be.engine = batchEngines[0][1] // RNAcofold
+	p.be.engine = batchEngines[1][1] // RNAcofold
 	tt.Frame()
 	// 1,724 records at the web's 15 ms on the budget's 10 CPUs
-	note := batchEngines[0][2] + " All 1,724 records: about 3 s with 10 parallel workers here."
+	note := batchEngines[1][2] + " All 1,724 records: about 3 s with 10 parallel workers here."
 	if !tt.HasText(note) {
 		t.Fatalf("no estimate %q: %q", note, tt.Texts())
 	}
-	p.be.engine = batchEngines[1][1] // RNAduplex
+	p.be.engine = batchEngines[0][1] // RNAduplex
 	tt.Frame()
-	// 1,724 records at 3 ms, within one 2,000-record job.
-	if !tt.HasText(batchEngines[1][2] + " All 1,724 records: about 5 s with 1 worker here.") {
+	// 1,724 records at 3 ms across four 500-record jobs (as the batch runtime).
+	if !tt.HasText(batchEngines[0][2] + " All 1,724 records: about 1 s with 4 parallel workers here.") {
 		t.Fatalf("no RNAduplex estimate: %q", tt.Texts())
 	}
 	for _, c := range []struct {

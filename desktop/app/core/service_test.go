@@ -309,8 +309,8 @@ func TestPipelineEnergyCheckBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the bundled runtime has ViennaRNA: RNAcofold, nothing missing
-	if c := checks[plain]; !c.NeedsEngine || c.Engine != "rnacofold" || c.Problem != "" {
+	// the bundled runtime has ViennaRNA: RNAduplex, nothing missing
+	if c := checks[plain]; !c.NeedsEngine || c.Engine != "rnaduplex" || c.Problem != "" {
 		t.Fatalf("plain: %+v", c)
 	}
 	if c := checks[off]; c.NeedsEngine || c.Problem != "" {

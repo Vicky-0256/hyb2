@@ -298,7 +298,7 @@ class PanelsProjectTests(unittest.TestCase):
         run = self.project / "runs" / "energy-1"
         run.mkdir(parents=True)
         result = handle({"operation": "energy_run", "project_path": str(self.project), "task_id": "energy-1",
-                         "run_dir": str(run), "comparison_id": "cmp", "parameters": {"length": 20}}, repo_root=ROOT)
+                         "run_dir": str(run), "comparison_id": "cmp", "parameters": {"length": 20, "engine": "rnacofold"}}, repo_root=ROOT)
         self.assertTrue(result["ok"], result)
         summary = result["summary"]
         self.assertEqual((summary["interactions"], summary["folded"], summary["skipped"]), (5, 4, 1))
@@ -315,7 +315,7 @@ class PanelsProjectTests(unittest.TestCase):
         want_one = round(RNA.cofold(a[456 - 10:456 + 10] + "&" + a[306 - 10:306 + 10])[1], 2)
         want_two = round(RNA.cofold(b[457 - 10:457 + 10] + "&" + b[307 - 10:307 + 10])[1], 2)
         self.assertEqual((rows["dG_one"][k], rows["dG_two"][k]), (want_one, want_two))
-        tsv = (self.project / "comparisons" / "cmp" / "energy_L20.tsv").read_text().splitlines()
+        tsv = (self.project / "comparisons" / "cmp" / "energy_rnacofold_L20.tsv").read_text().splitlines()
         self.assertEqual(tsv[0], "length\tside\tx\ty\tlog2FoldChange\tpadj\tdG_one\tdG_two")
         self.assertEqual(len(tsv), 5)
         self.assertTrue((run / "progress.json").is_file())
@@ -323,6 +323,43 @@ class PanelsProjectTests(unittest.TestCase):
         _atomic_write_json(run / "status.json", {"task_id": "energy-1", "kind": "energy", "status": "succeeded"})
         register_task_run(self.project, "energy-1")
         self.assertTrue(any(r["id"] == "energy-1" for r in load_manifest(self.project)["runs"]))
+
+    def test_duplex_keeps_history_and_excludes_missing_pairs(self):
+        directory = self.project / "comparisons/cmp"
+        # Historical filenames and metadata without an engine remain intact.
+        old = {"parameters": {"length": 4, "padj": 0.01}, "sides": {}, "task_id": "old"}
+        (directory / "energy_L4.json").write_text(json.dumps(old))
+        (directory / "energy_L4.tsv").write_text("\t".join(energy.COLUMNS) + "\n4\tenriched_in_one\t100\t500\t2\t0.001\t-1.2\t-2.3\n")
+        protected = {p: p.read_bytes() for p in directory.glob("energy_L4.*")}
+        read_request = {"operation": "read_energy", "path": str(self.project), "comparison_id": "cmp"}
+        self.assertEqual(handle(read_request, repo_root=ROOT)["summary"]["parameters"]["engine"], "rnacofold")
+        # Same coordinates, no alignment ambiguity. First pair binds only in
+        # A, second in both lineages, third in neither. Missing is never zero.
+        a = list("A" * LENGTH)
+        a[102:106], a[502:506] = "GGGG", "CCCC"
+        a[202:206], a[402:406] = "GGGG", "CCCC"
+        b = a.copy()
+        b[102:106] = "AAAA"
+        for gene, seq in ((GENE_A, a), (GENE_B, b)):
+            (Path(self.tmp.name) / f"{gene}.fa").write_text(f">{gene}\n{''.join(seq)}\n")
+        (directory / "interactions.tsv").write_text("direction\tx\ty\tlog2FoldChange\tpadj\tbaseMean\n"
+            "up\t100\t500\t2\t0.001\t10\nup\t200\t400\t2\t0.001\t10\ndown\t30\t60\t-2\t0.001\t10\n")
+        result = handle({"operation": "energy_run", "project_path": str(self.project), "comparison_id": "cmp",
+                         "task_id": "duplex", "parameters": {"length": 4}}, repo_root=ROOT)
+        self.assertTrue(result["ok"], result)
+        summary = result["summary"]
+        self.assertEqual(summary["parameters"]["engine"], "rnaduplex")
+        self.assertEqual((summary["folded"], summary["excluded_missing"]), (3, 2))
+        self.assertEqual(summary["sides"]["enriched_in_one"], {"n": 1, "excluded_missing": 1})
+        self.assertEqual(summary["sides"]["enriched_in_two"], {"n": 0, "excluded_missing": 1})
+        read = handle({**read_request, "length": 4}, repo_root=ROOT)
+        self.assertEqual(read["summary"]["parameters"]["engine"], "rnaduplex")
+        self.assertEqual(read["rows"]["dG_one"], [-5.8, -5.8, None])
+        self.assertEqual(read["rows"]["dG_two"], [None, -5.8, None])
+        self.assertIn("\tNA\tNA\n", (directory / "energy_rnaduplex_L4.tsv").read_text())
+        legacy = handle({**read_request, "engine": "rnacofold"}, repo_root=ROOT)
+        self.assertEqual(legacy["rows"]["dG_one"], [-1.2])
+        self.assertEqual({p: p.read_bytes() for p in protected}, protected)
 
     def test_energy_rejects_bad_requests(self):
         base = {"operation": "energy_run", "project_path": str(self.project), "comparison_id": "cmp"}

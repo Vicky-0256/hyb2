@@ -33,9 +33,9 @@ class SupportKernelCatalogTests(unittest.TestCase):
 
     def test_generated_catalog_carries_the_kernel_and_score_rule(self):
         desktop = json.loads((ROOT / "desktop/app/views/support-kernels.json").read_text(encoding="utf-8"))
-        # Both apps fold with the paper's evidence, the RNAcofold arm pairs that COMRADES counts.
-        self.assertEqual(desktop["defaultKernel"], "comrades")
-        self.assertEqual(support_kernels.PAIR_MODELS[desktop["defaultKernel"]], "RNAcofold")
+        # Both apps use RNAduplex arm pairs for new CPLfold/CPLcofold evidence.
+        self.assertEqual(desktop["defaultKernel"], "duplex")
+        self.assertEqual(support_kernels.PAIR_MODELS[desktop["defaultKernel"]], "RNAduplex")
         self.assertEqual(desktop["comradesScore"], support_kernels.COMRADES_SCORE)
         self.assertEqual([option["bonus"] for option in desktop["options"]],
                          [option["bonus"] for option in support_kernels.KERNEL_OPTIONS])

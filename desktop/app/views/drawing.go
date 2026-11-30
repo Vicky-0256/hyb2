@@ -1110,10 +1110,11 @@ type drawingSource struct {
 	Support       []float64
 	EvidencePairs int
 	Estimator     string
+	EvidenceModel string // standalone COMRADES; Estimator marks a scored CPLfold candidate
 }
 
 func (src *drawingSource) estimator() string {
-	return nameOr(src.Estimator, "RNAcofold")
+	return nameOr(src.Estimator, nameOr(src.EvidenceModel, "RNAcofold"))
 }
 
 func initialDrawing(src *drawingSource) *drawing {

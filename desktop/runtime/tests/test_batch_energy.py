@@ -100,7 +100,8 @@ class BatchEnergyTests(unittest.TestCase):
         meta = json.loads((run / "parameters.json").read_text())
         self.assertEqual((meta["engine"], meta["records"], meta["minimumLoop"], meta["updated"]), ("ViennaRNA RNAcofold", "all", 3, 2))
         with zipfile.ZipFile(run / "hyb2-energies-rnacofold.zip") as zf:
-            self.assertEqual(sorted(zf.namelist()), ["hyb2-energies-rnacofold/audit.tsv", "hyb2-energies-rnacofold/energies.hyb",
+            self.assertEqual(sorted(zf.namelist()), ["hyb2-energies-rnacofold/audit.tsv", "hyb2-energies-rnacofold/cij.tsv",
+                                                     "hyb2-energies-rnacofold/energies.hyb",
                                                      "hyb2-energies-rnacofold/parameters.json"])
             self.assertEqual(zf.read("hyb2-energies-rnacofold/energies.hyb").decode(), out)
         self.assertEqual(json.loads((run / "result.json").read_text())["outputs"]["hyb"], str((run / "energies.hyb").resolve()))
@@ -226,9 +227,9 @@ class BatchEnergyTests(unittest.TestCase):
                                              reference_id=reference, gene_id=GENE_A, mode="linked")["id"]
                     energies = []
 
-                    def change_after_fold(pairs):
-                        values = fold(pairs)
-                        energies.extend(values)
+                    def change_after_fold(pairs, engine):
+                        values = fold(pairs, engine)
+                        energies.extend(energy for energy, _ in values)
                         source.write_bytes(gzip.compress(changed) if compressed else changed)
                         return values
 
@@ -244,10 +245,40 @@ class BatchEnergyTests(unittest.TestCase):
                         continue
                     self.assertFalse(result["ok"], result)
                     self.assertIn("changed", result["error"].lower())
-                    for output in ("energies.hyb", ".energies.hyb.tmp", "audit.tsv", "parameters.json",
+                    for output in ("energies.hyb", ".energies.hyb.tmp", "audit.tsv", "cij.tsv", "parameters.json",
                                    "hyb2-energies-rnacofold.zip"):
                         self.assertFalse((run / output).exists(), output)
                     self.assertFalse(json.loads((run / "result.json").read_text())["ok"])
+
+    def test_changed_reference_does_not_publish_zero_pair_support(self):
+        from unittest.mock import patch
+
+        from desktop.runtime import batch_energy
+        from desktop.runtime.project import load_manifest
+
+        self.hyb.write_text(_row("empty_1", GENE_A, 1, 3, GENE_B, 1, 3))
+        original = self.hyb.read_bytes()
+        reference = self.hyb.with_name("ref.fa")
+        fold = batch_energy.fold_pairs
+        for engine in ("rnacofold", "rnaduplex"):
+            with self.subTest(engine=engine):
+                reference.write_text(f">{GENE_A}\nAAA\n>{GENE_B}\nAAA\n")
+                before = load_manifest(self.project)
+
+                def change_after_fold(pairs, engine):
+                    values = fold(pairs, engine)
+                    self.assertEqual(values[0][1], [])
+                    reference.write_text(f">{GENE_A}\nAAA\n>{GENE_B}\nUUU\n# changed\n")
+                    return values
+
+                with patch.object(batch_energy, "fold_pairs", change_after_fold):
+                    result, run = self._run("reference-" + engine, parameters={"engine": engine})
+                self.assertFalse(result["ok"], result)
+                self.assertIn("Reference changed", result["error"])
+                self.assertEqual(load_manifest(self.project), before)
+                self.assertEqual(self.hyb.read_bytes(), original)
+                for name in ("energies.hyb", "cij.tsv", f"hyb2-energies-{engine}.zip"):
+                    self.assertFalse((run / name).exists(), name)
 
     def test_batch_uses_the_selected_reference_match_for_each_arm(self):
         from desktop.runtime.energy import cofold
@@ -293,14 +324,89 @@ class BatchEnergyTests(unittest.TestCase):
         self.assertEqual((run / "energies.hyb").read_bytes(), expected.encode())
 
     def test_parallel_workers_match(self):
-        # More than one 64-record chunk exercises the spawned worker path.
-        self.hyb.write_text("".join(_row(f"{i}_1", GENE_A, i + 1, i + 20, GENE_B, i + 50, i + 70)
-                                    for i in range(65)))
-        one, run_one = self._run("batch-energy-1", parameters={"engine": "rnacofold"})
-        two, run_two = self._run("batch-energy-2", parameters={"engine": "rnacofold"}, workers=2)
-        self.assertTrue(one["ok"] and two["ok"], (one, two))
-        self.assertEqual(two["summary"]["workers"], min(2, os.cpu_count() or 1))
-        self.assertEqual((run_one / "energies.hyb").read_bytes(), (run_two / "energies.hyb").read_bytes())
+        from desktop.runtime.project import load_manifest
+        from desktop.runtime.samples import add_sample
+
+        reference = load_manifest(self.project)["references"][0]["id"]
+        for engine, size in (("rnacofold", 65), ("rnaduplex", 1001)):
+            with self.subTest(engine=engine):
+                # Multiple chunks, including duplicate loci and a partial last chunk.
+                self.hyb.write_text("".join(_row(f"{i}_1", GENE_A, i % 65 + 1, i % 65 + 20,
+                                                GENE_B, i % 65 + 50, i % 65 + 70) for i in range(size)))
+                sample = add_sample(self.project, self.hyb, name=engine, reference_id=reference, gene_id=GENE_A,
+                                    mode="linked")["id"]
+                one, run_one = self._run(engine + "-1", sample_id=sample, parameters={"engine": engine})
+                two, run_two = self._run(engine + "-2", sample_id=sample, parameters={"engine": engine}, workers=2)
+                self.assertTrue(one["ok"] and two["ok"], (one, two))
+                self.assertEqual(two["summary"]["workers"], min(2, os.cpu_count() or 1))
+                self.assertEqual(one["cij"], two["cij"])
+                for name in ("energies.hyb", "cij.tsv"):
+                    self.assertEqual((run_one / name).read_bytes(), (run_two / name).read_bytes())
+
+    def test_cij_counts_use_mapped_positions_and_selected_row_weights(self):
+        from desktop.runtime.samples import add_reference, add_sample
+
+        ref = self.hyb.with_name("cij.fa")
+        ref.write_text(">ref_A\nAAAGGGAAAA\n>ref_B\nUUCCCUU\n>ref_C\nUUCCCUU\n>hairpin\nGGGAAACCC\n>homodimer\nGGGCCC\n")
+        reference = add_reference(self.project, ref, mode="linked")["reference"]["id"]
+        for rna, target in (("alias_A", "ref_A"), ("alias_B", "ref_B")):
+            handle({"operation": "set_reference_match", "project_path": str(self.project),
+                    "reference_id": reference, "rna": rna, "sequence": target}, repo_root=ROOT)
+        source = self.hyb.with_name("cij.hyb")
+        source.write_text("".join([
+            _row("support_1", "alias_A", 4, 6, "alias_B", 3, 5),
+            _row("repeat_9", "alias_A", 4, 6, "alias_B", 3, 5),
+            _row("reverse_2", "alias_B", 3, 5, "alias_A", 4, 6),
+            _row("other_1", "alias_A", 4, 6, "ref_C", 3, 5),
+            _row("internal_1", "hairpin", 1, 9, "alias_A", 1, 3),
+            _row("empty_1", "alias_A", 1, 3, "alias_A", 7, 9),
+            _row("homodimer_1", "homodimer", 1, 6, "homodimer", 1, 6),
+            _row("unmapped_1", "alias_A", 4, 6, "missing", 3, 5),
+        ]))
+        original = source.read_bytes()
+        header = "reference_i\tposition_i\treference_j\tposition_j\tCij\n"
+        # The two physical mirror pairs of each homodimer coordinate both
+        # contribute, as in the existing CLI support kernels (not deduplicated).
+        expected = (header + "".join(f"ref_A\t{i}\tref_B\t{j}\t3\n" for i, j in ((4, 5), (5, 4), (6, 3))) +
+                    "".join(f"homodimer\t{i}\thomodimer\t{j}\t2\n" for i, j in ((1, 6), (2, 5), (3, 4))) +
+                    "".join(f"ref_A\t{i}\tref_C\t{j}\t1\n" for i, j in ((4, 5), (5, 4), (6, 3))))
+        for engine in ("rnacofold", "rnaduplex"):
+            with self.subTest(engine=engine):
+                sample = add_sample(self.project, source, name=engine, reference_id=reference,
+                                    gene_id="alias_A", mode="linked")["id"]
+                result, run = self._run("cij-" + engine, sample_id=sample, parameters={"engine": engine})
+                self.assertTrue(result["ok"], result)
+                self.assertIn("cij", result, "binding-energy results must retain their pair evidence")
+                self.assertEqual({key: value for key, value in result["cij"].items() if key != "preview"},
+                                 {"evaluatedRecords": 7, "recordsWithPairs": 5, "supportedPairs": 9,
+                                  "observations": 18, "maximumCount": 3})
+                self.assertEqual(Path(result["outputs"]["cij"]).read_text(), expected)
+                self.assertEqual(result["cij"]["preview"][0],
+                                 {"referenceI": "ref_A", "positionI": 4, "referenceJ": "ref_B", "positionJ": 5, "count": 3})
+                with zipfile.ZipFile(result["outputs"]["zip"]) as archive:
+                    self.assertEqual(archive.read(f"hyb2-energies-{engine}/cij.tsv").decode(), expected)
+                metadata = json.loads((run / "parameters.json").read_text())
+                self.assertEqual(metadata["cij"]["supportedPairs"], 9)
+                self.assertNotIn("preview", metadata["cij"])
+                if engine == "rnacofold":
+                    self.assertEqual(self._audit(run)[4][4], "-1.20", "internal pairs lower energy but add no Cij")
+                else:
+                    self.assertEqual(self._audit(run)[4][2], "unchanged")
+
+                filtered, _ = self._run("cij-filtered-" + engine, sample_id=sample,
+                                        parameters={"engine": engine, "records": "filtered", "filters": {"min_reads": 3}})
+                self.assertTrue(filtered["ok"], filtered)
+                self.assertEqual(filtered["cij"]["evaluatedRecords"], 1)
+                self.assertEqual(filtered["cij"]["observations"], 3, "read multiplicity 9 is not Cij weight")
+                self.assertEqual(Path(filtered["outputs"]["cij"]).read_text(), header +
+                                 "".join(f"ref_A\t{i}\tref_B\t{j}\t1\n" for i, j in ((4, 5), (5, 4), (6, 3))))
+                empty, _ = self._run("cij-empty-" + engine, sample_id=sample,
+                                     parameters={"engine": engine, "records": "filtered", "filters": {"min_reads": 100}})
+                self.assertTrue(empty["ok"], empty)
+                self.assertEqual(empty["cij"]["evaluatedRecords"], 0, "uncomputed is distinct from zero support")
+                self.assertEqual(empty["cij"]["preview"], [])
+                self.assertEqual(Path(empty["outputs"]["cij"]).read_text(), header)
+                self.assertEqual(source.read_bytes(), original)
 
     def test_filtered_records_use_the_index(self):
         built = handle({"operation": "analysis_index_build", "project_path": str(self.project), "sample_id": self.sample,
@@ -328,14 +434,14 @@ class BatchEnergyTests(unittest.TestCase):
         self.assertFalse(stale["ok"])
         self.assertIn("rebuild the index", stale["error"])
 
-    def test_rnaduplex_engine(self):
-        """Explicit RNAduplex (bundled ViennaRNA); arms that
+    def test_rnaduplex_default(self):
+        """Default RNAduplex (bundled ViennaRNA); arms that
         form no pair keep the row's energy."""
         from unittest import mock
 
         import RNA
 
-        result, run = self._run("batch-energy-1", parameters={"engine": "rnaduplex"}, workers=2)
+        result, run = self._run("batch-energy-1", workers=2)
         self.assertTrue(result["ok"], result)
         self.assertEqual((result["summary"]["updated"], result["summary"]["unchanged"]), (2, 2))
         self.assertEqual(result["summary"]["engine_name"], "ViennaRNA RNAduplex")
@@ -351,17 +457,15 @@ class BatchEnergyTests(unittest.TestCase):
 
         # arms with no pair: kept, and the audit says why
         from desktop.runtime import batch_energy
-        energy = batch_energy._pipe_energy(ROOT)
-        with mock.patch.object(energy, "duplex_folder", lambda workers=None: lambda pairs: [None] * len(pairs)):
+        with mock.patch.object(batch_energy, "fold_pairs", lambda pairs, engine: [(None, []) for _ in pairs]):
             result, run = self._run("batch-energy-2", parameters={"engine": "rnaduplex"})
         self.assertEqual((result["summary"]["updated"], result["summary"]["unchanged"]), (0, 4))
         self.assertEqual(self._audit(run)[0][5], "RNAduplex found no pair between the arms")
+        self.assertEqual(result["cij"]["evaluatedRecords"], 2)
+        self.assertEqual(result["cij"]["supportedPairs"], 0)
 
         # without ViennaRNA the run fails and says so
-        def missing(workers=None):
-            raise energy.EnergyUnavailable("the dG column needs the ViennaRNA Python package or RNAduplex on PATH")
-
-        with mock.patch.object(energy, "duplex_folder", missing):
+        with mock.patch.dict(sys.modules, {"RNA": None}):
             result, run = self._run("batch-energy-3", parameters={"engine": "rnaduplex"})
         self.assertFalse(result["ok"])
         self.assertIn("RNAduplex", result["error"])
@@ -388,14 +492,16 @@ class BatchEnergyTests(unittest.TestCase):
 
         real = batch_energy.fold_pairs
 
-        def fold(pairs):
-            values = real(pairs)
-            return [float("nan")] + values[1:]
+        def fold(pairs, engine):
+            values = real(pairs, engine)
+            return [(float("nan"), values[0][1])] + values[1:]
 
         with mock.patch.object(batch_energy, "fold_pairs", fold):
             result, run = self._run("batch-energy-1", parameters={"engine": "rnacofold"})
         self.assertTrue(result["ok"], result)
         self.assertEqual((result["summary"]["updated"], result["summary"]["unchanged"]), (1, 3))
+        self.assertEqual(result["cij"]["evaluatedRecords"], 1)
+        self.assertTrue(all(row["referenceJ"] == GENE_B for row in result["cij"]["preview"]))
         audit = self._audit(run)
         self.assertEqual((audit[0][2], audit[0][4], audit[0][5]), ("unchanged", "-10.5", "invalid energy returned"))
         self.assertEqual(audit[3][2], "updated")
@@ -415,7 +521,7 @@ class BatchEnergyTests(unittest.TestCase):
                 self.futures, self.shutdowns = [], []
                 pools.append(self)
 
-            def submit(self, fn, start, pairs):
+            def submit(self, fn, start, pairs, engine):
                 future = Future()
                 if not self.futures:
                     future.set_exception(RuntimeError("fold crashed"))

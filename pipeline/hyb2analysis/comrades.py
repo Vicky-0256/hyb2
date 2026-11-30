@@ -3,8 +3,9 @@
 comrades-fold path of web/structure.worker.js), shared by the desktop's
 structure task (desktop/runtime/structure.py) and ``bin/comrades``.
 
-Each eligible chimera (both arms inside the region) is cofolded with
-RNAcofold; the intermolecular pairs it forms are counted as evidence (a pair
+Each eligible chimera (both arms inside the region) is hybridised with
+RNAduplex by default; explicit ``evidence_engine: "rnacofold"`` reproduces
+the original COMRADES evidence model. Its pairs are counted as evidence (a pair
 once, whichever arm was sequenced first), the strongest 1,001 are merged into
 stems, weak pairs are trimmed from the stems' ends, the stems become hard-pair
 constraints, and ViennaRNA MFE folds are fitted with the constraints added
@@ -12,8 +13,8 @@ one by one (in rank order, then in seeded random orders). The structure
 whose pairs carry the most evidence wins.
 
 ``fold_program: "mfold"`` fits the constraints with mfold 3.6 instead of
-ViennaRNA (COMRADES(mfold), mfold.py; at 37 °C, minimum loop 3); the
-evidence is RNAcofold in both.
+ViennaRNA (COMRADES(mfold), mfold.py; at 37 °C, minimum loop 3). The evidence
+engine is independent of this final structure-fitting program.
 """
 from __future__ import annotations
 
@@ -39,6 +40,11 @@ MAX_COMRADES_NT = 3000
 CANONICAL = vienna.CANONICAL
 # the program the stem constraints are fitted with, and the engine name it gives
 FOLD_PROGRAMS = {"viennarna": "COMRADES(ViennaRNA)", "mfold": "COMRADES(mfold)"}
+EVIDENCE_ENGINES = {"rnaduplex": "RNAduplex", "rnacofold": "RNAcofold"}
+
+
+def evidence_model(params: Dict[str, Any]) -> str:
+    return EVIDENCE_ENGINES[params["evidence_engine"]]
 
 
 def engine_name(params: Dict[str, Any]) -> str:
@@ -46,26 +52,29 @@ def engine_name(params: Dict[str, Any]) -> str:
 
 
 def fold_program_version(params: Dict[str, Any]) -> str:
-    """The fitting program's version (RNAcofold, the evidence, is ViennaRNA's)."""
+    """The fitting program's version; either evidence engine is ViennaRNA's."""
     if params.get("fold_program") == "mfold":
-        return "mfold " + (mfold.version() or "unknown") + "; RNAcofold: ViennaRNA " + vienna.version()
+        return "mfold " + (mfold.version() or "unknown") + "; " + evidence_model(params) + ": ViennaRNA " + vienna.version()
     return vienna.version()
 
 
 def parameters(raw: Any) -> Dict[str, Any]:
     """The web's COMRADES(ViennaRNA) settings, checked as structure-controller.js."""
     raw = raw if isinstance(raw, dict) else {}
-    known = {"temperature", "min_loop", "constraint_limit", "random_folds", "seed", "homodimer_only", "fold_program"}
+    known = {"temperature", "min_loop", "constraint_limit", "random_folds", "seed", "homodimer_only", "fold_program", "evidence_engine"}
     unknown = set(raw) - known
     if unknown:
         raise ValueError("unknown COMRADES parameter: " + ", ".join(sorted(unknown)))
+    evidence_engine = raw.get("evidence_engine", "rnaduplex")
+    if not isinstance(evidence_engine, str) or evidence_engine not in EVIDENCE_ENGINES:
+        raise ValueError("evidence_engine must be rnaduplex or rnacofold")
     thermo = {k: raw[k] for k in ("temperature", "min_loop") if k in raw}
     if raw.get("fold_program") == "mfold":  # Fixed by its energy tables, not configurable ViennaRNA defaults.
         thermo.setdefault("temperature", mfold.TEMPERATURE)
         thermo.setdefault("min_loop", mfold.MIN_LOOP)
     base = vienna.parameters(thermo, settings=_SETTINGS)
     out = dict(temperature=base["temperature"], min_loop=base["min_loop"], seed="HYB2-Web",
-               homodimer_only=False, fold_program="viennarna")
+               homodimer_only=False, fold_program="viennarna", evidence_engine=evidence_engine)
     for key, catalog_key, label in (("constraint_limit", "constraintLimit", "Evidence stem constraints"),
                                     ("random_folds", "randomFoldCount", "Randomised folds")):
         value = raw.get(key, _SETTINGS["defaults"][catalog_key])
@@ -122,7 +131,7 @@ def _records(hyb_paths: Sequence[Path], homodimer_only: bool, skipped: Sequence[
     for path in hyb_paths:
         path = Path(path)
         with open(path, "rb") as raw:
-            handle = gzip.GzipFile(fileobj=raw, mode="rb") if path.name.endswith(".gz") else raw
+            handle = gzip.GzipFile(fileobj=raw, mode="rb") if hybfile.is_gzip(path) else raw
             try:
                 for number, line in enumerate(hybfile.lines(handle), 1):
                     if progress is not None and number % _PROGRESS_LINES == 0:
@@ -184,7 +193,7 @@ def window_arms(hyb_paths: Sequence[Path], gene: str, sequence: str, windows: Se
                          "twoStart": record.start2 - start + 1, "recordId": _record_id(line, number)})
             if len(arms) > MAX_EVIDENCE_RECORDS:
                 raise ValueError(f"This region contains more than {MAX_EVIDENCE_RECORDS} eligible HYB rows. "
-                                 "Select a smaller region before running RNAcofold evidence generation.")
+                                 "Select a smaller region before running arm-pair evidence generation.")
     return list(zip(found, skipped))
 
 
@@ -240,7 +249,7 @@ def paired_arms(hyb_paths: Sequence[Path], regions: Sequence[Dict[str, Any]], pr
                      "recordId": _record_id(line, number)})
         if len(arms) > MAX_EVIDENCE_RECORDS:
             raise ValueError(f"These regions contain more than {MAX_EVIDENCE_RECORDS} eligible HYB rows. "
-                             "Select smaller regions before running RNAcofold evidence generation.")
+                             "Select smaller regions before running arm-pair evidence generation.")
     return arms, skipped
 
 
@@ -303,6 +312,23 @@ def cofold(one: str, two: str, temperature: float, min_loop: int) -> List[Tuple[
     if not math.isfinite(energy) or len(structure) != len(one) + len(two):
         raise ValueError("ViennaRNA RNAcofold returned an invalid two-strand structure.")
     return _dot_pairs(structure)
+
+
+def duplex(one: str, two: str, temperature: float) -> List[Tuple[int, int]]:
+    """Local RNAduplex pairs expressed over the full one+two sequences."""
+    import RNA
+    saved = RNA.cvar.temperature
+    try:
+        RNA.cvar.temperature = temperature
+        hit = RNA.duplexfold(one, two)
+    finally:
+        RNA.cvar.temperature = saved
+    left, _, right = hit.structure.partition("&")
+    opens = [hit.i - len(left) + k + 1 for k, char in enumerate(left) if char == "("]
+    closes = [hit.j + k for k, char in enumerate(right) if char == ")"]
+    if not math.isfinite(hit.energy) or len(opens) != len(closes):
+        raise ValueError("ViennaRNA RNAduplex returned an invalid duplex.")
+    return [(i, len(one) + j) for i, j in zip(opens, reversed(closes))]
 
 
 def map_cofold_pairs(job: Dict[str, Any], pairs: Sequence[Tuple[int, int]]) -> List[Tuple[int, int]]:
@@ -531,8 +557,8 @@ def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
          progress: Optional[Callable[[str, int, int], None]] = None) -> Dict[str, Any]:
     """The web's COMRADES(ViennaRNA) result for one region: a record in the
     shape of structure.fold_one's, with the evidence and the ensemble.
-    ``progress(stage, done, total)`` follows the RNAcofold evidence
-    ("RNAcofold evidence", one per arm) then the constrained ViennaRNA fits
+    ``progress(stage, done, total)`` follows the selected arm evidence
+    ("RNAduplex evidence" or "RNAcofold evidence") then the constrained fits
     ("constrained folds": the rank-order fit and each randomised one)."""
     started = time.monotonic()
     sequence = checked_fold_text(sequence)
@@ -540,23 +566,25 @@ def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
         raise ValueError("No HYB records have both arms inside the selected region.")
     mapped: List[Tuple[int, int, Optional[str]]] = []
     with_pairs = 0
+    pair_model = evidence_model(params)
     cache: Dict[Tuple[str, str], List[Tuple[int, int]]] = {}
     for index, job in enumerate(arms):
         key = (job["one"], job["two"])
         if key not in cache:
-            cache[key] = cofold(job["one"], job["two"], params["temperature"], params["min_loop"])
+            cache[key] = (duplex(job["one"], job["two"], params["temperature"]) if params["evidence_engine"] == "rnaduplex"
+                          else cofold(job["one"], job["two"], params["temperature"], params["min_loop"]))
         pairs = map_cofold_pairs(job, cache[key])
         if pairs:
             with_pairs += 1
             mapped.extend((one, two, job.get("recordId")) for one, two in pairs)
         if progress and (index == len(arms) - 1 or index % max(1, len(arms) // 80) == 0):
-            progress("RNAcofold evidence", index + 1, len(arms))
+            progress(pair_model + " evidence", index + 1, len(arms))
     all_evidence = aggregate_evidence(mapped)
     selected = select_fragment_evidence(all_evidence, 1, len(sequence))
     stems = merge_touching_stems(selected)
     constraints = stems_to_constraints(stems, params["constraint_limit"])
     if not selected or not constraints:
-        raise ValueError("RNAcofold did not produce a non-overlapping base-pair stem that can constrain the selected region.")
+        raise ValueError(pair_model + " did not produce a non-overlapping base-pair stem that can constrain the selected region.")
 
     # The 1,001-pair shortlist chooses constraints only. Score each fitted
     # pair against every mapped observation, counting either arm orientation.
@@ -586,12 +614,13 @@ def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
     best = candidates[0]
     result = dict(best["result"])
     support = best["score"]["pair_support"]
-    # the pair "bonus" the desktop shades arcs by: each pair's RNAcofold evidence count
+    # the pair "bonus" the desktop shades arcs by: each pair's raw evidence count
     result["pairs"] = [(i, j, bracket, float(support[k])) for k, (i, j, bracket, _) in enumerate(result["pairs"])]
     result["type"] = engine_name(params)
     result["hard_pairs"] = [list(p) for p in flatten(best["accepted"])]
     result["evidence"] = {
-        "source": "hyb-rna-cofold-evidence", "inputRecords": len(arms), "cofoldsWithIntermolecularPairs": with_pairs,
+        "source": "hyb-rna-duplex-evidence" if params["evidence_engine"] == "rnaduplex" else "hyb-rna-cofold-evidence",
+        "pairModel": pair_model, "inputRecords": len(arms), "cofoldsWithIntermolecularPairs": with_pairs,
         "mappedPairObservations": len(mapped), "uniqueBasePairs": len(all_evidence),
         "scoredBasePairs": len(counts),
         "scoringVersion": "all-pairs-capped-v1",

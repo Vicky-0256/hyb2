@@ -103,7 +103,7 @@ for (let i = 0; i < 40; i++) for (let j = i + 1; j < 40; j++) {
   if (entries.has(k)) assert.ok(Math.abs(entries.get(k) - irisMatrix[k]) < 1e-12, `Gaussian value at (${i + 1},${j + 1})`);
 }
 
-// These contract checks name the Gaussian: the default RNAcofold support
+// These contract checks name the Gaussian: the default RNAduplex support
 // needs ViennaRNA's Python module, which is loaded and checked further down.
 const exportContract = JSON.parse(String(bridge.bonus_matrix_json(JSON.stringify({
   sequence: "GGCGCGGCACCGUCCGCGGAACAAACGG",
@@ -172,6 +172,9 @@ const duplexExport = JSON.parse(String(bridge.bonus_matrix_json(JSON.stringify({
   evidencePairs: [[3, 25, 2], [4, 24, 4], [5, 23, 10]]
 }))));
 assert.equal(duplexExport.evidence.supportKernel, "duplex");
+assert.deepEqual(duplexExport.evidence.cij, { supportedPairs: 3, observations: 16, maximumCount: 10,
+  preview: [{ one: 5, two: 23, count: 10 }, { one: 4, two: 24, count: 4 }, { one: 3, two: 25, count: 2 }] });
+assert.deepEqual(duplexExport.evidence.bonusEntries.map(entry => entry.count), [2, 4, 10]);
 assert.ok(Math.abs(duplexExport.evidence.saturatingQ - 16 / 3) < 1e-6);
 const duplexValues = Object.fromEntries(duplexExport.evidence.bonusEntries.map(function (entry) { return [entry.one + "," + entry.two, entry.value]; }));
 [[3, 25, 2], [4, 24, 4], [5, 23, 10]].forEach(function ([i, j, c]) {
@@ -225,7 +228,9 @@ assert.ok(Math.abs(browserDuplex.evidence.saturatingQ - 1.2) < 1e-9);
 assert.deepEqual(browserDuplex.evidence.bonusEntries.map(function (entry) {
   return [entry.one, entry.two, Math.round(entry.value * 1e6) / 1e6];
 }), [[3, 18, 1.636364], [4, 17, 1.636364], [5, 16, 1.636364], [6, 15, 1.636364], [6, 22, 2.25]]);
-// A request that names no kernel gets the default RNAcofold support: CGCGG
+assert.deepEqual(browserDuplex.evidence.bonusEntries.map(entry => entry.count), [1, 1, 1, 1, 2]);
+assert.deepEqual(browserDuplex.evidence.cij.preview[0], { one: 6, two: 22, count: 2 });
+// A request that names no kernel gets the default RNAduplex support: CGCGG
 // (3-7) and CCGCG (14-18) pair fully, each pair counted once, so q = 1 and
 // B = 3.6 * 1 / (1 + 1).
 const defaultExport = JSON.parse(String(bridge.bonus_matrix_json(JSON.stringify({
@@ -233,11 +238,21 @@ const defaultExport = JSON.parse(String(bridge.bonus_matrix_json(JSON.stringify(
   evidenceMode: "hyb-blocks",
   evidenceArms: [{ oneStart: 3, oneEnd: 7, twoStart: 14, twoEnd: 18 }]
 }))));
-assert.equal(defaultExport.evidence.supportKernel, "comrades");
-assert.equal(defaultExport.evidence.pairCounter, "ViennaRNA 2.7.2 RNAcofold, 37 C");
+assert.equal(defaultExport.evidence.supportKernel, "duplex");
+assert.equal(defaultExport.evidence.pairCounter, "ViennaRNA 2.7.2 RNAduplex, 37 C");
 assert.deepEqual(defaultExport.evidence.bonusEntries.map(function (entry) {
   return [entry.one, entry.two, Math.round(entry.value * 1e6) / 1e6];
 }), [[3, 18, 1.8], [4, 17, 1.8], [5, 16, 1.8], [6, 15, 1.8], [7, 14, 1.8]]);
+assert.deepEqual(defaultExport.evidence.cij, { supportedPairs: 5, observations: 5, maximumCount: 1,
+  preview: [3, 4, 5, 6, 7].map(one => ({ one, two: 21 - one, count: 1 })) });
+
+const zeroCij = JSON.parse(String(bridge.fold_json(JSON.stringify({
+  sequence: "A".repeat(20), allowPseudoknot: false, evidenceMode: "hyb-blocks",
+  evidenceArms: [{ oneStart: 1, oneEnd: 4, twoStart: 10, twoEnd: 14 }]
+}))));
+assert.deepEqual(zeroCij.evidence.cij, { supportedPairs: 0, observations: 0, maximumCount: 0, preview: [] });
+assert.deepEqual(zeroCij.evidence.bonusEntries, []);
+assert.equal(zeroCij.comradesScore, 0);
 
 assert.throws(function () {
   bridge.fold_json(JSON.stringify({

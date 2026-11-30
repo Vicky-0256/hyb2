@@ -8,6 +8,7 @@ changed; only JIT compilation is disabled.
 
 from __future__ import annotations
 
+import heapq
 import json
 import math
 import os
@@ -747,6 +748,12 @@ def _pair_summary(kernel: str, sequence_length: int, compressed: Counter, pair_c
         summary.update({"transform": SUPPORT_TRANSFORMS[kernel], "nonzeroBonusCells": int(bonus_cells),
                         "nonzeroUpperTriangleCells": int(upper_cells), "maximumBonus": float(maximum)})
     summary.update({"supportedPairs": len(pair_counts), "saturatingScale": SATURATING_SCALE, "saturatingQ": q})
+    # Snapshot the very counter used for B and candidate scores, including
+    # pairs absent from every candidate. Keep saved metadata bounded.
+    ranked = heapq.nsmallest(20, pair_counts.items(), key=lambda item: (-item[1], item[0]))
+    summary["cij"] = {"supportedPairs": len(pair_counts), "observations": sum(pair_counts.values()),
+                      "maximumCount": max(pair_counts.values(), default=0),
+                      "preview": [{"one": i, "two": j, "count": count} for (i, j), count in ranked]}
     return summary
 
 
@@ -799,7 +806,7 @@ def _pair_bonus_export(kernel: str, sequence_length: int, pair_counts: Counter, 
     """Sparse upper-triangle export of ``build_pair_bonus_matrix``."""
     compressed = _checked_blocks(sequence_length, arms or [])
     scale = resolve_q(sequence_length, pair_counts, q)
-    entries = [{"one": i, "two": j, "value": float(_pair_value(np.float32(rows), scale))}
+    entries = [{"one": i, "two": j, "count": rows, "value": float(_pair_value(np.float32(rows), scale))}
                for (i, j), rows in sorted(pair_counts.items())]
     summary = _pair_summary(kernel, sequence_length, compressed, pair_counts, 2 * len(entries), len(entries),
                             max((entry["value"] for entry in entries), default=0.0), scale)
@@ -858,9 +865,9 @@ def build_support_bonus_matrix(
 
 def _open_hyb(path: Any):
     import gzip
+    from hyb2analysis.hybfile import is_gzip
 
-    text = str(path)
-    return gzip.open(text, "rb") if text.endswith(".gz") else open(text, "rb")
+    return gzip.open(path, "rb") if is_gzip(path) else open(path, "rb")
 
 
 def iter_hyb_rows(paths: Any, genes: Any = None, progress: Any = None, *, intramolecular: bool = False):
@@ -1143,6 +1150,9 @@ def fold(payload: dict[str, Any], progress: Any = None, *, host: str = "web",
             len(sequence), arms, kernel, cutpoint=cutpoint, pairs=counts, q=payload.get("saturatingQ"))
         evidence.update(count_summary)
         evidence.update(bonus_matrix_listing(bonus_matrix))
+        if counts is not None:
+            for entry in evidence["bonusEntries"]:
+                entry["count"] = counts[(entry["one"], entry["two"])]
     elif cutpoint is not None:
         bonus_matrix, evidence = build_cofold_hyb_bonus_matrix(len(sequence), cutpoint, arms)
     else:

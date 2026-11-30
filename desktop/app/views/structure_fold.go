@@ -42,7 +42,7 @@ func cplSettings(cofold bool) foldEngine {
 
 // stReadSupport is the read support of every CPLfold and CPLcofold fold,
 // stKernels.DefaultKernel, as the web states it.
-const stReadSupport = "Read support (B_ij): RNAcofold pairs between the two arms of each chimera, the counts COMRADES uses. " +
+const stReadSupport = "Read support (B_ij): RNAduplex pairs between the two arms of each chimera, with no arm-internal pairing. " +
 	"The raw counts C give candidate scores and colours, and 3.6 C / (C + q) kcal/mol the folding bonus."
 
 // stKernelLabel is a kernel's short name in summaries. New folds always use
@@ -1116,7 +1116,7 @@ var stAlgorithmLabels = map[string]string{
 var stAlgorithmNotes = map[string]string{
 	engineCPLfold:   "Hyb2's fold: the chimeras become a bonus matrix that guides a beam search of Turner energies; pseudoknots are optional.",
 	engineCPLcofold: "Hyb2's fold of two strands: chimeras with one arm in each region join them.",
-	engineComrades:  "Stems from RNAcofold of each chimera, fitted as hard pairs with ViennaRNA or mfold (COMRADES settings); two regions are joined by the original 100-nt spacer.",
+	engineComrades:  "HYB2 COMRADES variant: RNAduplex arm-pair stems, fitted as hard pairs with ViennaRNA or mfold (COMRADES settings); two regions are joined by the original 100-nt spacer.",
 	engineIRIS:      "A weighted ensemble of one to three structures built from the stems the chimeras support.",
 	engineVienna:    "The minimum-free-energy structure of the sequence alone, with optional hard pairs.",
 	engineRNAcofold: "The minimum-free-energy structure of the two strands, from their sequences alone.",

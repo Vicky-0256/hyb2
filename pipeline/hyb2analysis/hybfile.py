@@ -50,8 +50,14 @@ def lines(handle: BinaryIO, limit: int = MAX_LINE) -> Iterator[bytes]:
         yield line
 
 
+def is_gzip(path: Path) -> bool:
+    """Detect compression from the file header, independent of the file name."""
+    with Path(path).open("rb") as probe:
+        return probe.read(2) == b"\x1f\x8b"
+
+
 def file_lines(path: Path) -> Iterator[bytes]:
-    opener = gzip.open if path.name.endswith(".gz") else open
+    opener = gzip.open if is_gzip(path) else open
     with opener(path, "rb") as handle:
         yield from lines(handle)
 

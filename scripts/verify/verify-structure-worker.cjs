@@ -107,7 +107,7 @@ async function verifyFoldParameters(worker, hasEngine) {
 
 async function verifyComradesCounts(worker, hasEngine) {
   // Even if validation regresses, these arms cannot start a large ensemble.
-  const unpaired = {type: "comrades-fold", sequence: "A".repeat(12),
+  const unpaired = {type: "comrades-fold", evidenceEngine: "rnacofold", sequence: "A".repeat(12),
     evidenceArms: [{oneStart: 1, twoStart: 9, sequenceOne: "AAAA", sequenceTwo: "AAAA"}]};
   for (const [key, outOfRange, diagnostic] of [
     ["randomFoldCount", [-1, 1001], /Random-fold count.*0 to 1000/],
@@ -321,6 +321,7 @@ async function main() {
 
     const comradesMessage = await waitForTerminal(worker, messages, {
       type: "comrades-fold",
+      evidenceEngine: "rnacofold",
       sequence: "GGGGGGAAAACCCCCC",
       temperature: 37,
       minimumLoop: 3,
@@ -360,19 +361,47 @@ async function main() {
       { recordId: "read-2", oneStart: 1, oneEnd: 6, twoStart: 11, twoEnd: 16 }
     ];
     const supportMessage = await waitForTerminal(worker, messages, {
-      type: "comrades-evidence", sequence: "GGGGGGAAAACCCCCC", evidenceArms: coordinateArms
+      type: "comrades-evidence", evidenceEngine: "rnacofold", sequence: "GGGGGGAAAACCCCCC", evidenceArms: coordinateArms
     });
     assert.equal(supportMessage.type, "complete", supportMessage.message);
     assert.deepEqual(supportMessage.evidence, {
+      pairModel: "RNAcofold", source: "hyb-rna-cofold-evidence",
       pairs: comrades.evidence.selectedBasePairs.map(({ one, two, count }) => ({ one, two, count })),
       inputRecords: 2, cofoldsWithIntermolecularPairs: 2, temperature: 37, minimumLoop: 3
     });
     await verifyUntruncatedScores(worker);
+    await verifyDuplexEvidence(worker);
     await verifyU2MatchesOriginal(worker);
     process.stdout.write("structure-worker-integration: ok\n");
   } finally {
     await worker.terminate();
   }
+}
+
+async function verifyDuplexEvidence(worker) {
+  const sequence = "AAGGGGAAAACCCCAAAAGGGGAA";
+  const coordinates = [[3,14,19,20], [3,14,19,20], [19,20,3,14], [11,14,19,22], [11,14,19,22], [1,2,7,8]];
+  const evidenceArms = coordinates.map(([oneStart, oneEnd, twoStart, twoEnd]) => ({oneStart, oneEnd, twoStart, twoEnd,
+    sequenceOne: sequence.slice(oneStart - 1, oneEnd), sequenceTwo: sequence.slice(twoStart - 1, twoEnd)}));
+  // RNAcofold's hairpin-only arm blocks the short duplex. RNAduplex's local
+  // offset must reach the correct C bases, including when the arms reverse.
+  const expected = [[11,20,3], [12,19,3], [11,22,2], [12,21,2], [13,20,2], [14,19,2]];
+  for (const type of ["comrades-fold", "comrades-evidence"]) {
+    const reply = await waitForTerminal(worker, [], {type, sequence, evidenceArms});
+    assert.equal(reply.type, "complete", reply.message);
+    const ev = reply.evidence || reply.result.evidence;
+    assert.equal(ev.pairModel, "RNAduplex");
+    assert.equal(ev.inputRecords, 6);
+    assert.deepEqual((ev.pairs || ev.scoredEvidencePairs).map(p => [p.one, p.two, p.count]), expected);
+  }
+  const empty = await waitForTerminal(worker, [], {type: "comrades-evidence", sequence: "AAAAAAAA",
+    evidenceArms: [{oneStart: 1, oneEnd: 4, twoStart: 5, twoEnd: 8}]});
+  assert.equal(empty.type, "complete", empty.message);
+  assert.deepEqual(empty.evidence.pairs, []);
+  assert.equal(empty.evidence.pairModel, "RNAduplex");
+  const invalid = await waitForTerminal(worker, [], {type: "comrades-evidence", sequence, evidenceArms, evidenceEngine: "unknown"});
+  assert.equal(invalid.type, "error");
+  assert.equal(invalid.message, "evidenceEngine must be rnaduplex or rnacofold");
 }
 
 async function verifyUntruncatedScores(worker) {
@@ -458,7 +487,7 @@ async function verifyU2MatchesOriginal(worker) {
 
     // The whole RNA takes about 9 s on an Apple M-series Mac; a shared CI runner can be several times slower.
     const reply = await waitForTerminal(worker, [], { type: "comrades-fold", sequence: assembly.sequence,
-      evidenceArms: assembly.evidenceArms }, 180000);
+      evidenceArms: assembly.evidenceArms, evidenceEngine: "rnacofold" }, 180000);
     assert.equal(reply.type, "complete", reply.message);
     const result = reply.result;
     assert.equal(result.dotBracket, structure, run); // two regions: with the spacer, as the original's
@@ -472,7 +501,7 @@ async function verifyU2MatchesOriginal(worker) {
       // The same seeded ensemble as test_comrades.py: native energies and
       // ranking, including equal-score/energy runs ordered by run number.
       const shuffled = await waitForTerminal(worker, [], { type: "comrades-fold", sequence: assembly.sequence,
-        evidenceArms: assembly.evidenceArms, randomFoldCount: 3, seed: "u2" });
+        evidenceArms: assembly.evidenceArms, evidenceEngine: "rnacofold", randomFoldCount: 3, seed: "u2" });
       assert.equal(shuffled.type, "complete", shuffled.message);
       assert.equal(shuffled.result.dotBracket, structure);
       assert.equal(shuffled.result.energy, Number(energy));

@@ -770,7 +770,7 @@ func TestStructureComradesForm(t *testing.T) {
 	stPick(t, tt, engineComrades, false)
 	p.advancedOpen = true
 	tt.Frame()
-	for _, text := range []string{"Ranked stem constraints", "Strongest RNAcofold stems tried as hard pairs, 1 to 75. Default 75.", "Randomised folds", "Seed", "Evidence", "SUB · 2 datasets merged",
+	for _, text := range []string{"Ranked stem constraints", "Strongest RNAduplex stems tried as hard pairs, 1 to 75. Default 75.", "Randomised folds", "Seed", "Evidence", "SUB · 2 datasets merged",
 		"75 stems · 0 randomised folds · seed HYB2-Web", "• COMRADES(ViennaRNA) folds at most 3,000 nt at a time, as the web: fold windows of that size."} {
 		if !strings.Contains(strings.Join(tt.Texts(), "\n"), text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
@@ -896,7 +896,7 @@ func TestStructureCofoldForm(t *testing.T) {
 	if p.engine != engineComrades || p.mode != "paired" {
 		t.Fatalf("COMRADES of two regions: %q %q", p.engine, p.mode)
 	}
-	for _, text := range []string{"Region 2 (strand B)", "• Only chimeras with one arm in each region are evidence; each is cofolded (RNAcofold)."} {
+	for _, text := range []string{"Region 2 (strand B)", "• Only chimeras with one arm in each region are evidence; RNAduplex predicts their intermolecular pairs."} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}

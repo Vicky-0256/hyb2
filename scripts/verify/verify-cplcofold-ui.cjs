@@ -350,7 +350,7 @@ for (const mode of ["single", "cofold"]) {
     records: [{id: "same-row", index: 0, rnaOne: "A", rnaOneStart: 2, rnaOneEnd: 2,
       rnaTwo: mode === "cofold" ? "B" : "A", rnaTwoStart: mode === "cofold" ? 3 : 7, rnaTwoEnd: mode === "cofold" ? 3 : 7}],
     fasta: {mapping: {A: "A", B: "B"}, sequences: [{id: "A", sequence: mode === "cofold" ? "GGGG" : sequence}, {id: "B", sequence: "CCCC"}]}}};
-  const blue = {sequence, cutpoint: red.cutpoint, evidence: {...red.evidence, supportKernel: "comrades", bonusEntries: [{one: 2, two: 7, value: Math.LN2}]}};
+  const blue = {sequence, cutpoint: red.cutpoint, evidence: {...red.evidence, supportKernel: "duplex", bonusEntries: [{one: 2, two: 7, value: Math.LN2}]}};
   // New dataset, then new rows under the historical dataset's unchanged ID and label.
   for (const [id, label] of [["blue", "Blue"], ["red", "Red"]]) {
     target.selection = {datasetIds: [id]};
@@ -361,7 +361,7 @@ for (const mode of ["single", "cofold"]) {
     assert.equal(workerRequests, requests + 1);
     const worker = target.structureWorker;
     assert.deepEqual([worker.message.type, worker.message.sequence, worker.message.cutpoint ?? null, worker.message.supportKernel],
-      ["cplfold-bonus-matrix", sequence, red.cutpoint, "comrades"]);
+      ["cplfold-bonus-matrix", sequence, red.cutpoint, "duplex"]);
     assert.deepEqual(plain(worker.message.evidenceArms.map(a => [a.recordId, a.oneStart, a.oneEnd, a.twoStart, a.twoEnd])), [["same-row", 2, 2, 7, 7]]);
     ui.handleAction("download-local-cplfold-input", target, api);
     assert.match(api.toasts.at(-1), /finish or cancel/);
@@ -444,13 +444,13 @@ assert.deepEqual([workers.length, workerRequests, api.downloads.length], beforeM
 assert.match(api.toasts.at(-1), /No eligible HYB rows/);
 
 // A kernel left in an old saved form is ignored: the About command stays, and
-// the matrix is built anew with the RNAcofold read support.
+// the matrix is built anew with the RNAduplex read support.
 const editable = {...ref, structure: {...ref.structure, cplfoldKernel: "rnacofold"}};
 assert.match(pages.renderStructure(editable), /bin\/cplcofold .*--bonus-matrix-file/);
 editable.structure.result = cachedMatrix; // an old Gaussian matrix cannot stand in for it
 const pendingDownloads = api.downloads.length;
 ui.handleAction("download-local-cplfold-input", editable, api);
-assert.equal(editable.structureWorker.message.supportKernel, "comrades");
+assert.equal(editable.structureWorker.message.supportKernel, "duplex");
 editable.structureWorker.onmessage({data: {type: "error", message: "Synthetic matrix failure"}});
 assert.equal(api.downloads.length, pendingDownloads);
 
@@ -493,7 +493,7 @@ const candidate = {dotBracket: "((()))", dotBracketWithBreak: "(((&)))", pairs, 
 const result = {...candidate, sequence: "GGGCCC", displaySequence: "GGG&CCC", engine: "CPLcofold", cutpoint: 3, strandLengths: [3, 3],
   selectedCandidate: 0, candidates: [candidate, {...candidate, dotBracket: "......", dotBracketWithBreak: "...&...", pairs: [], comradesPairCounts: [], unpaired: 6,
     energyMetadata: {energy_kind: "heuristic", energy_model: "experimental-test-model"}, intermolecularPairs: 0}],
-  parameters: {allowPseudoknot: false, energyModel: "DP09"}, allowPseudoknot: false, evidence: {source: "none", supportKernel: "comrades", bonusEntries: []}};
+  parameters: {allowPseudoknot: false, energyModel: "DP09"}, allowPseudoknot: false, evidence: {source: "none", supportKernel: "duplex", bonusEntries: []}};
 current = cplState(); controller.predict(current, api); current.structureWorker.onmessage({data: {type: "complete", result}});
 assert.equal(current.structure.result.engine, "CPLcofold"); assert.match(current.structure.message, /CPLcofold completed/);
 assert.equal(current.structure.result.cutpoint, 3); assert.equal(current.structure.result.sequence.length, 6);
@@ -670,26 +670,26 @@ function localState(overrides = {}) {
 const catalog = context.Hyb2SupportKernels;
 const kernels = Array.from(catalog.options, option => option.value);
 for (const known of ["gaussian", "block", "block-normalized", "duplex", "comrades"]) assert.ok(kernels.includes(known));
-// CPLfold and CPLcofold always use the RNAcofold read support: the setup names
+// CPLfold and CPLcofold always use the RNAduplex read support: the setup names
 // it, offers no other, and every request sends it, also from a saved form that
 // still holds an older kernel.
-assert.equal(catalog.defaultKernel, "comrades");
+assert.equal(catalog.defaultKernel, "duplex");
 for (const layout of ["single", "cofold"]) {
   for (const saved of [undefined, "gaussian", "rnacofold"]) {
     const target = localState({cplfoldMode: layout, cplfoldKernel: saved});
     const html = pages.renderStructure(target);
     assert.doesNotMatch(html, /data-key="cplfoldKernel"|Choose a supported kernel|Gaussian/);
-    assert.match(html, /<strong>Read support \(B_ij\):<\/strong> RNAcofold pairs between the two arms of each read, the counts COMRADES uses\./);
+    assert.match(html, /<strong>Read support \(B_ij\):<\/strong> RNAduplex pairs between the two arms of each read at 37 °C, with no arm-internal pairing\./);
     assert.equal(controller.predict(target, api), true);
     assert.equal(target.structureWorker.message.type, "cplfold");
-    assert.equal(target.structureWorker.message.supportKernel, "comrades");
+    assert.equal(target.structureWorker.message.supportKernel, "duplex");
     controller.cancel(target);
     assert.equal(controller.downloadCplfoldBonusMatrix(target, api), true);
     assert.equal(target.structureWorker.message.type, "cplfold-bonus-matrix");
-    assert.equal(target.structureWorker.message.supportKernel, "comrades");
+    assert.equal(target.structureWorker.message.supportKernel, "duplex");
     controller.cancel(target);
     assert.equal(controller.probeCplfoldCapacity(target, api), true);
-    assert.equal(target.structureWorker.message.supportKernel, "comrades");
+    assert.equal(target.structureWorker.message.supportKernel, "duplex");
     controller.cancel(target);
   }
 }
@@ -860,13 +860,13 @@ assert.deepEqual(steps(fallback), {evidence: "guided", regions: "one", algorithm
 assert.equal(pages.syncDefaultStructureEvidence(fallback), false);
 assert.deepEqual(steps(fallback), {evidence: "guided", regions: "one", algorithm: "cplfold"}, "the default-setup fallback leaves a chosen evidence alone");
 
-// The RNAcofold counts that build B also score the result, so no second worker
+// The RNAduplex counts that build B also score the result, so no second worker
 // runs. Exercise each transport and strand layout; switching candidates must
 // switch C, never B.
 async function verifyPairScoring() {
   vm.runInContext(fs.readFileSync(path.join(root, "web", "structure-editor.js"), "utf8"), context);
   const editor = context.window.Hyb2StructureEditor;
-  const kernel = "comrades", model = "RNAcofold";
+  const kernel = "duplex", model = "RNAduplex";
   for (const layout of ["single", "cofold"]) for (const native of [false, true]) {
     const target = localState({cplfoldMode: layout, ...(layout === "single" ? {end: "18"} : {})});
     const {sequence, cutpoint} = pages.getStructureSequence(target);

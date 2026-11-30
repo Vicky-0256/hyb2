@@ -1,15 +1,15 @@
 // Folding energy of lineage-enriched interactions in both lineages (panels F
 // and G of a two-lineage summary figure), from the files of the Arc map card.
-// Same rules as reproduce_zikv/analysis/folding_energy.py and
-// folding_energy_stats.R:
+// The fragment selection and statistics of reproduce_zikv/analysis/folding_energy.py
+// and folding_energy_stats.R, with RNAduplex by default instead of RNAcofold:
 //
 //   For each interaction with padj < cutoff a fragment of L nt is centred on
 //   each arm (cell start + 5, condition one's reference = A).  The two
-//   fragments are joined with "&" and folded with RNAcofold (ViennaRNA,
+//   fragments are hybridised with RNAduplex (ViennaRNA,
 //   default parameters, 37 C) once with A's sequence and once with B's
 //   sequence at the aligned positions; fragments that run off either end are
 //   skipped.  Per direction: violin + box of both lineages' dG and a paired
-//   t-test.
+//   t-test, excluding an entire pair when either lineage forms no duplex.
 //
 // Folding runs in folding-energy.worker.js (ViennaRNA WebAssembly); this file
 // also loads inside that worker (importScripts) for the cofold helper.
@@ -20,7 +20,13 @@
   const MINIMUM_LOOP = 3;
 
   function defaultState() {
-    return { padj: "0.01", length: "40", running: false, progress: 0, done: 0, total: 0, results: null, error: "" };
+    return { engine: "rnaduplex", padj: "0.01", length: "40", running: false, progress: 0, done: 0, total: 0, results: null, error: "" };
+  }
+
+  // Results saved before the engine field used RNAcofold. Do not infer their
+  // model from today's form defaults.
+  function modelName(engine) {
+    return engine === "rnaduplex" ? "RNAduplex" : "RNAcofold";
   }
 
   // ---- statistics
@@ -239,6 +245,10 @@
   function buildJobs(arcMap, rp, fe) {
     const s = arcMap || {};
     const e = fe || defaultState();
+    const engine = e.engine || "rnaduplex";
+    if (engine !== "rnaduplex" && engine !== "rnacofold") {
+      return { ready: false, reason: "Energy engine must be rnaduplex or rnacofold." };
+    }
     const arc = root.Hyb2ArcMap;
     const panels = root.Hyb2RegionPanels;
     if (!arc || !panels) {
@@ -306,8 +316,8 @@
     ordered.forEach(function (j) {
       hash = fnv1a(hash, "|" + [j.side, j.x, j.y, j.log2FoldChange, j.padj, j.one[0], j.one[1], j.two[0], j.two[1]].join(","));
     });
-    const key = [seq.a.length, seq.b.length, ordered.length, hash.toString(16), cutoff, length, s.oneOn, s.twoOn].join("|");
-    return { ready: true, jobs: ordered, skipped: skipped, unplaced: unplaced, invalid: invalid, considered: considered, cutoff: cutoff, length: length, key: key, notes: notes };
+    const key = [engine, seq.a.length, seq.b.length, ordered.length, hash.toString(16), cutoff, length, s.oneOn, s.twoOn].join("|");
+    return { ready: true, engine: engine, jobs: ordered, skipped: skipped, unplaced: unplaced, invalid: invalid, considered: considered, cutoff: cutoff, length: length, key: key, notes: notes };
   }
 
   // ---- folding (used by the worker and by node checks)
@@ -322,8 +332,9 @@
     return pointer;
   }
 
-  // RNAcofold MFE of one & two, rounded to 2 decimals as the CLI prints it
-  function cofold(module, one, two, temperature, minimumLoop) {
+  // RNAcofold MFE, rounded as the CLI prints it. Optionally retain cross-arm
+  // pairs from this same fold, in 1-based positions within each arm.
+  function cofold(module, one, two, temperature, minimumLoop, pairsOut) {
     let p1 = 0;
     let p2 = 0;
     let ps = 0;
@@ -340,6 +351,17 @@
       if (!Number.isFinite(energy)) {
         throw new Error("RNAcofold failed for " + one + "&" + two);
       }
+      if (pairsOut) {
+        const structure = module.UTF8ToString(ps);
+        const stack = [];
+        for (let j = 0; j < structure.length; j += 1) {
+          if (structure[j] === "(") stack.push(j);
+          else if (structure[j] === ")") {
+            const i = stack.pop();
+            if (i < one.length && j >= one.length) pairsOut.push([i + 1, j - one.length + 1]);
+          }
+        }
+      }
       return Math.round(energy * 100) / 100;
     } finally {
       if (ps) { module._free(ps); }
@@ -349,8 +371,9 @@
   }
 
   // RNAduplex dG of one and two (pairs between the arms only), rounded to 2
-  // decimals; NaN when the arms form no pair (RNAduplex's ".&.")
-  function duplex(module, one, two, temperature) {
+  // decimals; NaN when the arms form no pair (RNAduplex's ".&."). Optional
+  // pairsOut uses the same within-arm coordinates as cofold.
+  function duplex(module, one, two, temperature, pairsOut) {
     if (typeof module._hyb2_vienna_duplex !== "function") {
       throw new Error("This ViennaRNA WebAssembly build has no RNAduplex (hyb2_vienna_duplex): rebuild it with scripts/build/build-vienna-wasm.sh.");
     }
@@ -371,7 +394,13 @@
       if (!Number.isFinite(energy)) {
         throw new Error("RNAduplex failed for " + one + "&" + two);
       }
-      return module.HEAP32[pc >>> 2] > 0 ? Math.round(energy * 100) / 100 : NaN;
+      const count = module.HEAP32[pc >>> 2];
+      if (pairsOut) {
+        for (let k = 0; k < count; k += 1) {
+          pairsOut.push([module.HEAP32[(pp >>> 2) + 2 * k], module.HEAP32[(pp >>> 2) + 2 * k + 1]]);
+        }
+      }
+      return count > 0 ? Math.round(energy * 100) / 100 : NaN;
     } finally {
       if (pc) { module._free(pc); }
       if (pp) { module._free(pp); }
@@ -383,19 +412,22 @@
   // results(jobs, energies) -> rows with dG_one, dG_two
   function attach(jobs, energies) {
     return jobs.map(function (job, k) {
-      return { side: job.side, x: job.x, y: job.y, log2FoldChange: job.log2FoldChange, padj: job.padj, dG_one: energies[2 * k], dG_two: energies[2 * k + 1] };
+      return { side: job.side, x: job.x, y: job.y, log2FoldChange: job.log2FoldChange, padj: job.padj,
+        dG_one: Number.isFinite(energies[2 * k]) ? energies[2 * k] : null,
+        dG_two: Number.isFinite(energies[2 * k + 1]) ? energies[2 * k + 1] : null };
     });
   }
 
   function summarise(rows) {
     return ["enriched_in_one", "enriched_in_two"].map(function (side) {
-      const x = rows.filter(function (r) { return r.side === side; });
+      const all = rows.filter(function (r) { return r.side === side; });
+      const x = all.filter(function (r) { return Number.isFinite(r.dG_one) && Number.isFinite(r.dG_two); });
       const one = x.map(function (r) { return r.dG_one; });
       const two = x.map(function (r) { return r.dG_two; });
       // R's t.test(paired = TRUE) runs from 2 pairs (df = 1); below that R
       // stops with "not enough 'x' observations"
       const test = x.length >= 2 ? pairedTTest(one, two) : { n: x.length, meanOne: mean(one), meanTwo: mean(two), meanDiff: mean(one) - mean(two), t: NaN, df: NaN, p: NaN };
-      return Object.assign({ side: side, one: one, two: two }, test);
+      return Object.assign({ side: side, one: one, two: two, excludedMissing: all.length - x.length }, test);
     });
   }
 
@@ -415,7 +447,7 @@
 
   // a TSV cell: non-finite numbers as NA (as R writes them)
   function cell(value) {
-    return typeof value === "number" && !Number.isFinite(value) ? "NA" : value;
+    return value == null || typeof value === "number" && !Number.isFinite(value) ? "NA" : value;
   }
 
   function toTsv(results) {
@@ -458,8 +490,11 @@
   }
 
   // the violins in words (the SVG's <desc>, and the text under the figure)
-  function energySummary(stats, labels) {
-    return "Violin plots of RNAcofold free energy (kcal/mol) per lineage. " + stats.map(function (st) {
+  function energySummary(stats, labels, engine) {
+    if (!stats.length) {
+      return "No paired " + modelName(engine) + " energies available. Both lineages need a finite dG for a paired comparison.";
+    }
+    return "Violin plots of " + modelName(engine) + " free energy (kcal/mol) per lineage. " + stats.map(function (st) {
       const name = st.side === "enriched_in_one" ? labels.one : labels.two;
       return name + "-enriched interactions (n = " + numberFormat.format(st.n) + "): mean " + fixed(st.meanOne, 2) + " with " + labels.one + "'s sequence, " +
         fixed(st.meanTwo, 2) + " with " + labels.two + "'s; paired t-test p = " + (Number.isFinite(st.p) ? st.p.toPrecision(3) : "NA") + ".";
@@ -471,11 +506,15 @@
     const stats = summarise(results.rows).filter(function (s) { return s.n > 0; });
     const panelW = 400;
     const panelH = 340;
-    const width = stats.length * panelW + 20;
-    const height = panelH + 20;
+    const width = Math.max(1, stats.length) * panelW + 20;
+    const height = stats.length ? panelH + 20 : 116;
     const parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height +
-      '" font-family="Inter, Arial, sans-serif" font-size="11" role="img" aria-label="Folding energy">', "<title>Folding energy</title><desc>" + escapeXml(energySummary(stats, labels)) + "</desc>",
+      '" font-family="Inter, Arial, sans-serif" font-size="11" role="img" aria-label="Folding energy">', "<title>Folding energy</title><desc>" + escapeXml(energySummary(stats, labels, results.engine)) + "</desc>",
       '<rect width="100%" height="100%" fill="' + c.background + '"/>'];
+    if (!stats.length) {
+      parts.push('<text x="20" y="40" fill="' + c.ink + '">No paired ' + modelName(results.engine) + ' energies available.</text>',
+        '<text x="20" y="64" fill="' + c.muted + '">Both lineages need a finite dG for a paired comparison.</text>');
+    }
     stats.forEach(function (s, index) {
       const ox = 10 + index * panelW;
       const left = ox + 56;
@@ -501,7 +540,7 @@
       parts.push('<text x="' + (ox + 18) + '" y="18" font-size="12.5" font-weight="600" fill="' + c.ink + '">' +
         escapeXml(who + "-enriched (" + labels.one + " vs " + labels.two + "), n=" + s.n) + "</text>");
       parts.push('<text x="' + (ox + 18) + '" y="36" fill="' + c.muted + '">' +
-        escapeXml("2 × " + results.length + " nt, RNAcofold; paired t-test p = " + formatP(s.p) + (s.note ? " (" + s.note + ")" : "")) + "</text>");
+        escapeXml("2 × " + results.length + " nt, " + modelName(results.engine) + "; paired t-test p = " + formatP(s.p) + (s.note ? " (" + s.note + ")" : "")) + "</text>");
       ticks.forEach(function (t) {
         parts.push('<line x1="' + left + '" x2="' + right + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" stroke="' + c.grid + '"/>');
         parts.push('<text x="' + (left - 6) + '" y="' + (y(t) + 3.5).toFixed(1) + '" text-anchor="end" fill="' + c.muted + '">' + t + "</text>");
@@ -552,6 +591,7 @@
 
   function renderCard(arcMap, rp, fe, escape) {
     const e = fe || defaultState();
+    const model = modelName(e.engine || "rnaduplex");
     const esc = escape || escapeXml;
     const labels = labelsOf(arcMap);
     const control = function (label, key, value, placeholder, inputmode) {
@@ -559,7 +599,7 @@
         '" spellcheck="false" value="' + esc(value) + '" placeholder="' + esc(placeholder || "") + '" data-feature="energy-control" data-key="' + key + '"' + (e.running ? " disabled" : "") + "></label>";
     };
     const out = ['<section class="data-card folding-energy-card" id="folding-energy-card">',
-      '<div class="card-title-row"><div><h2>F, G · Folding energy</h2><span class="card-note">RNAcofold of the two arms of every significant interaction, once with each lineage\'s sequence (A = condition one, B = condition two, at aligned positions), as violin plots with a paired t-test. ViennaRNA runs in this browser (WebAssembly).</span></div></div>',
+      '<div class="card-title-row"><div><h2>F, G · Folding energy</h2><span class="card-note">' + model + ' of the two arms of every significant interaction, once with each lineage\'s sequence (A = condition one, B = condition two, at aligned positions), as violin plots with a paired t-test. ViennaRNA runs in this browser (WebAssembly).</span></div></div>',
       '<div class="comparison-control-grid">', control("padj <", "padj", e.padj, "e.g. 0.01…", "decimal"), control("Fragment length per arm (nt)", "length", e.length, "e.g. 40…", "numeric"),
       // fixed, so said as text rather than shown in a disabled field
       '<div class="control-field"><span>Temperature</span><span class="card-note">' + TEMPERATURE + '&nbsp;°C, default parameters</span></div></div>'];
@@ -588,18 +628,18 @@
     }
     plan.notes.forEach(function (note) { out.push('<p class="card-note">' + esc(note) + "</p>"); });
     out.push('<p class="card-note">' + numberFormat.format(plan.considered) + " interactions with padj &lt; " + plan.cutoff + "; " + numberFormat.format(plan.jobs.length) +
-      " to fold (" + numberFormat.format(2 * plan.jobs.length) + " RNAcofold runs)" + (plan.skipped ? "; " + numberFormat.format(plan.skipped) + " skipped (fragment off an end)" : "") +
+      " to fold (" + numberFormat.format(2 * plan.jobs.length) + " " + model + " runs)" + (plan.skipped ? "; " + numberFormat.format(plan.skipped) + " skipped (fragment off an end)" : "") +
       (plan.unplaced ? "; " + numberFormat.format(plan.unplaced) + " skipped (could not be placed on A by alignment)" : "") +
       (plan.invalid ? "; " + numberFormat.format(plan.invalid) + " skipped (non-ACGU bases)" : "") + ".</p>");
     // Run and Cancel share data-focus-key, so focus moves between them; the
     // progress line is always there (aria-live) and updated in place
     if (e.running) {
       const pct = e.total ? Math.round(100 * e.done / e.total) : 0;
-      out.push('<div class="progress-bar" role="progressbar" aria-label="RNAcofold progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" data-energy-bar><span style="width:' + pct + '%"></span></div>');
+      out.push('<div class="progress-bar" role="progressbar" aria-label="' + model + ' progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" data-energy-bar><span style="width:' + pct + '%"></span></div>');
       out.push('<div class="inline-actions"><button class="quiet-button" type="button" data-feature-action="energy-cancel" data-focus-key="energy-run">Cancel</button>');
     } else {
       out.push('<div class="inline-actions"><button class="button" type="button" data-feature-action="energy-run" data-focus-key="energy-run"' + (plan.jobs.length ? "" : " disabled") + ">" +
-        (e.results ? "Fold again" : "Fold with RNAcofold") + "</button>");
+        (e.results ? "Fold again" : "Fold with " + model) + "</button>");
     }
     out.push('<span class="control-hint" data-energy-progress aria-live="polite">' + (e.running ? esc(progressText(e)) : "") + "</span></div>");
     if (e.error) {
@@ -611,6 +651,10 @@
         out.push('<p class="card-note">Inputs or settings changed since these energies were folded; fold again to update.</p>');
       }
       const stats = summarise(r.rows);
+      const excluded = stats.reduce((n, st) => n + st.excludedMissing, 0);
+      if (excluded) {
+        out.push('<p class="card-note">' + numberFormat.format(excluded) + ' interactions excluded from both lineages\' plots and paired tests because at least one arm pair formed no duplex. Missing energies remain NA in the exported table.</p>');
+      }
       out.push('<div class="data-table-wrap"><table class="data-table energy-table"><thead><tr><th>Enriched in</th><th class="num">n</th><th class="num">Mean dG ' + esc(labels.one) + '</th><th class="num">Mean dG ' + esc(labels.two) +
         '</th><th class="num">Mean difference</th><th class="num">t</th><th class="num">Paired t-test p</th></tr></thead><tbody>');
       stats.forEach(function (st) {
@@ -624,8 +668,8 @@
         }
       });
       out.push('<div class="energy-figure" data-energy-figure>' + svg(r, labels).replace('role="img"', 'role="img" aria-describedby="energy-summary"') + "</div>");
-      out.push('<p class="card-note" id="energy-summary">' + esc(energySummary(stats.filter(function (st) { return st.n > 0; }), labels)) + "</p>");
-      out.push('<p class="card-note">' + esc("ViennaRNA " + (r.version || "?") + " RNAcofold (WebAssembly), " + TEMPERATURE + "\u00a0°C, default parameters; " + numberFormat.format(r.rows.length) + " interactions × 2 lineages, 2 × " + r.length + "\u00a0nt.") + "</p>");
+      out.push('<p class="card-note" id="energy-summary">' + esc(energySummary(stats.filter(function (st) { return st.n > 0; }), labels, r.engine)) + "</p>");
+      out.push('<p class="card-note">' + esc("ViennaRNA " + (r.version || "?") + " " + modelName(r.engine) + " (WebAssembly), " + TEMPERATURE + "\u00a0°C, default parameters; " + numberFormat.format(r.rows.length) + " interactions × 2 lineages, 2 × " + r.length + "\u00a0nt.") + "</p>");
       // K2: the card's downloads sit in one Export menu
       out.push('<div class="inline-actions"><details class="export-menu card-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu">' +
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="energy-download-svg">Download violin SVG</button>' +
@@ -676,7 +720,7 @@
       worker = new Worker((root.HYB2_ASSET_BASE || "./") + "folding-energy.worker.js?build=" + encodeURIComponent(root.HYB2_BUILD && root.HYB2_BUILD.commit || "local"));
     } catch (error) {
       fe.running = false;
-      fe.error = "Could not start the folding worker: " + (error.message || error) + ". Reload the page and press Fold with RNAcofold again; this browser must allow Web Workers.";
+      fe.error = "Could not start the folding worker: " + (error.message || error) + ". Reload the page and press Fold with " + modelName(plan.engine) + " again; this browser must allow Web Workers.";
       api.render();
       return;
     }
@@ -696,20 +740,20 @@
         }
       } else if (m.type === "result") {
         stop(fe);
-        fe.results = { rows: attach(plan.jobs, m.energies), length: plan.length, cutoff: plan.cutoff, key: plan.key, version: m.version, completedAt: new Date().toISOString() };
+        fe.results = { engine: plan.engine, rows: attach(plan.jobs, m.energies), length: plan.length, cutoff: plan.cutoff, key: plan.key, version: m.version, completedAt: new Date().toISOString() };
         api.render();
       } else if (m.type === "error") {
         stop(fe);
-        fe.error = String(m.message || "Folding failed").replace(/\.$/, "") + ". Check the padj cutoff and fragment length, then press Fold with RNAcofold again; reload the page if it fails again.";
+        fe.error = String(m.message || "Folding failed").replace(/\.$/, "") + ". Check the padj cutoff and fragment length, then press Fold with " + modelName(plan.engine) + " again; reload the page if it fails again.";
         api.render();
       }
     };
     worker.onerror = function (event) {
       stop(fe);
-      fe.error = "The folding worker failed: " + (event.message || "unknown error") + ". Reload the page and press Fold with RNAcofold again.";
+      fe.error = "The folding worker failed: " + (event.message || "unknown error") + ". Reload the page and press Fold with " + modelName(plan.engine) + " again.";
       api.render();
     };
-    worker.postMessage({ type: "cofold-batch", pairs: pairs, temperature: TEMPERATURE, minimumLoop: MINIMUM_LOOP });
+    worker.postMessage({ type: plan.engine === "rnaduplex" ? "duplex-batch" : "cofold-batch", pairs: pairs, temperature: TEMPERATURE, minimumLoop: MINIMUM_LOOP });
     api.render();
   }
 
@@ -752,6 +796,7 @@
     TEMPERATURE: TEMPERATURE,
     MINIMUM_LOOP: MINIMUM_LOOP,
     defaultState: defaultState,
+    modelName: modelName,
     logGamma: logGamma,
     incompleteBeta: incompleteBeta,
     tTwoSided: tTwoSided,

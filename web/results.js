@@ -99,9 +99,9 @@
     ["R30", "arc_interactions", "arc_map", "Interactions drawn on the arc map", "interactions", "Differential interactions drawn under the arc map's padj cutoff."],
     ["R31", "region_a", "region_structures", "Region A (higher in condition one)", "interaction", "Chosen interaction for panel D as arm1↔arm2 (nt, A coordinates)."],
     ["R32", "region_b", "region_structures", "Region B (higher in condition two)", "interaction", "Chosen interaction for panel E as arm1↔arm2 (nt, A coordinates)."],
-    ["R33", "energy_n_one", "folding_energy", "Interactions higher in condition one, folded", "interactions", "Paired RNAcofold energies in panel F."],
+    ["R33", "energy_n_one", "folding_energy", "Interactions higher in condition one, folded", "interactions", "Paired energies in panel F; engine recorded in S11."],
     ["R34", "energy_p_one", "folding_energy", "Paired t-test p, interactions higher in condition one", "p-value", "Two-sided paired t-test of dG(one) vs dG(two) in panel F; null when fewer than 3 pairs."],
-    ["R35", "energy_n_two", "folding_energy", "Interactions higher in condition two, folded", "interactions", "Paired RNAcofold energies in panel G."],
+    ["R35", "energy_n_two", "folding_energy", "Interactions higher in condition two, folded", "interactions", "Paired energies in panel G; engine recorded in S11."],
     ["R36", "energy_p_two", "folding_energy", "Paired t-test p, interactions higher in condition two", "p-value", "Two-sided paired t-test of dG(one) vs dG(two) in panel G; null when fewer than 3 pairs."],
     ["R37", "structure_length", "structure", "Folded sequence length", "nt", "Length of the sequence of the RNA structure prediction."],
     ["R38", "structure_energy", "structure", "Predicted free energy", "kcal/mol", "Free energy of the selected structure."],
@@ -295,8 +295,8 @@
     Y1: ["integer", "nt", "Window Y end; - when merged with X."],
     length: ["integer", "nt", "Fragment length per arm."],
     side: ["string", "", "enriched_in_one or enriched_in_two."],
-    dG_one: ["number", "kcal/mol", "RNAcofold energy with condition one's sequence."],
-    dG_two: ["number", "kcal/mol", "RNAcofold energy with condition two's sequence."],
+    dG_one: ["number", "kcal/mol", "Energy with condition one's sequence; engine recorded in S11; NA without a duplex."],
+    dG_two: ["number", "kcal/mol", "Energy with condition two's sequence; engine recorded in S11; NA without a duplex."],
     comparison: ["string", "", "Conditions compared."],
     enriched_in: ["string", "", "Condition the interactions are higher in."],
     n: ["integer", "interactions", "Paired energies."],
@@ -789,7 +789,9 @@
     const energy = s.foldingEnergy;
     const fe = root.Hyb2FoldingEnergy;
     if (energy && fe) {
-      steps.folding_energy.parameters = { padj: number(energy.padj), fragmentLength: number(energy.length), temperature: 37, engine: "ViennaRNA RNAcofold (WebAssembly)" };
+      const result = energy.results;
+      const model = fe.modelName(result ? result.engine : energy.engine || "rnaduplex");
+      steps.folding_energy.parameters = { padj: number(result ? result.cutoff : energy.padj), fragmentLength: number(result ? result.length : energy.length), temperature: 37, engine: "ViennaRNA " + model + " (WebAssembly)" };
       if (energy.running) {
         setStatus("folding_energy", "running");
       } else if (energy.error) {
@@ -802,10 +804,11 @@
         values.energy_p_one = one && Number.isFinite(one.p) ? one.p : null;
         values.energy_n_two = two ? two.n : null;
         values.energy_p_two = two && Number.isFinite(two.p) ? two.p : null;
-        setStatus("folding_energy", energy.results.rows.length ? "ok" : "no_result");
+        setStatus("folding_energy", stats.some(x => x.n > 0) ? "ok" : "no_result");
+        steps.folding_energy.parameters.excludedMissing = stats.reduce((n, st) => n + st.excludedMissing, 0);
         steps.folding_energy.completedAt = energy.results.completedAt || null;
         const labels = { one: arcMap && arcMap.labelOne || "condition one", two: arcMap && arcMap.labelTwo || "condition two" };
-        addTable("folding_energy", { file: "tables/folding_energy.tsv", title: "RNAcofold energies per interaction", audience: ["ai", "analysis"],
+        addTable("folding_energy", { file: "tables/folding_energy.tsv", title: model + " energies per interaction", audience: ["ai", "analysis"],
           scope: allScope(energy.results.rows.length, "folded interaction", "folded interactions"), make: () => fe.toTsv(energy.results) });
         addTable("folding_energy", { file: "tables/folding_energy_tests.tsv", title: "Paired t-tests", audience: ["ai", "analysis"], scope: "both sides", make: () => fe.statsTsv(energy.results, labels) });
         if (stats.some(function (x) { return x.n > 0; })) {
@@ -1294,7 +1297,7 @@
         parsing: "HYB2 Web Lite parser (HYB 15-17 columns, sam2hyb 18 columns)",
         differentialTest: "DESeq2 1.46 Wald test, JavaScript port of HYB2 Desktop's numpy port; hyb2_compare interaction merge",
         arcMap: "Banded global alignment of B onto A (HYB2 Desktop seqmap)",
-        foldingEnergy: "ViennaRNA RNAcofold, WebAssembly, 37 °C, default parameters",
+        foldingEnergy: "ViennaRNA, WebAssembly, 37 °C; the result's engine is recorded in S11 parameters",
         structure: "ViennaRNA (WebAssembly) or CPLfold (Pyodide)"
       },
       reproducibility: "Versions, parameters and input digests are recorded so results can be traced. Re-running needs the same input files; the package does not contain them."

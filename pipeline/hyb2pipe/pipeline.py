@@ -75,7 +75,7 @@ class Options:
     tmp_dir: Optional[Path] = None  # work and external-sort files (default: <out>.work/)
     memory_mb: int = field(default_factory=default_memory_mb)  # budget for in-memory sort chunks and count tables
     resume: bool = True  # continue from <out>.checkpoint.json when it matches
-    energy_engine: str = DEFAULT_ENGINE  # RNAcofold; RNAduplex is an explicit intermolecular-only alternative
+    energy_engine: str = DEFAULT_ENGINE  # RNAduplex; explicit RNAcofold also allows arm-internal pairs
     # mapping (gk-dev defaults, inputs.MAPPING_DEFAULTS): cutadapt 3' adapter
     # trimming before collapsing (None skips it; collapsed FASTA is never
     # trimmed), then Bowtie2 -L seed_length --score-min score_min + bowtie2_args

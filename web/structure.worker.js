@@ -9,6 +9,7 @@
 "use strict";
 
 importScripts(new URL("./support-kernels.js", self.location.href).href);
+importScripts(new URL("./folding-energy.js", self.location.href).href);
 const MAX_SEQUENCE_LENGTH = 3000;
 const MAX_EVIDENCE_RECORDS = 50000;
 const ENGINE_DIRECTORY = new URL("./vendor/viennarna/", self.location.href).href;
@@ -28,14 +29,14 @@ self.onmessage = async function (event) {
         await yieldToEventLoop();
         return foldWithVienna(await getEngine(), sequence, 37, 3, constraints);
       }, function(stage, percent) { postProgress(stage, percent); });
-      result.comradesEvidence = await comradesSupportEvidence(message.evidenceArms, message.sequence, 92, 7);
+      result.comradesEvidence = await comradesSupportEvidence(message.evidenceArms, message.sequence, 92, 7, message.evidenceEngine);
       result.elapsedMs = Date.now() - started;
       self.postMessage({type: "complete", result: result});
       return;
     }
     if (message.type === "comrades-evidence") {
-      postProgress("Loading ViennaRNA RNAcofold engine", 2, { phase: "engine" });
-      self.postMessage({ type: "complete", evidence: await comradesSupportEvidence(message.evidenceArms, message.sequence, 5, 90) });
+      postProgress("Loading ViennaRNA evidence engine", 2, { phase: "engine" });
+      self.postMessage({ type: "complete", evidence: await comradesSupportEvidence(message.evidenceArms, message.sequence, 5, 90, message.evidenceEngine) });
       return;
     }
     if (message.type === "comrades-fold") {
@@ -192,6 +193,7 @@ async function runComradesFold(message) {
   const sequence = readViennaSequence(message.sequence);
   const settings = globalThis.Hyb2EngineParameters.comrades;
   const { temperature, minimumLoop } = readViennaParameters(message, settings);
+  const pairModel = evidenceModel(message.evidenceEngine);
   const evidenceArms = normaliseEvidenceArms(message.evidenceArms);
   const randomFoldCount = boundedInteger(message, settings, "randomFoldCount", "Random-fold count");
   const constraintLimit = boundedInteger(message, settings, "constraintLimit", "Constraint count");
@@ -202,11 +204,11 @@ async function runComradesFold(message) {
   }
 
   const comrades = getComradesCore();
-  postProgress("Loading ViennaRNA RNAcofold engine", 4, { phase: "engine" });
+  postProgress("Loading ViennaRNA " + pairModel + " engine", 4, { phase: "engine" });
   const engine = await getEngine();
   const startedAt = Date.now();
   const { mappedPairs, cofoldsWithIntermolecularPairs, eligibleEvidence } =
-    await collectComradesEvidence(engine, comrades, evidenceArms, sequence.length, temperature, minimumLoop, 8, 30);
+    await collectComradesEvidence(engine, comrades, evidenceArms, sequence.length, temperature, minimumLoop, 8, 30, pairModel);
   // Rank only the strongest 1,001 pairs for constraints. Score every fold
   // against all in-range observations, including pairs outside that shortlist.
   const selectedEvidence = eligibleEvidence.slice(0, comrades.originalEvidenceLimit);
@@ -214,7 +216,7 @@ async function runComradesFold(message) {
   const stems = comrades.mergeTouchingStems(selectedEvidence);
   const stemConstraints = comrades.stemsToConstraints(stems, constraintLimit);
   if (!selectedEvidence.length || !stemConstraints.length) {
-    throw new Error("RNAcofold did not produce a non-overlapping base-pair stem that can constrain the selected reference sequence.");
+    throw new Error(pairModel + " did not produce a non-overlapping base-pair stem that can constrain the selected reference sequence.");
   }
 
   postProgress("Fitting ranked HYB-evidence constraints", 40, {
@@ -254,14 +256,16 @@ async function runComradesFold(message) {
   const result = best.result;
   result.elapsedMs = Date.now() - startedAt;
   result.algorithm = "COMRADES(ViennaRNA)";
-  result.model = "RNAcofold evidence frequencies; ranked stem constraints fitted greedily with ViennaRNA 2.7.2 global MFE; non-pseudoknotted structures";
+  result.model = pairModel + " evidence frequencies; ranked stem constraints fitted greedily with ViennaRNA 2.7.2 global MFE; non-pseudoknotted structures";
   result.constraintMode = "hyb-guided";
-  result.constraintSource = "hyb-rna-cofold-evidence";
+  result.constraintSource = pairModel === "RNAduplex" ? "hyb-rna-duplex-evidence" : "hyb-rna-cofold-evidence";
   result.constraints = comrades.flattenConstraintPairs(best.accepted);
   result.constraintCount = result.constraints.length;
   result.acceptedStemConstraints = best.accepted.map(constraintSummary);
   result.rejectedStemConstraints = best.rejected;
   result.evidence = {
+    source: result.constraintSource,
+    pairModel: pairModel,
     inputRecords: evidenceArms.length,
     cofoldsWithIntermolecularPairs: cofoldsWithIntermolecularPairs,
     mappedPairObservations: mappedPairs.length,
@@ -293,25 +297,39 @@ async function runComradesFold(message) {
   self.postMessage({ type: "complete", result: result });
 }
 
-// COMRADES evidence: RNAcofold folds each HYB record's two arms, the
+function evidenceModel(engine = "rnaduplex") {
+  if (engine !== "rnaduplex" && engine !== "rnacofold") {
+    throw new Error("evidenceEngine must be rnaduplex or rnacofold");
+  }
+  return engine === "rnaduplex" ? "RNAduplex" : "RNAcofold";
+}
+
+// COMRADES evidence: RNAduplex (or explicit RNAcofold) folds the arms; the
 // intermolecular pairs are mapped back to the reference and counted once per
 // record. Keep the complete, ranked evidence inside the prepared sequence.
-async function collectComradesEvidence(engine, comrades, evidenceArms, sequenceLength, temperature, minimumLoop, startPercent, spanPercent) {
+async function collectComradesEvidence(engine, comrades, evidenceArms, sequenceLength, temperature, minimumLoop, startPercent, spanPercent, pairModel) {
   const mappedPairs = [];
   let cofoldsWithIntermolecularPairs = 0;
   for (let index = 0; index < evidenceArms.length; index += 1) {
     const job = evidenceArms[index];
-    const cofold = cofoldWithVienna(engine, job.sequenceOne, job.sequenceTwo, temperature, minimumLoop);
-    const mapped = comrades.mapCofoldPairs(job, cofold.pairs);
+    let pairs;
+    if (pairModel === "RNAduplex") {
+      const offsets = [];
+      self.Hyb2FoldingEnergy.duplex(engine, job.sequenceOne, job.sequenceTwo, temperature, offsets);
+      pairs = offsets.map(([left, right]) => ({left, right: job.sequenceOne.length + right}));
+    } else {
+      pairs = cofoldWithVienna(engine, job.sequenceOne, job.sequenceTwo, temperature, minimumLoop).pairs;
+    }
+    const mapped = comrades.mapCofoldPairs(job, pairs);
     if (mapped.length) {
       cofoldsWithIntermolecularPairs += 1;
       mappedPairs.push.apply(mappedPairs, mapped);
     }
     if (index === evidenceArms.length - 1 || index % Math.max(1, Math.floor(evidenceArms.length / 80)) === 0) {
       postProgress(
-        "RNAcofold evidence " + (index + 1) + " / " + evidenceArms.length,
+        pairModel + " evidence " + (index + 1) + " / " + evidenceArms.length,
         startPercent + Math.round(((index + 1) / evidenceArms.length) * spanPercent),
-        { phase: "rna-cofold", completed: index + 1, total: evidenceArms.length }
+        { phase: pairModel === "RNAduplex" ? "rna-duplex" : "rna-cofold", completed: index + 1, total: evidenceArms.length }
       );
       await yieldToEventLoop();
     }
@@ -323,7 +341,7 @@ async function collectComradesEvidence(engine, comrades, evidenceArms, sequenceL
 }
 
 // The per-base support of IRIS and CPLfold results is scored the COMRADES way,
-// against the same RNAcofold evidence a COMRADES(ViennaRNA) run would use.
+// against the same arm-pair evidence a COMRADES(ViennaRNA) run would use.
 // Prepared arm sequences are slices of the prepared sequence, so arms that
 // carry only coordinates are completed from it.
 function preparedComradesArms(evidenceArms, prepared) {
@@ -335,12 +353,15 @@ function preparedComradesArms(evidenceArms, prepared) {
   }));
 }
 
-async function comradesSupportEvidence(evidenceArms, sequence, startPercent, spanPercent) {
+async function comradesSupportEvidence(evidenceArms, sequence, startPercent, spanPercent, evidenceEngine) {
+  const pairModel = evidenceModel(evidenceEngine);
   const prepared = globalThis.Hyb2FoldText.readSequence(sequence);
   if (!prepared) throw new Error("COMRADES support scoring needs the prepared sequence.");
   const arms = preparedComradesArms(evidenceArms, prepared);
-  const found = await collectComradesEvidence(await getEngine(), getComradesCore(), arms, prepared.length, 37, 3, startPercent, spanPercent);
+  const found = await collectComradesEvidence(await getEngine(), getComradesCore(), arms, prepared.length, 37, 3, startPercent, spanPercent, pairModel);
   return {
+    pairModel: pairModel,
+    source: pairModel === "RNAduplex" ? "hyb-rna-duplex-evidence" : "hyb-rna-cofold-evidence",
     pairs: found.eligibleEvidence.map(function (entry) { return { one: entry.one, two: entry.two, count: entry.count }; }),
     inputRecords: arms.length,
     cofoldsWithIntermolecularPairs: found.cofoldsWithIntermolecularPairs,
@@ -368,7 +389,7 @@ function normaliseEvidenceArms(value) {
     throw new Error("HYB-guided folding requires prepared RNA arm records.");
   }
   if (value.length > MAX_EVIDENCE_RECORDS) {
-    throw new Error("This region contains more than " + MAX_EVIDENCE_RECORDS + " eligible HYB rows. Select a smaller region before running RNAcofold evidence generation.");
+    throw new Error("This region contains more than " + MAX_EVIDENCE_RECORDS + " eligible HYB rows. Select a smaller region before running arm-pair evidence generation.");
   }
   return value.map(function (job, index) {
     const sequenceOne = String(job && job.sequenceOne || "").toUpperCase();
@@ -379,7 +400,7 @@ function normaliseEvidenceArms(value) {
       throw new Error("Prepared HYB arm " + (index + 1) + " contains an invalid RNA sequence.");
     }
     if (sequenceOne.length + sequenceTwo.length > MAX_SEQUENCE_LENGTH) {
-      throw new Error("Prepared HYB arm " + (index + 1) + " is too long for browser RNAcofold.");
+      throw new Error("Prepared HYB arm " + (index + 1) + " is too long for browser arm-pair evidence generation.");
     }
     if (!Number.isSafeInteger(oneStart) || !Number.isSafeInteger(twoStart) || oneStart < 1 || twoStart < 1) {
       throw new Error("Prepared HYB arm " + (index + 1) + " has invalid reference coordinates.");

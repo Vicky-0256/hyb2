@@ -81,17 +81,10 @@ def _safe_filename(text: str) -> str:
     return "".join(c if c.isalnum() or c in "._-" else "_" for c in text)
 
 
-def _is_gzip(path: Path) -> bool:
-    with open(path, "rb") as handle:
-        return handle.read(2) == b"\x1f\x8b"
-
-
 def _hyb_lines(hyb: Path) -> Iterator[bytes]:
     """The lines of a .hyb, gzip-compressed or not (told by its first bytes)."""
-    packed = _is_gzip(hyb)
     try:
-        with (gzip.open(hyb, "rb") if packed else open(hyb, "rb")) as handle:
-            yield from hybfile.lines(handle)
+        yield from hybfile.file_lines(hyb)
     except (EOFError, zlib.error, gzip.BadGzipFile) as error:  # a truncated or corrupt .gz
         raise ValueError(f"{hyb}: {error}") from error
 
@@ -122,7 +115,7 @@ def _is_homodimer(record: hybfile.Record) -> bool:
 
 def _materialize_plain_hyb(hyb: Path, tmp_dir: Path) -> Path:
     """Return a plain uncompressed .hyb path for ``coverage.write_contact``."""
-    if not _is_gzip(hyb):
+    if not hybfile.is_gzip(hyb):
         return hyb
     plain = tmp_dir / "plain.hyb"
     with open(plain, "wb") as dst:

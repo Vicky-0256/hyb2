@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.resolve(__dirname, '..', '..');
 const context=vm.createContext({window:{},self:{},console,TextEncoder,Uint8Array,Uint32Array,Int32Array,Float64Array,Blob,setTimeout,clearTimeout});
-for(const file of ['support-kernels.js','analysis-data.js','deseq.js','batch-tools.js','region-panels.js','structure-editor.js','results.js'])vm.runInContext(fs.readFileSync(path.join(root,'web',file),'utf8'),context,{filename:file});
+context.self=context.window;
+for(const file of ['support-kernels.js','analysis-data.js','comrades-analysis.js','deseq.js','batch-tools.js','region-panels.js','structure-editor.js','results.js'])vm.runInContext(fs.readFileSync(path.join(root,'web',file),'utf8'),context,{filename:file});
 const B=context.window.Hyb2Batch,E=context.window.Hyb2StructureEditor;
 // Run the production parser message handler and decoding streams. Only the
 // folding worker is a stub in these Node tests; real WASM is checked in Chrome.
@@ -18,8 +19,8 @@ class ParserWorker {
 }
 const record={id:'r',lineNumber:3,raw:['r','ACGUGC','old','one',1,3,2,4,0,'two',4,6,1,3,0,0,'Type_1','extra'].join('\t')};
 const fasta={mapping:{one:'one',two:'two'},sequences:[{id:'one',sequence:'AACGTAC'},{id:'two',sequence:'GCTAAA'}]};
-assert.deepEqual(Array.from(B.prepareEnergy(record,fasta)),['ACG','GCU']);
-assert.deepEqual(Array.from(B.prepareEnergy(record,{...fasta,sequences:[{id:'one',sequence:'🧬atgca'},fasta.sequences[1]]})),['AUG','GCU']);
+assert.deepEqual(Array.from(B.prepareEnergy(record,fasta).arms),['ACG','GCU']);
+assert.deepEqual(Array.from(B.prepareEnergy(record,{...fasta,sequences:[{id:'one',sequence:'🧬atgca'},fasta.sequences[1]]}).arms),['AUG','GCU']);
 assert.throws(()=>B.prepareEnergy(record,{mapping:{},sequences:[]}),/No mapped/);
 assert.throws(()=>B.prepareEnergy({...record,raw:record.raw.replace('\t2\t4\t','\t4\t2\t')},fasta),/antisense/);
 assert.throws(()=>B.prepareEnergy(record,{...fasta,sequences:[{id:'one',sequence:'ANCGTAC'},{id:'two',sequence:'GCTAAA'}]}),/ambiguous/);
@@ -30,12 +31,12 @@ assert.throws(()=>B.prepareEnergy(record,{...fasta,sequences:[{id:'one',sequence
     'r','ACGU','-10.5','toy',1,20,2,endOne,0,'toy',21,40,startTwo,12,0
   ].join('\t')},toy);
   const rules = context.Hyb2FoldText, original = rules.alphabet;
-  assert.deepEqual(Array.from(prepare(7,8)),['ACGGGU','CCCGC']);
+  assert.deepEqual(Array.from(prepare(7,8).arms),['ACGGGU','CCCGC']);
   try {
     rules.alphabet = 'ACG';
     assert.throws(()=>prepare(7,8),/Unsupported or ambiguous reference bases/);
     assert.throws(()=>prepare(6,7),/Unsupported or ambiguous reference bases/);
-    assert.deepEqual(Array.from(prepare(6,8)),['ACGGG','CCCGC']);
+    assert.deepEqual(Array.from(prepare(6,8).arms),['ACGGG','CCCGC']);
   } finally { rules.alphabet = original; }
 }
 const source='# comment\r\n\r\n'+record.raw+'\r\ninvalid\n';
@@ -44,14 +45,16 @@ assert.equal(updated,source.replace('\told\t','\t-2.50\t'));
 assert.equal(B.rewriteEnergy('\ufeff'+record.raw+'\n',new Map([[1,{raw:record.raw,energy:0}]])),'\ufeff'+record.raw.replace('\told\t','\t0.00\t')+'\n');
 assert.throws(()=>B.rewriteEnergy(source,new Map([[3,{raw:'wrong',energy:1}]])),/changed/);
 // Column 3 offers only the two ViennaRNA energy models. Old UI settings
-// fall back to RNAcofold instead of describing a different worker's result.
+// fall back to RNAduplex instead of describing a different worker's result.
 {
   const state={summary:{validRecords:300},fasta};
+  assert.match(B.renderEnergy(state),/value="rnaduplex" selected/);
+  assert.equal(state.hybEnergySettings.engine,'rnaduplex');
   for(const engine of ['rnacofold','rnaduplex']){
     assert.equal(B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:engine}),true);
     const html=B.renderEnergy(state);
     const options=html.match(/<select[^>]+data-key="engine"[^>]*>(.*?)<\/select>/)[1];
-    assert.deepEqual(Array.from(options.matchAll(/<option value="([^"]+)"/g),match=>match[1]),['rnacofold','rnaduplex']);
+    assert.deepEqual(Array.from(options.matchAll(/<option value="([^"]+)"/g),match=>match[1]),['rnaduplex','rnacofold']);
     assert.ok(html.includes('value="'+engine+'" selected'),engine+' selected');
     assert.doesNotMatch(html,/CPLcofold|pseudoknot|experimental score/);
   }
@@ -59,8 +62,8 @@ assert.throws(()=>B.rewriteEnergy(source,new Map([[3,{raw:'wrong',energy:1}]])),
     B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:engine});
     assert.equal(state.hybEnergySettings.engine,'rnaduplex','removed choices cannot be selected');
     const restored={summary:state.summary,fasta,hybEnergySettings:{engine,records:'filtered'}};
-    assert.match(B.renderEnergy(restored),/value="rnacofold" selected/);
-    assert.equal(restored.hybEnergySettings.engine,'rnacofold');
+    assert.match(B.renderEnergy(restored),/value="rnaduplex" selected/);
+    assert.equal(restored.hybEnergySettings.engine,'rnaduplex');
     assert.equal(restored.hybEnergySettings.records,'filtered');
   }
 }
@@ -115,7 +118,7 @@ const lifecycleTest=(async()=>{
  class TestWorker {
   constructor(url){if(/parser\.worker\.js/.test(url))return new ParserWorker();workers++;this.dead=false;}
   terminate(){this.dead=true;}
-  postMessage(message){setTimeout(()=>{if(!this.dead)this.onmessage({data:{type:'result',version:'test',energies:new Float64Array(message.pairs.length).fill(-1.25)}});},1);}
+  postMessage(message){setTimeout(()=>{if(!this.dead)this.onmessage({data:{type:'result',version:'test',energies:new Float64Array(message.pairs.length).fill(-1.25),basePairs:message.pairs.map(()=>[[1,3]])}});},1);}
  }
  context.Worker=TestWorker;
  const list=Array.from({length:130},(_,i)=>({...record,id:'r'+i,lineNumber:i+2,raw:record.raw.replace(/^r\t/,'r'+i+'\t')}));
@@ -190,7 +193,7 @@ lifecycleTest.then(async()=>{
  class PoolWorker {
   constructor(url,options){if(/parser\.worker\.js/.test(url))return new ParserWorker();created++;this.url=url;this.options=options;this.dead=false;}
   terminate(){this.dead=true;}
-  postMessage(message){posted.push({url:this.url,module:!!(this.options&&this.options.type==='module'),message});setTimeout(()=>{if(!this.dead)this.onmessage({data:{type:'result',version:'test',energies:(e=>{if(message.type==='duplex-batch')e[0]=NaN;return e;})(new Float64Array(message.pairs.length).fill(message.type==='duplex-batch'?-4.5:-2.25))}});},1);}
+  postMessage(message){posted.push({url:this.url,module:!!(this.options&&this.options.type==='module'),message});setTimeout(()=>{if(!this.dead)this.onmessage({data:{type:'result',version:'test',energies:(e=>{if(message.type==='duplex-batch')e[0]=NaN;return e;})(new Float64Array(message.pairs.length).fill(message.type==='duplex-batch'?-4.5:-2.25)),basePairs:message.pairs.map((_,i)=>message.type==='duplex-batch'&&i===0?[]:[[1,3]])}});},1);}
  }
  context.Worker=PoolWorker;context.window.navigator={hardwareConcurrency:4};
  const list=Array.from({length:300},(_,i)=>({...record,id:'p'+i,lineNumber:i+1,raw:record.raw.replace(/^r\t/,'p'+i+'\t')}));
@@ -200,12 +203,14 @@ lifecycleTest.then(async()=>{
  const queries=[];
  const api={queryHybrids:async query=>{queries.push(query);return {rows:query.filters?list.filter(r=>r.id.startsWith('p1')):list};},render(){B.renderEnergy(state);},download(){},downloadBlob(){},showToast(){}};
  const wait=async predicate=>{for(let i=0;i<300;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw new Error('pool test timeout');};
- // RNAcofold is the default: 300 / 64 = 5 chunks on min(8, 4 - 1, 5) = 3 workers.
+ // Explicit RNAcofold: 300 / 64 = 5 chunks on min(8, 4 - 1, 5) = 3 workers.
+ B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:'rnacofold'});
  B.handleAction(state,{dataset:{featureAction:'batch-energy-run'}},api);
  await wait(()=>!state.hybEnergy.running);
  assert.equal(state.hybEnergy.result.metadata.engine,'ViennaRNA RNAcofold');
  assert.equal(state.hybEnergy.result.metadata.updated,300);assert.equal(created,3,'three parallel RNAcofold workers');
- assert.ok(posted.every(p=>p.message.type==='cofold-batch'&&!p.module));
+ assert.ok(posted.every(p=>p.message.type==='cofold-batch'&&p.message.includePairs&&!p.module));
+ assert.equal(state.hybEnergy.result.cij.maximumCount,300,'counts combine across every worker and chunk');
  assert.equal((state.hybEnergy.result.hyb.match(/\t-2.25\t/g)||[]).length,300,'every energy lands on its own line');
  // Explicit RNAduplex: one chunk of 500; a pair with no duplex (NaN) keeps its energy.
  B.handleInput(state,{dataset:{feature:'batch-energy-setting',key:'engine'},value:'rnaduplex'});
@@ -216,6 +221,8 @@ lifecycleTest.then(async()=>{
  assert.equal(state.hybEnergy.result.metadata.updated,299);assert.equal(created,1,'one RNAduplex worker for one chunk');
  assert.ok(posted.every(p=>p.message.type==='duplex-batch'&&!p.module&&/folding-energy\.worker\.js/.test(p.url)));
  assert.match(state.hybEnergy.result.audit,/RNAduplex found no pair between the arms/);
+ assert.equal(state.hybEnergy.result.cij.evaluatedRecords,300,'a no-pair duplex is evaluated, not uncomputed');
+ assert.equal(state.hybEnergy.result.cij.maximumCount,299,'new runs discard previous Cij counts');
  assert.equal((state.hybEnergy.result.hyb.match(/\t-4.50\t/g)||[]).length,299);
  // a header scope change keeps the result
  state.summary={validRecords:999};assert.ok(B.renderEnergy(state).includes('Download updated HYB'),'scope change keeps the energies');
@@ -233,6 +240,7 @@ lifecycleTest.then(async()=>{
  assert.ok(created>=1&&created<=3);assert.ok(queries.some(q=>q.filters&&q.filters.search==='p1'));
  assert.match(state.hybEnergy.result.audit,/not selected by the Interactions filters/);
  assert.equal((state.hybEnergy.result.hyb.match(/\t-2.25\t/g)||[]).length,filtered);
+ assert.equal(state.hybEnergy.result.cij.maximumCount,filtered,'unselected rows contribute no pair support');
  // Estimates use the primary-file count and the same chunking as the run.
  const est={summary:{validRecords:999},primarySummary:{validRecords:120000},fasta,filters:{search:'p1'},hybEnergySettings:{engine:'rnaduplex',records:'all'}};
  assert.ok(B.renderEnergy(est).includes('All 120,000 records: about 2\u00a0min with 3 parallel workers here.'));
@@ -243,6 +251,60 @@ lifecycleTest.then(async()=>{
  est.view.energySelection.total=0;
  assert.match(B.renderEnergy(est),/No record of the primary file matches/);
  console.log('RNAcofold and RNAduplex, worker pooling, filtered records, scope independence and run-time estimates passed.');
+
+ // Pair offsets come from the folding boundary; check their mapped counts
+ // independently of it, including swapped arms and overlapping homodimers.
+ class PairWorker {
+  constructor(url){if(/parser\.worker\.js/.test(url))return new ParserWorker();this.dead=false;}
+  terminate(){this.dead=true;}
+  postMessage(message){
+   const basePairs=message.pairs.map(([a,b])=>a==='GGGCCC'&&b===a?[[1,6],[2,5],[3,4],[4,3],[5,2],[6,1]]:
+    (a==='GGG'&&b==='CCC'||a==='CCC'&&b==='GGG')?[[1,3],[2,2],[3,1]]:[]);
+   setTimeout(()=>{if(!this.dead)this.onmessage({data:{type:'result',version:'test',basePairs,
+    energies:basePairs.map(p=>message.type==='duplex-batch'&&!p.length?NaN:-1.2)}});},0);
+  }
+ }
+ context.Worker=PairWorker;
+ const mapped={mapping:{alias_A:'ref_A',alias_B:'ref_B',ref_C:'ref_C',hairpin:'hairpin',homodimer:'homodimer'},sequences:[
+  {id:'ref_A',sequence:'AAAGGGAAAA'},{id:'ref_B',sequence:'UUCCCUU'},{id:'ref_C',sequence:'UUCCCUU'},
+  {id:'hairpin',sequence:'GGGAAACCC'},{id:'homodimer',sequence:'GGGCCC'}]};
+ const rows=[['support_1','alias_A',4,6,'alias_B',3,5],['repeat_9','alias_A',4,6,'alias_B',3,5],
+  ['reverse_2','alias_B',3,5,'alias_A',4,6],['other_1','alias_A',4,6,'ref_C',3,5],
+  ['internal_1','hairpin',1,9,'alias_A',1,3],['empty_1','alias_A',1,3,'alias_A',7,9],
+  ['homodimer_1','homodimer',1,6,'homodimer',1,6],['unmapped_1','alias_A',4,6,'missing',3,5]]
+  .map(([id,a,i,j,b,k,l],n)=>({id,lineNumber:n+1,raw:[id,'ACGU','.',a,1,20,i,j,0,b,21,40,k,l,0].join('\t')}));
+ const original=rows.map(r=>r.raw).join('\n')+'\n';
+ const header='reference_i\tposition_i\treference_j\tposition_j\tCij\n';
+ const expected=header+'ref_A\t4\tref_B\t5\t3\nref_A\t5\tref_B\t4\t3\nref_A\t6\tref_B\t3\t3\n'+
+  'homodimer\t1\thomodimer\t6\t2\nhomodimer\t2\thomodimer\t5\t2\nhomodimer\t3\thomodimer\t4\t2\n'+
+  'ref_A\t4\tref_C\t5\t1\nref_A\t5\tref_C\t4\t1\nref_A\t6\tref_C\t3\t1\n';
+ for(const engine of ['rnacofold','rnaduplex']){
+  const s={summary:{},fasta:mapped,file:new File([original],'cij.hyb'),hybEnergySettings:{engine,records:'all'}};
+  let download;
+  const a={render(){},showToast(){},download(name,text){download={name,text};},
+   async queryHybrids(q){return {rows:q.filters?rows.filter(r=>r.id===q.filters.search):rows};}};
+  const run=async()=>{B.handleAction(s,{dataset:{featureAction:'batch-energy-run'}},a);await wait(()=>!s.hybEnergy.running);
+   assert.ok(s.hybEnergy.result,s.hybEnergy.message);return s.hybEnergy.result;};
+  let r=await run();
+  assert.equal(r.cijTsv,expected);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.metadata.cij)),{evaluatedRecords:7,recordsWithPairs:5,supportedPairs:9,
+   observations:18,maximumCount:3,coordinates:'1-based mapped FASTA positions',weighting:'one per cross-arm pair per HYB row; no read-count weighting'});
+  B.handleAction(s,{dataset:{featureAction:'batch-energy-cij'}},a);
+  assert.deepEqual(download,{name:'hyb2-energies-'+engine+'-cij.tsv',text:expected});
+  assert.match(B.renderEnergy(s),/Top 9 of 9 pairs/);
+  s.hybEnergySettings.records='filtered';s.filters={search:'repeat_9'};
+  r=await run();
+  assert.equal(r.cij.evaluatedRecords,1);assert.equal(r.cij.observations,3,'read multiplicity 9 is not Cij weight');
+  assert.equal(r.cij.maximumCount,1);
+  s.filters={search:'empty_1'};await run();
+  assert.match(B.renderEnergy(s),/Cij is 0 for all pairs/);
+  s.filters={search:'none'};r=await run();
+  assert.equal(r.cijTsv,header);assert.match(B.renderEnergy(s),/No eligible rows were calculated/);
+  delete r.cij;
+  assert.match(B.renderEnergy(s),/Cij was not recorded for this run/);
+  assert.equal(await s.file.text(),original,'source HYB remains unchanged');
+ }
+ console.log('Cij mapping, reversed/duplicate rows, homodimers, filters, zero/uncomputed/legacy states and TSV passed.');
 }).catch(error=>{console.error(error);process.exit(1);});
 
 // Public batch actions with the actual parser and BrowserProvider. Each case
@@ -278,7 +340,7 @@ lifecycleTest.then(async()=>{
    }
    terminate(){this.dead=true;if(this.parser)this.parser.terminate();}
    postMessage(message){
-    const reply=()=>{if(this.dead)return;if(this.parser){this.parser.onmessage=event=>this.onmessage(event);this.parser.postMessage(message);}else this.onmessage({data:options.workerError?{type:'error',message:options.workerError}:{type:'result',version:'test',energies:message.pairs.map(()=>-2.5)}});};
+    const reply=()=>{if(this.dead)return;if(this.parser){this.parser.onmessage=event=>this.onmessage(event);this.parser.postMessage(message);}else this.onmessage({data:options.workerError?{type:'error',message:options.workerError}:{type:'result',version:'test',energies:message.pairs.map(()=>-2.5),basePairs:message.pairs.map(()=>[[1,3]])}});};
     if(options.onPost)options.onPost({state,worker:this,message,reply});
     else setTimeout(reply,0);
    }
@@ -316,6 +378,8 @@ lifecycleTest.then(async()=>{
    entries.set(name.split('/').pop(),zip.subarray(start,start+size).toString());at=start+size;
   }
   assert.equal(entries.get('energies.hyb'),hyb);assert.equal(entries.get('audit.tsv'),result.audit);
+  assert.equal(entries.get('cij.tsv'),result.cijTsv);
+  assert.equal(result.cij.maximumCount,updated);
   const metadata=JSON.parse(entries.get('parameters.json'));
   assert.deepEqual(metadata.filters,updated===2?null:job.initialFilters,'ZIP provenance is the launch-time filter snapshot');
   assert.ok(job.workers.every(worker=>worker.dead),'all workers terminate after export');

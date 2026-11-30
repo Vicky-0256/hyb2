@@ -157,12 +157,12 @@ def energy_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     the ``pipeline_energy_check`` operation): ``energy``, and when it is on
     ``energy_engine``.
 
-    The .hyb dG column is always computed with ViennaRNA's RNAcofold on each
-    hybrid's two arms, including arm-internal pairs. ViennaRNA is bundled,
+    The .hyb dG column is always computed with ViennaRNA's RNAduplex on each
+    hybrid's two arms, with intermolecular pairs only. ViennaRNA is bundled,
     so every platform uses the same engine;
     other keys of ``settings`` (an executable path an earlier version saved)
     are ignored.  Raises ValueError for invalid settings."""
-    values: Dict[str, Any] = {"energy": True, "energy_engine": "rnacofold"}
+    values: Dict[str, Any] = {"energy": True, "energy_engine": "rnaduplex"}
     if settings.get("energy") is not None:
         if not isinstance(settings["energy"], bool):
             raise ValueError("pipeline parameter energy must be a boolean")

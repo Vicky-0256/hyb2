@@ -101,7 +101,7 @@ func TestStructureViennaCatalogDefaults(t *testing.T) {
 	}
 	tt.Frame()
 	for _, help := range []string{"Folding temperature, 0 to 100 °C. Default 29.5.", "Fewest unpaired bases closing a hairpin, 0 to 12. Default 5.",
-		"Strongest RNAcofold stems tried as hard pairs, 1 to 50. Default 2.", "Extra fits with the stems in seeded random orders, 0 to 1000; each takes about as long as the ranked fit. Default 1."} {
+		"Strongest RNAduplex stems tried as hard pairs, 1 to 50. Default 2.", "Extra fits with the stems in seeded random orders, 0 to 1000; each takes about as long as the ranked fit. Default 1."} {
 		if !tt.HasText(help) {
 			t.Fatalf("missing catalog help: %q", help)
 		}

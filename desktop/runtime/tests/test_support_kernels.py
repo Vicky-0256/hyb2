@@ -43,7 +43,7 @@ class SupportKernelTests(unittest.TestCase):
 
     def test_kernel_names(self):
         self.assertEqual(self.web.SUPPORT_KERNELS, structure.SUPPORT_KERNELS)
-        self.assertEqual(self.web.support_kernel(None), "comrades")
+        self.assertEqual(self.web.support_kernel(None), "duplex")
         with self.assertRaises(ValueError):
             self.web.support_kernel("box")
 
@@ -114,14 +114,14 @@ class SupportKernelTests(unittest.TestCase):
             self.assertTrue(exported["evidence"]["bonusEntries"])
 
     @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
-    def test_comrades_is_the_default(self):
+    def test_duplex_is_the_default(self):
         default = self.web.fold(_payload())
-        explicit = self.web.fold(_payload(supportKernel="comrades"))
+        explicit = self.web.fold(_payload(supportKernel="duplex"))
         self.assertTrue(default["evidence"]["bonusEntries"])
         self.assertEqual(default["evidence"]["bonusEntries"], explicit["evidence"]["bonusEntries"])
         self.assertEqual((default["parameters"]["supportKernel"], default["evidence"]["transform"]),
-                         ("comrades", "RNAcofold cross-arm pairs, C = observed pair counts; symmetric; "
-                                      "s C / (C + q), s = 3.6 kcal/mol, q = mean C of the n/3 best-supported pairs"))
+                         ("duplex", "RNAduplex cross-arm pairs, C = observed pair counts; symmetric; "
+                                    "s C / (C + q), s = 3.6 kcal/mol, q = mean C of the n/3 best-supported pairs"))
 
     def test_gaussian_matches_independent_iris_reference(self):
         import numpy as np
@@ -397,7 +397,7 @@ class SupportKernelTests(unittest.TestCase):
 
 class DesktopParameterTests(unittest.TestCase):
     def test_support_kernel_parameter(self):
-        self.assertEqual(structure._parameters({}, "genome")["support_kernel"], "comrades")
+        self.assertEqual(structure._parameters({}, "genome")["support_kernel"], "duplex")
         for kernel in structure.SUPPORT_KERNELS:
             self.assertEqual(structure._parameters({"supportKernel": kernel}, "genome")["support_kernel"], kernel)
         for key in ("support_kernel", "supportKernel"):
@@ -407,7 +407,7 @@ class DesktopParameterTests(unittest.TestCase):
     def test_tasks_saved_before_rnaduplex(self):
         old_kernel, old_path = "hybridmin", "hybrid_min"  # legacy-name: kernel and path of tasks before RNAduplex
         params = structure._parameters({"support_kernel": old_kernel, old_path: "/nonexistent/x", "beam": 20}, "genome")
-        self.assertEqual(params["support_kernel"], "comrades")
+        self.assertEqual(params["support_kernel"], "duplex")
         self.assertNotIn(old_path, params)
 
     @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")

@@ -285,7 +285,9 @@ async function energyRefresh() {
       const reply = () => {
         if (this.dead) return;
         if (this.parser) this.parser.self.onmessage({data: message});
-        else this.onmessage({data: {type: "result", version: "test", energies: message.pairs.map(pair => pair[0] === "ACG" ? -2.25 : -7.5)}});
+        else this.onmessage({data: {type: "result", version: "test",
+          energies: message.pairs.map(pair => pair[0] === "ACG" ? -2.25 : -7.5),
+          basePairs: message.pairs.map(() => [[1, 3]])}});
       };
       if (this.parser && message.file.name.startsWith("hyb2-energies-") && message.type !== "read-text") {
         if (failParse) { setTimeout(() => this.onmessage({data: {type: "error", message: "test parse failure"}}), 0); return; }
@@ -337,6 +339,9 @@ async function energyRefresh() {
   const rows = (await provider.queryHybrids(selection, {limit: null})).rows;
   assert.deepEqual(Array.from(rows, row => row.dg), [-2.25, null, null], "successful calculation must replace the table's data");
   assert.match(host.innerHTML, /class="num">-2\.25<\/span>/, "the rendered table refreshes without reimporting");
+  assert.match(host.innerHTML, /Cij pair support/);
+  assert.match(host.innerHTML, /1 supported pairs/);
+  assert.match(host.innerHTML, /maximum Cij <strong>1<\/strong>/);
   assert.equal((await provider.getSummary(selection)).withDg, 1);
   assert.equal((await provider.listDatasets()).find(dataset => dataset.primary).label, primary.label);
   assert.deepEqual(Array.from((await provider.queryHybrids({datasetIds: ["control"]}, {limit: null})).rows, row => row.dg), [null, null, null]);

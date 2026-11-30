@@ -29,9 +29,9 @@ func TestSampleEstimatePriorAndMeasured(t *testing.T) {
 		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 50},
 		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 200e6, CPU: 10, Seconds: 80},
 		{Kind: "sample_pipeline", Format: "fastq", InputBytes: 100e6, CPU: 10, Seconds: 999},
-		// Totals that include old/unknown dG engines must not calibrate RNAcofold.
+		// Totals that include old/unknown dG engines must not calibrate RNAduplex.
 		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 999, Energy: true},
-		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 999, Energy: true, EnergyEngine: "rnaduplex"},
+		{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 999, Energy: true, EnergyEngine: "rnacofold"},
 	}
 	seconds, measured = SampleEstimate(history, "fastq.gz", 1e9, 10)
 	if !measured || !near(seconds, sampleOverhead+(80+energySeconds("fastq.gz", 200e6, 10)-sampleOverhead)*5) { // median rate: the 200 MB run
@@ -43,7 +43,7 @@ func TestSampleEstimatePriorAndMeasured(t *testing.T) {
 		t.Fatalf("scaled %v", seconds)
 	}
 	// A run measured with the current energy stage is taken as it is.
-	withEnergy := []PerfRecord{{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 50, Energy: true, EnergyEngine: "rnacofold"}}
+	withEnergy := []PerfRecord{{Kind: "sample_pipeline", Format: "fastq.gz", InputBytes: 100e6, CPU: 10, Seconds: 50, Energy: true, EnergyEngine: "rnaduplex"}}
 	if seconds, _ = SampleEstimate(withEnergy, "fastq.gz", 200e6, 10); !near(seconds, sampleOverhead+(50-sampleOverhead)*2) {
 		t.Fatalf("measured with energy %v", seconds)
 	}
@@ -121,15 +121,15 @@ func TestPerfHistoryFile(t *testing.T) {
 		seconds float64
 		with    bool
 	}{
-		{`{"engine":"rnacofold","ran":true}`, 78, true},
+		{`{"engine":"rnaduplex","ran":true}`, 78, true},
 		// resumed past the stage: no key, the model is added later
-		{`{"engine":"rnacofold","ran":false}`, 76.5, false},
-		// An old run's RNAduplex time is not RNAcofold's: taken out.
-		{`{"engine":"rnaduplex","ran":true}`, 76.5, false},
+		{`{"engine":"rnaduplex","ran":false}`, 76.5, false},
+		// An old run's RNAcofold time is not RNAduplex's: taken out.
+		{`{"engine":"rnacofold","ran":true}`, 76.5, false},
 		{`{"engine":null,"ran":true}`, 76.5, false},
 	} {
 		stages := `{"map":66,"energy":1.5}`
-		if c.energy == `{"engine":"rnacofold","ran":false}` {
+		if c.energy == `{"engine":"rnaduplex","ran":false}` {
 			stages = `{"map":66}`
 		}
 		seconds := 78.0
@@ -140,7 +140,7 @@ func TestPerfHistoryFile(t *testing.T) {
 		if record, ok = perfFromResult("sample_pipeline", run); !ok || record.Energy != c.with || !near(record.Seconds, c.seconds) {
 			t.Fatalf("energy %s: %+v %v", c.energy, record, ok)
 		}
-		if c.with && record.EnergyEngine != "rnacofold" {
+		if c.with && record.EnergyEngine != "rnaduplex" {
 			t.Fatalf("energy provenance missing: %+v", record)
 		}
 	}

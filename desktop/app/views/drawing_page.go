@@ -12,7 +12,7 @@ import (
 
 // stDrawingSource is the prediction the editor draws: the window shown of
 // result A, with COMRADES support for a COMRADES(ViennaRNA) result (the
-// RNAcofold observations of the pair each base forms).
+// recorded arm-model observations of the pair each base forms).
 func stDrawingSource(a *structureResult, r structureRecord) (*drawingSource, error) {
 	n := len(r.Sequence)
 	switch {
@@ -42,6 +42,7 @@ func stDrawingSource(a *structureResult, r structureRecord) (*drawingSource, err
 		}
 		if k := stMetaIndex(a, r); k >= 0 {
 			if cm := a.Meta.Records[k].Comrades; cm != nil {
+				src.EvidenceModel = cm.Evidence.PairModel
 				src.EvidencePairs = cm.Evidence.SelectedBasePairs // historic shortlisted scores
 				if cm.Evidence.ScoredBasePairs != nil {
 					src.EvidencePairs = *cm.Evidence.ScoredBasePairs

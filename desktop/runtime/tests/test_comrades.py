@@ -89,7 +89,7 @@ class U2Tests(unittest.TestCase):
 
     @classmethod
     def _cli(cls, *flags):
-        args = [sys.executable, "-IB", "bin/comrades", "--reference", DATA[0], "--hyb", DATA[1], *flags]
+        args = [sys.executable, "-IB", "bin/comrades", "--reference", DATA[0], "--hyb", DATA[1], "--evidence-engine", "rnacofold", *flags]
         return subprocess.run(args, cwd=cls.public, capture_output=True, text=True)
 
     @classmethod
@@ -103,6 +103,7 @@ class U2Tests(unittest.TestCase):
         """meta.json and the dot-bracket of a COMRADES structure task."""
         request = {"operation": "structure_run", "project_path": str(cls.project), "reference": "data/" + DATA[0],
                    "hyb_paths": ["data/" + DATA[1]], "gene_id": GENE, "engine": "comrades", "task_id": task_id, **extra}
+        request["parameters"] = {**request.get("parameters", {}), "evidence_engine": "rnacofold"}
         result = handle(request, repo_root=ROOT)
         assert result["ok"], result
         out = cls.project / "structures" / task_id
@@ -157,6 +158,45 @@ class U2Tests(unittest.TestCase):
                 bad = self._cli(*flags)
                 self.assertEqual((bad.returncode, bad.stdout), (1, ""))
                 self.assertIn(message, bad.stderr)
+
+
+class DuplexDefaultTests(unittest.TestCase):
+    def test_cli_and_desktop_default_evidence_uses_local_duplex_offsets(self):
+        # RNAcofold closes the hairpin within arm one and misses the short
+        # arm-to-arm duplex. Include reversed arms, repeats and a no-pair row.
+        sequence = "AAGGGGAAAACCCCAAAAGGGGAA"
+        coordinates = [(3, 14, 19, 20), (3, 14, 19, 20), (19, 20, 3, 14),
+                       (11, 14, 19, 22), (11, 14, 19, 22), (1, 2, 7, 8)]
+        expected = {(11, 20): 3, (12, 19): 3, (11, 22): 2, (12, 21): 2, (13, 20): 2, (14, 19): 2}
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "duplex.hyb2proj"
+            new_project(project, "Duplex evidence")
+            data = project / "data"
+            data.mkdir()
+            ref, hyb = data / "ref.fa", data / "reads.hyb"
+            ref.write_text(">toy\n" + sequence + "\n")
+            rows = []
+            for k, (a, b, c, d) in enumerate(coordinates):
+                one, two = sequence[a - 1:b], sequence[c - 1:d]
+                rows.append(f"read{k}_99\t{one + two}\t.\ttoy\t1\t{len(one)}\t{a}\t{b}\t.\ttoy\t{len(one) + 1}\t{len(one + two)}\t{c}\t{d}\t.")
+            hyb.write_text("\n".join(rows) + "\n")
+            cli = subprocess.run([sys.executable, "-IB", str(ROOT / "bin/comrades"), "--reference", str(ref),
+                                  "--hyb", str(hyb)], capture_output=True, text=True)
+            self.assertEqual(cli.returncode, 0, cli.stderr)
+            result = json.loads(cli.stdout)
+            task = handle({"operation": "structure_run", "project_path": str(project), "engine": "comrades",
+                           "task_id": "duplex", "gene_id": "toy", "reference": str(ref), "hyb_paths": [str(hyb)]}, repo_root=ROOT)
+            self.assertTrue(task["ok"], task)
+            meta = json.loads((project / "structures/duplex/meta.json").read_text())
+            for evidence in (result["evidence"], meta["records"][0]["comrades"]["evidence"]):
+                self.assertEqual(evidence["pairModel"], "RNAduplex")
+                self.assertEqual(evidence["source"], "hyb-rna-duplex-evidence")
+                self.assertEqual((evidence["inputRecords"], evidence["mappedPairObservations"]), (6, 14))
+                self.assertEqual({(p["one"], p["two"]): p["count"] for p in evidence["scoredEvidencePairs"]}, expected)
+            self.assertEqual(result["parameters"]["evidence_engine"], "rnaduplex")
+            self.assertEqual(meta["parameters"]["evidence_engine"], "rnaduplex")
+            self.assertEqual(result["structure"], (project / "structures/duplex/structure.dbn").read_text().splitlines()[2])
+            self.assertEqual(result["energy"], meta["records"][0]["energy"])
 
 
 if __name__ == "__main__":

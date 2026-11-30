@@ -338,7 +338,7 @@ func stPairTitle(a *structureResult, pr stPairInfo) string {
 	case pr.Count != nil:
 		text += fmt.Sprintf("; %s count %d; HYB bonus %s", pr.Estimator, *pr.Count, jsFixed(pr.Bonus, 4))
 	case stComradesResult(a):
-		text += "; RNAcofold evidence " + jsNumber(pr.Bonus)
+		text += "; " + stComradesModel(a) + " evidence " + jsNumber(pr.Bonus)
 	case stIsCPL(a) && stHybEvidence(a):
 		text += "; HYB bonus " + jsFixed(pr.Bonus, 4)
 	}
@@ -476,7 +476,7 @@ func stViewCopy(a *structureResult, view string) string {
 	case stIsCPL(a):
 		return "The arc diagram shows the pseudoknot-free Phase-1 candidate; opacity reflects HYB bonus support when enabled."
 	case stComradesResult(a):
-		return "Arc colour intensity shows aggregated RNAcofold evidence; fitted constraint arcs are thicker."
+		return "Arc colour intensity shows aggregated " + stComradesModel(a) + " evidence; fitted constraint arcs are thicker."
 	case stEngine(a) == "ViennaRNA" && len(stHardPairs(a)) > 0:
 		return "Manual hard-pair arcs are thicker and marked in the base-pair list; all other arcs minimise free energy around them."
 	}

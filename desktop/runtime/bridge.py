@@ -322,7 +322,7 @@ def _sample_ops_inner(operation: str, request: dict[str, Any], repo_root: Path |
         comparison_id = request.get("comparison_id")
         if not isinstance(comparison_id, str) or not comparison_id:
             raise ValueError("comparison_id is required")
-        return {"ok": True, "path": str(path), **read_energy(path, comparison_id, request.get("length"))}
+        return {"ok": True, "path": str(path), **read_energy(path, comparison_id, request.get("length"), request.get("engine"))}
     if operation == "check_inputs":
         path = _valid_project(request)
         return {"ok": True, "path": str(path), **_samples.check_inputs(path)}
@@ -498,7 +498,7 @@ def handle(request: dict[str, Any], *, repo_root: Path | None = None) -> dict[st
         from .compare import compare_run
         return compare_run(request, repo_root)
     if operation == "energy_run":
-        # RNAcofold energies of a test's enriched interactions (desktop/runtime/energy.py).
+        # Arm-pair energies of a test's enriched interactions (desktop/runtime/energy.py).
         from .energy import energy_run
         return energy_run(request)
     if operation == "batch_energy_run":

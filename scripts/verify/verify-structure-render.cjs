@@ -294,14 +294,16 @@ assert.match(irisPreview, /1 eligible HYB row\. IRIS.*Gaussian.*ensemble/);
 assert.doesNotMatch(irisPreview, /CPLfold|RNAcofold/);
 assert.match(assemblyPreview({ engine: "iris", end: "10" }), /No eligible HYB rows/);
 for (const evidenceLayout of ["single", "paired"]) {
-  assert.match(assemblyPreview({ evidenceLayout }), /COMRADES will use RNAcofold.*stem constraints/);
+  const preview = assemblyPreview({ evidenceLayout });
+  assert.match(preview, /HYB2&#039;s COMRADES variant will use RNAduplex pairs between read arms to rank stem constraints\./);
+  assert.doesNotMatch(preview, /RNAcofold/);
 }
 for (const cplfoldMode of ["single", "cofold"]) {
   // a kernel left in an old saved form changes nothing: the read support is fixed
   for (const cplfoldKernel of [undefined, "gaussian"]) {
     const preview = assemblyPreview({ engine: "cplfold", cplfoldMode, cplfoldKernel, cplfoldEvidence: "hyb-blocks" });
     assert.match(preview, new RegExp("1 eligible HYB row\\. " + (cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") +
-      " will build its bonus matrix from RNAcofold pairs between read arms, as COMRADES counts them\\."));
+      " will build its bonus matrix from RNAduplex pairs between read arms, with no arm-internal pairing\\."));
     assert.doesNotMatch(preview, /stem constraints|observation|ensemble|Gaussian/);
   }
 }
@@ -600,7 +602,7 @@ cplfoldWorker.onmessage({ data: { type: "complete", result: {
   selectedCandidate: 0,
   parameters: { beamSize: 20, maxPhase1: 2, energyDelta: 5, energyModel: "DP09", alpha: 0.5, beta: 0, allowPseudoknot: true },
   evidence: {
-    source: "hyb-block-intervals", supportKernel: "comrades", saturatingQ: 2, inputRecords: 1, uniqueBlocks: 1,
+    source: "hyb-block-intervals", supportKernel: "duplex", saturatingQ: 2, inputRecords: 1, uniqueBlocks: 1,
     nonzeroBonusCells: 4, nonzeroUpperTriangleCells: 2, maximumBonus: 0.8,
     bonusEntries: [{ one: 3, two: 20, value: 0.8 }, { one: 4, two: 19, value: 0.4 }]
   },
@@ -630,7 +632,7 @@ cplfoldWorker.onmessage({ data: { type: "complete", result: {
     }
   ]
 } } });
-// The fold's own RNAcofold counts score the CPLfold result: no other worker runs.
+// The fold's own RNAduplex counts score the CPLfold result: no other worker runs.
 assert.equal(workerInstances.at(-1), cplfoldWorker);
 assert.equal(cplfoldWorker.terminated, false, "a finished CPLfold run keeps its worker and loaded runtime");
 assert.equal(cplfoldState.structureWorker, null);
@@ -752,6 +754,44 @@ const sequenceOnlyCplfoldHtml = context.window.Hyb2Pages.renderStructureResult(s
 assert.doesNotMatch(sequenceOnlyCplfoldHtml, /Download bonus matrix/,
   "sequence-only CPLfold must not offer an empty HYB bonus export");
 assert.match(sequenceOnlyCplfoldHtml, /Download candidates/);
+
+// Cij belongs to the prediction's full input pool, not the current form,
+// batch-energy result or the subset of pairs in the selected candidate.
+{
+  const ui = context.window.Hyb2StructureUI, pages = context.window.Hyb2Pages;
+  const saved = plain(cplfoldState.structure.result);
+  saved.evidence.cij = { supportedPairs: 2, observations: 5, maximumCount: 3,
+    preview: [{ one: 4, two: 19, count: 3 }, { one: 3, two: 20, count: 2 }] };
+  saved.evidence.saturatingScale = 3.6;
+  saved.evidence.bonusEntries.forEach((entry, index) => { entry.count = index + 2; });
+  const current = { structure: { ...cplfoldState.structure, start: "999", result: saved },
+    batchEnergy: { result: { cij: { supportedPairs: 999 } } } };
+  const downloads = [];
+  const api = { download: (name, text) => downloads.push({ name, text }), showToast() {}, render() {} };
+  const expected = "# HYB2 CPLfold input Cij\n# sequence_length=28\n# coordinate_system=prepared-sequence-1-based-inclusive\n# support_kernel=duplex\nprepared_position_1\tprepared_position_2\tCij\n3\t20\t2\n4\t19\t3\n";
+  for (const index of [0, 1]) {
+    assert.equal(ui.handleAction("select-cplfold-candidate", current, api, { dataset: { candidateIndex: String(index) } }), true);
+    const html = pages.renderStructureResult(saved, null);
+    assert.match(html, /Cij used for this prediction/);
+    assert.match(html, /2 supported pairs/);
+    assert.match(html, /5 pair observations/);
+    assert.match(html, /<td class="num">4<\/td><td class="num">19<\/td><td class="num">3<\/td>/);
+    assert.equal(ui.handleAction("download-cplfold-cij", current, api), true);
+    assert.deepEqual(downloads.at(-1), { name: "cplfold-cij.tsv", text: expected });
+  }
+  saved.cutpoint = 12;
+  assert.match(pages.renderStructureResult(saved, null), /compact A\+B; &amp; has no coordinate/);
+  assert.match(ui.cplfoldCijTsv(saved), /# cutpoint=12\n/);
+  saved.evidence.cij = { supportedPairs: 0, observations: 0, maximumCount: 0, preview: [] };
+  saved.evidence.bonusEntries = [];
+  assert.match(pages.renderStructureResult(saved, null), /Cij is 0 for all pairs/);
+  assert.doesNotMatch(pages.renderStructureResult(saved, null), /Cij was not recorded/);
+  delete saved.evidence.cij;
+  assert.match(pages.renderStructureResult(saved, null), /Cij was not recorded for this prediction/);
+  assert.equal(ui.handleAction("download-cplfold-cij", current, api), false);
+  assert.doesNotMatch(pages.renderStructureExportMenu(saved), /download-cplfold-cij/);
+  assert.doesNotMatch(sequenceOnlyCplfoldHtml, /data-structure-cij|download-cplfold-cij/);
+}
 
 const pseudoknotFreeSetupState = Object.assign({}, cplfoldState, {
   structure: Object.assign({}, cplfoldState.structure, {

@@ -18,8 +18,8 @@ and `hyb2analysis` commands and no `PYTHONPATH`:
 hyb2analysis's IRIS and engine settings and is not on PyPI).
 
 `-v` and `-m` accept scientific notation such as `1e-5`. With `-e 1`, dG
-comes from RNAcofold, as in the desktop app and the web pages;
-`--energy-engine rnaduplex` explicitly selects intermolecular pairs only
+comes from RNAduplex, as in the desktop app and the web pages;
+`--energy-engine rnacofold` explicitly allows arm-internal pairs as well
 (see [Differences from the original scripts](#differences-from-the-original-scripts)).
 The command writes `<out>.hyb`, `<out>_homodimers.hyb` and
 `<out>_hybrids.hyb_stats.txt`, plus `<out>.sam` or `<out>.sam.gz` with
@@ -124,14 +124,15 @@ contains `unknown` or `pseudogene` are left out. The `.hyb` uses these IDs.
 
 `hyb2pipe` deliberately differs from the original HYB2 scripts in these places:
 
-- With `-e 1`, dG comes from ViennaRNA's RNAcofold (37 °C, including
-  arm-internal pairs)
+- With `-e 1`, dG comes from ViennaRNA's RNAduplex (37 °C, intermolecular
+  pairs only)
   for each line's own two arms, so it does not depend on the read-name
   format. Older RNAcofold checkpoints keyed energies by the first two `_`
   fields of the read ID; resuming them now recomputes the energy stage.
-  `--energy-engine rnaduplex` restricts folding to intermolecular pairs;
-  arms that form no intermolecular pair get an empty dG. The desktop app
-  always runs with `-e 1` and RNAcofold. Historical results are not relabelled.
+  Arms that form no intermolecular pair get `.` for dG.
+  `--energy-engine rnacofold` also allows arm-internal pairs; switching engines
+  invalidates the energy checkpoint, not the preceding mapping stages.
+  The desktop app always runs with `-e 1` and RNAduplex. Historical results are not relabelled.
   `Result.energy` and the checkpoint's `energy` stage record
   the engine, program, ViennaRNA version, parameters and scope. For a CLI run,
   `executable` is the path used to calculate dG and `version` comes from
@@ -163,8 +164,8 @@ contains `unknown` or `pseudogene` are left out. The `.hyb` uses these IDs.
   more). These are gk-dev's mapping defaults from the U2 benchmark on the
   Brr2 CLASH data. The report goes to `<out>.cutadapt.log`.
 - **ViennaRNA:** needed for `-e 1` (and so for every desktop sample run).
-  The pipeline uses the Python `RNA` module, or `RNAcofold` (`RNAduplex`
-  with `--energy-engine rnaduplex`) on the PATH if the module is missing. A
+  The pipeline uses the Python `RNA` module, or `RNAduplex` (`RNAcofold`
+  with `--energy-engine rnacofold`) on the PATH if the module is missing. A
   run without it stops before mapping; a run resumed past its `energy` stage
   (same energy settings) does not need it, and
   `energy_stage_pending(input, reference, out, options)` tells which, from

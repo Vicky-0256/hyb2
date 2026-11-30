@@ -26,6 +26,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
+from hyb2analysis.hybfile import is_gzip
 from hyb2analysis.reference import FASTA_NAMES, MAX_HEADER, fasta_chunks, fasta_records, unique_fasta_id
 
 from .project import (_ID, _mutate_manifest, _now, READ_FORMATS, STAGE_NAMES, copy_into_project, is_absolute_path,
@@ -127,12 +128,6 @@ class _Capped(io.RawIOBase):
     def close(self) -> None:
         self.raw.close()
         super().close()
-
-
-def is_gzip(path: Path) -> bool:
-    """True when the file starts with the gzip magic bytes."""
-    with Path(path).open("rb") as probe:
-        return probe.read(2) == b"\x1f\x8b"
 
 
 def gunzip_file(source: Path, target: Path, progress: Optional[Callable[[int, int], None]] = None,

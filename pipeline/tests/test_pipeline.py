@@ -201,7 +201,8 @@ class ViennaEnergyTest(unittest.TestCase):
         for line in golden:  # back to the pre-annotation 16-field shape
             cols = line.split("\t")
             stripped.append("\t".join(cols[:16]))
-        out = energy.add_energies(stripped, inputs.iter_lines(ROOT / "data/Zika_18S_formatted.fasta"))
+        out = energy.add_energies(stripped, inputs.iter_lines(ROOT / "data/Zika_18S_formatted.fasta"),
+                                  folder=energy.engine_folder("rnacofold"))
         self.assertEqual(len(out), len(stripped))
         for before, after in zip(stripped, out):
             a, b = before.split("\t"), after.split("\t")
@@ -234,7 +235,22 @@ def _fake_folder(pairs):
 
 
 class DuplexEnergyTest(unittest.TestCase):
-    """The .hyb dG column from the explicit RNAduplex alternative."""
+    """The .hyb dG column from the RNAduplex default."""
+
+    @unittest.skipUnless(_has_viennarna(), "ViennaRNA Python package not installed")
+    def test_legacy_entry_points_default_to_duplex_without_changing_read_keys(self):
+        # The hairpin alone has negative cofold MFE but no duplex with AAA.
+        reference = [">g", "GGGAAACCCAAA"]
+        row = "hairpin_1\tGGGAAACCCAAA\t.\tg\t1\t9\t1\t9\t.\tg\t10\t12\t10\t12\t."
+        expected = [row]
+        self.assertEqual(energy.add_energies([row], reference, workers=1), expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = Path(tmp) / "reads.hyb", Path(tmp) / "energies.hyb"
+            source.write_text(row + "\n")
+            energy.add_energies_file(source, output, reference, Path(tmp) / "sort", workers=1)
+            self.assertEqual(output.read_text().splitlines(), expected)
+        old = energy.add_energies([row], reference, folder=energy.engine_folder("rnacofold", 1))
+        self.assertEqual(old[0].split("\t")[2], "-1.20")
 
     def _hyb(self):
         hyb = (HERE / "golden/testData.hyb").read_text().splitlines()[:200] \
@@ -293,7 +309,7 @@ class DuplexEnergyTest(unittest.TestCase):
             path.write_text((ROOT / "data/testData.sam").read_text()[:20000])
             with self.assertRaises(energy.EnergyUnavailable) as caught:
                 sam2hyb(path, ROOT / "data/Zika_18S_formatted.fasta", Path(tmp) / "out/x", Options(energy=True))
-            self.assertIn("RNAcofold", str(caught.exception))
+            self.assertIn("RNAduplex", str(caught.exception))
             self.assertFalse((Path(tmp) / "out/x.work").exists() and any((Path(tmp) / "out/x.work").iterdir()))
 
     @unittest.skipUnless(_has_viennarna(), "ViennaRNA Python package not installed")
@@ -395,15 +411,15 @@ class EnergyBackendTest(unittest.TestCase):
         options = Options(*args)
         self.assertEqual((options.blast_threshold, options.max_overlap, options.max_hits, options.energy,
                           options.threads, options.keep_sam, options.tmp_dir, options.memory_mb, options.resume), args)
-        self.assertEqual(options.energy_engine, "rnacofold")
-        self.assertEqual(Options(*args, energy_engine="rnaduplex").energy_engine, "rnaduplex")
-        with mock.patch.object(energy, "default_folder", side_effect=_fake_duplex_folder) as select:
+        self.assertEqual(options.energy_engine, "rnaduplex")
+        self.assertEqual(Options(*args, energy_engine="rnacofold").energy_engine, "rnacofold")
+        with mock.patch.object(energy, "duplex_folder", side_effect=_fake_duplex_folder) as select:
             result = sam2hyb(self.sam, self.ref, self.base / "legacy", options)
         select.assert_called_once_with(2)
         self.assertEqual(result.counts["hybrids"], 1)
 
     @unittest.skipUnless(_has_viennarna(), "ViennaRNA Python package not installed")
-    def test_cli_default_cofold_keeps_each_rows_energy_on_run_and_resume(self):
+    def test_cli_cofold_and_default_duplex_keep_each_rows_energy_on_run_and_resume(self):
         from contextlib import redirect_stdout, redirect_stderr
         from hyb2pipe.__main__ import main
 
@@ -419,7 +435,8 @@ class EnergyBackendTest(unittest.TestCase):
                 body.append(f"{name}\t{flag}\ttoy\t{pos}\t60\t{cigar}\t*\t0\t0\t{a+b}\t*\tAS:i:40\tNM:i:0")
         self.sam.write_text("@SQ\tSN:toy\tLN:54\n" + "\n".join(body) + "\n")
         out = self.base / "default"
-        args = ["-i", str(self.sam), "-d", str(self.ref), "-o", str(out), "-e", "1", "-p", "1"]
+        args = ["-i", str(self.sam), "-d", str(self.ref), "-o", str(out), "-e", "1", "-p", "1",
+                "--energy-engine", "rnacofold"]
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main(args), 0)
         hyb = out.with_suffix(".hyb")
@@ -439,6 +456,26 @@ class EnergyBackendTest(unittest.TestCase):
         hyb.write_bytes(expected.replace(b"-5.40", b"-9.99"))
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main(args), 0)
+        self.assertEqual(hyb.read_bytes(), expected)
+
+        # Omitting the engine now recomputes only energy/annotation with
+        # RNAduplex. The hairpin-only row has no intermolecular duplex.
+        cofold_checkpoint = json.loads(checkpoint.read_text())
+        default_args = args[:-2]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(default_args), 0)
+        duplex_rows = [line.split("\t") for line in hyb.read_text().splitlines()]
+        self.assertEqual({row[0]: row[2] for row in duplex_rows}, {"lane_1": ".", "lane_1_second": "-28.10"})
+        self.assertEqual([row[:2] + row[3:] for row in duplex_rows], [row[:2] + row[3:] for row in rows])
+        saved = json.loads(checkpoint.read_text())
+        self.assertEqual(saved["stages"]["energy"]["provenance"]["engine"], "rnaduplex")
+        for stage, record in cofold_checkpoint["stages"].items():
+            if stage not in ("energy", "annotate"):
+                self.assertEqual(saved["stages"][stage], record)
+        expected = hyb.read_bytes()
+        with mock.patch.object(energy, "engine_folder", side_effect=AssertionError("recomputed on resume")), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(default_args), 0)
         self.assertEqual(hyb.read_bytes(), expected)
 
     def test_cli_run_and_resume_keep_the_selected_program_and_version(self):

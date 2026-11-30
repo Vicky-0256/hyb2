@@ -1,10 +1,11 @@
 """Folding energy of each hybrid's two arms, the .hyb dG column (``-e 1``).
 
-Default: ViennaRNA's ``RNAcofold`` on each hybrid's own two arms
-(``default_folder``, ``add_line_energies_file``). Each arm can also fold
-internally. ``energy_engine="rnaduplex"`` selects intermolecular pairs only.
+Default: ViennaRNA's ``RNAduplex`` on each hybrid's own two arms
+(``duplex_folder``, ``add_line_energies_file``), with intermolecular pairs only.
+``energy_engine="rnacofold"`` also allows each arm to fold internally.
 ``add_energies`` and ``add_energies_file`` retain the original hyb2 read-ID
-assignment for legacy comparisons; new pipeline runs use per-row assignment.
+assignment, with the same default engine; pass an explicit RNAcofold folder
+for legacy comparisons. New pipeline runs use per-row assignment.
 
 Deliberate fix: the legacy ``sed 's/ /\\t/g'`` turned RNAcofold's ``( -9.50)``
 into a dG value with an embedded TAB, shifting every later column for
@@ -132,7 +133,7 @@ def add_energies_file(src: Path, dst: Path, fasta_lines: Iterable[str], tmp_dir:
     from .collapse import iter_file
     from .extsort import Bloom
 
-    folder = folder or default_folder(workers)
+    folder = folder or engine_folder(DEFAULT_ENGINE, workers)
     table = reference_table(fasta_lines)
     seen = Bloom(16)
     shared = set()
@@ -239,7 +240,7 @@ def default_folder(workers: Optional[int] = None) -> Folder:
 # ---------------------------------------------------------------------------
 
 ENGINES = ("rnaduplex", "rnacofold")
-DEFAULT_ENGINE = "rnacofold"
+DEFAULT_ENGINE = "rnaduplex"
 # RNAduplex's dG when the two arms form no pair (".&.", 100000 kcal/mol)
 _NO_HYBRID = 1000.0
 DUPLEX_CHUNK = 2000
@@ -354,7 +355,7 @@ def duplex_folder(workers: Optional[int] = None) -> Folder:
 
 
 def engine_folder(engine: str, workers: Optional[int] = None) -> Folder:
-    """The folder of a dG engine: ``rnacofold`` (default) or ``rnaduplex``."""
+    """The folder of a dG engine: ``rnaduplex`` (default) or ``rnacofold``."""
     if engine == "rnaduplex":
         return duplex_folder(workers)
     if engine == "rnacofold":
@@ -397,7 +398,7 @@ def add_line_energies_file(src: Path, dst: Path, fasta_lines: Iterable[str], fol
 
 def add_energies(hyb_lines: Sequence[str], fasta_lines: Iterable[str], folder: Optional[Folder] = None,
                  workers: Optional[int] = None) -> List[str]:
-    folder = folder or default_folder(workers)
+    folder = folder or engine_folder(DEFAULT_ENGINE, workers)
     pairs = bit_pairs(hyb_lines, reference_table(fasta_lines))
     energies = _fold_unique(folder, [(a, b) for _, a, b in pairs], {})
     dg: Dict[str, str] = {}

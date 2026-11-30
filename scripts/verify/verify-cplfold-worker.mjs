@@ -130,6 +130,7 @@ await self.onmessage({
     type: "cplfold",
     sequence: "GGCGCGGCACCGUCCGCGGAACAAACGG",
     evidenceMode: "hyb-blocks",
+    supportKernel: "comrades",
     evidenceArms: [
       { oneStart: 3, oneEnd: 8, twoStart: 20, twoEnd: 25 },
       { oneStart: 4, oneEnd: 9, twoStart: 19, twoEnd: 24 }
@@ -152,7 +153,7 @@ assert.ok(completion, "the actual worker message path must return a completed fo
 assert.equal(completion.result.bridgeVersion, "8");
 assert.equal(completion.result.engineVersion, "24bab52");
 assert.equal(completion.result.allowPseudoknot, true);
-assert.equal(completion.result.evidence.supportKernel, "comrades", "a request without supportKernel uses the RNAcofold support");
+assert.equal(completion.result.evidence.supportKernel, "comrades", "explicit RNAcofold support retains its fold");
 // The RNAcofold support loads ViennaRNA's Python module on first use and
 // counts the arm pairs in the worker; no evidencePairs are sent.
 assert.ok(messages.some(function (message) { return message.type === "progress" && message.phase === "viennarna"; }));
@@ -263,9 +264,9 @@ const matrixCompletion = messages.find(function (message) { return message.type 
 assert.ok(matrixCompletion, "the worker must export the HYB bonus matrix independently of a fold");
 assert.equal(matrixCompletion.result.bridgeVersion, "8");
 assert.equal(matrixCompletion.result.evidence.inputRecords, 1);
-assert.equal(matrixCompletion.result.evidence.supportKernel, "comrades");
+assert.equal(matrixCompletion.result.evidence.supportKernel, "duplex");
 assert.deepEqual(matrixCompletion.result.evidence.bonusEntries.map(function (entry) { return entry.one + ":" + entry.two; }),
-  ["3:18", "4:17", "5:16", "6:15", "7:14"], "the RNAcofold support marks the five cross-arm pairs");
+  ["3:18", "4:17", "5:16", "6:15", "7:14"], "the default RNAduplex support marks the five cross-arm pairs");
 
 messages.length = 0;
 await self.onmessage({

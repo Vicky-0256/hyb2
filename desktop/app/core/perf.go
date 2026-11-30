@@ -68,11 +68,11 @@ var priorSecondsPerMB = map[string]float64{
 	"fastq.gz": 0.47, "fastq": 0.078, "fasta.gz": 0.65, "fasta": 0.11, "sam": 0.02, "hyb": indexSecondsPerMB,
 }
 
-// The energy stage now uses RNAcofold. Until this computer has matching
-// timings, keep the earlier RNAduplex rate as an approximate prior, not a
-// measured RNAcofold rate: testData.sam's 10,411 hybrids took 13.0 s with
-// 10 workers on an M1 Pro. A 1,042-row sample took 3.64 s with RNAcofold on
-// two workers; this prior predicts 4.70 s. New RNAcofold runs replace it.
+// The energy stage uses RNAduplex. Until this computer has matching
+// timings, use the measured RNAduplex rate as an approximate prior:
+// testData.sam's 10,411 hybrids took 13.0 s with 10 workers on an M1 Pro.
+// For comparison, a 1,042-row sample took 3.64 s with RNAcofold on two
+// workers; this prior predicts 4.70 s. New RNAduplex runs replace it.
 const (
 	// energyPairSeconds is one pair at priorCPU CPUs (cpuScale for others).
 	energyPairSeconds = 1.15e-3
@@ -238,12 +238,12 @@ func perfFromResult(kind, runDir string) (PerfRecord, bool) {
 	switch kind {
 	case "sample_pipeline":
 		record.Format, record.InputBytes, record.CPU = p.Format, p.InputBytes, p.CPU
-		if p.Energy != nil && p.Energy.Ran && p.Energy.Engine != nil && *p.Energy.Engine == "rnacofold" {
+		if p.Energy != nil && p.Energy.Ran && p.Energy.Engine != nil && *p.Energy.Engine == "rnaduplex" {
 			record.Energy = true
-			record.EnergyEngine = "rnacofold"
+			record.EnergyEngine = "rnaduplex"
 		} else {
 			// An unknown/other engine or a resumed stage does not measure
-			// RNAcofold. Keep the other stages and add the prior later.
+			// RNAduplex. Keep the other stages and add the prior later.
 			record.Seconds -= p.StageSeconds["energy"]
 		}
 	case "structure":
@@ -440,7 +440,7 @@ func SampleEstimate(history []PerfRecord, format string, inputBytes int64, cpu u
 	var rates []float64
 	for i := len(history) - 1; i >= 0 && len(rates) < perfRecent; i-- {
 		r := history[i]
-		if r.Energy && r.EnergyEngine != "rnacofold" {
+		if r.Energy && r.EnergyEngine != "rnaduplex" {
 			// Old stored totals cannot separate another engine's dG time.
 			continue
 		}

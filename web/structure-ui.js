@@ -528,6 +528,7 @@
       "download-structure-ensemble",
       "download-iris-ensemble",
       "download-cplfold-evidence",
+      "download-cplfold-cij",
       "download-cplfold-candidates",
       "download-structure-svg",
       "download-structure-png",
@@ -566,15 +567,15 @@
     }
 
     if (action === "download-structure-evidence") {
-      api.download("rna-cofold-evidence.tsv", evidenceTsv(result), "text/tab-separated-values");
-      api.showToast("RNAcofold constraint shortlist downloaded locally.");
+      api.download(window.Hyb2Comrades.evidenceModel(result) === "RNAduplex" ? "rna-duplex-evidence.tsv" : "rna-cofold-evidence.tsv", evidenceTsv(result), "text/tab-separated-values");
+      api.showToast(window.Hyb2Comrades.evidenceModel(result) + " constraint shortlist downloaded locally.");
       return true;
     }
 
     if (action === "download-structure-scored-evidence") {
       if (!Array.isArray(result.evidence?.scoredEvidencePairs)) return false;
-      api.download("rna-cofold-scored-evidence.tsv", evidenceTsv(result, true), "text/tab-separated-values");
-      api.showToast("Complete scored RNAcofold evidence downloaded locally.");
+      api.download(window.Hyb2Comrades.evidenceModel(result) === "RNAduplex" ? "rna-duplex-scored-evidence.tsv" : "rna-cofold-scored-evidence.tsv", evidenceTsv(result, true), "text/tab-separated-values");
+      api.showToast("Complete scored " + window.Hyb2Comrades.evidenceModel(result) + " evidence downloaded locally.");
       return true;
     }
 
@@ -593,6 +594,13 @@
     if (action === "download-cplfold-evidence") {
       api.download("cplfold-bonus-matrix.tsv", cplfoldEvidenceTsv(result), "text/tab-separated-values");
       api.showToast("CPLfold HYB bonus matrix downloaded locally.");
+      return true;
+    }
+
+    if (action === "download-cplfold-cij") {
+      if (!result.evidence?.cij || result.evidence.source !== "hyb-block-intervals") return false;
+      api.download("cplfold-cij.tsv", cplfoldCijTsv(result), "text/tab-separated-values");
+      api.showToast("This prediction's input Cij downloaded locally.");
       return true;
     }
 
@@ -823,7 +831,8 @@
       methodScope: {
         manualHardBasePairsApplied: result.engine !== "IRIS" && !guided && !cplfold && constraintCount > 0,
         automaticHybEvidenceConstraintGeneration: guided || result.engine === "IRIS",
-        automaticRnaCofoldEvidenceSelection: guided || (pairScored && window.Hyb2Comrades.pairCountSource(result) === "RNAcofold"),
+        automaticRnaCofoldEvidenceSelection: (guided || pairScored) && window.Hyb2Comrades.evidenceModel(result) === "RNAcofold",
+        automaticRnaDuplexEvidenceSelection: (guided || pairScored || !!result.comradesEvidence) && window.Hyb2Comrades.evidenceModel(result) === "RNAduplex",
         iterativeCompatibleConstraintFitting: guided,
         randomisedConstraintOrderFolding: guided && !!(result.randomisation && result.randomisation.completedFolds),
         supportBasedStructureScoring: guided || pairScored || result.engine === "IRIS",
@@ -841,7 +850,7 @@
         note: pairScored ? (window.Hyb2Pages.cplfoldBonusKind(result.evidence) === "saturating_hyb_bonus" ? "The saturating bonus B_ij and drawing colours use" : "Drawing colours use") + " the full raw counts C_ij (" + window.Hyb2Comrades.pairCountSource(result) + "). The selected candidate's COMRADES score counts min(C_ij, " + window.Hyb2Comrades.scoreCapLabel() + ") at each paired endpoint." : result.engine === "IRIS" ? result.model + ". " + (result.warnings || []).join(" ") : cplfold
           ? (allowPseudoknot ? "CPLfold used its two-phase candidate search." : "Phase 2 was skipped; only pseudoknot-free candidates were searched.") + (result.evidence?.source === "hyb-block-intervals" ? " Folding bonus: " + (result.evidence.transform || result.evidence.supportKernel || "Gaussian arm support (log1p)") + "." : " No HYB bonus was used.")
           : guided
-          ? "RNAcofold evidence supplied the ranked stem constraints and COMRADES structure scores. " + (result.evidence?.scoringVersion === "all-pairs-capped-v1" ? "Scores use all eligible pairs with both orientations combined. Each paired endpoint contributes up to " + window.Hyb2Comrades.scoreCapLabel() + "; drawing colours use the full raw counts." : "The scoring version was not recorded; scores are reported as saved.")
+          ? window.Hyb2Comrades.evidenceModel(result) + " evidence supplied the ranked stem constraints and COMRADES structure scores. " + (result.evidence?.scoringVersion === "all-pairs-capped-v1" ? "Scores use all eligible pairs with both orientations combined. Each paired endpoint contributes up to " + window.Hyb2Comrades.scoreCapLabel() + "; drawing colours use the full raw counts." : "The scoring version was not recorded; scores are reported as saved.")
           : constraintCount
           ? "The listed hard base pairs were entered manually by the user and enforced by ViennaRNA before MFE folding. They were not inferred from HYB or RNAcofold evidence."
           : result.algorithm === "RNAcofold"
@@ -1240,7 +1249,7 @@
       ? (pair.layer || "primary") + " CPLfold pair: "
       : (style.hardConstraint ? (guided ? "HYB-fitted hard pair: " : "Manual hard pair: ") : "MFE pair: ");
     const support = Number(result.rawCounts ? pair.bonusSupport : pair.evidenceSupport) || 0;
-    const evidence = guided ? "; RNAcofold evidence " + support : (cplfoldEvidence ? "; HYB bonus " + support.toFixed(4) : "");
+    const evidence = guided ? "; " + window.Hyb2Comrades.evidenceModel(result) + " evidence " + support : (cplfoldEvidence ? "; HYB bonus " + support.toFixed(4) : "");
     const raw = result.rawCounts ? "; raw pair count " + result.rawCounts[pair.left - 1] : "";
     return prefix + pair.left + " " + pair.leftBase + " paired with " + pair.right + " " + pair.rightBase + " (" + pair.type + ")" + evidence + raw;
   }
@@ -1908,6 +1917,17 @@
     return rows.join("\n") + "\n";
   }
 
+  function cplfoldCijTsv(result) {
+    const evidence = result.evidence || {};
+    if (!evidence.cij) throw new Error("Cij was not recorded for this prediction.");
+    const rows = ["# HYB2 CPLfold input Cij", "# sequence_length=" + result.sequence.length,
+      "# coordinate_system=prepared-sequence-1-based-inclusive", "# support_kernel=" + evidence.supportKernel];
+    if (result.cutpoint) rows.push("# cutpoint=" + result.cutpoint);
+    rows.push("prepared_position_1\tprepared_position_2\tCij");
+    (evidence.bonusEntries || []).forEach(function (entry) { rows.push([entry.one, entry.two, entry.count].join("\t")); });
+    return rows.join("\n") + "\n";
+  }
+
   function kcal(value) {
     return value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value).toFixed(2) : "NA";
   }
@@ -1992,6 +2012,7 @@
     constraintsTsv: constraintsTsv,
     ensembleTsv: ensembleTsv,
     cplfoldEvidenceTsv: cplfoldEvidenceTsv,
+    cplfoldCijTsv: cplfoldCijTsv,
     cplfoldCandidatesTsv: cplfoldCandidatesTsv,
     localCplfoldCommand: localCplfoldCommand,
     selectCplfoldCandidate: selectCplfoldCandidate,

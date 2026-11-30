@@ -1571,7 +1571,7 @@
       : cplfold
       ? '<div class="fold-status fold-status-cplfold"><strong>Pure-Python CPLfold mode</strong><p>' + (allowPseudoknot ? "LinearFold generates phase-1 candidates; a second constrained phase searches for crossing base pairs, and CPLfold/HotKnots energy models rank nested and pseudoknotted structures." : "LinearFold generates phase-1 secondary-structure candidates and skips the constrained Phase 2 pseudoknot search; Turner 2004 energies rank the candidates.") + " The computation runs in a dedicated Pyodide worker.</p></div>"
       : guidedConstraintMode
-      ? '<div class="fold-status fold-status-evidence"><strong>COMRADES(ViennaRNA)</strong><p>Each eligible HYB row is folded with RNAcofold. Base-pair frequencies are merged into ranked stems with weak ends trimmed, fitted greedily as hard constraints, then optionally re-fitted in seeded random orders.</p></div>'
+      ? '<div class="fold-status fold-status-evidence"><strong>COMRADES(ViennaRNA)</strong><p>Each eligible HYB row supplies RNAduplex pairs between its arms. Base-pair frequencies are merged into ranked stems with weak ends trimmed, fitted greedily as hard constraints, then optionally re-fitted in seeded random orders.</p></div>'
       : manualConstraintMode
       ? '<div class="fold-status fold-status-constraints"><strong>Manual hard-pair mode</strong><p>ViennaRNA will enforce the pairs you enter before calculating the MFE. HYB2 Web Lite does not infer these pairs from HYB or RNAcofold evidence.</p></div>'
       : structure.cplfoldMode === "cofold"
@@ -1580,7 +1580,7 @@
     const scope = cplfold
       ? '<p>The browser runs pure-Python CPLfold without Numba JIT: ' + escape(cplfoldLimitSentence(cplfoldCapacity(structure))) + '. The capacity test estimates a session-specific recommendation; a 500 nt hard safety ceiling remains. The selected read-support kernel sets the folding bonus. For longer or Numba-accelerated runs, Download local inputs exports the prepared FASTA and the sparse <code>cplfold-bonus-matrix.tsv</code>. ' + localRun + ' CPLfold\'s own code is GPL-3.0-or-later; its LinearFold-derived parser keeps LinearFold\'s terms (see the repository\'s third-party notices).</p><p class="cplfold-runtime-note">CPLfold uses its bundled 37 °C Vienna-mode and pseudoknot energy tables; the ViennaRNA temperature control does not apply. First use loads about 15 MB of same-origin Pyodide and NumPy assets. Results and candidates remain in this tab.</p>' + renderCplfoldLocalCta(guided)
       : guidedConstraintMode
-      ? "<p>This reproduces the ViennaRNA path after a HYB file: RNAcofold evidence, ranked F-stem constraints, iterative compatibility fitting, seeded randomised folds, COMRADES scoring, and evidence colouring. Pseudoknotted hard constraints are outside ViennaRNA dot-bracket output. COMRADES(mfold) runs in HYB2 Desktop.</p>"
+      ? "<p>HYB2 COMRADES variant: RNAduplex supplies the evidence; ViennaRNA fits the final structure with ranked F-stem constraints and seeded random orders. Scoring and evidence colouring are unchanged. Original COMRADES used RNAcofold evidence. Pseudoknotted hard constraints are outside ViennaRNA dot-bracket output. COMRADES(mfold) runs in HYB2 Desktop.</p>"
       : "<p>Sequence only folds without HYB evidence, as the control for the guided folds. To use the HYB chimeras, set Evidence to Guided by HYB chimeras: CPLfold or CPLcofold, with COMRADES and IRIS for comparison.</p>";
     return [
       '<details class="structure-about" data-open-key="structure-about"' + openAttr("structure-about") + ">",
@@ -1705,9 +1705,9 @@
   }
 
   // What CPLfold and CPLcofold add to B_ij: always the catalog's kernel, the
-  // RNAcofold pairs between read arms that COMRADES counts.
+  // RNAduplex pairs between read arms, without arm-internal pairing.
   function cplfoldReadSupportNote() {
-    return "RNAcofold pairs between the two arms of each read, the counts COMRADES uses. RNAcofold folds the two arms together at 37 °C, so each arm may also pair internally; only pairs between the arms count." +
+    return "RNAduplex pairs between the two arms of each read at 37 °C, with no arm-internal pairing. Each observed pair contributes once per eligible HYB row." +
       " The raw count C for each pair gives the saturating bonus B = 3.6 C / (C + q), where q is the count at half the maximum bonus. Each endpoint of a predicted pair adds min(C, " + window.Hyb2Comrades.scoreCapLabel() + ") to the COMRADES score. The cap does not affect the bonus or drawing colours.";
   }
 
@@ -1873,6 +1873,7 @@
       cplfold ? ["CPLfold", [
         ['data-feature-action="download-cplfold-candidates"', "Download candidates"],
         cplfoldHasEvidence ? ['data-feature-action="download-cplfold-evidence"', "Download bonus matrix"] : null,
+        cplfoldHasEvidence && result.evidence.cij ? ['data-feature-action="download-cplfold-cij"', "Download input Cij"] : null,
         ['data-feature-action="download-local-cplfold-input"' + LOCAL_INPUT_ATTRS, "Download local inputs"]
       ]] : null,
       result.engine === "IRIS" ? ["IRIS", [['data-feature-action="download-iris-ensemble"', "Download weighted ensemble"]]] : null,
@@ -1899,9 +1900,9 @@
     if (structure.engine === "iris") {
       use = "IRIS will redistribute arm support with a Gaussian before fitting an ensemble.";
     } else if (structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks") {
-      use = (structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") + " will build its bonus matrix from RNAcofold pairs between read arms, as COMRADES counts them.";
+      use = (structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") + " will build its bonus matrix from RNAduplex pairs between read arms, with no arm-internal pairing.";
     } else if (structure.engine !== "cplfold" && structure.constraintMode === "hyb-guided") {
-      use = "COMRADES will use RNAcofold pairs between read arms to rank stem constraints.";
+      use = "HYB2's COMRADES variant will use RNAduplex pairs between read arms to rank stem constraints.";
     }
     const evidence = !use ? "No HYB evidence in this input." : assembly.eligibleRecordCount
       ? countLabel(assembly.eligibleRecordCount, "eligible HYB row") + ". " + use
@@ -1938,7 +1939,7 @@
     const modeNote = result.engine === "IRIS" ? renderIrisEnsemble(result) : cplfold
       ? '<div class="structure-constraint-summary structure-cplfold-summary"><strong>' + escape(allowPseudoknot ? (result.topology === "pseudoknotted" ? "Pseudoknot candidate" : "Nested candidate") : "Pseudoknot search disabled") + '</strong><span>' + (allowPseudoknot ? escape(result.engine) + " ranked " + countLabel(candidateCount, "unique candidate") + ". Parentheses show phase-1 pairs; square brackets show the crossing phase-2 layer." : escape(result.engine) + " ranked " + countLabel(candidateCount, "phase-1 secondary-structure candidate") + ". No crossing Phase 2 layer was generated. Only Phase 1 secondary structures are ranked; beta is ignored.") + "</span></div>"
       : guided
-      ? '<div class="structure-constraint-summary structure-evidence-summary"><strong>HYB-evidence-selected structure</strong><span>The selected ensemble member maximises the recorded COMRADES support score. Supported arcs are coloured by RNAcofold evidence; fitted hard-pair arcs remain thicker.</span></div>'
+      ? '<div class="structure-constraint-summary structure-evidence-summary"><strong>HYB-evidence-selected structure</strong><span>The selected ensemble member maximises the recorded COMRADES support score. Supported arcs are coloured by ' + escape(window.Hyb2Comrades.evidenceModel(result)) + ' evidence; fitted hard-pair arcs remain thicker.</span></div>'
       : (manualConstrained ? '<div class="structure-constraint-summary"><strong>Manual hard-pair result</strong><span>ViennaRNA enforced ' + format(constraintCount) + " user-entered pair" + (constraintCount === 1 ? "" : "s") + ". These pairs were not generated from HYB interaction evidence.</span></div>" : "");
     return [
       '<section class="structure-result-panel data-card" aria-labelledby="structure-result-heading">',
@@ -1963,6 +1964,7 @@
       "</section>",
       modeNote,
       cplfold ? renderCplfoldCandidates(result) : "",
+      cplfold ? renderCplfoldCij(result) : "",
       renderNucleotideInspector(result, selectedNucleotide, activeView),
       renderStructureComputed(result, cplfold, guided),
       "</div>",
@@ -2019,7 +2021,9 @@
     const scope = result.engine === "IRIS" ? result.model + ". " + (result.warnings || []).join(" ") : cplfold
       ? "CPLfold ran in this browser without its compiled core; see About this method in the setup for the limits and the local run."
       : guided
-      ? "This reproduces the ViennaRNA path after a HYB file: RNAcofold evidence, ranked F-stem constraints, iterative compatibility fitting, seeded randomised folds, COMRADES scoring, and evidence colouring."
+      ? (window.Hyb2Comrades.evidenceModel(result) === "RNAduplex"
+        ? "HYB2 COMRADES variant: RNAduplex evidence supplies ranked F-stem constraints and support scores; ViennaRNA fits the final structure. It does not reproduce the original RNAcofold evidence model."
+        : "This reproduces the ViennaRNA path after a HYB file: RNAcofold evidence, ranked F-stem constraints, iterative compatibility fitting, seeded randomised folds, COMRADES scoring, and evidence colouring.")
       : result.algorithm === "RNAcofold"
       ? "ViennaRNA RNAcofold fold of strands A and B in a local WebAssembly worker, as RNAcofold --noconv --noPS: the sequence only, no HYB evidence."
       : "ViennaRNA minimum-free-energy fold in a local WebAssembly worker" + (Number(result.constraintCount) > 0 ? ", with the hard pairs you entered." : ", without base-pair constraints.");
@@ -2035,7 +2039,7 @@
       folded: "The RNA backbone is laid out as a folded molecule: paired bases form stem rungs while unpaired bases open into hairpin and internal loops.",
       arc: cplfold
         ? (allowPseudoknot ? "Arc layers distinguish nested phase-1 pairs from crossing pseudoknot pairs; opacity reflects pair support when enabled." : "The arc diagram shows the pseudoknot-free Phase-1 candidate; opacity reflects pair support when enabled.")
-        : (guided ? "Arc colour intensity shows aggregated RNAcofold evidence; fitted constraint arcs are thicker." : (manualConstrained ? "Manual hard-pair arcs are thicker and marked in the base-pair list; all other arcs minimise free energy around them." : (algorithm === "RNAcofold" ? "Each arc represents an RNAcofold MFE base pair; A | B marks where strand A ends." : "Each arc represents a ViennaRNA MFE base pair."))),
+        : (guided ? "Arc colour intensity shows aggregated arm-pair evidence; fitted constraint arcs are thicker." : (manualConstrained ? "Manual hard-pair arcs are thicker and marked in the base-pair list; all other arcs minimise free energy around them." : (algorithm === "RNAcofold" ? "Each arc represents an RNAcofold MFE base pair; A | B marks where strand A ends." : "Each arc represents a ViennaRNA MFE base pair."))),
       radial: "Pairs are drawn from the sequence perimeter toward the centre so long-range contacts and nested depth can be compared at a glance.",
       circular: "The sequence runs around a circular backbone; chords make long-range and crossing contacts easy to scan.",
       matrix: "The symmetric contact matrix places each base pair at its two sequence coordinates; mirrored points preserve the full interaction map."
@@ -2109,6 +2113,28 @@
     ].join("");
   }
 
+  function renderCplfoldCij(result) {
+    const evidence = result.evidence || {};
+    if (evidence.source !== "hyb-block-intervals" || !["comrades", "duplex"].includes(evidence.supportKernel)) return "";
+    const cij = evidence.cij;
+    const title = '<section class="structure-cij" data-structure-cij aria-label="Cij used for this prediction"><div class="card-title-row"><h3>Cij used for this prediction</h3>';
+    if (!cij) return title + '</div><p class="card-note">Cij was not recorded for this prediction. Run it again to view the input counts.</p></section>';
+    let html = title + '<button class="button button-secondary button-compact" type="button" data-feature-action="download-cplfold-cij">Cij TSV</button></div>' +
+      '<p class="card-note">' + escape(cplfoldKernelLabel(evidence.supportKernel)) + ' · ' + countLabel(evidence.inputRecords, "HYB row") +
+      '. Saved input counts; changing candidates does not change Cij.</p>' +
+      '<p><strong>' + format(cij.supportedPairs) + ' supported pairs</strong> · ' + format(cij.observations) + ' pair observations · maximum Cij <strong>' + format(cij.maximumCount) + '</strong></p>';
+    if (!cij.supportedPairs) return html + '<p class="card-note">No cross-arm support was found. Cij is 0 for all pairs.</p></section>';
+    html += '<p class="card-note">These counts build B = ' + formatEvidence(evidence.saturatingScale) + ' × Cij / (Cij + q), q = ' + formatEvidence(evidence.saturatingQ) +
+      '. One observation per HYB row, not read multiplicity. Cij is not ΔG or the candidate score.</p>' +
+      '<p class="card-note">Top ' + format(cij.preview.length) + ' of ' + format(cij.supportedPairs) + ' input pairs. Positions are 1-based in this prepared sequence' +
+      (result.cutpoint ? ' (compact A+B; &amp; has no coordinate)' : '') + '. TSV contains all nonzero counts.</p>' +
+      '<div class="data-table-wrap"><table class="data-table compact-table"><thead><tr><th scope="col" class="num">Position i</th><th scope="col" class="num">Position j</th><th scope="col" class="num">Cij</th></tr></thead><tbody>';
+    cij.preview.forEach(function (pair) {
+      html += '<tr><td class="num">' + format(pair.one) + '</td><td class="num">' + format(pair.two) + '</td><td class="num">' + format(pair.count) + '</td></tr>';
+    });
+    return html + '</tbody></table></div></section>';
+  }
+
   // E12: label above the map, map ≥ 220 px square, low → high legend (K1).
   function renderCplfoldBonusMap(result) {
     const evidence = result.evidence || {};
@@ -2140,6 +2166,7 @@
 
   function renderComradesResult(result) {
     const evidence = result.evidence || {};
+    const pairModel = escape(window.Hyb2Comrades.evidenceModel(result));
     const randomisation = result.randomisation || {};
     const constraints = result.acceptedStemConstraints || [];
     const structures = (randomisation.structures || []).slice().sort(function (left, right) {
@@ -2149,7 +2176,7 @@
     return [
       '<section class="comrades-result" aria-label="HYB-guided evidence workflow result">',
       '<div class="comrades-stage-grid">',
-      '<div><span>1 · RNAcofold evidence</span><strong>' + countLabel(evidence.uniqueBasePairs, "unique pair") + '</strong><small>' + countLabel(evidence.inputRecords, "eligible HYB row") + "; one observation per row</small></div>",
+      '<div><span>1 · ' + pairModel + ' evidence</span><strong>' + countLabel(evidence.uniqueBasePairs, "unique pair") + '</strong><small>' + countLabel(evidence.inputRecords, "eligible HYB row") + "; one observation per row</small></div>",
       '<div><span>2 · Ranked stems</span><strong>' + countLabel((evidence.rankedStems || []).length, "stem") + '</strong><small>Top ' + format(evidence.requestedStemConstraints || 0) + " sent to compatibility fitting</small></div>",
       '<div><span>3 · Accepted constraints</span><strong>' + countLabel(constraints.length, "stem") + '</strong><small>' + countLabel(result.constraintCount, "enforced base pair") + "</small></div>",
       '<div><span>4 · Structure ensemble</span><strong>' + countLabel((randomisation.completedFolds || 0) + 1, "structure") + '</strong><small>ranked fold + ' + countLabel(randomisation.completedFolds, "seeded random order") + "</small></div>",
@@ -2162,9 +2189,9 @@
         return "<tr><td>" + format(constraint.rank) + "</td><td><code>F " + format(constraint.left) + " " + format(constraint.right) + " " + format(constraint.length) + "</code></td><td>" + format(constraint.length) + "</td><td>" + format(constraint.support) + "</td></tr>";
       }).join("") + "</tbody></table></div>" : '<p class="empty-inline">No evidence stem was compatible with this sequence.</p>') + "</details>",
       Array.isArray(evidence.scoredEvidencePairs) ? '<p class="card-note">Scores use all ' + format(evidence.scoredEvidencePairs.length) + ' distinct pairs (both arm orientations combined). Only the constraint shortlist is used to build stems.</p>' : '<p class="card-note">The complete scored evidence set was not recorded in this result.</p>',
-      '<details class="base-pair-details"><summary>RNAcofold constraint shortlist (' + format((evidence.selectedBasePairs || []).length) + ")</summary>" + ((evidence.selectedBasePairs || []).length ? '<div class="data-table-wrap"><table class="data-table compact-table"><thead><tr><th>Prepared arm 1</th><th>Prepared arm 2</th><th>HYB-row observations</th></tr></thead><tbody>' + evidence.selectedBasePairs.slice(0, 100).map(function (pair) {
+      '<details class="base-pair-details"><summary>' + pairModel + ' constraint shortlist (' + format((evidence.selectedBasePairs || []).length) + ")</summary>" + ((evidence.selectedBasePairs || []).length ? '<div class="data-table-wrap"><table class="data-table compact-table"><thead><tr><th>Prepared arm 1</th><th>Prepared arm 2</th><th>HYB-row observations</th></tr></thead><tbody>' + evidence.selectedBasePairs.slice(0, 100).map(function (pair) {
         return "<tr><td>" + format(pair.one) + "</td><td>" + format(pair.two) + "</td><td>" + format(pair.count) + "</td></tr>";
-      }).join("") + "</tbody></table></div>" : '<p class="empty-inline">No RNAcofold evidence pairs were retained.</p>') + "</details>",
+      }).join("") + "</tbody></table></div>" : '<p class="empty-inline">No ' + pairModel + ' evidence pairs were retained.</p>') + "</details>",
       "</section>"
     ].join("");
   }

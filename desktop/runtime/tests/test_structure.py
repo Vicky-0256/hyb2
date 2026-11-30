@@ -103,15 +103,19 @@ class SparseBonusTests(unittest.TestCase):
     def test_hyb_streaming_filters_and_reads_gzip(self):
         rows = _hyb_rows(400, 50, other="OTHER_gene")
         with tempfile.TemporaryDirectory() as tmp:
-            plain = Path(tmp) / "a.hyb"; plain.write_text("".join(rows))
-            packed = Path(tmp) / "b.hyb.gz"
-            with gzip.open(packed, "wt") as handle:
-                handle.write("".join(rows))
-            seen = []
-            arms = list(self.web.iter_hyb_arms([plain, packed], GENE, progress=seen.append))
-            expected = sum(1 for row in rows if row.split("\t")[9] == GENE)
-            self.assertEqual(len(arms), 2 * expected)
-            self.assertEqual(seen[-1], plain.stat().st_size + packed.stat().st_size)
+            plain = Path(tmp) / "a.hyb"
+            text = "".join(rows).encode()
+            plain.write_bytes(text)
+            expected = [(GENE, int(cols[6]), int(cols[7]), int(cols[12]), int(cols[13]))
+                        for cols in (row.split("\t") for row in rows) if cols[9] == GENE]
+            for name, packed in (("b.hyb.gz", True), ("b.HYB.GZ", True), ("b.hyb", True), ("plain.hyb.gz", False)):
+                path = Path(tmp) / name
+                path.write_bytes(gzip.compress(text) if packed else text)
+                with self.subTest(name=name):
+                    seen = []
+                    arms = list(self.web.iter_hyb_arms([plain, path], GENE, progress=seen.append))
+                    self.assertEqual(arms, expected * 2)
+                    self.assertEqual(seen[-1], plain.stat().st_size + path.stat().st_size)
             collected = self.web.collect_hyb_arms([plain], GENE, 400, windows=[(1, 200), (101, 400)])
             for (start, end), counter in zip([(1, 200), (101, 400)], collected["windows"]):
                 for a0, a1, b0, b1 in counter:
@@ -467,6 +471,8 @@ class ComradesRunTests(unittest.TestCase):
         request = {"operation": "structure_run", "project_path": str(self.project), "reference": "data/ref.fa",
                    "hyb_paths": ["data/a.hyb"], "gene_id": GENE, "engine": "comrades"}
         request.update(extra)
+        # Keep the original-method controls on their recorded evidence model.
+        request["parameters"] = {"evidence_engine": "rnacofold", **request.get("parameters", {})}
         return handle(request, repo_root=ROOT)
 
     def test_fold_and_ensemble(self):
@@ -808,7 +814,7 @@ class CandidateTests(unittest.TestCase):
     def test_candidates_and_bonus_matrix(self):
         import numpy as np
         from desktop.runtime.structure import read_structure
-        params = {"beam": 30, "allow_pseudoknot": True, "max_phase1": 4}
+        params = {"beam": 30, "allow_pseudoknot": True, "max_phase1": 4, "support_kernel": "comrades"}
         result = handle(self._request(task_id="cand1", parameters=params), repo_root=ROOT)
         self.assertTrue(result["ok"], result)
         out = self.project / "structures" / "cand1"
@@ -876,6 +882,7 @@ class CandidateTests(unittest.TestCase):
         records = read_structure(self.project, "cand2")["records"]
         self.assertEqual([Path(r["bonus_matrix_path"]).name for r in records],
                          ["bonus_matrix_1-160.tsv", "bonus_matrix_120-300.tsv"])
+        self.assertEqual([Path(r["cij_path"]).name for r in records], ["cij_1-160.tsv", "cij_120-300.tsv"])
         self.assertTrue(all(r["candidates"] for r in records))
         # sequence only: candidates without bonus, no matrix
         alone = handle(self._request(task_id="cand3", parameters={"evidence": "none", "beam": 20}), repo_root=ROOT)
@@ -886,6 +893,7 @@ class CandidateTests(unittest.TestCase):
         self.assertIsNone(record["candidates"][0]["bonus"])
         self.assertIsNone(record["nucleotide_support"])
         self.assertNotIn("bonus_matrix_path", record)
+        self.assertNotIn("cij_path", record)
         self.assertFalse(list((self.project / "structures" / "cand3").glob("bonus_matrix*")))
 
     def test_bonus_matrix_name_is_not_a_path(self):
@@ -895,8 +903,10 @@ class CandidateTests(unittest.TestCase):
         meta_path = self.project / "structures" / "cand4" / "meta.json"
         meta = json.loads(meta_path.read_text())
         meta["records"][0]["bonus_matrix"] = "../../project.json"
+        meta["records"][0]["cij_file"] = "../../project.json"
         meta_path.write_text(json.dumps(meta))
         self.assertNotIn("bonus_matrix_path", read_structure(self.project, "cand4")["records"][0])
+        self.assertNotIn("cij_path", read_structure(self.project, "cand4")["records"][0])
 
 
 class SequenceOnlyTests(StructureRunTests):

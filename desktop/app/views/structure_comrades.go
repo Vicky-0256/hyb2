@@ -28,7 +28,7 @@ func stComradesStages(cm *stComrades) [][3]string {
 	}
 	folds := max(len(rnd.Structures)-1, 0)
 	return [][3]string{
-		{"1 · RNAcofold evidence", stCountLabel(ev.UniqueBasePairs, "unique pair"), stCountLabel(ev.InputRecords, "eligible HYB row") + "; one observation per row"},
+		{"1 · " + cm.model() + " evidence", stCountLabel(ev.UniqueBasePairs, "unique pair"), stCountLabel(ev.InputRecords, "eligible HYB row") + "; one observation per row"},
 		{"2 · Ranked stems", stCountLabel(ev.RankedStems, "stem"), "Top " + FormatNumber(int64(ev.RequestedStemConstraints)) + " sent to compatibility fitting"},
 		{"3 · Accepted constraints", stCountLabel(len(ev.Accepted), "stem"), stCountLabel(enforced, "enforced base pair")},
 		{"4 · Structure ensemble", stCountLabel(folds+1, "structure"), "ranked fold + " + stCountLabel(folds, "seeded random order")},

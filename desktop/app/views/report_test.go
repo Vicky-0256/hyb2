@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -498,6 +501,133 @@ func TestReportResultPackages(t *testing.T) {
 	d := a.PageFor("report").(*reportPage).data
 	if buildResultRecord(d, time.Now()).Run["id"] != buildResultRecord(d, time.Now().Add(time.Hour)).Run["id"] {
 		t.Fatal("run id depends on the export time")
+	}
+}
+
+func TestReportFoldingEnergyMatchesWeb(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node is required for the Web report exporter")
+	}
+	for _, length := range []int{40, 20} {
+		t.Run(fmt.Sprintf("L%d", length), func(t *testing.T) {
+			a, f := openReport(t)
+			f.ops["read_energy"] = fixture(t, "compare_energy.json") // 1,616 real ZAFR/ZASI interactions
+			// Reuse the captured values with a second length to check the export
+			// follows the saved result's length, rather than the UI's default 40.
+			f.ops["read_energy"]["length"] = length
+			f.ops["read_energy"]["summary"].(map[string]any)["parameters"].(map[string]any)["length"] = length
+			tt := ui.NewTester(a.View, 1100, 900)
+			a.Navigate("report", nil)
+			csSettle(a, tt)
+			selected := a.PageFor("report").(*reportPage).data.Tests[0]
+			input, err := json.Marshal(core.Obj{"energy": f.ops["read_energy"], "labels": []string{selected.LabelA, selected.LabelB}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Feed the same result through the actual Web report's table writers.
+			cmd := exec.Command(node, "-e", `
+const fs = require("node:fs"), path = require("node:path");
+globalThis.window = globalThis;
+for (const file of ["support-kernels.js", "folding-energy.js", "results.js"]) {
+  require(path.resolve("../../../web", file));
+}
+const {energy, labels} = JSON.parse(fs.readFileSync(0, "utf8"));
+const rows = energy.rows.side.map((side, i) => Object.fromEntries(
+  Object.entries(energy.rows).map(([key, values]) => [key, values[i]])));
+const record = Hyb2Results.build({
+  arcMap: {labelOne: labels[0], labelTwo: labels[1]},
+  foldingEnergy: {results: {length: energy.length, rows, cutoff: energy.summary.parameters.padj}}
+});
+process.stdout.write(JSON.stringify(Object.fromEntries(Hyb2Results.files(record, "ai")
+  .filter(file => file.path.startsWith("tables/folding_energy") || file.path === "data_dictionary.json")
+  .map(file => [file.path, file.text]))));
+`)
+			cmd.Stdin = strings.NewReader(string(input))
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("Web report: %v\n%s", err, output)
+			}
+			var web map[string]string
+			if err := json.Unmarshal(output, &web); err != nil {
+				t.Fatal(err)
+			}
+			headers := map[string]string{
+				"tables/folding_energy.tsv":       "length\tside\tx\ty\tlog2FoldChange\tpadj\tdG_one\tdG_two",
+				"tables/folding_energy_tests.tsv": "comparison\tlength\tenriched_in\tn\tmean_dG_one\tmean_dG_two\tmean_diff_one_minus_two\tt\tp",
+			}
+			for _, audience := range []string{"ai", "analysis"} {
+				asked := pickSaveInto(t, t.TempDir())
+				before := lastToast(a)
+				if err := tt.Click(map[string]string{"ai": "For AI (ZIP)…", "analysis": "For analysis (ZIP)…"}[audience]); err != nil {
+					t.Fatal(err)
+				}
+				waitToast(a, before)
+				if len(*asked) != 1 || lastToast(a) != "Saved "+(*asked)[0] {
+					t.Fatalf("%s export: %q, %q", audience, *asked, lastToast(a))
+				}
+				files := unzipExport(t, (*asked)[0])
+				for file, header := range headers {
+					got, want := files[file], web[file]
+					if !strings.HasSuffix(got, "\n") || !strings.HasSuffix(want, "\n") {
+						t.Fatalf("%s: missing final newline", file)
+					}
+					gotLines, wantLines := strings.Split(strings.TrimSuffix(got, "\n"), "\n"), strings.Split(strings.TrimSuffix(want, "\n"), "\n")
+					if gotLines[0] != header || wantLines[0] != header || len(gotLines) != len(wantLines) {
+						t.Fatalf("%s: Desktop %q (%d rows), Web %q (%d rows)", file, gotLines[0], len(gotLines)-1, wantLines[0], len(wantLines)-1)
+					}
+					wantRows := 1616
+					if file == "tables/folding_energy_tests.tsv" {
+						wantRows = 2
+					}
+					if len(gotLines)-1 != wantRows {
+						t.Fatalf("%s: %d rows, want %d", file, len(gotLines)-1, wantRows)
+					}
+					for i, line := range gotLines[1:] {
+						gotCells, wantCells := strings.Split(line, "\t"), strings.Split(wantLines[i+1], "\t")
+						if len(gotCells) != len(wantCells) {
+							t.Fatalf("%s row %d: unequal column counts", file, i+1)
+						}
+						for j, cell := range gotCells {
+							if cell == wantCells[j] {
+								continue
+							}
+							x, errX := strconv.ParseFloat(cell, 64)
+							y, errY := strconv.ParseFloat(wantCells[j], 64)
+							// The captured Python summary stores six significant digits;
+							// Web recomputes the statistics from the full set of rows.
+							tolerance := 1e-12
+							if file == "tables/folding_energy_tests.tsv" {
+								tolerance = 5e-6
+							}
+							if errX != nil || errY != nil || !(math.Abs(x-y) <= tolerance*math.Abs(y)) {
+								t.Fatalf("%s row %d column %d: Desktop %q, Web %q", file, i+1, j+1, cell, wantCells[j])
+							}
+						}
+					}
+				}
+				var dictionary struct {
+					Tables []struct {
+						File    string
+						Columns []struct{ Name string }
+					}
+				}
+				if err := json.Unmarshal([]byte(files["data_dictionary.json"]), &dictionary); err != nil {
+					t.Fatal(err)
+				}
+				for _, table := range dictionary.Tables {
+					if header, ok := headers[table.File]; ok {
+						var names []string
+						for _, column := range table.Columns {
+							names = append(names, column.Name)
+						}
+						if strings.Join(names, "\t") != header {
+							t.Fatalf("%s: dictionary columns %v", table.File, names)
+						}
+					}
+				}
+			}
+		})
 	}
 }
 

@@ -416,39 +416,44 @@ try {
     }
   }
 
-  // Arm 1 has a four-pair hairpin and a GGG tail. RNAcofold keeps the
-  // hairpin, but only the tail's three cross-arm pairs contribute to C.
+  // A saved request may still name "comrades", which counted pairs with
+  // RNAcofold up to 0.1.5. It now gets RNAduplex, as "duplex" and the
+  // default do: in all three records arm 1's first GGG pairs with arm 2's
+  // CCC (RNAcofold paired the GGG tail, 13-15, instead).
   const arm = {oneStart: 1, oneEnd: 15, twoStart: 19, twoEnd: 21};
   const reverse = {oneStart: 19, oneEnd: 21, twoStart: 1, twoEnd: 15};
   for (const cutpoint of [undefined, 18]) {
     const inputs = {sequence: "GGGGAAAACCCCGGGAAACCC", cutpoint, evidenceMode: "hyb-blocks", supportKernel: "comrades",
       evidenceArms: [arm, arm, reverse], allowPseudoknot: false};
     const exported = await dispatch({...inputs, type: "cplfold-bonus-matrix"});
-    const keys = ["13:21", "14:20", "15:19"];
+    const keys = ["1:21", "2:20", "3:19"];
     assert.deepEqual(exported.evidence.bonusEntries.map(e => `${e.one}:${e.two}`), keys);
     assert.ok(exported.evidence.bonusEntries.every(e => Math.abs(e.value - 1.8) < 1e-6)); // B=3.6*3/(3+3), not C=3.
-    assert.ok(messages.some(m => m.phase === "rna-cofold" && m.stage.includes("RNAcofold")));
+    assert.ok(messages.some(m => m.phase === "rna-duplex" && m.stage.includes("RNAduplex")));
+    for (const supportKernel of ["duplex", undefined]) {
+      const same = await dispatch({...inputs, supportKernel, type: "cplfold-bonus-matrix"});
+      assert.deepEqual(same.evidence.bonusEntries, exported.evidence.bonusEntries);
+    }
     const folded = await dispatch({...inputs, type: "cplfold"});
-    assert.equal(folded.evidence.supportKernel, "comrades");
-    assert.match(folded.evidence.pairCounter, /RNAcofold/);
+    assert.equal(folded.evidence.supportKernel, "duplex");
+    assert.match(folded.evidence.pairCounter, /RNAduplex/);
     assert.deepEqual(folded.evidence.bonusEntries, exported.evidence.bonusEntries);
-    assert.ok(folded.comradesScore > 0);
     for (const member of [folded, ...folded.candidates]) {
       const expected = member.pairs.map(p => keys.includes(`${p.left}:${p.right}`) ? 3 : 0);
       assert.deepEqual(member.comradesPairCounts, expected);
       assert.equal(member.comradesScore, 2 * expected.reduce((sum, c) => sum + c, 0));
     }
     const progress = messages.filter(m => m.type === "progress").map(m => m.phase);
-    assert.ok(progress.indexOf("rna-cofold") >= 0 && progress.indexOf("rna-cofold") < progress.indexOf("cplfold"));
-    assert.ok(!progress.includes("rna-duplex"));
-    // Removing the tail leaves no cross-arm pair under RNAcofold; RNAduplex
-    // cannot form the hairpin and predicts three pairs on the same arms.
-    for (const [supportKernel, expected] of [["comrades", 0], ["duplex", 3], [undefined, 3]]) {
-      const withoutTail = await dispatch({...inputs, supportKernel, evidenceArms: [{...arm, oneEnd: 12}], type: "cplfold-bonus-matrix"});
-      assert.equal(withoutTail.evidence.bonusEntries.length, expected);
-    }
+    assert.ok(progress.indexOf("rna-duplex") >= 0 && progress.indexOf("rna-duplex") < progress.indexOf("cplfold"));
+    assert.ok(!progress.includes("rna-cofold"));
+    // The fold has none of those pairs, so every score above is 0. Arms on the
+    // GGG tail pair 13-15 with 19-21, which the fold contains: C reaches the scores.
+    const tail = await dispatch({...inputs, type: "cplfold", evidenceArms: [{oneStart: 13, oneEnd: 15, twoStart: 19, twoEnd: 21}]});
+    assert.equal(tail.dotBracket, folded.dotBracket);
+    assert.deepEqual(tail.comradesPairCounts, [0, 0, 0, 0, 1, 1, 1]);
+    assert.equal(tail.comradesScore, 6);
   }
-  console.log(`PASS: ${completedRuns} real Pyodide requests; source/layout length policy, local windows, remapping, alpha/beta, ${pk.length} PK candidates, legacy validation, and both arm models.`);
+  console.log(`PASS: ${completedRuns} real Pyodide requests; source/layout length policy, local windows, remapping, alpha/beta, ${pk.length} PK candidates, legacy validation, and RNAduplex for a saved comrades kernel.`);
 } finally {
   globalThis.fetch = nativeFetch;
 }

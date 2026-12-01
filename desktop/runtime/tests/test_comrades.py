@@ -17,6 +17,11 @@ ViennaRNA 2.7.2 programs) gave for the whole RNA (hyb2_fold.*) and for
 comradesFold2 accepted (F, i, j, length), and .basepair_scores.txt the
 RNAcofold pair counts of comradesMakeConstraints_2, each pair in the arm
 order it was seen in.
+
+HYB2's COMRADES pairs the arms with RNAduplex instead. The same two runs
+with rnaduplex/ first on PATH, whose RNAcofold runs RNAduplex on the arms,
+gave .rnaduplex.basepair_scores.txt and the same .vienna and .accepted, byte
+for byte: on U2 the change alters the pair counts, not the structure.
 """
 import json
 import re
@@ -40,12 +45,12 @@ PAIRED = ((126, 175), (1126, 1175))
 
 
 def _original(run="hyb2_fold"):
-    """The original's structure, dG, accepted stems and pair counts (both arm orders summed)."""
+    """The original's structure, dG, accepted stems and RNAduplex pair counts (both arm orders summed)."""
     line = (ORIGINAL / f"{run}.vienna").read_text().splitlines()[2]
     structure, energy = re.fullmatch(r"(\S+)\s+\(\s*(\S+)\)", line).groups()
     stems = [[int(v) for v in row.split()[1:]] for row in (ORIGINAL / f"{run}.accepted").read_text().splitlines()]
     counts = {}
-    for row in (ORIGINAL / f"{run}.basepair_scores.txt").read_text().splitlines():
+    for row in (ORIGINAL / f"{run}.rnaduplex.basepair_scores.txt").read_text().splitlines():
         i, j, n = map(int, row.split())
         counts[(min(i, j), max(i, j))] = counts.get((min(i, j), max(i, j)), 0) + n
     return structure, float(energy), stems, counts
@@ -89,7 +94,7 @@ class U2Tests(unittest.TestCase):
 
     @classmethod
     def _cli(cls, *flags):
-        args = [sys.executable, "-IB", "bin/comrades", "--reference", DATA[0], "--hyb", DATA[1], "--evidence-engine", "rnacofold", *flags]
+        args = [sys.executable, "-IB", "bin/comrades", "--reference", DATA[0], "--hyb", DATA[1], *flags]
         return subprocess.run(args, cwd=cls.public, capture_output=True, text=True)
 
     @classmethod
@@ -103,7 +108,6 @@ class U2Tests(unittest.TestCase):
         """meta.json and the dot-bracket of a COMRADES structure task."""
         request = {"operation": "structure_run", "project_path": str(cls.project), "reference": "data/" + DATA[0],
                    "hyb_paths": ["data/" + DATA[1]], "gene_id": GENE, "engine": "comrades", "task_id": task_id, **extra}
-        request["parameters"] = {**request.get("parameters", {}), "evidence_engine": "rnacofold"}
         result = handle(request, repo_root=ROOT)
         assert result["ok"], result
         out = cls.project / "structures" / task_id
@@ -122,8 +126,8 @@ class U2Tests(unittest.TestCase):
                 self.assertEqual({(p["one"], p["two"]): p["count"] for p in evidence["scoredEvidencePairs"]}, counts)
 
     def test_two_regions_match_the_original_hyb2_fold(self):
-        # each chimera's arms cofolded in the .hyb's order, as hyb2_fold's;
-        # region 1's arm first gave 139-1169 (11 bp) instead of 138-1170
+        # each chimera's arms in the .hyb's order, as hyb2_fold's: region 1's
+        # arm first would change RNAduplex's pairs for 262 of the 517
         structure, energy, stems, counts = _original("hyb2_fold_126-175_1126-1175")
         meta, _ = self.desktop_paired
         self.assertEqual(self.cli_paired["structure"], structure)  # with the spacer, as the original's
@@ -161,9 +165,10 @@ class U2Tests(unittest.TestCase):
 
 
 class DuplexDefaultTests(unittest.TestCase):
-    def test_cli_and_desktop_default_evidence_uses_local_duplex_offsets(self):
+    def test_cli_and_desktop_evidence_uses_local_duplex_offsets(self):
         # RNAcofold closes the hairpin within arm one and misses the short
         # arm-to-arm duplex. Include reversed arms, repeats and a no-pair row.
+        # A task saved with the original RNAcofold evidence re-runs with RNAduplex.
         sequence = "AAGGGGAAAACCCCAAAAGGGGAA"
         coordinates = [(3, 14, 19, 20), (3, 14, 19, 20), (19, 20, 3, 14),
                        (11, 14, 19, 22), (11, 14, 19, 22), (1, 2, 7, 8)]
@@ -184,17 +189,21 @@ class DuplexDefaultTests(unittest.TestCase):
                                   "--hyb", str(hyb)], capture_output=True, text=True)
             self.assertEqual(cli.returncode, 0, cli.stderr)
             result = json.loads(cli.stdout)
-            task = handle({"operation": "structure_run", "project_path": str(project), "engine": "comrades",
-                           "task_id": "duplex", "gene_id": "toy", "reference": str(ref), "hyb_paths": [str(hyb)]}, repo_root=ROOT)
-            self.assertTrue(task["ok"], task)
-            meta = json.loads((project / "structures/duplex/meta.json").read_text())
-            for evidence in (result["evidence"], meta["records"][0]["comrades"]["evidence"]):
+            metas = []
+            for task_id, parameters in (("duplex", {}), ("legacy", {"evidence_engine": "rnacofold"})):
+                task = handle({"operation": "structure_run", "project_path": str(project), "engine": "comrades",
+                               "task_id": task_id, "gene_id": "toy", "reference": str(ref), "hyb_paths": [str(hyb)],
+                               "parameters": parameters}, repo_root=ROOT)
+                self.assertTrue(task["ok"], task)
+                metas.append(json.loads((project / "structures" / task_id / "meta.json").read_text()))
+            meta = metas[0]
+            for evidence in (result["evidence"], *(m["records"][0]["comrades"]["evidence"] for m in metas)):
                 self.assertEqual(evidence["pairModel"], "RNAduplex")
                 self.assertEqual(evidence["source"], "hyb-rna-duplex-evidence")
                 self.assertEqual((evidence["inputRecords"], evidence["mappedPairObservations"]), (6, 14))
                 self.assertEqual({(p["one"], p["two"]): p["count"] for p in evidence["scoredEvidencePairs"]}, expected)
             self.assertEqual(result["parameters"]["evidence_engine"], "rnaduplex")
-            self.assertEqual(meta["parameters"]["evidence_engine"], "rnaduplex")
+            self.assertEqual([m["parameters"]["evidence_engine"] for m in metas], ["rnaduplex", "rnaduplex"])
             self.assertEqual(result["structure"], (project / "structures/duplex/structure.dbn").read_text().splitlines()[2])
             self.assertEqual(result["energy"], meta["records"][0]["energy"])
 

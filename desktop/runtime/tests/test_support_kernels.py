@@ -270,22 +270,20 @@ class SupportKernelTests(unittest.TestCase):
             self.assertLessEqual(n, len(ARMS))
 
     @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
-    def test_comrades_counts_only_cross_arm_pairs_after_joint_folding(self):
-        # The four-pair hairpin in arm 1 survives. Only its three-base tail
-        # binds arm 2. Two identical rows and a reversed row support each pair.
+    def test_saved_comrades_kernel_folds_with_rnaduplex(self):
+        # The comrades kernel counted RNAcofold's cross-arm pairs, and these
+        # two arms gave none: arm 1 folds into a hairpin. RNAduplex pairs
+        # three. A request that names comrades now gets duplex, as COMRADES does.
         sequence = "GGGGAAAACCCCGGG" + "AAA" + "CCC"
-        arms = [(1, 15, 19, 21)] * 2 + [(19, 21, 1, 15)]
-        counts, _ = self.web.arm_pair_counts(sequence, arms, kernel="comrades")
-        self.assertEqual(counts, {(13, 21): 3, (14, 20): 3, (15, 19): 3})
-        # Remove that tail from the observed arm. The same two arms now give
-        # zero cross-arm pairs with RNAcofold, but three with RNAduplex.
         request = _payload(sequence=sequence, evidenceArms=[{"oneStart": 1, "oneEnd": 12, "twoStart": 19, "twoEnd": 21}])
-        self.assertEqual(self.web.bonus_matrix(dict(request, supportKernel="comrades"))["evidence"]["bonusEntries"], [])
-        self.assertEqual(len(self.web.bonus_matrix(dict(request, supportKernel="duplex"))["evidence"]["bonusEntries"]), 3)
-        # RNAcofold returns no structure for two single-nucleotide arms: the
-        # row adds no pair instead of failing the fold.
-        counts, _ = self.web.arm_pair_counts("GAAC", [(1, 1, 4, 4)], kernel="comrades")
-        self.assertEqual(counts, {})
+        duplex = self.web.bonus_matrix(dict(request, supportKernel="duplex"))["evidence"]
+        self.assertEqual(len(duplex["bonusEntries"]), 3)
+        self.assertEqual(self.web.bonus_matrix(dict(request, supportKernel="comrades"))["evidence"], duplex)
+        folded = self.web.fold(dict(request, supportKernel="comrades"))
+        self.assertEqual((folded["parameters"]["supportKernel"], folded["evidence"]["supportKernel"]), ("duplex", "duplex"))
+        self.assertEqual(folded["evidence"]["bonusEntries"], duplex["bonusEntries"])
+        self.assertEqual(self.web.arm_pair_counts(sequence, [(1, 12, 19, 21)], kernel="comrades"),
+                         self.web.arm_pair_counts(sequence, [(1, 12, 19, 21)], kernel="duplex"))
 
     @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
     def test_duplex_parallel_matches_serial(self):
@@ -425,7 +423,9 @@ class DesktopParameterTests(unittest.TestCase):
     def test_support_kernel_parameter(self):
         self.assertEqual(structure._parameters({}, "genome")["support_kernel"], "duplex")
         for kernel in structure.SUPPORT_KERNELS:
-            self.assertEqual(structure._parameters({"supportKernel": kernel}, "genome")["support_kernel"], kernel)
+            # a task saved with the RNAcofold comrades kernel re-runs with duplex
+            expected = "duplex" if kernel == "comrades" else kernel
+            self.assertEqual(structure._parameters({"supportKernel": kernel}, "genome")["support_kernel"], expected)
         for key in ("support_kernel", "supportKernel"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 structure._parameters({key: "rnacofold"}, "genome")

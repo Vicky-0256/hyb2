@@ -71,7 +71,8 @@ from cplfold.sequence import add_strand_break, normalise_sequence  # noqa: E402
 from hyb2analysis.fold_text import FOLD_TEXT, fold_text  # noqa: E402
 from hyb2analysis.engine_parameters import engine_parameters, task_allow_pseudoknot  # noqa: E402
 from hyb2analysis.support_kernels import (  # noqa: E402
-    DEFAULT_SUPPORT_KERNEL, PAIR_MODELS, SUPPORT_KERNELS, SUPPORT_TRANSFORMS, comrades_pair_score)
+    DEFAULT_SUPPORT_KERNEL, PAIR_MODELS, REPLACED_SUPPORT_KERNELS, SUPPORT_KERNELS, SUPPORT_TRANSFORMS,
+    comrades_pair_score)
 
 
 def _number(value: Any, minimum: float, maximum: float, label: str) -> float:
@@ -305,7 +306,7 @@ def bonus_matrix_listing(bonus: np.ndarray | None) -> dict[str, Any]:
 # equalise the kernels: on the same reads their total support differs
 # several-fold (block > gaussian > block-normalized), so an alpha chosen for
 # one kernel does not carry over to another.  The Hyb2 apps always use the
-# default, comrades (hyb2analysis.support_kernels); requests may name another.
+# default, duplex (hyb2analysis.support_kernels); requests may name another.
 #
 #   gaussian          Gaussian arm profiles (sigma = mean arm length / 6, each
 #                     normalised to peak 1), symmetric outer product: the
@@ -322,10 +323,9 @@ def bonus_matrix_listing(bonus: np.ndarray | None) -> dict[str, Any]:
 #                     Native hosts compute the duplexes with ViennaRNA's
 #                     Python module; other hosts pass the counts as
 #                     evidencePairs.
-#   comrades          same transform, but C counts the cross-arm pairs of the
-#                     joint RNAcofold MFE, including competition from arm
-#                     hairpins: the counts of the COMRADES method and of a
-#                     structure's COMRADES score.  Default; the paper's B.
+#   comrades          saved results only: C counted the cross-arm pairs of
+#                     the joint RNAcofold MFE.  A request that names it now
+#                     folds with duplex, as COMRADES itself does.
 # ---------------------------------------------------------------------------
 
 # B = s C / (C + q): s calibrated so that alpha is the ratio of the bonus of the
@@ -338,11 +338,12 @@ _EVIDENCE_WEIGHT = "one per eligible HYB row; overlap_score and collapsed raw-re
 
 
 def support_kernel(value: Any) -> str:
-    """The requested support kernel; None or "" is the default."""
+    """The kernel a request folds with; None or "" is the default, and a
+    replaced kernel (``comrades``) gives its replacement."""
     kernel = DEFAULT_SUPPORT_KERNEL if value is None or value == "" else str(value).strip().lower()
     if kernel not in SUPPORT_KERNELS:
         raise ValueError("Support kernel must be one of " + ", ".join(SUPPORT_KERNELS) + ".")
-    return kernel
+    return REPLACED_SUPPORT_KERNELS.get(kernel, kernel)
 
 
 def _empty_support(kernel: str) -> dict[str, Any]:
@@ -515,35 +516,13 @@ def _duplex_offsets(one: str, two: str):
         yield hit.i - len(left) + i, hit.j - 1 + j
 
 
-def _cofold_offsets(one: str, two: str):
-    """Both arms may fold internally; report only pairs across the cut, once."""
-    import RNA
-
-    md = RNA.md()
-    md.temperature = 37.0
-    md.min_loop_size = 3
-    fc = RNA.fold_compound(one + "&" + two, md, RNA.OPTION_MFE | RNA.OPTION_HYBRID)
-    structure, energy = fc.mfe_dimer()
-    compact = structure.replace("&", "")
-    if not compact and len(one) == len(two) == 1:
-        return  # ViennaRNA returns no structure for a dimer of two single nucleotides
-    if len(compact) != len(one) + len(two) or not math.isfinite(energy):
-        raise ValueError("ViennaRNA RNAcofold returned an invalid two-strand structure.")
-    partner = RNA.ptable(compact)
-    for i in range(1, len(one) + 1):
-        j = partner[i]
-        if j > len(one):
-            yield i - 1, j - len(one) - 1
-
-
-def _pair_chunk(sequence: str, blocks: list, kernel: str) -> tuple[Counter, int]:
+def _pair_chunk(sequence: str, blocks: list) -> tuple[Counter, int]:
     """Map arm offsets to ordered reference coordinates, weighted by row multiplicity."""
-    offsets = {"RNAcofold": _cofold_offsets, "RNAduplex": _duplex_offsets}[PAIR_MODELS[kernel]]
     counts: Counter = Counter()
     with_pairs = 0
     for (one_start, one_end, two_start, two_end), weight in blocks:
         found = 0
-        for a, b in offsets(sequence[one_start - 1:one_end], sequence[two_start - 1:two_end]):
+        for a, b in _duplex_offsets(sequence[one_start - 1:one_end], sequence[two_start - 1:two_end]):
             i, j = one_start + a, two_start + b
             if i != j:
                 counts[(min(i, j), max(i, j))] += weight
@@ -573,7 +552,7 @@ def _duplex_workers(workers: int | None) -> int:
     return max(1, int(workers))
 
 
-def _pairs_forked(sequence: str, blocks: list, kernel: str, workers: int, progress: Any) -> tuple[Counter, int]:
+def _pairs_forked(sequence: str, blocks: list, workers: int, progress: Any) -> tuple[Counter, int]:
     """``_pair_chunk`` over forked processes. Forking passes the sequence and
     the blocks without pickling a function (this module is loaded from its
     file, so a child could not import it by name); each child sends back the
@@ -587,14 +566,14 @@ def _pairs_forked(sequence: str, blocks: list, kernel: str, workers: int, progre
     def run(sender, share: list) -> None:
         try:
             for chunk in share:
-                sender.send((len(chunk), _pair_chunk(sequence, chunk, kernel)))
+                sender.send((len(chunk), _pair_chunk(sequence, chunk)))
         except BaseException as error:  # noqa: BLE001
             sender.send((0, f"{type(error).__name__}: {error}"))
 
     readers = {}
     counts: Counter = Counter()
     with_pairs = done = 0
-    failure = f"ViennaRNA {PAIR_MODELS[kernel]} failed in a worker process"
+    failure = "ViennaRNA RNAduplex failed in a worker process"
     try:
         for index in range(workers):
             # Only this child inherits the write end. Its death produces EOF,
@@ -643,7 +622,8 @@ def _pairs_forked(sequence: str, blocks: list, kernel: str, workers: int, progre
 
 def arm_pair_counts(sequence: str, arms: Any, *, kernel: str, progress: Any = None,
                     workers: int | None = None) -> tuple[Counter, dict[str, Any]]:
-    """Raw C_ij of the chosen Vienna model, before scoring or saturation.
+    """Raw C_ij of RNAduplex between the arms, before scoring or saturation;
+    ``kernel`` names a pair kernel (a saved ``comrades`` counts as duplex).
 
     Returns ``{(i, j): rows}`` (1-based, i < j) and a summary.  Each unique
     block is hybridised once and counted with its row count.  Arms that cannot
@@ -653,7 +633,8 @@ def arm_pair_counts(sequence: str, arms: Any, *, kernel: str, progress: Any = No
     ``evidencePairs``.
     """
     if kernel not in PAIR_MODELS:
-        raise ValueError("Arm pair counts require a 'comrades' or 'duplex' support kernel.")
+        raise ValueError("Arm pair counts require the 'duplex' support kernel.")
+    kernel = support_kernel(kernel)
     try:
         import RNA  # noqa: PLC0415
     except ImportError as error:
@@ -662,12 +643,12 @@ def arm_pair_counts(sequence: str, arms: Any, *, kernel: str, progress: Any = No
     blocks = sorted(_checked_blocks(len(sequence), arms).items())
     workers = min(_duplex_workers(workers), max(1, -(-len(blocks) // DUPLEX_CHUNK)))
     if workers > 1 and len(blocks) >= DUPLEX_PARALLEL_MIN:
-        counts, with_pairs = _pairs_forked(sequence, blocks, kernel, workers, progress)
+        counts, with_pairs = _pairs_forked(sequence, blocks, workers, progress)
     else:
         workers = 1
         counts, with_pairs = Counter(), 0
         for start in range(0, len(blocks), DUPLEX_PROGRESS_STEP):
-            partial, rows = _pair_chunk(sequence, blocks[start:start + DUPLEX_PROGRESS_STEP], kernel)
+            partial, rows = _pair_chunk(sequence, blocks[start:start + DUPLEX_PROGRESS_STEP])
             counts.update(partial)
             with_pairs += rows
             if progress is not None:
@@ -787,7 +768,8 @@ def build_pair_bonus_matrix(
     ``q`` as in ``resolve_q``: None derives it from this fold, a number holds
     it fixed so the same alpha means the same bonus across fold lengths."""
     if kernel not in PAIR_MODELS:
-        raise ValueError("Pair bonus matrices require an explicit 'comrades' or 'duplex' support kernel.")
+        raise ValueError("Pair bonus matrices require an explicit 'duplex' support kernel.")
+    kernel = support_kernel(kernel)
     compressed = _checked_blocks(sequence_length, arms or [])
     scale = resolve_q(sequence_length, pair_counts, q)
     if not pair_counts:

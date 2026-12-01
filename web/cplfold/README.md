@@ -12,10 +12,11 @@ rule. Energy metadata is retained, including experimental pseudoknot scoring.
 It also builds CPLfold's bonus matrix directly from the prepared HYB arms,
 with the read-support kernel of `hyb2analysis.support_kernels`: the RNAduplex
 pairs between read arms (`duplex`), without arm-internal pairing, unless a
-request names another, such as `comrades` (RNAcofold) or the original
-IRIS-style Gaussian. The `bonus_matrix_json` operation exports
-that same matrix as sparse upper-triangle entries for local `bin/cplfold`
-handoff without running a browser fold.
+request names another, such as the original IRIS-style Gaussian. A request
+that names `comrades`, once RNAcofold pairs, folds with `duplex`. The
+`bonus_matrix_json` operation exports that same matrix as sparse
+upper-triangle entries for local `bin/cplfold` handoff without running a
+browser fold.
 
 The browser runtime is intentionally conservative:
 

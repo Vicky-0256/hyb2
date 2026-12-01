@@ -4,8 +4,10 @@ CPLfold and CPLcofold use DEFAULT_SUPPORT_KERNEL: RNAduplex pairs between
 the two arms of each chimera, with no arm-internal pairing. The same raw
 counts supply the bonus and a structure's COMRADES-style endpoint score.
 The apps offer no other kernel. The others stay for saved results and for
-runtime requests that name one; ``comrades`` retains the RNAcofold arm model
-of the separate COMRADES comparison method.
+runtime requests that name one. ``comrades`` is the RNAcofold arm model that
+the COMRADES comparison method used before it switched to RNAduplex; it is
+kept to describe saved results, and a request that names it gets its
+``replacedBy`` kernel, ``duplex``.
 
 Each option names its B_ij transform: ``bonus`` is the kind written to
 bonus-matrix exports and ``transform`` the rule recorded in results.
@@ -25,9 +27,11 @@ KERNEL_OPTIONS = (
     dict(value="duplex", pairModel="RNAduplex", resultLabel="RNAduplex pairs (saturating)",
          bonus="saturating_hyb_bonus", transform=_SATURATING.format("RNAduplex")),
     dict(value="comrades", pairModel="RNAcofold", resultLabel="COMRADES (RNAcofold, saturating)",
-         bonus="saturating_hyb_bonus", transform=_SATURATING.format("RNAcofold")),
+         bonus="saturating_hyb_bonus", transform=_SATURATING.format("RNAcofold"), replacedBy="duplex"),
 )
 SUPPORT_KERNELS = tuple(option["value"] for option in KERNEL_OPTIONS)
+# saved results' kernels that a new request folds with another
+REPLACED_SUPPORT_KERNELS = {option["value"]: option["replacedBy"] for option in KERNEL_OPTIONS if option.get("replacedBy")}
 PAIR_MODELS = {option["value"]: option["pairModel"] for option in KERNEL_OPTIONS if option.get("pairModel")}
 SUPPORT_TRANSFORMS = {option["value"]: option["transform"] for option in KERNEL_OPTIONS}
 

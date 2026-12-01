@@ -35,7 +35,8 @@ globalThis.Hyb2SupportKernels = {
       "value": "comrades",
       "resultLabel": "COMRADES (RNAcofold, saturating)",
       "bonus": "saturating_hyb_bonus",
-      "transform": "RNAcofold cross-arm pairs, C = observed pair counts; symmetric; s C / (C + q), s = 3.6 kcal/mol, q = mean C of the n/3 best-supported pairs"
+      "transform": "RNAcofold cross-arm pairs, C = observed pair counts; symmetric; s C / (C + q), s = 3.6 kcal/mol, q = mean C of the n/3 best-supported pairs",
+      "replacedBy": "duplex"
     }
   ],
   "comradesScore": {

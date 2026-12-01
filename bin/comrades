@@ -34,8 +34,6 @@ def main():
     folding = parser.add_argument_group('folding')
     folding.add_argument('--fold-program', choices=sorted(comrades.FOLD_PROGRAMS),
                          help='program that fits the stem constraints (default: viennarna); mfold 3.6 is installed separately')
-    folding.add_argument('--evidence-engine', choices=sorted(comrades.EVIDENCE_ENGINES),
-                         help='HYB arm-pair model (default: rnaduplex); rnacofold reproduces the original COMRADES evidence')
     folding.add_argument('--constraint-limit', type=int, help='most evidence stems added as constraints, ' + bounds('constraintLimit'))
     folding.add_argument('--random-folds', type=int, help='extra fits with the stems in seeded random orders, ' + bounds('randomFoldCount'))
     folding.add_argument('--seed', help='seed of the random orders (default: HYB2-Web)')
@@ -49,7 +47,7 @@ def main():
     paired = any(value is not None for value in (args.gene_two, args.start_two, args.end_two))
     options = dict(fold_program=args.fold_program, constraint_limit=args.constraint_limit, random_folds=args.random_folds,
                    seed=args.seed, temperature=args.temperature, min_loop=args.min_loop,
-                   homodimer_only=args.homodimer_only or None, evidence_engine=args.evidence_engine)
+                   homodimer_only=args.homodimer_only or None)
 
     def region(path, gene, start, end, number):
         gene, sequence = reference_sequence(path, gene)

@@ -107,7 +107,7 @@ async function verifyFoldParameters(worker, hasEngine) {
 
 async function verifyComradesCounts(worker, hasEngine) {
   // Even if validation regresses, these arms cannot start a large ensemble.
-  const unpaired = {type: "comrades-fold", evidenceEngine: "rnacofold", sequence: "A".repeat(12),
+  const unpaired = {type: "comrades-fold", sequence: "A".repeat(12),
     evidenceArms: [{oneStart: 1, twoStart: 9, sequenceOne: "AAAA", sequenceTwo: "AAAA"}]};
   for (const [key, outOfRange, diagnostic] of [
     ["randomFoldCount", [-1, 1001], /Random-fold count.*0 to 1000/],
@@ -125,7 +125,7 @@ async function verifyComradesCounts(worker, hasEngine) {
   const missingEngine = /ViennaRNA WebAssembly assets are missing/;
   const upper = await waitForTerminal(worker, [], {...unpaired, randomFoldCount: 1000});
   assert.equal(upper.type, "error");
-  assert.match(upper.message, hasEngine ? /RNAcofold did not produce a non-overlapping base-pair stem/ : missingEngine);
+  assert.match(upper.message, hasEngine ? /RNAduplex did not produce a non-overlapping base-pair stem/ : missingEngine);
 
   // Competing short stems expose the default cap of 75, but only one can fit:
   // every stem uses the same left arm.
@@ -321,7 +321,6 @@ async function main() {
 
     const comradesMessage = await waitForTerminal(worker, messages, {
       type: "comrades-fold",
-      evidenceEngine: "rnacofold",
       sequence: "GGGGGGAAAACCCCCC",
       temperature: 37,
       minimumLoop: 3,
@@ -336,7 +335,7 @@ async function main() {
     assert.equal(comradesMessage.type, "complete", comradesMessage.message);
     const comrades = comradesMessage.result;
     assert.equal(comrades.constraintMode, "hyb-guided");
-    assert.equal(comrades.constraintSource, "hyb-rna-cofold-evidence");
+    assert.equal(comrades.constraintSource, "hyb-rna-duplex-evidence");
     assert.equal(comrades.evidence.inputRecords, 2);
     assert.equal(comrades.evidence.cofoldsWithIntermolecularPairs, 2);
     assert.ok(comrades.evidence.uniqueBasePairs > 0);
@@ -351,7 +350,7 @@ async function main() {
 
     assert.ok(messages.some(function (message) { return message.type === "progress"; }));
     assert.ok(messages.some(function (message) {
-      return message.type === "progress" && message.details && message.details.phase === "rna-cofold";
+      return message.type === "progress" && message.details && message.details.phase === "rna-duplex";
     }));
 
     // Post-fold colouring uses the same COMRADES evidence, even when the
@@ -361,11 +360,11 @@ async function main() {
       { recordId: "read-2", oneStart: 1, oneEnd: 6, twoStart: 11, twoEnd: 16 }
     ];
     const supportMessage = await waitForTerminal(worker, messages, {
-      type: "comrades-evidence", evidenceEngine: "rnacofold", sequence: "GGGGGGAAAACCCCCC", evidenceArms: coordinateArms
+      type: "comrades-evidence", sequence: "GGGGGGAAAACCCCCC", evidenceArms: coordinateArms
     });
     assert.equal(supportMessage.type, "complete", supportMessage.message);
     assert.deepEqual(supportMessage.evidence, {
-      pairModel: "RNAcofold", source: "hyb-rna-cofold-evidence",
+      pairModel: "RNAduplex", source: "hyb-rna-duplex-evidence",
       pairs: comrades.evidence.selectedBasePairs.map(({ one, two, count }) => ({ one, two, count })),
       inputRecords: 2, cofoldsWithIntermolecularPairs: 2, temperature: 37, minimumLoop: 3
     });
@@ -385,14 +384,17 @@ async function verifyDuplexEvidence(worker) {
     sequenceOne: sequence.slice(oneStart - 1, oneEnd), sequenceTwo: sequence.slice(twoStart - 1, twoEnd)}));
   // RNAcofold's hairpin-only arm blocks the short duplex. RNAduplex's local
   // offset must reach the correct C bases, including when the arms reverse.
+  // A request that names the original RNAcofold evidence gets RNAduplex's too.
   const expected = [[11,20,3], [12,19,3], [11,22,2], [12,21,2], [13,20,2], [14,19,2]];
   for (const type of ["comrades-fold", "comrades-evidence"]) {
-    const reply = await waitForTerminal(worker, [], {type, sequence, evidenceArms});
-    assert.equal(reply.type, "complete", reply.message);
-    const ev = reply.evidence || reply.result.evidence;
-    assert.equal(ev.pairModel, "RNAduplex");
-    assert.equal(ev.inputRecords, 6);
-    assert.deepEqual((ev.pairs || ev.scoredEvidencePairs).map(p => [p.one, p.two, p.count]), expected);
+    for (const engine of [{}, {evidenceEngine: "rnacofold"}]) {
+      const reply = await waitForTerminal(worker, [], {type, sequence, evidenceArms, ...engine});
+      assert.equal(reply.type, "complete", reply.message);
+      const ev = reply.evidence || reply.result.evidence;
+      assert.equal(ev.pairModel, "RNAduplex");
+      assert.equal(ev.inputRecords, 6);
+      assert.deepEqual((ev.pairs || ev.scoredEvidencePairs).map(p => [p.one, p.two, p.count]), expected);
+    }
   }
   const empty = await waitForTerminal(worker, [], {type: "comrades-evidence", sequence: "AAAAAAAA",
     evidenceArms: [{oneStart: 1, oneEnd: 4, twoStart: 5, twoEnd: 8}]});
@@ -401,7 +403,7 @@ async function verifyDuplexEvidence(worker) {
   assert.equal(empty.evidence.pairModel, "RNAduplex");
   const invalid = await waitForTerminal(worker, [], {type: "comrades-evidence", sequence, evidenceArms, evidenceEngine: "unknown"});
   assert.equal(invalid.type, "error");
-  assert.equal(invalid.message, "evidenceEngine must be rnaduplex or rnacofold");
+  assert.equal(invalid.message, "evidenceEngine must be rnaduplex");
 }
 
 async function verifyUntruncatedScores(worker) {
@@ -445,10 +447,11 @@ async function verifyUntruncatedScores(worker) {
 
 // The web's COMRADES, from the page's .hyb parser and region assembly to the
 // worker, on the yeast U2 snRNA and its 2,413 U2-U2 chimeras in data/: the
-// structure, dG, accepted stems and RNAcofold pair counts of the original
-// hyb2_fold, for the whole RNA and for 126-175 with 1126-1175 joined by the
-// spacer, as desktop/runtime/tests/test_comrades.py checks for the CLI and
-// the desktop app (it says where u2_hyb2_fold/ comes from).
+// structure, dG, accepted stems and RNAduplex pair counts of the original
+// hyb2_fold with RNAduplex in place of RNAcofold, for the whole RNA and for
+// 126-175 with 1126-1175 joined by the spacer, as
+// desktop/runtime/tests/test_comrades.py checks for the CLI and the desktop
+// app (it says where u2_hyb2_fold/ comes from).
 async function verifyU2MatchesOriginal(worker) {
   const vm = require("node:vm");
   const zlib = require("node:zlib");
@@ -470,14 +473,14 @@ async function verifyU2MatchesOriginal(worker) {
   const fasta = { sequences: [{ id: gene, header: gene, sequence: sequence.join("") }] };
   const comrades = require(path.join(root, "web", "comrades-analysis.js"));
 
-  // Two regions need each chimera's arms cofolded in the .hyb's order, as
-  // hyb2_fold's; region 1's arm first gives 139-1169 (11 bp), not 138-1170.
+  // Two regions need each chimera's arms in the .hyb's order, as hyb2_fold's:
+  // region 1's arm first would change RNAduplex's pairs for 262 of the 517.
   for (const [run, regions, arms] of [["hyb2_fold", [[1, 1175]], 2413],
     ["hyb2_fold_126-175_1126-1175", [[126, 175], [1126, 1175]], 517]]) {
     const [, structure, energy] = /^(\S+)\s+\(\s*(\S+)\)$/.exec(original(run + ".vienna")[2]);
     const stems = original(run + ".accepted").map(line => line.split(/\s+/).slice(1).map(Number));
     const counts = new Map();
-    for (const line of original(run + ".basepair_scores.txt")) {
+    for (const line of original(run + ".rnaduplex.basepair_scores.txt")) {
       const [i, j, n] = line.split(/\s+/).map(Number), key = Math.min(i, j) + ":" + Math.max(i, j);
       counts.set(key, (counts.get(key) || 0) + n);
     }
@@ -487,7 +490,7 @@ async function verifyU2MatchesOriginal(worker) {
 
     // The whole RNA takes about 9 s on an Apple M-series Mac; a shared CI runner can be several times slower.
     const reply = await waitForTerminal(worker, [], { type: "comrades-fold", sequence: assembly.sequence,
-      evidenceArms: assembly.evidenceArms, evidenceEngine: "rnacofold" }, 180000);
+      evidenceArms: assembly.evidenceArms }, 180000);
     assert.equal(reply.type, "complete", reply.message);
     const result = reply.result;
     assert.equal(result.dotBracket, structure, run); // two regions: with the spacer, as the original's
@@ -501,15 +504,15 @@ async function verifyU2MatchesOriginal(worker) {
       // The same seeded ensemble as test_comrades.py: native energies and
       // ranking, including equal-score/energy runs ordered by run number.
       const shuffled = await waitForTerminal(worker, [], { type: "comrades-fold", sequence: assembly.sequence,
-        evidenceArms: assembly.evidenceArms, evidenceEngine: "rnacofold", randomFoldCount: 3, seed: "u2" });
+        evidenceArms: assembly.evidenceArms, randomFoldCount: 3, seed: "u2" });
       assert.equal(shuffled.type, "complete", shuffled.message);
       assert.equal(shuffled.result.dotBracket, structure);
       assert.equal(shuffled.result.energy, Number(energy));
       assert.equal(shuffled.result.randomisation.selectedRun, 0);
       assert.deepEqual(shuffled.result.randomisation.structures.map(member =>
         [member.run, member.energy, member.comradesScore, member.matchedEvidencePairs]), [
-        [0, -63.3, 13880, 14], [1, -63.3, 13880, 14],
-        [3, -63.3, 13880, 14], [2, -62.1, 78, 13]
+        [0, -63.3, 13542, 14], [1, -63.3, 13542, 14],
+        [3, -63.3, 13542, 14], [2, -62.1, 98, 13]
       ]);
     }
   }

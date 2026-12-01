@@ -507,12 +507,15 @@ async function initialiseRuntime() {
   }
 }
 
+// The kernel a request folds with: a replaced kernel (a saved "comrades",
+// once RNAcofold) gives its replacement, as cplfold_web.support_kernel does.
 function requestedSupportKernel(value) {
   const kernel = value == null || value === "" ? globalThis.Hyb2SupportKernels.defaultKernel : String(value).trim().toLowerCase();
-  if (!kernelOption(kernel)) {
+  const option = kernelOption(kernel);
+  if (!option) {
     throw new Error("Choose a supported CPLfold read-support kernel.");
   }
-  return kernel;
+  return option.replacedBy || kernel;
 }
 
 // Both pair estimators use the same locally bundled, SHA-verified ViennaRNA wheel.
@@ -539,8 +542,8 @@ function pairProgress(kernel, from, to, done, operation) {
     const finished = Number(completed) >= Number(total);
     postProgress(pairStage(kernel) + " " + Number(completed).toLocaleString("en-US") + " / " + Number(total).toLocaleString("en-US"),
       from + Math.round((to - from) * Math.min(1, Number(completed) / Math.max(1, Number(total)))),
-      Object.assign({ phase: kernelOption(kernel).pairModel === "RNAcofold" ? "rna-cofold" : "rna-duplex",
-        completed: Number(completed), total: Number(total) }, operation ? { operation: operation } : {}));
+      Object.assign({ phase: "rna-duplex", completed: Number(completed), total: Number(total) },
+        operation ? { operation: operation } : {}));
     if (finished && done) {
       done();
     }

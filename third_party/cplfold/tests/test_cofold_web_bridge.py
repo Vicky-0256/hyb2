@@ -66,17 +66,16 @@ class CofoldWebBridgeTests(unittest.TestCase):
             constraintMode="none", constraintSource="none", constraintCount=0, constraints=[],
             evidenceMode="none", evidenceSource="none", selectedCandidate=0, candidates=[candidate],
             parameters=dict(beamSize=5, energyDelta=0.0, maxPhase1=1, energyModel="DP09",
-                            alpha=0.0, beta=0.0, allowPseudoknot=False, supportKernel="comrades",
+                            alpha=0.0, beta=0.0, allowPseudoknot=False, supportKernel="duplex",
                             linearFoldMode="Vienna", maxPhase2=1),
             evidence=dict(source="none", inputRecords=0, uniqueBlocks=0, nonzeroBonusCells=0,
                           nonzeroUpperTriangleCells=0, maximumBonus=0.0, bonusEntries=[], evidenceWeight="none",
-                          supportKernel="comrades", transform=bridge.SUPPORT_TRANSFORMS["comrades"],
+                          supportKernel="duplex", transform=bridge.SUPPORT_TRANSFORMS["duplex"],
                           supportedPairs=0, saturatingScale=3.6, saturatingQ=0.0,
                           cij=dict(supportedPairs=0, observations=0, maximumCount=0, preview=[])),
-            # Explicit RNAcofold support preserves the previous full result.
             nucleotideSupport=[], maximumNucleotideSupport=0.0,
         )
-        self.assertEqual(bridge.fold(request(sequence=sequence, supportKernel="comrades")), expected)
+        self.assertEqual(bridge.fold(request(sequence=sequence)), expected)
 
     def test_three_input_forms_produce_identical_results(self):
         for a, b in (("GGG", "CCC"), ("A", "U"), ("G", "CCGC"), ("GCGA", "UCGC")):

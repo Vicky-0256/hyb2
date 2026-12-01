@@ -153,11 +153,11 @@ assert.ok(completion, "the actual worker message path must return a completed fo
 assert.equal(completion.result.bridgeVersion, "8");
 assert.equal(completion.result.engineVersion, "24bab52");
 assert.equal(completion.result.allowPseudoknot, true);
-assert.equal(completion.result.evidence.supportKernel, "comrades", "explicit RNAcofold support retains its fold");
-// The RNAcofold support loads ViennaRNA's Python module on first use and
-// counts the arm pairs in the worker; no evidencePairs are sent.
+assert.equal(completion.result.evidence.supportKernel, "duplex", "a saved comrades (RNAcofold) kernel folds with RNAduplex");
+// The pair support loads ViennaRNA's Python module on first use and counts
+// the arm pairs in the worker; no evidencePairs are sent.
 assert.ok(messages.some(function (message) { return message.type === "progress" && message.phase === "viennarna"; }));
-assert.ok(messages.some(function (message) { return message.type === "progress" && message.phase === "rna-cofold"; }));
+assert.ok(messages.some(function (message) { return message.type === "progress" && message.phase === "rna-duplex"; }));
 assert.equal(completion.result.dotBracket, "..(((((..[[[[)))))......]]]]");
 assert.equal(completion.result.maxSequenceLength, 75);
 assert.match(completion.result.runtimeManifest.archiveSha256, /^[a-f0-9]{64}$/);

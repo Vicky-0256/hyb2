@@ -306,17 +306,9 @@ class SequenceSourceTests(unittest.TestCase):
                 with self.subTest(engine=engine, source="reference", length=length):
                     regions = [{"gene_id": gene, "start": 3, "end": length + 2} for gene in ("A", "B")]
                     fields = dict(source="reference", gene_id="A", engine=engine, mode=mode, regions=regions,
-                                  parameters={} if engine == "cplcofold" else {"random_folds": 0, "evidence_engine": "rnacofold"})
-                    result = self._run(**fields)
-                    if engine == "comrades" and length == 1:
-                        # The layout is valid, but ViennaRNA 2.7.2 returns an empty
-                        # G&C dimer structure. Preserve this engine failure, not a
-                        # fabricated success or a new task-length restriction.
-                        self.assertEqual(result["status"], "failed")
-                        self.assertEqual(result["error"], "ViennaRNA RNAcofold returned an invalid two-strand structure.")
-                    else:
-                        meta = self._assert_sequence(result, "G" * length + "&" + "C" * length)
-                        self.assertEqual(meta["records"][0]["evidence"]["inputRecords"], 1)
+                                  parameters={} if engine == "cplcofold" else {"random_folds": 0})
+                    meta = self._assert_sequence(self._run(**fields), "G" * length + "&" + "C" * length)
+                    self.assertEqual(meta["records"][0]["evidence"]["inputRecords"], 1)
                     for index in (0, 1):
                         backwards = [dict(region) for region in regions]
                         backwards[index].update(start=6, end=3)

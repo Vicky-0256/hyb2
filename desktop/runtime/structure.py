@@ -57,7 +57,8 @@ from hyb2analysis import hybfile
 from hyb2analysis.reference import fasta_record_chunks, fasta_records, parse_coordinate, read_fasta, reference_sequence, validate_input_length, validate_window
 from hyb2analysis.fold_text import FOLD_TEXT, fold_text, unsupported_bases
 from hyb2analysis.engine_parameters import engine_parameters, task_allow_pseudoknot
-from hyb2analysis.support_kernels import DEFAULT_SUPPORT_KERNEL, KERNEL_OPTIONS, PAIR_MODELS as PAIR_ESTIMATORS, SUPPORT_KERNELS
+from hyb2analysis.support_kernels import (DEFAULT_SUPPORT_KERNEL, KERNEL_OPTIONS, PAIR_MODELS as PAIR_ESTIMATORS,
+                                          REPLACED_SUPPORT_KERNELS, SUPPORT_KERNELS)
 
 from .detector import CPLFOLD_MEMORY_FRACTION, cplfold_limits, cplfold_memory_estimate, memory_snapshot
 from .name_matching import fasta_id_for_rna
@@ -70,9 +71,10 @@ from hyb2analysis import vienna as _vienna
 
 MAX_WINDOWS = 512
 _ENGINES = engine_parameters("desktop")
-# Re-running a legacy task uses RNAduplex cross-arm support. Stored results
-# retain their original engine names; obsolete executable paths are ignored.
-LEGACY_SUPPORT_KERNELS = {"hybridmin": "duplex"}  # legacy-name: kernel of tasks saved before ViennaRNA
+# Re-running a legacy task uses RNAduplex cross-arm support, also for a task
+# saved with the RNAcofold "comrades" kernel. Stored results retain their
+# original engine names; obsolete executable paths are ignored.
+LEGACY_SUPPORT_KERNELS = {"hybridmin": "duplex", **REPLACED_SUPPORT_KERNELS}  # legacy-name: kernel of tasks saved before ViennaRNA
 LEGACY_PARAMETERS = ("hybrid_min", "hybridMin")  # legacy-name: hybrid-min path of tasks saved before RNAduplex
 _NUMERIC_PARAMETERS = {"alpha": ("alpha", float), "beam": ("beamSize", int),
                        "max_phase1": ("maxPhase1", int), "energy_delta": ("energyDelta", float),
@@ -697,8 +699,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
 def _describe(params: Dict[str, Any]) -> str:
     """The .dbn header's account of how a record was folded."""
     if str(params.get("engine", "")).startswith("COMRADES("):
-        model = "RNAduplex evidence, " if params.get("evidence_engine") == "rnaduplex" else ""
-        return (f"{params['engine']}, {params['temperature']:g} °C, {model}min loop {params['min_loop']}, "
+        return (f"{params['engine']}, {params['temperature']:g} °C, {_comrades.EVIDENCE_MODEL} evidence, min loop {params['min_loop']}, "
                 f"{params['random_folds']} randomised folds, seed {_comrades.seed_label(params['seed'])}")
     if params.get("engine") == "IRIS":
         return (f"IRIS ensemble member 1 (heaviest), K {params['K']}, C {params['C']}, support quantile "
@@ -1063,7 +1064,7 @@ def _comrades_evidence(progress: ProgressWriter, hyb_paths: Sequence[Path],
     return found
 
 
-# The share of a COMRADES fold's progress given to the RNAcofold evidence;
+# The share of a COMRADES fold's progress given to the RNAduplex evidence;
 # the constrained ViennaRNA fits take the rest.
 _COFOLD_SHARE = 0.5
 
@@ -1073,7 +1074,7 @@ def _comrades_progress(progress: ProgressWriter, what: str, index: int, count: i
     ``index`` of ``count`` advances from ``index`` to ``index + 1`` windows."""
     def report(stage: str, done: int, total: int) -> None:
         part = done / total if total else 1.0
-        share = _COFOLD_SHARE * part if stage in ("RNAcofold evidence", "RNAduplex evidence") else _COFOLD_SHARE + (1 - _COFOLD_SHARE) * part
+        share = _COFOLD_SHARE * part if stage == _comrades.EVIDENCE_MODEL + " evidence" else _COFOLD_SHARE + (1 - _COFOLD_SHARE) * part
         progress("fold", f"{what}: {stage} {done}/{total}", round(index + share, 4), count, units="windows")
     return report
 
@@ -1160,7 +1161,7 @@ def _vienna_run(request: Dict[str, Any], project: Path, task_id: str, mode: str,
         "gene_id": gene_id, "reference": {"path": str(inputs["reference"]), "length": len(sequence)},
         "evidence_inputs": {"samples": inputs["samples"],
                             "hyb": [{"path": str(path), "size_bytes": path.stat().st_size} for path in inputs["hyb_paths"]] if comrades else [],
-                            "rows": (f"intramolecular chimeras (both arms on gene_id) inside the window, one {_comrades.evidence_model(params)} each"
+                            "rows": (f"intramolecular chimeras (both arms on gene_id) inside the window, one {_comrades.EVIDENCE_MODEL} each"
                                      + (", homodimer proxies only" if params.get("homodimer_only") else "")) if comrades
                             else "none: ViennaRNA MFE uses the sequence (and any hard pairs) only"},
         "parameters": stored,
@@ -1537,10 +1538,11 @@ def _paired_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
                 started: float) -> Dict[str, Any]:
     """COMRADES(ViennaRNA) of two regions (mode "paired"): the web's
     long-range, intermolecular and homodimer layouts.  As the web, the
-    regions are joined by the 100-nt A/U spacer, every chimera with one arm
-    in each region is cofolded, and the joined sequence is folded; the result
-    keeps the two regions (pairs with a spacer base are left out and
-    counted), so it is stored and drawn as two strands."""
+    regions are joined by the 100-nt A/U spacer, the arms of every chimera
+    with one arm in each region are paired with RNAduplex, and the joined
+    sequence is folded; the result keeps the two regions (pairs with a
+    spacer base are left out and counted), so it is stored and drawn as two
+    strands."""
     params = _comrades.parameters(request.get("parameters"))
     inputs = _evidence_inputs(project, request)
     regions = _two_regions(request, inputs, cofold=False)
@@ -1578,7 +1580,7 @@ def _paired_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
                                                                        "random_folds", "seed", "homodimer_only", "fold_program", "evidence_engine")},
               "layout": "two regions joined by the 100-nt A/U spacer", "hard_pairs": hard}
     stored["seed"] = _comrades.seed_label(stored["seed"])
-    rows_text = (f"chimeras with one arm in each region ({len(arms)}), one {_comrades.evidence_model(params)} each"
+    rows_text = (f"chimeras with one arm in each region ({len(arms)}), one {_comrades.EVIDENCE_MODEL} each"
                  + (", homodimer proxies only" if params["homodimer_only"] else ""))
     return _finish_two_strand(
         task_id=task_id, mode="paired", engine=_comrades.engine_name(params), engine_version=_comrades.fold_program_version(params),

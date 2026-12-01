@@ -208,7 +208,7 @@ async function runComradesFold(message) {
   const engine = await getEngine();
   const startedAt = Date.now();
   const { mappedPairs, cofoldsWithIntermolecularPairs, eligibleEvidence } =
-    await collectComradesEvidence(engine, comrades, evidenceArms, sequence.length, temperature, minimumLoop, 8, 30, pairModel);
+    await collectComradesEvidence(engine, comrades, evidenceArms, sequence.length, temperature, 8, 30);
   // Rank only the strongest 1,001 pairs for constraints. Score every fold
   // against all in-range observations, including pairs outside that shortlist.
   const selectedEvidence = eligibleEvidence.slice(0, comrades.originalEvidenceLimit);
@@ -258,7 +258,7 @@ async function runComradesFold(message) {
   result.algorithm = "COMRADES(ViennaRNA)";
   result.model = pairModel + " evidence frequencies; ranked stem constraints fitted greedily with ViennaRNA 2.7.2 global MFE; non-pseudoknotted structures";
   result.constraintMode = "hyb-guided";
-  result.constraintSource = pairModel === "RNAduplex" ? "hyb-rna-duplex-evidence" : "hyb-rna-cofold-evidence";
+  result.constraintSource = "hyb-rna-duplex-evidence";
   result.constraints = comrades.flattenConstraintPairs(best.accepted);
   result.constraintCount = result.constraints.length;
   result.acceptedStemConstraints = best.accepted.map(constraintSummary);
@@ -297,29 +297,27 @@ async function runComradesFold(message) {
   self.postMessage({ type: "complete", result: result });
 }
 
+// COMRADES evidence is always RNAduplex's. The original COMRADES model,
+// "rnacofold", is still accepted and also runs RNAduplex (as
+// comrades.parameters does for saved desktop tasks); results record RNAduplex.
 function evidenceModel(engine = "rnaduplex") {
   if (engine !== "rnaduplex" && engine !== "rnacofold") {
-    throw new Error("evidenceEngine must be rnaduplex or rnacofold");
+    throw new Error("evidenceEngine must be rnaduplex");
   }
-  return engine === "rnaduplex" ? "RNAduplex" : "RNAcofold";
+  return "RNAduplex";
 }
 
-// COMRADES evidence: RNAduplex (or explicit RNAcofold) folds the arms; the
-// intermolecular pairs are mapped back to the reference and counted once per
-// record. Keep the complete, ranked evidence inside the prepared sequence.
-async function collectComradesEvidence(engine, comrades, evidenceArms, sequenceLength, temperature, minimumLoop, startPercent, spanPercent, pairModel) {
+// COMRADES evidence: RNAduplex pairs the two arms; the intermolecular pairs
+// are mapped back to the reference and counted once per record. Keep the
+// complete, ranked evidence inside the prepared sequence.
+async function collectComradesEvidence(engine, comrades, evidenceArms, sequenceLength, temperature, startPercent, spanPercent) {
   const mappedPairs = [];
   let cofoldsWithIntermolecularPairs = 0;
   for (let index = 0; index < evidenceArms.length; index += 1) {
     const job = evidenceArms[index];
-    let pairs;
-    if (pairModel === "RNAduplex") {
-      const offsets = [];
-      self.Hyb2FoldingEnergy.duplex(engine, job.sequenceOne, job.sequenceTwo, temperature, offsets);
-      pairs = offsets.map(([left, right]) => ({left, right: job.sequenceOne.length + right}));
-    } else {
-      pairs = cofoldWithVienna(engine, job.sequenceOne, job.sequenceTwo, temperature, minimumLoop).pairs;
-    }
+    const offsets = [];
+    self.Hyb2FoldingEnergy.duplex(engine, job.sequenceOne, job.sequenceTwo, temperature, offsets);
+    const pairs = offsets.map(([left, right]) => ({left, right: job.sequenceOne.length + right}));
     const mapped = comrades.mapCofoldPairs(job, pairs);
     if (mapped.length) {
       cofoldsWithIntermolecularPairs += 1;
@@ -327,9 +325,9 @@ async function collectComradesEvidence(engine, comrades, evidenceArms, sequenceL
     }
     if (index === evidenceArms.length - 1 || index % Math.max(1, Math.floor(evidenceArms.length / 80)) === 0) {
       postProgress(
-        pairModel + " evidence " + (index + 1) + " / " + evidenceArms.length,
+        "RNAduplex evidence " + (index + 1) + " / " + evidenceArms.length,
         startPercent + Math.round(((index + 1) / evidenceArms.length) * spanPercent),
-        { phase: pairModel === "RNAduplex" ? "rna-duplex" : "rna-cofold", completed: index + 1, total: evidenceArms.length }
+        { phase: "rna-duplex", completed: index + 1, total: evidenceArms.length }
       );
       await yieldToEventLoop();
     }
@@ -358,10 +356,10 @@ async function comradesSupportEvidence(evidenceArms, sequence, startPercent, spa
   const prepared = globalThis.Hyb2FoldText.readSequence(sequence);
   if (!prepared) throw new Error("COMRADES support scoring needs the prepared sequence.");
   const arms = preparedComradesArms(evidenceArms, prepared);
-  const found = await collectComradesEvidence(await getEngine(), getComradesCore(), arms, prepared.length, 37, 3, startPercent, spanPercent, pairModel);
+  const found = await collectComradesEvidence(await getEngine(), getComradesCore(), arms, prepared.length, 37, startPercent, spanPercent);
   return {
     pairModel: pairModel,
-    source: pairModel === "RNAduplex" ? "hyb-rna-duplex-evidence" : "hyb-rna-cofold-evidence",
+    source: "hyb-rna-duplex-evidence",
     pairs: found.eligibleEvidence.map(function (entry) { return { one: entry.one, two: entry.two, count: entry.count }; }),
     inputRecords: arms.length,
     cofoldsWithIntermolecularPairs: found.cofoldsWithIntermolecularPairs,

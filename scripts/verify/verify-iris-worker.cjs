@@ -113,9 +113,10 @@ async function main() {
   const scored=await waitForTerminal(worker,[],{type:"comrades-evidence",sequence:request.sequence,evidenceArms:request.evidenceArms});
   assert.equal(scored.type,"complete",scored.message);
   assert.deepEqual(scored.evidence.pairs,r.comradesEvidence.pairs);
+  // A request that names the original RNAcofold support gets RNAduplex's.
   const legacy=await waitForTerminal(worker,[],{...request,evidenceEngine:"rnacofold"});
   assert.equal(legacy.type,"complete",legacy.message);
-  assert.equal(legacy.result.comradesEvidence.pairModel,"RNAcofold");
+  assert.deepEqual(legacy.result.comradesEvidence,r.comradesEvidence);
   assert.deepEqual(r.candidates,legacy.result.candidates);
   fs.writeFileSync("/tmp/hyb2-iris-test-result.json",JSON.stringify({...r,sequence:request.sequence,label:"Synthetic IRIS test",rawHybArms:request.evidenceArms},null,2));
   console.log("iris-worker: ok",JSON.stringify(r.ensemble));

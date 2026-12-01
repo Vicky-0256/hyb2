@@ -154,7 +154,7 @@ class HybGzTest(unittest.TestCase):
 
             with self.subTest(case=name, interface="cli-structure"):
                 cli = subprocess.run([sys.executable, "-IB", str(ROOT / "bin/comrades"), "--reference", str(ref),
-                                      "--hyb", str(source), "--evidence-engine", "rnaduplex", "--random-folds", "0"],
+                                      "--hyb", str(source), "--random-folds", "0"],
                                      capture_output=True, text=True)
                 self.assertEqual(cli.returncode, 0, cli.stderr)
                 result = json.loads(cli.stdout)
@@ -165,7 +165,7 @@ class HybGzTest(unittest.TestCase):
             with self.subTest(case=name, interface="desktop-structure"):
                 task = name + "-structure"
                 self.call("structure_run", project_path=str(self.project), task_id=task, engine="comrades", gene_id=gene,
-                          reference=str(ref), hyb_paths=[str(source)], parameters={"evidence_engine": "rnaduplex", "random_folds": 0})
+                          reference=str(ref), hyb_paths=[str(source)], parameters={"random_folds": 0})
                 record = json.loads((self.project / "structures" / task / "meta.json").read_text())["records"][0]
                 evidence = record["comrades"]["evidence"]
                 self.assertEqual(evidence["inputRecords"], 2)

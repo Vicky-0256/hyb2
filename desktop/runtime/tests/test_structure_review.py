@@ -87,15 +87,15 @@ class PairBonusTests(unittest.TestCase):
             new_project(project, "Synthetic hairpin")
             (project / "toy.fa").write_text(">toy\n" + sequence + "\n")
             # The longer arm can form its own hairpin. Three reads with the
-            # short G arm therefore contribute only in the RNAduplex mode.
+            # short G arm therefore contribute only to RNAduplex counts, not
+            # RNAcofold's. A task saved with the RNAcofold comrades kernel
+            # re-runs with duplex.
             blocks = [(3, 14, 19, 20)] * 3 + [(11, 14, 19, 22)] * 2
             (project / "toy.hyb").write_text("".join(
                 f"r{k}\t{sequence[a-1:b]}{sequence[c-1:d]}\t.\ttoy\t1\t{b-a+1}\t{a}\t{b}\t.\ttoy\t{b-a+2}\t{b-a+d-c+2}\t{c}\t{d}\t.\n"
                 for k, (a, b, c, d) in enumerate(blocks)))
-            for kernel, estimator in (("duplex", "RNAduplex"), ("comrades", "RNAcofold")):
-                counts = {(11, 22): 2, (12, 21): 2, (13, 20): 2, (14, 19): 2}
-                if kernel == "duplex":
-                    counts.update({(11, 20): 3, (12, 19): 3})
+            counts = {(11, 22): 2, (12, 21): 2, (13, 20): 2, (14, 19): 2, (11, 20): 3, (12, 19): 3}
+            for kernel in ("duplex", "comrades"):
                 for mode, shift, extra in (
                     ("genome", 0, {}), ("windows", 2, {"windows": [{"start": 3, "end": 22}]}),
                     ("cofold", 2, {"engine": "cplcofold", "regions": [{"gene_id": "toy", "start": 3, "end": 14},
@@ -109,11 +109,11 @@ class PairBonusTests(unittest.TestCase):
                                              "reference": "toy.fa", "hyb_paths": ["toy.hyb"], "gene_id": "toy", "workers": 1,
                                              "parameters": {"support_kernel": kernel, "allow_pseudoknot": False}, **extra}, repo_root=ROOT)
                         self.assertTrue(result["ok"], result)
-                        self.assertTrue(any(estimator + " read support" in s[1] for s in spy.seen), spy.seen)
+                        self.assertTrue(any("RNAduplex read support" in s[1] for s in spy.seen), spy.seen)
                         _register(project, task, result)
                         loaded = structure.read_structure(project, task)
                         evidence = loaded["meta"]["records"][0]["evidence"]
-                        self.assertIn(estimator, evidence["pairCounter"])
+                        self.assertIn("RNAduplex", evidence["pairCounter"])
                         record = loaded["records"][0]
                         # The full input pool, not just the pairs selected by
                         # the best candidate, survives saving and reopening.
@@ -128,7 +128,7 @@ class PairBonusTests(unittest.TestCase):
                         self.assertEqual({(int(i), int(j)): int(c) for i, j, c in
                                           (line.split("\t") for line in raw_text.splitlines() if line[:1].isdigit())}, local_counts)
                         rows = Path(record["bonus_matrix_path"]).read_text().splitlines()
-                        self.assertIn(f"# support_kernel={kernel}", rows)
+                        self.assertIn("# support_kernel=duplex", rows)
                         matrix = {(int(i) + shift, int(j) + shift): float(b) for i, j, b in
                                   (line.split("\t") for line in rows if line[:1].isdigit())}
                         self.assertEqual(matrix.keys(), counts.keys())
@@ -138,7 +138,7 @@ class PairBonusTests(unittest.TestCase):
                         for cand in record["candidates"]:
                             local = structure._pairs(cand["structure"])
                             expected = [counts.get((i + shift, j + shift), 0) for i, j, _ in local]
-                            self.assertEqual(cand["support_kernel"], kernel)
+                            self.assertEqual(cand["support_kernel"], "duplex")
                             self.assertEqual((cand["comradesScore"], cand["comradesPairCounts"]), (2 * sum(expected), expected))
                             for (i, j, _), b in zip(local, cand["bonus"] or []):
                                 self.assertAlmostEqual(b, matrix.get((i + shift, j + shift), 0), places=6)
@@ -162,15 +162,15 @@ class PairBonusTests(unittest.TestCase):
         reference = (example / "ZAFR.fasta").read_text()
         sequence = "".join(reference.splitlines()[1:]).upper().replace("T", "U")
         # Independent ViennaRNA calls and coordinate mapping, not the
-        # production Counter or a reverse transform of B.
-        # Keep this RNAcofold snapshot as an explicit model control.
+        # production Counter or a reverse transform of B. RNAduplex gives the
+        # last base of its duplex in arm one (i) and the first in arm two (j).
         observed = []
         for _, (a, b, c, d) in rows:
-            one, two = sequence[a - 1:b], sequence[c - 1:d]
-            dbn, _ = RNA.cofold(one + "&" + two)
-            partners = RNA.ptable(dbn.replace("&", ""))
-            observed.append([tuple(sorted((a + i - 1, c + partners[i] - len(one) - 1)))
-                             for i in range(1, len(one) + 1) if partners[i] > len(one)])
+            hit = RNA.duplexfold(sequence[a - 1:b], sequence[c - 1:d])
+            left, right = hit.structure.split("&")
+            opens = [hit.i - len(left) + k for k, char in enumerate(left, 1) if char == "("]
+            closes = [hit.j + k for k, char in enumerate(right) if char == ")"]
+            observed.append([tuple(sorted((a + i - 1, c + j - 1))) for i, j in zip(opens, reversed(closes))])
         with mock.patch.dict(structure._MODULES, clear=True), tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "real.hyb2proj"
             new_project(project, "Real Cij input")
@@ -181,13 +181,12 @@ class PairBonusTests(unittest.TestCase):
             result = handle({"operation": "structure_run", "project_path": str(project), "task_id": "cij-real",
                              "mode": "windows", "windows": windows, "workers": 1, "reference": "input.fa",
                              "hyb_paths": ["input.hyb"], "gene_id": "ZIKV_African_KX377335-1_virusRNA",
-                             "parameters": {"beam": 20, "max_phase1": 3, "allow_pseudoknot": False,
-                                            "support_kernel": "comrades"}}, repo_root=ROOT)
+                             "parameters": {"beam": 20, "max_phase1": 3, "allow_pseudoknot": False}}, repo_root=ROOT)
             self.assertTrue(result["ok"], result)
             _register(project, "cij-real", result)
             loaded = structure.read_structure(project, "cij-real")
             module = structure.load_cplfold_web(ROOT)
-            for index, (window, total, eligible_count) in enumerate(zip(windows, (52, 12), (3, 1))):
+            for index, (window, total, eligible_count) in enumerate(zip(windows, (60, 17), (3, 1))):
                 start, end = window["start"], window["end"]
                 eligible = [k for k, (_, (a, b, c, d)) in enumerate(rows) if start <= min(a, c) and max(b, d) <= end]
                 expected = Counter((i - start + 1, j - start + 1) for k in eligible for i, j in observed[k])
@@ -200,7 +199,6 @@ class PairBonusTests(unittest.TestCase):
                 self.assertEqual(len(evidence["cij"]["preview"]), min(20, total))
                 folded = module.fold({"sequence": sequence[start - 1:end], "maxSequenceLength": end - start + 1,
                                       "beamSize": 20, "maxPhase1": 3, "allowPseudoknot": False, "evidenceMode": "hyb-blocks",
-                                      "supportKernel": "comrades",
                                       "evidenceArms": [dict(zip(("oneStart", "oneEnd", "twoStart", "twoEnd"),
                                                                (p - start + 1 for p in rows[k][1]))) for k in eligible]})
                 self.assertEqual(folded["evidence"]["cij"], evidence["cij"])
@@ -214,9 +212,9 @@ class PairBonusTests(unittest.TestCase):
                     counts = [expected[i, j] for i, j, _ in structure._pairs(candidate["structure"])]
                     self.assertEqual(candidate["comradesPairCounts"], counts)
                     self.assertEqual(candidate["comradesScore"], 2 * sum(counts))
-            # Cropping the whole sample's counts would wrongly leave 52,
-            # not 12, pairs in the narrower window.
-            self.assertEqual(len({(i, j) for pairs in observed for i, j in pairs if 6075 <= i < j <= 6218}), 52)
+            # Cropping the whole sample's counts would wrongly leave 60,
+            # not 17, pairs in the narrower window.
+            self.assertEqual(len({(i, j) for pairs in observed for i, j in pairs if 6075 <= i < j <= 6218}), 60)
             hyb.write_text("# changed after prediction\n")
             self.assertEqual(structure.read_structure(project, "cij-real"), loaded)
 
@@ -324,12 +322,21 @@ class ComradesEvidenceTests(ComradesFixture):
                 dot[i-1], dot[j-1] = "(", ")"
             return {"structure": "".join(dot), "pairs": [(i, j, "()", None) for i, j in pairs], "energy": energy}
 
+        def dot_pairs(structure):
+            opened, pairs = [], []
+            for position, char in enumerate(structure, 1):
+                if char == "(":
+                    opened.append(position)
+                elif char == ")":
+                    pairs.append((opened.pop(), position))
+            return pairs
+
         # Both candidates obey the fitted constraint. Without the tail counts,
         # the lower-energy ranked candidate would win. (3, 18) has no observations.
         folder = mock.Mock(side_effect=[candidate([(1, 20), (3, 18)], -2),
                                         candidate([(1, 20), (2, 19), (3, 18)], -1)])
-        with mock.patch.object(comrades, "cofold", return_value=[(1, 5)]), mock.patch.object(comrades, "_folder", return_value=folder):
-            record = comrades.fold(sequence, arms, comrades.parameters({"constraint_limit": 1, "random_folds": 1, "evidence_engine": "rnacofold"}))
+        with mock.patch.object(comrades, "duplex", return_value=[(1, 5)]), mock.patch.object(comrades, "_folder", return_value=folder):
+            record = comrades.fold(sequence, arms, comrades.parameters({"constraint_limit": 1, "random_folds": 1}))
         self.assertEqual([call.args[2] for call in folder.call_args_list], [[(1, 20)], [(1, 20)]])
         ev, ensemble = record["evidence"], record["randomisation"]
         shortlisted = [(e["one"], e["two"]) for e in ev["selectedEvidencePairs"]]
@@ -341,7 +348,7 @@ class ComradesEvidenceTests(ComradesFixture):
         counts = {(p["one"], p["two"]): p["count"] for p in scored}
         self.assertEqual(counts, {**dict.fromkeys(shortlisted, 3), (2, 19): 2})
         for entry in ensemble["structures"]:
-            raw = [counts.get(pair, 0) for pair in comrades._dot_pairs(entry["dotBracket"])]
+            raw = [counts.get(pair, 0) for pair in dot_pairs(entry["dotBracket"])]
             self.assertEqual(entry["matchedEvidencePairs"], sum(n > 0 for n in raw))
             self.assertEqual(entry["comradesScore"], sum(2 * min(n, 1_000_000) for n in raw))
         self.assertEqual([(c["run"], c["comradesScore"]) for c in ensemble["structures"]], [(1, 10), (0, 6)])
@@ -369,7 +376,7 @@ class ComradesEvidenceTests(ComradesFixture):
         self.assertTrue(inside, spy.seen)
         self.assertTrue(all(0 < s[2] < 3 and s[3] == 3 for s in inside))
         self.assertEqual([s[2] for s in inside], sorted(s[2] for s in inside))
-        self.assertTrue(any("RNAcofold evidence" in s[1] for s in inside))
+        self.assertTrue(any("RNAduplex evidence" in s[1] for s in inside))
         self.assertTrue(any(s[0] == "fold" and "constrained folds" in s[1] for s in spy.seen))
 
 

@@ -471,8 +471,6 @@ class ComradesRunTests(unittest.TestCase):
         request = {"operation": "structure_run", "project_path": str(self.project), "reference": "data/ref.fa",
                    "hyb_paths": ["data/a.hyb"], "gene_id": GENE, "engine": "comrades"}
         request.update(extra)
-        # Keep the original-method controls on their recorded evidence model.
-        request["parameters"] = {"evidence_engine": "rnacofold", **request.get("parameters", {})}
         return handle(request, repo_root=ROOT)
 
     def test_fold_and_ensemble(self):
@@ -500,7 +498,7 @@ class ComradesRunTests(unittest.TestCase):
         self.assertTrue(all(1 <= b[0] <= b[1] <= self.length and 1 <= b[2] <= b[3] <= self.length for b in sample["shown"]))
         # the accepted stem constraints are pairs of the structure
         dbn = (out / "structure.dbn").read_text().splitlines()
-        self.assertIn("COMRADES(ViennaRNA), 37 °C, min loop 3, 3 randomised folds, seed s1", dbn[0])
+        self.assertIn("COMRADES(ViennaRNA), 37 °C, RNAduplex evidence, min loop 3, 3 randomised folds, seed s1", dbn[0])
         pairs = {(int(r.split("\t")[2]), int(r.split("\t")[3])) for r in (out / "pairs.tsv").read_text().splitlines()[1:]}
         self.assertTrue(meta["parameters"]["hard_pairs"])
         self.assertTrue({tuple(p) for p in meta["parameters"]["hard_pairs"]} <= pairs)
@@ -566,8 +564,8 @@ with open("s.ct", "w") as out:
         meta = json.loads((out / "meta.json").read_text())
         self.assertEqual(meta["engine"], "COMRADES(mfold)")
         self.assertEqual(meta["parameters"]["fold_program"], "mfold")
-        self.assertTrue(meta["engine_version"].startswith("mfold 3.6; RNAcofold: ViennaRNA "), meta["engine_version"])
-        self.assertIn("COMRADES(mfold), 37 °C, min loop 3", (out / "structure.dbn").read_text().splitlines()[0])
+        self.assertTrue(meta["engine_version"].startswith("mfold 3.6; RNAduplex: ViennaRNA "), meta["engine_version"])
+        self.assertIn("COMRADES(mfold), 37 °C, RNAduplex evidence, min loop 3", (out / "structure.dbn").read_text().splitlines()[0])
         pairs = {(int(r.split("\t")[2]), int(r.split("\t")[3])) for r in (out / "pairs.tsv").read_text().splitlines()[1:]}
         self.assertTrue(meta["parameters"]["hard_pairs"])
         self.assertTrue({tuple(p) for p in meta["parameters"]["hard_pairs"]} <= pairs)
@@ -814,7 +812,7 @@ class CandidateTests(unittest.TestCase):
     def test_candidates_and_bonus_matrix(self):
         import numpy as np
         from desktop.runtime.structure import read_structure
-        params = {"beam": 30, "allow_pseudoknot": True, "max_phase1": 4, "support_kernel": "comrades"}
+        params = {"beam": 30, "allow_pseudoknot": True, "max_phase1": 4}
         result = handle(self._request(task_id="cand1", parameters=params), repo_root=ROOT)
         self.assertTrue(result["ok"], result)
         out = self.project / "structures" / "cand1"
@@ -840,17 +838,17 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual((meta["records"][0]["candidates"], meta["records"][0]["bonus_matrix"]),
                          (len(candidates), "bonus_matrix.tsv"))
         # the export is what bin/cplfold --bonus-matrix-file reads, and is the
-        # folded matrix: the RNAcofold arm-pair support
+        # folded matrix: the RNAduplex arm-pair support
         text = (out / "bonus_matrix.tsv").read_text()
         self.assertTrue(text.startswith("# HYB2 CPLfold bonus matrix\n"))
         self.assertIn(f"# sequence_length={self.length}\n", text)
-        self.assertIn("# support_kernel=comrades\n", text)
+        self.assertIn("# support_kernel=duplex\n", text)
         from cplfold.bonus import load_bonus_matrix_file
         loaded = load_bonus_matrix_file(str(out / "bonus_matrix.tsv"), self.length)
         module = _module()
         arms = module.collect_hyb_arms([str(self.project / "data" / "a.hyb"), str(self.external)], GENE, self.length)
-        counts, _ = module.arm_pair_counts(self.sequence, arms["genome"], kernel="comrades")
-        dense, _ = module.build_support_bonus_matrix(self.length, arms["genome"], "comrades", pairs=counts)
+        counts, _ = module.arm_pair_counts(self.sequence, arms["genome"], kernel="duplex")
+        dense, _ = module.build_support_bonus_matrix(self.length, arms["genome"], "duplex", pairs=counts)
         np.fill_diagonal(dense, 0)
         self.assertLessEqual(float(np.abs(loaded - dense).max()), 1e-7)
         self.assertAlmostEqual(max(support), round(float(dense.max()), 6), places=5)

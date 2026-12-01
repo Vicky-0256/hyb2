@@ -180,6 +180,29 @@ class CompareRunTests(unittest.TestCase):
                 self.assertEqual(summary[key], web["summary"][web_key], key)
         self.assertEqual(stale.read_bytes(), original)
 
+    def test_gzipped_hyb_compares_as_plain(self):
+        # A .hyb.gz sample that the index stage has not decompressed yet is
+        # counted from its records, as the CLI counts it.
+        from desktop.runtime.samples import add_sample
+
+        gz_ids = []
+        for sample in load_manifest(self.project)["samples"]:
+            source = self.project / sample["reads"]["path"]
+            gz = source.with_name(source.name + ".gz")
+            gz.write_bytes(gzip.compress(source.read_bytes()))
+            gz_ids.append(add_sample(self.project, gz, name=sample["name"] + "-gz", reference_id=sample["reference_id"],
+                                     gene_id=GENE, condition=sample["condition"], mode="linked")["id"])
+        for task, ids in (("plain", self.ids), ("gz", gz_ids)):
+            result = handle(self._request(task_id=task, samples_one=ids[:3], samples_two=ids[3:]), repo_root=ROOT)
+            self.assertTrue(result["ok"], result)
+        plain, packed = self.project / "comparisons" / "plain", self.project / "comparisons" / "gz"
+        for plain_id, gz_id in zip(self.ids, gz_ids):
+            self.assertEqual(_cells(packed / "contacts" / f"{gz_id}.{GENE}.contact.txt"),
+                             _cells(plain / "contacts" / f"{plain_id}.{GENE}.contact.txt"), gz_id)
+        # the same test result; only the header's sample names differ
+        self.assertEqual((packed / "results.tsv").read_text().splitlines()[1:],
+                         (plain / "results.tsv").read_text().splitlines()[1:])
+
     def test_rejects_bad_requests(self):
         with self.assertRaisesRegex(ValueError, "both conditions"):
             handle(self._request(samples_two=[self.ids[0], self.ids[3]]), repo_root=ROOT)

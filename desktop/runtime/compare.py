@@ -125,7 +125,7 @@ def _sample_hyb(sample: Dict[str, Any]) -> Optional[str]:
 
 def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_override: Optional[str],
                     gene2: Optional[str], progress: ProgressWriter) -> List[Dict[str, Any]]:
-    from hyb2analysis import coverage
+    from hyb2analysis.compare_cli import _build_contact_file
 
     manifest = load_manifest(project)
     samples = {sample.get("id"): sample for sample in manifest.get("samples") or [] if isinstance(sample, dict)}
@@ -158,7 +158,7 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
             if partner == gene:
                 contact = contacts_dir / f"{sample_id}.{_safe_name(gene)}.contact.txt"
                 progress("contacts", f"contact map of {sample_id} ({gene})", None, None, units="none", force=True)
-                coverage.write_contact(hyb_path, gene, contact)
+                _build_contact_file(hyb_path, gene, contact)  # as the CLI's compare: a .hyb.gz is decompressed first
             else:
                 contact = contacts_dir / f"{sample_id}.{_safe_name(gene)}__{_safe_name(partner)}.contact.txt"
                 progress("contacts", f"contact map of {sample_id} ({gene} x {partner})", None, None,

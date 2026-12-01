@@ -8,6 +8,7 @@
 /pipeline/** text=auto eol=lf
 /third_party/cplfold/** text=auto eol=lf
 /third_party/iris/** text=auto eol=lf
+/third_party/varna/LICENSE text eol=lf
 /web/cplfold/** text=auto eol=lf
 
 # The runtime source selector excludes these test and data directories.

@@ -275,7 +275,9 @@ func drInterpolate(stops []drawStop, t float64) string {
 			a, b := drHexRGB(stops[i-1].color), drHexRGB(stops[i].color)
 			s := "#"
 			for k := range 3 {
-				s += fmt.Sprintf("%02x", int(math.Floor(float64(a[k])*(1-f)+float64(b[k])*f)))
+				// float64(…) rounds each product as JavaScript does; a fused
+				// multiply-add (arm64) can floor 255·(1−f)+255·f to 254
+				s += fmt.Sprintf("%02x", int(math.Floor(float64(float64(a[k])*(1-f))+float64(float64(b[k])*f))))
 			}
 			return s
 		}
@@ -315,7 +317,8 @@ func drTextOn(fill string) string {
 	return "#222222"
 }
 
-// evidence colours each base by the raw count of the pair it forms.
+// evidence colours each base by log2(count + 1) of the pair it forms, to two
+// decimals, as the original hyb2's plot_VARNA (the web's evidenceFor).
 func (src *drawingSource) evidence() *drawEvidence {
 	if src.Support == nil {
 		return nil
@@ -323,15 +326,16 @@ func (src *drawingSource) evidence() *drawEvidence {
 	top := 0.0
 	values := make([]*float64, len(src.Support))
 	for i, v := range src.Support {
-		values[i] = drFptr(v)
-		top = math.Max(top, v)
+		score := math.Round(math.Log2(v+1)*100) / 100
+		values[i] = drFptr(score)
+		top = math.Max(top, score)
 	}
 	if top == 0 && src.Estimator == "" { // standalone COMRADES retains its default-colour treatment
 		return nil
 	}
 	// A measured all-zero CPLfold candidate still exports its observations.
 	// VARNA needs a non-degenerate scale; [0,1] maps every zero to white.
-	return &drawEvidence{Values: values, Maximum: max(1, top), Kind: src.estimator() + " supporting observations", Palette: "lau", Source: "COMRADES support"}
+	return &drawEvidence{Values: values, Maximum: max(1, top), Kind: "log2(" + src.estimator() + " count + 1)", Palette: "lau", Source: "COMRADES support"}
 }
 
 func drApplyEvidence(d *drawing, evidence *drawEvidence, palette string) error {
@@ -1816,9 +1820,9 @@ func drawingVARNA(d *drawing) (string, error) {
 	args := [][2]string{{"-sequenceDBN", q(d.Sequence)}, {"-structureDBN", q(dbn)},
 		{"-algorithm", map[string]string{"radiate": "radiate", "simple": "radiate", "circular": "circular", "linear": "line"}[kind]},
 		{"-flat", strconv.FormatBool(flat)}, {"-spaceBetweenBases", drNum(spacing)}, {"-title", q(d.Title)},
-		{"-titleColor", drOrS(d.TitleColor, "#222222")}, {"-titleSize", drJsNum(drOrNZ(d.TitleSize, 18))}, {"-bpStyle", drOrS(d.PairStyle, "simple")},
-		{"-background", d.Background}, {"-backbone", d.Backbone}, {"-bp", bp}, {"-periodNum", strconv.Itoa(period)},
-		{"-baseNum", drOrS(d.NumberColor, "#444444")}, {"-resolution", "4.0"}, {"-o", "hyb2-drawing.svg"}}
+		{"-titleColor", q(drOrS(d.TitleColor, "#222222"))}, {"-titleSize", drJsNum(drOrNZ(d.TitleSize, 18))}, {"-bpStyle", drOrS(d.PairStyle, "simple")},
+		{"-background", q(d.Background)}, {"-backbone", q(d.Backbone)}, {"-bp", q(bp)}, {"-periodNum", strconv.Itoa(period)},
+		{"-baseNum", q(drOrS(d.NumberColor, "#444444"))}, {"-resolution", "4.0"}, {"-o", "hyb2-drawing.svg"}}
 	e := d.Evidence
 	mapped := e != nil && !e.Overrides
 	if mapped {

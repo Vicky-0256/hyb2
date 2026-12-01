@@ -213,6 +213,15 @@ func (s *Service) Detect() (Obj, error) {
 	return s.call(Control, Obj{"operation": "detect"})
 }
 
+// RuntimeRoot is the bridge's root directory.
+func (s *Service) RuntimeRoot() (string, error) {
+	rt, err := s.runtime()
+	if err != nil {
+		return "", err
+	}
+	return rt.Bridge.Root, nil
+}
+
 // CreateProject is project_create.
 func (s *Service) CreateProject(path, name, description string) (Obj, error) {
 	return s.call(Control, Obj{"operation": "create_project", "path": path, "name": name, "description": description})

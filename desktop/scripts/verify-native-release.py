@@ -19,7 +19,8 @@ LICENSE_FILES = ["third_party/bowtie2/LICENSE",
                  "third_party/cplfold/THIRD_PARTY_NOTICES.md",
                  "third_party/cplfold/LICENSES/LinearFold-LICENSE.txt",
                  "third_party/cplfold/LICENSES/GPL-3.0-or-later.txt",
-                 "third_party/cplfold/LICENSES/GPL-2.0-or-later.txt"]
+                 "third_party/cplfold/LICENSES/GPL-2.0-or-later.txt",
+                 "third_party/varna/LICENSE"]
 
 
 def fail(message: str) -> int:

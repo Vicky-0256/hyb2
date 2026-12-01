@@ -22,7 +22,9 @@ from bundle_sources import CPLFOLD_SOURCE_DIRS, REQUIRED_FOLD_SOURCES, package_b
 SOURCE_DIRS = ['desktop/runtime', 'desktop/task-runner', 'desktop/spec', *CPLFOLD_SOURCE_DIRS, 'pipeline',
                'web/assets/examples', 'third_party/iris']
 SOURCE_FILES = ['bin/cplfold', *REQUIRED_FOLD_SOURCES,
-                *(f'pipeline/hyb2analysis/{name}.py' for name in ('comrades', 'iris', 'mfold', 'reference', 'vienna'))]
+                *(f'pipeline/hyb2analysis/{name}.py' for name in ('comrades', 'iris', 'mfold', 'reference', 'vienna')),
+                # VARNA for the app's "Open in VARNA" (desktop/app/views/varna.go)
+                'third_party/varna/build/jar/VARNA.jar', 'third_party/varna/LICENSE']
 BOWTIE_BINARIES = [name + ('.exe' if os.name == 'nt' else '') for name in ('bowtie2-align-s', 'bowtie2-build-s')]
 BOWTIE_FILES = {'third_party/bowtie2/LICENSE', 'third_party/bowtie2/VERSION', *('bin/' + n for n in BOWTIE_BINARIES)}
 PINS = {"numpy": "1.24.4", "numba": "0.58.1", "llvmlite": "0.41.1"}

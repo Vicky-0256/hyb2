@@ -532,6 +532,7 @@
       "download-cplfold-candidates",
       "download-structure-svg",
       "download-structure-png",
+      "download-structure-varna",
       "download-structure-report"
     ].indexOf(action) === -1) {
       return false;
@@ -624,6 +625,12 @@
 
     if (action === "download-structure-png") {
       downloadStructurePng(api, structureViewMode(state.structure && state.structure.viewMode), lightExportSvg(state));
+      return true;
+    }
+
+    if (action === "download-structure-varna") {
+      api.download("rna-secondary-structure-varna.sh", varnaFile(result), "text/x-shellscript");
+      api.showToast("VARNA command downloaded locally. Run it next to VARNA.jar to draw this structure in VARNA.");
       return true;
     }
 
@@ -1224,11 +1231,11 @@
 
   function structurePairStyle(result, pair, colors, hardPairs) {
     const constraints = hardPairs || structureHardPairs(result);
-    const support = result.rawCounts ? result.rawCounts[pair.left - 1] : Number(pair.evidenceSupport) || 0;
+    const support = evidenceScale(result, result.rawCounts ? result.rawCounts[pair.left - 1] : Number(pair.evidenceSupport) || 0);
     const guided = result.constraintMode === "hyb-guided";
     const cplfold = isCplfoldResult(result);
     const cplfoldEvidence = cplfold && result.evidence && result.evidence.source === "hyb-block-intervals";
-    const maximumEvidence = result.rawCounts ? result.maximumRawCount : Math.max(0, Number(cplfoldEvidence ? result.evidence.maximumBonus : result.maximumNucleotideSupport) || 0);
+    const maximumEvidence = evidenceScale(result, result.rawCounts ? result.maximumRawCount : Math.max(0, Number(cplfoldEvidence ? result.evidence.maximumBonus : result.maximumNucleotideSupport) || 0));
     const hardConstraint = constraints.has(pair.left + ":" + pair.right);
     return {
       stroke: cplfold ? cplfoldPairColor(pair, colors) : (guided ? evidenceColor(support, maximumEvidence, colors) : pairColor(pair.type, colors)),
@@ -1803,9 +1810,16 @@
   }
 
   function nucleotideEvidenceColor(result, position, colors) {
-    if (result.rawCounts) return evidenceColor(result.rawCounts[position - 1], result.maximumRawCount, colors);
+    if (result.rawCounts) return evidenceColor(evidenceScale(result, result.rawCounts[position - 1]), evidenceScale(result, result.maximumRawCount), colors);
     const support = result.nucleotideSupport && Number(result.nucleotideSupport[position - 1]) || 0;
-    return evidenceColor(support, Number(result.maximumNucleotideSupport) || 0, colors);
+    return evidenceColor(evidenceScale(result, support), evidenceScale(result, Number(result.maximumNucleotideSupport) || 0), colors);
+  }
+
+  // Chimera counts colour on log2(count + 1), as the original hyb2's
+  // plot_VARNA: a CPLfold candidate's raw counts and a COMRADES fold's
+  // evidence. A CPLfold HYB bonus is a folding score and colours as it is.
+  function evidenceScale(result, value) {
+    return result.rawCounts || result.constraintMode === "hyb-guided" ? Math.log2(value + 1) : value;
   }
 
   function dotBracketFile(result) {
@@ -1978,6 +1992,13 @@
       ].join("\t"));
     }
     return rows.join("\n") + "\n";
+  }
+
+  // The original hyb2's plot_VARNA for this prediction (plotVarna): its CT,
+  // coloured as the drawing editor colours it.
+  function varnaFile(result) {
+    const editor = window.Hyb2StructureEditor, evidence = editor.evidenceFor(result);
+    return editor.plotVarna(ctFile(result), result.label || ("HYB2_Web_" + (result.engine || "ViennaRNA_MFE")), evidence && evidence.values);
   }
 
   // The state as seen by the evidence datasets of a guided fold, so its

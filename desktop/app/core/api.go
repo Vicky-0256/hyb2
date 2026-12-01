@@ -76,6 +76,10 @@ type Backend interface {
 	// runtime_detect: the bridge's whole `detect` response; the detection
 	// itself is under "result".
 	Detect() (Obj, error)
+	// RuntimeRoot is the directory of the runtime's sources (the checkout
+	// in development, the unpacked runtime when packaged), where tools run
+	// beside Python, such as VARNA, are found.
+	RuntimeRoot() (string, error)
 
 	// project_create: creates the project directory and returns the bridge result.
 	CreateProject(path, name, description string) (Obj, error)

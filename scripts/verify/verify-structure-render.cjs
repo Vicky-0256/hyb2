@@ -177,6 +177,7 @@ assert.match(resultHtml, /data-view-mode="folded" aria-pressed="true"/);
 assert.match(resultHtml, /Download DBN/);
 assert.match(resultHtml, /Download CT/);
 assert.match(resultHtml, /data-feature-action="download-structure-png">Download PNG/);
+assert.match(resultHtml, /data-feature-action="download-structure-varna">Download VARNA command/);
 assert.match(resultHtml, /Nucleotide 1/);
 assert.match(resultHtml, /Paired with 10 C · G–C/);
 assert.match(resultHtml, /Constraint mode/);

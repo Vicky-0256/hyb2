@@ -476,8 +476,8 @@ func TestNestedDBN(t *testing.T) {
 	}
 }
 
-// The web's basePairTsv, dotBracketFile and ctFile (structure-ui.js, run in
-// Node) on the same structures.
+// The web's basePairTsv, dotBracketFile, ctFile (structure-ui.js) and
+// plotVarna (structure-editor.js), run in Node, on the same structures.
 func TestStructureExportsMatchWeb(t *testing.T) {
 	f := func(v float64) *float64 { return &v }
 	seq := "GGGAAACCCAGCAAGCU"
@@ -498,9 +498,38 @@ func TestStructureExportsMatchWeb(t *testing.T) {
 	if got := stBPSEQText("G", recs); got != "# G:1-17; energy 0.00\n1 G 9\n2 G 8\n3 G 7\n4 A 0\n5 A 0\n6 A 0\n7 C 3\n8 C 2\n9 C 1\n10 A 15\n11 G 14\n12 C 0\n13 A 0\n14 A 11\n15 G 10\n16 C 0\n17 U 0\n" {
 		t.Errorf("CPLfold bpseq %q", got)
 	}
-	if got := stVARNAText("G", recs); !strings.Contains(got, "  -sequenceDBN 'GGGAAACCCAGCAAGCU' \\\n  -structureDBN '(((...)))[[..]]..' \\\n") ||
-		!strings.Contains(got, "-title 'G:1-17'") || !strings.HasPrefix(got, "#!/bin/sh\n") {
+	// the VARNA command (plotVarna, structure-editor.js): without chimera
+	// counts, plot_VARNA on the CT alone
+	var g structureResult
+	g.Meta.GeneID = "G"
+	if got := stVARNAText(&g, recs); !strings.Contains(got, "cat >hyb2-structure.ct <<'EOF'\n"+stCTText("G", recs)+"EOF\n") ||
+		strings.Contains(got, "colorMap") || !strings.HasSuffix(got, "  -title 'G:1-17' -spaceBetweenBases 0.6 -o hyb2-structure.svg\n") {
 		t.Errorf("CPLfold varna %q", got)
+	}
+	// with COMRADES counts 5 and 0 at the two pairs, the web's script for
+	// the same structure (verify-structure-editor.cjs): log2 6 = 2.58
+	var cm structureResult
+	cm.Meta.Engine, cm.Meta.GeneID = "COMRADES(ViennaRNA)", "U2"
+	u2 := structureRecord{WindowStart: 1, WindowEnd: 6, Sequence: "GGAACC", DBN: "((..))", Pairs: [][2]int{{1, 6}, {2, 5}}, Bonus: []*float64{f(5), f(0)}}
+	web := "#!/bin/sh\n" +
+		"# VARNA command from HYB2: the original hyb2's plot_VARNA. Run it in a folder with VARNA.jar\n" +
+		"# (VARNA 3.9, GPL: github.com/yannponty/VARNA) or with VARNA_JAR set to its path; it needs Java 8\n" +
+		"# or later. Each java line writes the SVG named by -o; without -o, VARNA opens its window instead.\n" +
+		"# Bases are coloured by log2(C_ij + 1), C_ij the chimeras supporting the pair each forms.\n" +
+		"set -e\ncat >hyb2-structure.ct <<'EOF'\n" +
+		"6 ENERGY = NA U2:1-6\n1\tG\t0\t2\t6\t1\n2\tG\t1\t3\t5\t2\n3\tA\t2\t4\t0\t3\n4\tA\t3\t5\t0\t4\n5\tC\t4\t6\t2\t5\n6\tC\t5\t0\t1\t6\n" +
+		"EOF\ncat >hyb2-structure.log2scores.txt <<'EOF'\n2.58\n0\n0\n0\n0\n2.58\nEOF\n" +
+		"java -cp \"${VARNA_JAR:-VARNA.jar}\" fr.orsay.lri.varna.applications.VARNAcmd -i hyb2-structure.ct -bpStyle simple \\\n" +
+		"  -colorMap hyb2-structure.log2scores.txt -colorMapMin 0 -colorMapMax 2.58 \\\n" +
+		"  -colorMapStyle '0:#FFFFFF,0.52:#4747FF,1.42:#1CFF47,1.68:#FFFF47,2.32:#FF4747,2.58:#B64747' \\\n" +
+		"  -title 'U2:1-6' -spaceBetweenBases 0.6 -o hyb2-structure.svg\n"
+	if got := stVARNAText(&cm, []structureRecord{u2}); got != web {
+		t.Errorf("COMRADES varna:\n%s", got)
+	}
+	// two windows shown: a block for each, numbered as VARNAcmd numbers its SVGs
+	if got := stVARNAText(&cm, []structureRecord{u2, u2}); strings.Count(got, "set -e\n") != 1 ||
+		!strings.Contains(got, "-o hyb2-structure-1.svg\ncat >hyb2-structure-2.ct <<'EOF'\n") || !strings.HasSuffix(got, "-o hyb2-structure-2.svg\n") {
+		t.Errorf("two windows %q", got)
 	}
 	// plain ViennaRNA MFE: no HYB evidence, even when a stored bonus is 0
 	energy := -1.005

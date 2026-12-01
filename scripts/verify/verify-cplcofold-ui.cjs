@@ -897,11 +897,24 @@ async function verifyPairScoring() {
     const selected = target.structure.result;
     assert.match(pages.renderStructureResult(selected), new RegExp("COMRADES score</span><strong>24</strong><small>" + model + " counts · up to 1,000,000 per paired endpoint"));
     const drawing = editor.evidenceFor(selected);
-    assert.equal(drawing.kind, model + " supporting observations");
-    assert.deepEqual([drawing.values[0], drawing.values[end - 1], drawing.values[1], drawing.values[end - 2], drawing.values[2]], [10, 10, 2, 2, 0]);
+    // the editor colours log2(count + 1): log2 11 = 3.46, log2 3 = 1.58
+    assert.equal(drawing.kind, "log2(" + model + " count + 1)");
+    assert.deepEqual([drawing.values[0], drawing.values[end - 1], drawing.values[1], drawing.values[end - 2], drawing.values[2]], [3.46, 3.46, 1.58, 1.58, 0]);
+    // Export's VARNA command is plot_VARNA on the downloaded CT, in the
+    // editor's colours.
+    ui.handleAction("download-structure-ct", target, api);
+    const ctText = api.downloads.at(-1).contents;
+    ui.handleAction("download-structure-varna", target, api);
+    const varna = api.downloads.at(-1);
+    assert.equal(varna.name, "rna-secondary-structure-varna.sh");
+    assert.ok(varna.contents.includes("cat >hyb2-structure.ct <<'EOF'\n" + ctText + "EOF\n"));
+    const log2 = varna.contents.split("cat >hyb2-structure.log2scores.txt <<'EOF'\n")[1].split("\nEOF\n")[0].split("\n");
+    assert.deepEqual([log2.length, log2[0], log2[end - 1], log2[1], log2[end - 2], log2[2]], [sequence.length, "3.46", "3.46", "1.58", "1.58", "0"]);
+    assert.match(varna.contents, /-colorMapMax 3\.46 \\\n {2}-colorMapStyle '0:#FFFFFF,0\.69:#4747FF,/);
     const arcs = ui.buildStructureDiagram(selected, null, "arc").children.filter(node => node.attributes["data-arc-source"] === "prediction");
     assert.match(arcs[1].children[0].textContent, /HYB bonus 0\.6000; raw pair count 2/);
-    assert.equal(Number(arcs[1].attributes.opacity), 0.32 + 0.64 * 2 / 10);
+    // opacity on log2(count + 1) too, not the count: log2 3 / log2 11 of the way
+    assert.ok(Math.abs(Number(arcs[1].attributes.opacity) - (0.32 + 0.64 * Math.log2(3) / Math.log2(11))) < 1e-12, arcs[1].attributes.opacity);
     assert.equal(ui.selectCplfoldCandidate(selected, 1), true);
     assert.match(pages.renderStructureResult(selected), /COMRADES score<\/span><strong>4<\/strong>/);
     assert.equal(editor.evidenceFor(selected).values[0], 0);
@@ -915,7 +928,7 @@ async function verifyPairScoring() {
     const cappedReport = ui.structureReport(target, target.structure.result);
     assert.equal(cappedReport.prediction.comradesScore, 2_000_000);
     assert.match(cappedReport.methodScope.note, /host-supplied.*min\(C_ij, 1,000,000\)/);
-    assert.equal(editor.evidenceFor(target.structure.result).values[0], 2_000_000);
+    assert.equal(editor.evidenceFor(target.structure.result).values[0], 20.93);
     for (const bad of [{...response, comradesScore: undefined}, {...response, candidates: [first, {...second, comradesPairCounts: []}]},
       {...reply, comradesScore: 4_000_000},
       {...response, evidence: {...response.evidence, supportKernel: "gaussian"}}]) {

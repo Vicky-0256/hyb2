@@ -1,6 +1,7 @@
 package views
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -195,7 +196,7 @@ func TestStructureRawPairScoreViewer(t *testing.T) {
 				t.Fatalf("marks came from saturated bonuses instead of counts: %v", marks)
 			}
 			source, err := stDrawingSource(a, *r)
-			if err != nil || !slices.Equal(source.Support, []float64{5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 5}) || source.evidence().Kind != tc.estimator+" supporting observations" {
+			if err != nil || !slices.Equal(source.Support, []float64{5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 5}) || source.evidence().Kind != "log2("+tc.estimator+" count + 1)" {
 				t.Fatalf("drawing: %+v, %v", source, err)
 			}
 			snapshot(t, tt, tc.kernel+"-candidate-score")
@@ -250,18 +251,24 @@ func TestStructurePerWindowCountShading(t *testing.T) {
 	for i := range records {
 		records[i].selectCandidate(0)
 	}
-	if got := stShadeWeights(records); !slices.Equal(got, []float64{2, 5, 0}) {
+	// shaded on log2(count + 1), as the evidence colours
+	l3, l6 := math.Log2(3), math.Log2(6)
+	if got := stShadeWeights(records, false); !slices.Equal(got, []float64{l3, l6, 0}) {
 		t.Fatalf("overlapping windows: %v", got)
 	}
 	mapped, dropped := stMapRecords(records, &seqmap.Map{To: []int32{2, 0, 3, 4, 5, 6, 7, 8, 9}})
-	if got := stShadeWeights(mapped); dropped != 1 || !slices.Equal(got, []float64{5, 0}) {
+	if got := stShadeWeights(mapped, false); dropped != 1 || !slices.Equal(got, []float64{l6, 0}) {
 		t.Fatalf("projected windows: dropped %d, counts %v", dropped, got)
 	}
 	// Standalone COMRADES stores its raw counts in Bonus, not Candidates.
 	records[0].Candidates, records[1].Candidates = nil, nil
 	records[0].Bonus, records[1].Bonus = stFloat64s(5, 2), stFloat64s(0)
-	if got := stShadeWeights(records); !slices.Equal(got, []float64{2, 5, 0}) {
+	if got := stShadeWeights(records, true); !slices.Equal(got, []float64{l3, l6, 0}) {
 		t.Fatalf("standalone window shading: %v", got)
+	}
+	// a CPLfold HYB bonus shades as it is
+	if got := stShadeWeights(records, false); !slices.Equal(got, []float64{2, 5, 0}) {
+		t.Fatalf("HYB bonus shading: %v", got)
 	}
 	rows := stPairsRows(records, "COMRADES(ViennaRNA)", nil, true)
 	if rows[0][6] != "5" || rows[1][6] != "0" || rows[2][6] != "2" {

@@ -1868,7 +1868,8 @@
         ['data-feature-action="download-structure-ct"', "Download CT"],
         ['data-feature-action="download-structure-pairs"', "Download base pairs"],
         ['data-feature-action="download-structure-svg"', "Download SVG"],
-        ['data-feature-action="download-structure-png"', "Download PNG"]
+        ['data-feature-action="download-structure-png"', "Download PNG"],
+        ['data-feature-action="download-structure-varna"', "Download VARNA command"]
       ]],
       cplfold ? ["CPLfold", [
         ['data-feature-action="download-cplfold-candidates"', "Download candidates"],

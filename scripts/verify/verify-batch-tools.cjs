@@ -165,12 +165,13 @@ for(const [fraction,color] of [[0,'#ffffff'],[.2,'#4747ff'],[.55,'#1cff47'],[.65
 assert.equal(E.supportColor(10,100),'#a3a3ff');
 const supported={...prediction,constraintMode:'hyb-guided',nucleotideSupport:[20,55,100,0,0,0,100,55,20]};
 const evidenceDrawing=E.initial(supported);
-assert.equal(evidenceDrawing.styles[1].fill,'#4747ff');
+// log2(count + 1): log2 21 / log2 101 = 4.39 / 6.66 = 0.659, just past Lau's yellow stop (20/100 = 0.2 would be blue)
+assert.equal(evidenceDrawing.styles[1].fill,'#fff847');
 assert.equal(evidenceDrawing.styles[4].fill,'#ffffff');
-assert.equal(evidenceDrawing.evidence.kind,'RNAcofold supporting observations');
+assert.equal(evidenceDrawing.evidence.kind,'log2(RNAcofold count + 1)');
 // IRIS and CPLfold are coloured by COMRADES support scored from their RNAcofold evidence.
 const scoredByComrades=E.evidenceFor({...prediction,engine:'CPLfold',nucleotideSupport:[9,9,9,9,9,9,9,9,9],comradesEvidence:{pairs:[{one:2,two:8,count:3},{one:8,two:2,count:1},{one:4,two:6,count:7}]}});
-assert.deepEqual(Array.from(scoredByComrades.values),[0,4,0,0,0,0,0,4,0]);assert.equal(scoredByComrades.maximum,4);
+assert.deepEqual(Array.from(scoredByComrades.values),[0,2.32,0,0,0,0,0,2.32,0]);assert.equal(scoredByComrades.maximum,2.32);
 assert.equal(E.evidenceFor({...prediction,engine:'CPLfold',nucleotideSupport:[1,1,1,1,1,1,1,1,1]}),null);
 assert.equal(E.evidenceFor({...prediction,nucleotideSupport:[]}),null);
 const notes=E.autoAnnotations(evidenceDrawing,'helices');assert.equal(notes.length,1);assert.equal(notes[0].bases.length,6);
@@ -179,7 +180,7 @@ assert.equal(E.autoAnnotations(evidenceDrawing,'ends').length,2);
 assert.throws(()=>E.autoAnnotations({...evidenceDrawing,pairs:[{left:1,right:7},{left:2,right:9}]},'hairpins'),/non-crossing/);
 evidenceDrawing.annotations=notes.concat(loops,[{kind:'region',base:2,end:5,bases:[2,3,4,5],text:'region',dx:25,dy:-35,color:'#E64B35'},{kind:'probe',base:5,text:'probe',marker:'triangle',dx:25,dy:-35,color:'#4DBBD5'}]);
 assert.equal(E.validate(evidenceDrawing,prediction.sequence,prediction.dotBracket).annotations.length,4);
-const editorSvg=E.svg(evidenceDrawing);assert.match(editorSvg,/stroke-opacity="0.25"/);assert.match(editorSvg,/RNAcofold supporting observations/);assert.match(editorSvg,/Hairpin 1/);
+const editorSvg=E.svg(evidenceDrawing);assert.match(editorSvg,/stroke-opacity="0.25"/);assert.match(editorSvg,/log2\(RNAcofold count \+ 1\) · COMRADES support · 0–6\.66/);assert.match(editorSvg,/Hairpin 1/);
 const invalidDrawing=JSON.parse(JSON.stringify(evidenceDrawing));invalidDrawing.annotations[2].end=99;
 assert.throws(()=>E.validate(invalidDrawing,prediction.sequence,prediction.dotBracket),/highlight/);
 const anchorBefore=E.anchor(evidenceDrawing,notes[0]);notes[0].bases.forEach(i=>{evidenceDrawing.points[i-1].x+=10;});

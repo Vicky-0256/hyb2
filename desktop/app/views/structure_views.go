@@ -108,7 +108,7 @@ func (p *structurePage) defaultView(a *structureResult) {
 // from the first position they cover.
 func stViewData(a *structureResult, choice string) (pairs []widgets.LayeredPair, weights []float64, start, length int, seq string) {
 	records := stPickRecords(a.Records, choice)
-	weights = stShadeWeights(records)
+	weights = stShadeWeights(records, stComradesResult(a))
 	if stLocalView(records) {
 		// CPLcofold: drawn on A+B indices, strand A then strand B
 		r := records[0]
@@ -174,7 +174,7 @@ func stComradesResult(a *structureResult) bool { return stIsComrades(stEngine(a)
 
 // stEvidenceColor is the web's evidenceColor: high evidence (at least 0.55
 // of the strongest) in the warning colour, low in the primary colour, none
-// in the muted line colour.
+// in the muted line colour. Chimera counts come on stCountScale.
 func stEvidenceColor(support, top float64, t *ui.Theme) ui.Color {
 	switch {
 	case support <= 0 || top <= 0:
@@ -184,6 +184,11 @@ func stEvidenceColor(support, top float64, t *ui.Theme) ui.Color {
 	}
 	return t.Accent
 }
+
+// stCountScale is the scale a chimera count colours on: log2(count + 1), as
+// the original hyb2's plot_VARNA and the web's evidenceScale. A CPLfold HYB
+// bonus is a folding score and colours as it is.
+func stCountScale(count float64) float64 { return math.Log2(count + 1) }
 
 func stTopColourSupport(pairs []stPairInfo) float64 {
 	top := 0.0
@@ -209,7 +214,7 @@ func stScoredEstimator(records []structureRecord) string {
 // ViennaRNA by pair type. Colours as the arc view's (stArcStyles).
 func stViewStyles(a *structureResult, records []structureRecord, pairs []stPairInfo, t *ui.Theme) []widgets.PairStyle {
 	out := make([]widgets.PairStyle, len(pairs))
-	top := stTopColourSupport(pairs)
+	top := stCountScale(stTopColourSupport(pairs))
 	cpl, comrades := stIsCPL(a), stComradesResult(a)
 	// as the arcs': per record, opacity relative to its matrix maximum
 	evidence, scale := stCPLEvidence(a, records), stBonusScale(a, records)
@@ -235,7 +240,7 @@ func stViewStyles(a *structureResult, records []structureRecord, pairs []stPairI
 			}
 		case comrades || pr.Count != nil:
 			support := pr.colourSupport()
-			s.Color = stEvidenceColor(support, top, t)
+			s.Color = stEvidenceColor(stCountScale(support), top, t)
 			s.Dash = pr.Layer > 0
 			if support > 0 {
 				s.Width = 2.5
@@ -283,7 +288,7 @@ func stLegendItems(a *structureResult, t *ui.Theme) []widgets.LegendItem {
 
 // stViewMarks fill the nucleotide markers of view positions start… (length
 // of them) by evidence, as the web's for evidence-driven results: COMRADES
-// by the RNAcofold count of the pair a base forms, CPLfold with HYB
+// by log2(count + 1) of the pair a base forms, CPLfold with HYB
 // evidence by the base's strongest log1p bonus (its bonus matrix row
 // maximum); nil for the others (plain markers).
 func stViewMarks(a *structureResult, records []structureRecord, pairs []stPairInfo, start, length int, t *ui.Theme) []ui.Color {
@@ -296,7 +301,7 @@ func stViewMarks(a *structureResult, records []structureRecord, pairs []stPairIn
 		for _, pr := range pairs {
 			for _, pos := range []int{pr.I, pr.J} {
 				if k := stViewPosition(records, pos) - start; k >= 0 && k < length {
-					support[k] = math.Max(support[k], pr.colourSupport())
+					support[k] = math.Max(support[k], stCountScale(pr.colourSupport()))
 				}
 			}
 		}

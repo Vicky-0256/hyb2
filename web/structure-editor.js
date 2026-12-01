@@ -50,12 +50,15 @@
     (result.pairs||[]).forEach(p=>{const a=Math.min(p.left,p.right),b=Math.max(p.left,p.right),count=counts.get(a+':'+b)||0;if(count>0&&a>=1&&b<=values.length){values[a-1]=count;values[b-1]=count;}});
     return values;
   }
+  // A base's colour is log2(count + 1), to two decimals, as the original
+  // hyb2's plot_VARNA (hyb2_fold's VARNA_log2scores.txt).
   function evidenceFor(result) {
-    const values=comradesSupport(result);
-    if(!values)return null;
+    const counts=comradesSupport(result);
+    if(!counts)return null;
+    const values=counts.map(c=>Math.round(Math.log2(c+1)*100)/100);
     const maximum=values.reduce((a,b)=>Math.max(a,b),0);
     const model=root.Hyb2Comrades.evidenceModel(result);
-    return {values,maximum,kind:model+' supporting observations',palette:'lau',source:'COMRADES support'};
+    return {values,maximum,kind:'log2('+model+' count + 1)',palette:'lau',source:'COMRADES support'};
   }
   function applyEvidence(drawing, evidence, palette='lau') {
     if(!evidence)throw new Error('This prediction has no experimental support scores.');
@@ -416,9 +419,9 @@
     const q=v=>"'"+String(v).replace(/'/g,"'\\''")+"'",clean=t=>String(t).replace(/[:;,]/g,' ');
     const kind=(d.layout&&d.layout.kind)||'simple',args=[['-sequenceDBN',q(d.sequence)],['-structureDBN',q(dotBracket(d.sequence.length,d.pairs))],
       ['-algorithm',{radiate:'radiate',simple:'radiate',circular:'circular',linear:'line'}[kind]],['-flat',String(!d.layout||d.layout.flat!==false)],
-      ['-spaceBetweenBases',num((d.layout&&d.layout.spacing)||1)],['-title',q(d.title)],['-titleColor',d.titleColor||'#222222'],['-titleSize',String(d.titleSize||18)],
-      ['-bpStyle',d.pairStyle||'simple'],['-background',d.background],['-backbone',d.backbone],['-bp',(d.pairs[0]&&d.pairs[0].color)||'#3C5488'],
-      ['-periodNum',String(d.numbering===false?0:d.numberInterval)],['-baseNum',d.numberColor||'#444444'],['-resolution','4.0'],['-o','hyb2-drawing.svg']];
+      ['-spaceBetweenBases',num((d.layout&&d.layout.spacing)||1)],['-title',q(d.title)],['-titleColor',q(d.titleColor||'#222222')],['-titleSize',String(d.titleSize||18)],
+      ['-bpStyle',d.pairStyle||'simple'],['-background',q(d.background)],['-backbone',q(d.backbone)],['-bp',q((d.pairs[0]&&d.pairs[0].color)||'#3C5488')],
+      ['-periodNum',String(d.numbering===false?0:d.numberInterval)],['-baseNum',q(d.numberColor||'#444444')],['-resolution','4.0'],['-o','hyb2-drawing.svg']];
     const e=d.evidence;
     const exportMap=e&&!e.overrides&&e.maximum>(e.minimum??0);
     if(exportMap){const min=e.minimum==null?0:e.minimum,stops=PALETTES[e.palette]||PALETTES.brand;
@@ -437,6 +440,25 @@
       '# Colour-map stops and option spellings follow VARNA 3.9; check them against your VARNA version.\n'+
       (d.cutpoint?'# Two strands: A is 1-'+d.cutpoint+', B '+(d.cutpoint+1)+'-'+d.sequence.length+'; VARNA draws them as one chain.\n':'')+
       'java -cp VARNA.jar fr.orsay.lri.varna.applications.VARNAcmd \\\n'+args.map(a=>'  '+a.join(' ')).join(' \\\n')+'\n';
+  }
+  // The original hyb2's plot_VARNA (its bin/plot_VARNA, run by hyb2_fold) for
+  // a prediction as a shell script: VARNAcmd on its CT, each base coloured by
+  // its score, log2(count + 1) as evidenceFor gives, on Lau's scale up to the
+  // top score. The desktop's stVARNAText writes the same script.
+  function plotVarna(ct,title,values){
+    const q=v=>"'"+String(v).replace(/'/g,"'\\''")+"'";
+    const scores=values||[],top=scores.reduce((a,b)=>Math.max(a,b),0);
+    return '#!/bin/sh\n'+
+      '# VARNA command from HYB2: the original hyb2\'s plot_VARNA. Run it in a folder with VARNA.jar\n'+
+      '# (VARNA 3.9, GPL: github.com/yannponty/VARNA) or with VARNA_JAR set to its path; it needs Java 8\n'+
+      '# or later. Each java line writes the SVG named by -o; without -o, VARNA opens its window instead.\n'+
+      (top>0?'# Bases are coloured by log2(C_ij + 1), C_ij the chimeras supporting the pair each forms.\n':'')+
+      'set -e\ncat >hyb2-structure.ct <<\'EOF\'\n'+ct+'EOF\n'+
+      (top>0?'cat >hyb2-structure.log2scores.txt <<\'EOF\'\n'+scores.map(v=>num(v)+'\n').join('')+'EOF\n':'')+
+      'java -cp "${VARNA_JAR:-VARNA.jar}" fr.orsay.lri.varna.applications.VARNAcmd -i hyb2-structure.ct -bpStyle simple \\\n'+
+      (top>0?'  -colorMap hyb2-structure.log2scores.txt -colorMapMin 0 -colorMapMax '+num(top)+' \\\n'+
+        '  -colorMapStyle '+q(PALETTES.lau.map(([t,c])=>num(t*top)+':'+c).join(','))+' \\\n':'')+
+      '  -title '+q(title)+' -spaceBetweenBases 0.6 -o hyb2-structure.svg\n';
   }
   // A drawing belongs to one prediction: the same sequence and dot-bracket
   // from another engine, candidate, run or evidence set starts afresh.
@@ -731,5 +753,5 @@
     const restored=s.restored;delete s.restored;
     sync();draw();message(restored?'Your earlier edits to this prediction are restored. '+status():support&&!support.some(v=>v>0)?'COMRADES support: none of the '+(result.pairs||[]).length+' pairs in this structure matches '+source+'. Every base has a raw count of 0 (white on the evidence scale).':status());
   }
-  root.Hyb2StructureEditor={supportColor,mapColor,evidenceFor,applyEvidence,parseValues,colorMap,clearColors,autoAnnotations,anchor,layout,pairsFrom,dotBracket,domainOf,parentOf,helixOf,loopOf,initial,validate,svg,eps,ct,bpseq,editedDbn,varnaCommand,undo,redo,sessionKey,session,mount};
+  root.Hyb2StructureEditor={supportColor,mapColor,evidenceFor,applyEvidence,parseValues,colorMap,clearColors,autoAnnotations,anchor,layout,pairsFrom,dotBracket,domainOf,parentOf,helixOf,loopOf,initial,validate,svg,eps,ct,bpseq,editedDbn,varnaCommand,plotVarna,undo,redo,sessionKey,session,mount};
 })(typeof window!=='undefined'?window:self);

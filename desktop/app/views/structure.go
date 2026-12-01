@@ -136,9 +136,10 @@ func (r structureRecord) rawPairCounts() map[[2]int]*int {
 	return counts
 }
 
-// The bonus remains a folding quantity. If the candidate has measured
-// counts, drive colour (including comparison-mode opacity) from those.
-func stShadeWeights(records []structureRecord) []float64 {
+// The bonus remains a folding quantity. A measured count (a scored
+// candidate's, or a COMRADES fold's Bonus when comrades) drives colour
+// instead, including comparison-mode opacity, on stCountScale.
+func stShadeWeights(records []structureRecord, comrades bool) []float64 {
 	var out []float64
 	for _, r := range records {
 		counts := r.rawPairCounts()
@@ -147,7 +148,9 @@ func stShadeWeights(records []structureRecord) []float64 {
 			key := [2]int{pair.I, pair.J}
 			v := bonuses[key]
 			if count := counts[key]; count != nil {
-				v = float64(*count)
+				v = stCountScale(float64(*count))
+			} else if comrades {
+				v = stCountScale(v)
 			}
 			out = append(out, v)
 		}
@@ -1167,7 +1170,7 @@ func (p *structurePage) viewer(c *ui.Context) {
 			_, otherView := stViewModes[p.view]
 			if a != nil && (b != nil || (p.layers.mono && !otherView)) &&
 				ui.Checkbox(c.Key("st-shade"), &p.shade, "Shade by chimera support").
-					Tooltip("Arc opacity follows the pair's raw count when recorded, otherwise its HYB bonus").Changed() {
+					Tooltip("Arc opacity follows log2(raw count + 1) when recorded, otherwise the HYB bonus").Changed() {
 				p.arcs.Shade = p.shade
 			}
 			if p.viewB != "" && ui.Button(c, "Clear B").Clicked() {
@@ -1206,7 +1209,7 @@ func (p *structurePage) viewer(c *ui.Context) {
 				if ui.Button(c, "Save .bpseq").Tooltip("BPSEQ: position, base and partner, one block per window shown").Clicked() {
 					p.exportBPSEQ(a)
 				}
-				if ui.Button(c, "VARNA command…").Tooltip("A shell script that draws each window shown with VARNA").Clicked() {
+				if ui.Button(c, "VARNA command…").Tooltip("A shell script that draws each window shown with VARNA, as the original Hyb2's plot_VARNA").Clicked() {
 					p.exportVARNA(a)
 				}
 				if ui.Button(c, "Pairs TSV…").Tooltip("Every base pair shown, with its type, layer and chimera evidence").Clicked() {
@@ -1248,6 +1251,7 @@ func (p *structurePage) viewer(c *ui.Context) {
 				ui.Text(c, "View").FontSize(FontSmall).Bold().TextColor(t.TextMuted)
 				ui.Select(c.Key("st-view"), &p.view, stViewChoices(a)).Width(140).Label("View").OnChange(func() { p.editing = false })
 				p.drawingButton(c, a)
+				p.varnaButton(c, a)
 			})
 			if p.editing && !stTwoStrand(a) {
 				p.drawingView(c, a)
@@ -1466,7 +1470,7 @@ func (p *structurePage) syncArcs(a, b *structureResult) {
 		return out
 	}
 	p.arcs.Set(toArcs(pairsA), toArcs(pairsB), length)
-	p.arcs.WeightA, p.arcs.WeightB = stShadeWeights(recordsA), stShadeWeights(recordsB)
+	p.arcs.WeightA, p.arcs.WeightB = stShadeWeights(recordsA, stComradesResult(a)), stShadeWeights(recordsB, b != nil && stComradesResult(b))
 	p.arcs.Shade = p.shade
 	p.arcs.Overlay, p.overlayLabels, p.arcs.Features = nil, [2]string{}, nil
 	if local {

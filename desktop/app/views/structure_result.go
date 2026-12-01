@@ -175,7 +175,7 @@ func stBonusAlpha(bonus, scale float64) float64 {
 func stArcStyles(a *structureResult, records []structureRecord, pairs []stPairInfo, t *ui.Theme) []widgets.ArcStyle {
 	out := make([]widgets.ArcStyle, len(pairs))
 	engine := stEngine(a)
-	top := stTopColourSupport(pairs)
+	top := stCountScale(stTopColourSupport(pairs))
 	evidence, scale := stCPLEvidence(a, records), stBonusScale(a, records)
 	typeWidth := func(pr stPairInfo) float32 {
 		if stPairType(pr.BaseI, pr.BaseJ) == "G–C" {
@@ -188,7 +188,7 @@ func stArcStyles(a *structureResult, records []structureRecord, pairs []stPairIn
 		case stIsComrades(engine) || pr.Count != nil:
 			color, width, alpha := t.TextMuted, typeWidth(pr), float32(0.34)
 			if support := pr.colourSupport(); support > 0 {
-				color, width, alpha = stEvidenceColor(support, top, t), 1.6, 0.9
+				color, width, alpha = stEvidenceColor(stCountScale(support), top, t), 1.6, 0.9
 			}
 			if pr.Hard {
 				width = 2.2

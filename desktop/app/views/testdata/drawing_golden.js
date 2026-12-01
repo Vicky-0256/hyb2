@@ -5,7 +5,7 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const web=process.argv[2],out=process.argv[3];
 globalThis.window=globalThis;globalThis.self=globalThis;
-for(const f of ['region-panels.js','structure-editor.js'])vm.runInThisContext(fs.readFileSync(path.join(web,f),'utf8'),{filename:f});
+for(const f of ['comrades-analysis.js','region-panels.js','structure-editor.js'])vm.runInThisContext(fs.readFileSync(path.join(web,f),'utf8'),{filename:f});
 const E=window.Hyb2StructureEditor;
 const cases=[];
 function add(name,result,edit){

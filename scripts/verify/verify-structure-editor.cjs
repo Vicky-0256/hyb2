@@ -124,6 +124,58 @@ assert.match(command,/-chemProb '5-6:glyph=arrow,dir=out,intensity=2,color=#ff00
 const evidenceCommand=E.varnaCommand(mapped.evidence?mapped:(E.colorMap(mapped,'1 0\n2 4',{palette:'lau'}),mapped));
 assert.match(evidenceCommand,/-colorMap '0;4;0;/);assert.match(evidenceCommand,/-colorMapStyle '0:#FFFFFF,0.8:#4747FF/);
 
+// The scripts run as written: sh hands VARNAcmd every option (an unquoted
+// "#ffffff" would start a comment and drop the rest), and plot_VARNA's
+// files are written beside its SVG.
+function runVarna(script,env={}){
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hyb2-varna-'));
+  try{
+    fs.mkdirSync(path.join(dir,'bin'));
+    fs.writeFileSync(path.join(dir,'bin','java'),'#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done\n',{mode:0o755});
+    fs.writeFileSync(path.join(dir,'run.sh'),script);
+    const out=require('node:child_process').execFileSync('sh',['run.sh'],{cwd:dir,encoding:'utf8',
+      env:{...process.env,...env,PATH:path.join(dir,'bin')+path.delimiter+process.env.PATH}});
+    const files={};for(const f of fs.readdirSync(dir))if(f.startsWith('hyb2-structure'))files[f]=fs.readFileSync(path.join(dir,f),'utf8');
+    return {args:out.trimEnd().split('\n'),files};
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
+{
+  const args=runVarna(evidenceCommand).args,after=o=>args[args.indexOf(o)+1];
+  assert.deepEqual(['-titleColor','-background','-backbone','-bp','-baseNum','-o','-colorMapCaption'].map(after),
+    ['#222222','#ffffff','#8491B4','#3C5488','#444444','hyb2-drawing.svg','User values']);
+}
+// plot_VARNA, the original hyb2's drawing: VARNAcmd on the CT, each base
+// coloured by log2(count + 1) on Lau's scale, as the editor colours it
+// (counts 5 and 0: log2 6 = 2.58). The desktop's stVARNAText writes the same
+// script (TestStructureExportsMatchWeb).
+{
+  const ct='6 ENERGY = NA U2:1-6\n1\tG\t0\t2\t6\t1\n2\tG\t1\t3\t5\t2\n3\tA\t2\t4\t0\t3\n4\tA\t3\t5\t0\t4\n5\tC\t4\t6\t2\t5\n6\tC\t5\t0\t1\t6\n';
+  const evidence=E.evidenceFor({sequence:'GGAACC',dotBracket:'((..))',pairs:E.pairsFrom('((..))'),constraintMode:'hyb-guided',nucleotideSupport:[5,0,0,0,0,5]});
+  assert.deepEqual(plain(evidence),{values:[2.58,0,0,0,0,2.58],maximum:2.58,kind:'log2(RNAcofold count + 1)',palette:'lau',source:'COMRADES support'});
+  const script=E.plotVarna(ct,'U2:1-6',evidence.values);
+  assert.equal(script,'#!/bin/sh\n'+
+    '# VARNA command from HYB2: the original hyb2\'s plot_VARNA. Run it in a folder with VARNA.jar\n'+
+    '# (VARNA 3.9, GPL: github.com/yannponty/VARNA) or with VARNA_JAR set to its path; it needs Java 8\n'+
+    '# or later. Each java line writes the SVG named by -o; without -o, VARNA opens its window instead.\n'+
+    '# Bases are coloured by log2(C_ij + 1), C_ij the chimeras supporting the pair each forms.\n'+
+    'set -e\ncat >hyb2-structure.ct <<\'EOF\'\n'+ct+'EOF\ncat >hyb2-structure.log2scores.txt <<\'EOF\'\n2.58\n0\n0\n0\n0\n2.58\nEOF\n'+
+    'java -cp "${VARNA_JAR:-VARNA.jar}" fr.orsay.lri.varna.applications.VARNAcmd -i hyb2-structure.ct -bpStyle simple \\\n'+
+    '  -colorMap hyb2-structure.log2scores.txt -colorMapMin 0 -colorMapMax 2.58 \\\n'+
+    '  -colorMapStyle \'0:#FFFFFF,0.52:#4747FF,1.42:#1CFF47,1.68:#FFFF47,2.32:#FF4747,2.58:#B64747\' \\\n'+
+    '  -title \'U2:1-6\' -spaceBetweenBases 0.6 -o hyb2-structure.svg\n');
+  const run=runVarna(script,{VARNA_JAR:'/my jars/VARNAv3-93.jar'});
+  assert.deepEqual(run.args,['-cp','/my jars/VARNAv3-93.jar','fr.orsay.lri.varna.applications.VARNAcmd','-i','hyb2-structure.ct','-bpStyle','simple',
+    '-colorMap','hyb2-structure.log2scores.txt','-colorMapMin','0','-colorMapMax','2.58',
+    '-colorMapStyle','0:#FFFFFF,0.52:#4747FF,1.42:#1CFF47,1.68:#FFFF47,2.32:#FF4747,2.58:#B64747','-title','U2:1-6','-spaceBetweenBases','0.6','-o','hyb2-structure.svg']);
+  assert.deepEqual(run.files,{'hyb2-structure.ct':ct,'hyb2-structure.log2scores.txt':'2.58\n0\n0\n0\n0\n2.58\n'});
+  // No count above 0: the structure alone, in white.
+  for(const counts of [null,[0,0,0,0,0,0]]){
+    const bare=E.plotVarna(ct,"it's",counts);
+    assert.doesNotMatch(bare,/colorMap|coloured/);
+    assert.deepEqual(runVarna(bare).args.slice(-7),['simple','-title',"it's",'-spaceBetweenBases','0.6','-o','hyb2-structure.svg']);
+  }
+}
+
 // CPLcofold: two strands, no backbone across the break, break kept in CT/DBN.
 {
   const two={sequence:'GGGAAACCCGGGUUUCCC',dotBracket:'(((...)))(((...)))',label:'duplex',cutpoint:9,pairs:E.pairsFrom('(((...)))(((...)))')};

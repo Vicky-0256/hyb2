@@ -36,6 +36,8 @@ type fakeBackend struct {
 	dgProblem string
 	// mfold is the stored mfold preference.
 	mfold string
+	// root is RuntimeRoot's answer; "" for no runtime.
+	root string
 }
 
 func fixture(t testing.TB, name string) core.Obj {
@@ -67,6 +69,12 @@ func (f *fakeBackend) record(name string) {
 func (f *fakeBackend) Detect() (core.Obj, error) {
 	f.record("detect")
 	return core.Obj{"ok": true}, nil
+}
+func (f *fakeBackend) RuntimeRoot() (string, error) {
+	if f.root == "" {
+		return "", errors.New("Native runtime is not available.")
+	}
+	return f.root, nil
 }
 func (f *fakeBackend) CreateProject(path, name, description string) (core.Obj, error) {
 	f.record("create:" + name)

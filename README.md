@@ -222,7 +222,7 @@ The viewpoint graph is the profile under the contact density map above. For a se
   <img src="https://user-images.githubusercontent.com/110675091/184883583-d92dcdff-803a-4720-bbeb-d6085be9d30f.png" height="150" width="900">
 </p>
 
-The structures are coloured by the chimeras that support each base pair: red the most supported, blue the least, and no colour for none. The original `hyb2` drew this image with [VARNA](https://github.com/yannponty/VARNA); the drawing editor of the web and desktop apps uses the same colours and can also write a VARNA command for the structure.
+The structures are coloured by the chimeras that support each base pair: red the most supported, blue the least, and no colour for none. The original `hyb2` drew this image with [VARNA](https://github.com/yannponty/VARNA) (its `plot_VARNA`), each base coloured by log2(count + 1); the web and desktop apps colour chimera counts on the same log2 scale. On the Structure page of the web and desktop apps, **VARNA command** saves the same VARNA call as a shell script that writes the SVG; it needs Java and `VARNA.jar`. The desktop app's **Open in VARNA** opens the structure in VARNA's window.
 
 ### Differential coverage maps and similarity heatmaps
 <p align="center">

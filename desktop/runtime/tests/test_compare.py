@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import random
@@ -285,10 +286,13 @@ class InterRnaCompareTests(unittest.TestCase):
         hyb.write_text(f"r1\tA\t.\t{GENE_X}\t1\t2\t5\t14\t1\t{GENE_Y}\t1\t2\t21\t29{tail}"   # x 0,10 x y 20
                        f"r2\tA\t.\t{GENE_Y}\t1\t2\t25\t25\t1\t{GENE_X}\t1\t2\t12\t12{tail}"  # swapped: x 10 x y 20
                        f"r3\tA\t.\t{GENE_X}\t1\t2\t5\t14\t1\t{GENE_X}\t1\t2\t21\t29{tail}")  # X x X: not counted
-        keys, counts, records = compare.pair_cells(hyb, GENE_X, GENE_Y)
-        self.assertEqual(records, 2)
-        self.assertEqual({(k >> 32, k & 0xFFFFFFFF): int(c) for k, c in zip(keys.tolist(), counts.tolist())},
-                         {(0, 20): 1, (10, 20): 2})
+        packed = hyb.with_name("tiny.hyb.gz")
+        packed.write_bytes(gzip.compress(hyb.read_bytes()))
+        for path in (hyb, packed):
+            keys, counts, records = compare.pair_cells(path, GENE_X, GENE_Y)
+            self.assertEqual(records, 2, path.name)
+            self.assertEqual({(k >> 32, k & 0xFFFFFFFF): int(c) for k, c in zip(keys.tolist(), counts.tolist())},
+                             {(0, 20): 1, (10, 20): 2}, path.name)
 
     def test_concurrent_pair_contact_writes_publish_complete_files(self):
         from desktop.runtime import compare

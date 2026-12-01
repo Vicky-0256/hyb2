@@ -30,6 +30,8 @@ from . import coverage, differential, hybfile, query
 
 BIN_SIZE = coverage.BIN_SIZE
 _SQLITE_MAGIC = b"SQLite format 3\x00"
+# Positions must fit the packed cell key. Bound expansion memory by cells,
+# not arm length: long, narrow rectangles remain valid contacts.
 _MAX_POSITION = 2 ** 31 - 1
 _CHUNK = 16384
 _BATCH_CELLS = 1 << 22
@@ -253,16 +255,17 @@ def _hyb_contact_cells(
     def flush(batch: List[Tuple[int, int, int, int, int]]) -> None:
         arr = np.asarray(batch, dtype=np.int64)
         bins = arr[:, :4] // bin_size
-        w = arr[:, 4]
         a, b, e, f = bins[:, 0], bins[:, 1], bins[:, 2], bins[:, 3]
         nx, ny = b - a + 1, f - e + 1
         cells = nx * ny
         owner = np.repeat(np.arange(len(cells)), cells)
         offset = np.arange(int(cells.sum()), dtype=np.int64) - np.repeat(np.cumsum(cells) - cells, cells)
         keys = (a[owner] + offset // ny[owner]) * bin_size * _SHIFT + (e[owner] + offset % ny[owner]) * bin_size
-        weights = w[owner]
-        unique, inverse = np.unique(keys, return_inverse=True)
-        counts = np.bincount(inverse, weights=weights, minlength=len(unique)).astype(np.int64)
+        if measure == "records":  # every weight is 1: counting is a plain sort, not an argsort
+            unique, counts = np.unique(keys, return_counts=True)
+        else:
+            unique, inverse = np.unique(keys, return_inverse=True)
+            counts = np.bincount(inverse, weights=arr[owner, 4], minlength=len(unique)).astype(np.int64)
         parts_keys.append(unique)
         parts_counts.append(counts)
 

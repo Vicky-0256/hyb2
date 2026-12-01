@@ -45,7 +45,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -63,12 +63,6 @@ EXPORT_FILES = {"counts": "counts.table.txt", "names": "names.table", "metadata"
 BIN = 10
 TOP_PER_DIRECTION = 10
 TOP_FLANK = 150
-_SHIFT = 1 << 32
-_CHUNK = 16384
-# Positions must fit the packed cell key. Bound expansion memory by cells,
-# not arm length: long, narrow rectangles remain valid contacts.
-_MAX_POSITION = 2 ** 31 - 1
-_BATCH_CELLS = 1 << 22
 
 
 def _pipeline_path(repo_root: Optional[Path]) -> None:
@@ -186,80 +180,22 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
 # inter-RNA contact maps (the web's collectArms + binArms)
 # ---------------------------------------------------------------------------
 
-def _pair_arms(handle, gene_x: bytes, gene_y: bytes) -> Iterable[Tuple[int, int, int, int]]:
-    """(x start, x end, y start, y end) of the X x Y hybrids, Y x X ones swapped.
-
-    Use the same parser as Explore and CLI. A position past ``_MAX_POSITION``
-    fails the map rather than overflowing keys or silently losing records.
-    """
-    from hyb2analysis import hybfile
-
-    for line in hybfile.lines(handle):
-        try:
-            rec = hybfile.parse(line)
-        except ValueError:
-            continue
-        if rec is None:
-            continue
-        if rec.gene1 == gene_x and rec.gene2 == gene_y:
-            swap = False
-        elif rec.gene1 == gene_y and rec.gene2 == gene_x:
-            swap = True
-        else:
-            continue
-        arms = (rec.start1, rec.end1, rec.start2, rec.end2)
-        if max(arms) > _MAX_POSITION:
-            raise ValueError(f"comparison arm coordinates exceed {_MAX_POSITION}")
-        yield (arms[2], arms[3], arms[0], arms[1]) if swap else (arms[0], arms[1], arms[2], arms[3])
-
-
 def pair_cells(hyb: Path, gene_x: str, gene_y: str) -> Tuple[np.ndarray, np.ndarray, int]:
-    """``(keys, counts, records)`` of the 10-nt X x Y cells of a .hyb.
+    """``(keys, counts, records)`` of the 10-nt X x Y cells of a .hyb, as the
+    CLI's ``compare`` and ``coverage -b`` count them (``compare_cli``).
 
     Each hybrid adds one to every cell its x arm x y arm covers (bins
-    ``floor(position / 10)``, as binArms); ``keys`` pack ``x << 32 | y`` of
-    the cell starts, sorted. Malformed rows are left out; valid coordinates
-    that cannot be represented fail the comparison.
+    ``floor(position / 10)``, as binArms); Y x X hybrids are swapped.
+    ``keys`` pack ``x << 32 | y`` of the cell starts, sorted. Malformed rows
+    are left out; valid coordinates that cannot be represented fail the
+    comparison.
     """
     if gene_x == gene_y:
         raise ValueError("an inter-RNA map needs two different RNAs")
-    parts_keys: List[np.ndarray] = []
-    parts_counts: List[np.ndarray] = []
-    records = 0
+    from hyb2analysis.compare_cli import _hyb_contact_cells
 
-    def flush(batch: List[Tuple[int, int, int, int]]) -> None:
-        arr = np.asarray(batch, dtype=np.int64) // BIN
-        a, b, e, f = arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3]
-        nx, ny = b - a + 1, f - e + 1
-        cells = nx * ny
-        owner = np.repeat(np.arange(len(cells)), cells)
-        offset = np.arange(int(cells.sum()), dtype=np.int64) - np.repeat(np.cumsum(cells) - cells, cells)
-        keys = (a[owner] + offset // ny[owner]) * BIN * _SHIFT + (e[owner] + offset % ny[owner]) * BIN
-        unique, counts = np.unique(keys, return_counts=True)
-        parts_keys.append(unique)
-        parts_counts.append(counts)
-
-    batch: List[Tuple[int, int, int, int]] = []
-    cells = 0
-    with open(hyb, "rb") as handle:
-        for arms in _pair_arms(handle, gene_x.encode("utf-8"), gene_y.encode("utf-8")):
-            size = (arms[1] // BIN - arms[0] // BIN + 1) * (arms[3] // BIN - arms[2] // BIN + 1)
-            if size > _BATCH_CELLS:
-                raise ValueError("a hybrid covers too many contact cells for a 10-nt comparison")
-            if batch and (len(batch) >= _CHUNK or cells + size > _BATCH_CELLS):
-                flush(batch)
-                batch, cells = [], 0
-            batch.append(arms)
-            records += 1
-            cells += size
-    if batch:
-        flush(batch)
-    if not parts_keys:
-        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64), 0
-    keys = np.concatenate(parts_keys)
-    counts = np.concatenate(parts_counts)
-    unique, inverse = np.unique(keys, return_inverse=True)
-    return unique, np.bincount(inverse, weights=counts, minlength=len(unique)).astype(np.int64), records
+    xs, ys, counts, records = _hyb_contact_cells(hyb, gene_x, gene_y, {}, bin_size=BIN)
+    return (xs << 32) | ys, counts, records
 
 
 def write_pair_contact(hyb: Path, gene_x: str, gene_y: str, out: Path) -> int:

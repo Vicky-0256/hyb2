@@ -43,6 +43,7 @@ The desktop release stages these from verified archives (`desktop/scripts/`); th
 | cutadapt, dnaio, xopen | 5.2, 1.2.5, 2.1.0 | MIT |
 | backports.zstd | 1.8.1 | PSF-2.0 (bundled Zstandard: BSD-3-Clause) |
 | isal, zlib-ng (Windows and Linux x86_64 only) | 1.9.1, 1.1.0 | PSF-2.0 (bundled ISA-L: BSD-3-Clause; zlib-ng: zlib licence) |
+| Microsoft Visual C++ runtime DLLs (`msvcp140.dll`, `vcomp140.dll` and the rest of the redistributable set; Windows only, from the `msvc-runtime` wheel) | 14.44 | Microsoft Visual Studio 2022 Distributable Code, redistributed unmodified |
 
 Versions are pinned in [`desktop/runtime/requirements-native.txt`](desktop/runtime/requirements-native.txt).
 

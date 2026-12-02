@@ -122,6 +122,25 @@ CPython 3.11 wheel for the three targets. The pipeline runs it as
 `python -m cutadapt`. `stage-native.py` trims a test read, and
 `verify-native-release.py` fails if cutadapt 5.2 is missing.
 
+## Visual C++ runtime (Windows)
+
+The Windows standalone CPython ships only `vcruntime140.dll` and
+`vcruntime140_1.dll`. Numba, llvmlite and ViennaRNA also link `msvcp140.dll`,
+and Numba's OpenMP threading layer (the DESeq2 port's parallel loops) links
+`vcomp140.dll`. Windows has these only where some program installed the
+Visual C++ Redistributable. The `windows-2022` runner has them in System32,
+so a runtime without them passes CI but cannot import Numba or ViennaRNA on a
+clean PC.
+
+`requirements-native.txt` therefore pins `msvc-runtime==14.44.35112` on
+Windows. pip installs its DLLs, unmodified Microsoft-signed files from the
+Visual Studio 2022 redistributable, into the CPython directory beside
+`python.exe`, with a second copy in `Scripts/`. Version 14.44 matches the
+pinned CPython's `vcruntime140.dll` and is the last `msvc-runtime` release
+with a CPython 3.11 wheel. On Windows, `stage-native.py` and
+`verify-native-release.py` fail when `python/msvcp140.dll` or
+`python/vcomp140.dll` is missing.
+
 ## Evidence worker (RNAcentral MCP)
 
 `requirements-evidence.txt` locks the evidence worker's stack

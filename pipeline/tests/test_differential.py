@@ -60,11 +60,12 @@ from hyb2analysis import deseq, differential  # noqa: E402
 
 GOLDEN = HERE / "golden" / "deseq"
 # The goldens were made on arm64 macOS, where the port gives R's log posterior
-# to the last bit.  Another C library rounds some log / exp results
-# differently, which can move a line search's accept or stop test by a step,
-# so elsewhere the dispersions from the line search are checked to 1e-5
-# (Windows: one MAP dispersion of map_small_dispersion 2.9e-6 off).
-R_PLATFORM = sys.platform == "darwin" and platform.machine() == "arm64"
+# to the last bit.  Another C library rounds some log / exp / lgamma results
+# differently.  Where the likelihood is flat, at small dispersions, that can
+# move where the dispersion line search or grid stops: with those results 1 ulp
+# off, a 1e-8 floor estimate came out up to 2.8e-8 and a 1.7e-5 MAP dispersion
+# 4e-5 relative off.  So elsewhere the dispersions may also differ by 1e-7.
+DISP_ATOL = 0 if sys.platform == "darwin" and platform.machine() == "arm64" else 1e-7
 
 # R 4.4.3: hist(log(rchisq(1e4, 2)) + rnorm(1e4, 0, sqrt(v)) - log(2), breaks =
 # -20:20/2)$counts for the 101st grid value v of seq(0, 8, length = 200), the
@@ -177,9 +178,9 @@ class DeseqMatchesR(unittest.TestCase):
                 r = np.array([expected[i] for i, k in zip(ids, keep) if k])
                 # baseMean lfc padj dispGeneEst dispFit dispersion dispPriorVar
                 self.assertAlmostEqual(res["dispPriorVar"], r[0, 6], places=12)
-                np.testing.assert_allclose(res["dispGeneEst"], r[:, 3], rtol=1e-9 if R_PLATFORM else 1e-5)
-                np.testing.assert_allclose(res["dispFit"], r[:, 4], rtol=1e-8 if R_PLATFORM else 1e-5)
-                np.testing.assert_allclose(res["dispersion"], r[:, 5], rtol=1e-8 if R_PLATFORM else 1e-5)
+                np.testing.assert_allclose(res["dispGeneEst"], r[:, 3], rtol=1e-9, atol=DISP_ATOL)
+                np.testing.assert_allclose(res["dispFit"], r[:, 4], rtol=1e-8)
+                np.testing.assert_allclose(res["dispersion"], r[:, 5], rtol=1e-8, atol=DISP_ATOL)
                 # (IRLS stops at a deviance tolerance: lfc within ~1e-5 where a cell is 0)
                 np.testing.assert_allclose(res["log2FoldChange"], r[:, 1], rtol=1e-4)
                 np.testing.assert_allclose(res["padj"], r[:, 2], rtol=1e-4)
@@ -200,7 +201,8 @@ class DeseqMatchesR(unittest.TestCase):
                 r = np.array([expected[i] for i in ids])
                 for k, column in enumerate(("baseMean", "log2FoldChange", "lfcSE", "pvalue", "padj",
                                             "dispGeneEst", "dispFit", "dispersion")):
-                    np.testing.assert_allclose(res[column], r[:, k], rtol=1e-6, err_msg=column)
+                    atol = DISP_ATOL if column in ("dispGeneEst", "dispersion") else 0
+                    np.testing.assert_allclose(res[column], r[:, k], rtol=1e-6, atol=atol, err_msg=column)
                 rows = [ids.index(i) for i in replaced]
                 # every replaced row keeps a p-value unless an outlier lies in the 3-sample cell
                 self.assertEqual([ids[k] for k in rows if np.isnan(res["pvalue"][k])], filtered)

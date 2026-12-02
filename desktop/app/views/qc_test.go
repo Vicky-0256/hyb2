@@ -64,7 +64,7 @@ func TestQCPageCounts(t *testing.T) {
 	gate := make(chan struct{})
 	a, _ := qcOpen(t, gate, true)
 	a.Navigate("qc", nil)
-	tt := ui.NewTester(a.View, 1100, 1500) // tall enough for the Overview and the table
+	tt := ui.NewTester(a.View, 1100, 2000) // tall enough for the Overview and the table
 	dataExpect(t, tt, "Quality control", "Loading counts…", "loading…")
 	close(gate)
 	waitFlush(a)

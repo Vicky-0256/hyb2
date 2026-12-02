@@ -156,8 +156,10 @@ def main(cofold_entry: bool = False) -> None:
         + ("cofold_main as main" if cofold_entry else "main") + "; sys.exit(main())"
     )
     arguments = [sys.executable, "-c", bootstrap, str(import_root), *forwarded_arguments]
-    if os.name == "nt":  # Windows exec joins the arguments without quoting them
-        arguments = [subprocess.list2cmdline([argument]) for argument in arguments]
+    if os.name == "nt":
+        # Windows has no exec: os.execv starts the fold and exits at once with
+        # status 0, so wait for the fold and exit with its status instead.
+        raise SystemExit(subprocess.call(arguments))
     os.execv(sys.executable, arguments)
 
 

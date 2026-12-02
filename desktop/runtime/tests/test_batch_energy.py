@@ -32,7 +32,9 @@ class BatchEnergyTests(unittest.TestCase):
 
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
-        self.project = base / "p.hyb2proj"
+        # A non-ASCII folder, as under a Chinese user name: 丁 is E4 B8 81 in
+        # UTF-8, which Windows' cp1252 cannot decode and cp936 misreads.
+        self.project = base / "丁.hyb2proj"
         new_project(self.project, "Batch energy")
         self.seq_a, self.seq_b = _random(400, 1), _random(300, 2).replace("U", "T")  # B written as DNA
         ref = base / "ref.fa"
@@ -52,11 +54,16 @@ class BatchEnergyTests(unittest.TestCase):
                                  mode="linked")["id"]
 
     def tearDown(self):
+        from hyb2analysis import query
+
+        query.close_all()  # Windows cannot delete an index that is still open
         self.tmp.cleanup()
 
     def _run(self, task_id, **extra):
         run = self.project / "runs" / task_id
         run.mkdir(parents=True)
+        # The shell's status.json: UTF-8, naming the run directory.
+        (run / "status.json").write_bytes(json.dumps({"status": "running", "run_dir": str(run)}, ensure_ascii=False).encode())
         request = {"operation": "batch_energy_run", "project_path": str(self.project), "task_id": task_id,
                    "run_dir": str(run), "sample_id": self.sample}
         request.update(extra)

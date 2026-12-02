@@ -133,7 +133,7 @@ func TestStartPageWaitsForTheRuntime(t *testing.T) {
 	a.start.newParent = t.TempDir()
 	a.start.newName = "ZIKV"
 	a.SetRuntimePreparing()
-	tt := ui.NewTester(a.View, 1100, 720)
+	tt := ui.NewTester(a.View, 1100, 1000) // tall enough for Recent projects
 	for _, text := range []string{"Preparing the analysis runtime (first launch only, usually under a minute)…",
 		"Waiting for the runtime to be ready."} {
 		if !tt.HasText(text) {

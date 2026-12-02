@@ -435,15 +435,29 @@ class InterRnaCompareTests(unittest.TestCase):
         out = self._run(min_count=2, range=100, padj_cutoff=0.05)
         summary = json.loads((out / "summary.json").read_text())
         maps = json.loads((out / "top_maps.json").read_text())
+        top_maps = _golden_maps(maps)
+        if not os.environ.get("HYB2_WRITE_GOLDEN"):
+            # The golden was made on arm64 macOS. Another C library can move the
+            # DESeq results' last bits, so they get the web comparison's
+            # tolerances, and the web makes its files from the golden.
+            stored_maps = json.loads((TOP_MAPS_GOLDEN / "top_maps.json").read_text())
+            regions = []
+            for ours, stored in zip(top_maps["regions"], stored_maps["regions"]):
+                self.assertAlmostEqual(ours["log2FoldChange"], stored["log2FoldChange"],
+                                       delta=1e-6 * abs(stored["log2FoldChange"]))
+                self.assertAlmostEqual(ours["padj"], stored["padj"], delta=1e-5 * stored["padj"])
+                regions.append({**ours, "log2FoldChange": stored["log2FoldChange"], "padj": stored["padj"]})
+            self.assertEqual({**top_maps, "regions": regions}, stored_maps)
+            top_maps = stored_maps
         request = {"samples": [{"id": i, "label": n, "fileName": p.name, "condition": "A" if k < 2 else "B",
                                 "path": str(p), "rnaX": GENE_X, "rnaY": GENE_Y}
                                for k, (i, n, p) in enumerate(zip(self.ids, ("a1", "a2", "b1", "b2"), self.paths))],
                    "labels": {"A": "A", "B": "B"}, "options": {"minCount": 2, "radius": 100, "padjCutoff": 0.05},
-                   "probability": 0.95, "topMaps": _golden_maps(maps)}
+                   "probability": 0.95, "topMaps": top_maps}
         request_path = Path(self.tmp.name) / "request.json"
         request_path.write_text(json.dumps(request))
         web = json.loads(subprocess.run([NODE, str(REFERENCE_JS), str(request_path)], capture_output=True,
-                                        text=True, check=True).stdout)
+                                        encoding="utf-8", check=True).stdout)
         # the same cells in every sample's map
         for item, cells, records in zip(summary["inputs"], web["cells"], web["records"]):
             self.assertEqual(_cells(item["contact"]), {(x, y): n for x, y, n in cells}, item["id"])
@@ -472,7 +486,8 @@ class InterRnaCompareTests(unittest.TestCase):
         # the desktop writes the ZIP's files from top_maps.json; the Go test
         # compares them with these files, made by the web's mapFiles
         golden = {f["path"]: f["text"] for f in web["files"] if f["path"] != "parameters.json"}
-        stored = {path.name: path.read_text() for path in TOP_MAPS_GOLDEN.glob("*") if path.name != "top_maps.json"}
+        stored = {path.name: path.read_text(encoding="utf-8") for path in TOP_MAPS_GOLDEN.glob("*")
+                  if path.name != "top_maps.json"}
         if os.environ.get("HYB2_WRITE_GOLDEN"):
             TOP_MAPS_GOLDEN.mkdir(parents=True, exist_ok=True)
             for old in TOP_MAPS_GOLDEN.glob("*"):
@@ -481,7 +496,6 @@ class InterRnaCompareTests(unittest.TestCase):
                 (TOP_MAPS_GOLDEN / name).write_text(text)
             (TOP_MAPS_GOLDEN / "top_maps.json").write_text(json.dumps(request["topMaps"], indent=1))
             stored = golden
-        self.assertEqual(json.loads((TOP_MAPS_GOLDEN / "top_maps.json").read_text()), request["topMaps"])
         self.assertEqual(stored, golden)
 
 

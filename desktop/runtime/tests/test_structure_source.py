@@ -263,7 +263,7 @@ class SequenceSourceTests(unittest.TestCase):
                         if source == "record":
                             fields["sequence"] = sequence
                         else:
-                            reference.write_text(">tiny\n" + sequence + "\n")
+                            reference.write_text(">tiny\n" + sequence + "\n", encoding="utf-8")
                         if not sequence.strip():
                             with self.assertRaisesRegex(ValueError, "shorter than 1 nt"):
                                 self._run(**fields)
@@ -275,7 +275,7 @@ class SequenceSourceTests(unittest.TestCase):
             # A window spanning every base is still an explicit window, not genome mode.
             with self.assertRaisesRegex(ValueError, "shorter than 10 nt"):
                 self._run(**fields, mode="windows", windows=[{"start": 1, "end": 4}])
-            reference.write_text(">tiny\nA\u0085cgtacgtacgt\n")
+            reference.write_text(">tiny\nA\u0085cgtacgtacgt\n", encoding="utf-8")
             for start, end in ((2, 10), (2, 11), (11, 2)):
                 with self.subTest(engine=engine, window=(start, end)):
                     fields = dict(engine=engine, source="reference", gene_id="tiny", mode="windows",
@@ -291,7 +291,7 @@ class SequenceSourceTests(unittest.TestCase):
 
     def test_fragment_length_policy_boundaries(self):
         reference = self.project / "data" / "ref.fa"
-        reference.write_text(">A\nAAg\u0085gggUU\n>B\nAAccccUU\n")
+        reference.write_text(">A\nAAg\u0085gggUU\n>B\nAAccccUU\n", encoding="utf-8")
         for length in (1, 4):
             (self.project / "data" / "a.hyb").write_text(ROW.format(k=1, g1="A", a0=3, a1=length + 2,
                                                                     g2="B", b0=3, b1=length + 2))

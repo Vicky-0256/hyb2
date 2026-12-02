@@ -11,6 +11,7 @@ from pathlib import Path
 from desktop.runtime import samples
 from desktop.runtime.bridge import handle
 from desktop.runtime.project import new_project, validate_manifest
+from hyb2analysis import query
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,6 +29,7 @@ class HybGzTest(unittest.TestCase):
         self.saved_path = list(sys.path)
 
     def tearDown(self):
+        query.close_all()  # Windows cannot delete an index that is still open
         sys.path[:] = self.saved_path
         self.tmp.cleanup()
 
@@ -51,7 +53,7 @@ class HybGzTest(unittest.TestCase):
     def gz_hyb(self, name, extra=""):
         path = self.dir / name
         lines = GOLDEN.read_text(encoding="utf-8").splitlines(keepends=True)
-        with gzip.open(path, "wt", encoding="utf-8") as out:
+        with gzip.open(path, "wt", encoding="utf-8", newline="") as out:  # LF, as the golden
             out.writelines(lines[:3] + [extra] + lines[3:200])
         return path
 
@@ -212,6 +214,7 @@ class ExampleDataTest(unittest.TestCase):
         new_project(self.project, "ZIKV virion example")
 
     def tearDown(self):
+        query.close_all()  # Windows cannot delete an index that is still open
         self.tmp.cleanup()
 
     def call(self, operation, **request):

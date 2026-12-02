@@ -5,6 +5,12 @@
 # ViennaRNA declares no dependencies. cutadapt (3' adapter trimming before
 # mapping) needs dnaio and xopen; xopen needs backports.zstd on Python < 3.14
 # and, on x86_64/AMD64 only, isal and zlib-ng (manylinux_2_28 wheels).
+# Windows only: msvc-runtime installs Microsoft's signed Visual C++ runtime DLLs
+# beside python.exe. numba, llvmlite and ViennaRNA link msvcp140.dll, and
+# numba's OpenMP threading layer vcomp140.dll; the standalone CPython ships only
+# vcruntime140*.dll and Windows does not always have the others. 14.44.35112
+# matches CPython's vcruntime140.dll (14.44.35211) and is the last release
+# with a cp311 wheel.
 # Install with: python -m pip install --require-hashes --only-binary=:all: -r desktop/runtime/requirements-native.txt
 # Keep the versions equal to PINS in desktop/scripts/stage-native.py and
 # verify-native-release.py; regenerate all hashes when any pin changes.
@@ -44,3 +50,5 @@ isal==1.9.1 ; platform_machine == "x86_64" or platform_machine == "AMD64" \
 zlib-ng==1.1.0 ; platform_machine == "x86_64" or platform_machine == "AMD64" \
     --hash=sha256:4165d05376742bbbeb448b7a2c44ad492c44d19011fb4bf1261af01357d107df \
     --hash=sha256:c983f22258292cdc09e7f1d70a623e8a655f146e47d107deaa0c07f15834c472
+msvc-runtime==14.44.35112 ; sys_platform == "win32" \
+    --hash=sha256:aba7fbe71897d25ed53fbb7f391e9f50289378a8a9ae218ba18530c663448391

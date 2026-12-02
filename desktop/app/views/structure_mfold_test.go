@@ -3,6 +3,7 @@ package views
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,9 @@ import (
 // COMRADES › Folding program: mfold sets its fixed 37 °C and minimum
 // loop 3, blocks the run until mfold is found, and sends fold_program.
 func TestStructureComradesMfold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mfold 3.6 has no Windows build")
+	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", dir)
@@ -97,6 +101,12 @@ func TestFindMfold(t *testing.T) {
 	saved := toolPrefixes
 	toolPrefixes = []string{"~/miniforge3"}
 	t.Cleanup(func() { toolPrefixes = saved })
+	if runtime.GOOS == "windows" {
+		if _, problem := findMfold(""); !strings.Contains(problem, "mfold 3.6 has no Windows build") {
+			t.Fatal(problem)
+		}
+		return // the rest needs execute bits and HOME
+	}
 	if _, problem := findMfold(""); !strings.Contains(problem, mfoldInstall) {
 		t.Fatal(problem)
 	}

@@ -315,7 +315,7 @@ class ContactParityTest(unittest.TestCase):
                 text += row("bad_metadata", "A", 11, 19, partner, 31, 39, 0)
                 for value in ("1e309", "-1e309"):
                     text += row("overflow", "A", 11, 19, partner, 31, 39).replace("count_total=1", value)
-            hyb.write_text("\ufeff" + text)
+            hyb.write_text("\ufeff" + text, encoding="utf-8")
             packed = base / "edge.hyb.gz"
             packed.write_bytes(gzip.compress(hyb.read_bytes()))
             idx = project / "edge.sqlite"
@@ -333,7 +333,7 @@ class ContactParityTest(unittest.TestCase):
             request = base / "request.json"
             request.write_text(json.dumps({"path": str(hyb), "contactQueries": queries}))
             web = json.loads(subprocess.check_output([shutil.which("node"),
-                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
             self.assertEqual(len(web), len(queries))
             try:
                 for number, (q, result) in enumerate(zip(queries, web)):
@@ -430,7 +430,7 @@ class ContactParityTest(unittest.TestCase):
                                    "A", text, text, "23", "32", text]
                         columns += ([""] if layout == 18 else []) + [text, "Type_1"]
                         rows.append("\t".join(columns) + "\n")
-                    hyb.write_text("".join(rows))
+                    hyb.write_text("".join(rows), encoding="utf-8")
                     project = base / f"numbers-{layout}.hyb2proj"
                     new_project(project, "Optional numbers")
                     sample = add_sample(project, hyb, name="sample", mode="copied", gene_id="A")
@@ -447,7 +447,7 @@ class ContactParityTest(unittest.TestCase):
                         {"selection": "sample", "query": {}},
                         {"selection": "sample", "query": {"filters": {"maxEvalue": "5"}}}]}))
                     web = json.loads(subprocess.check_output([shutil.which("node"),
-                        str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                        str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
                     try:
                         native = handle({"operation": "analysis_hybrids", **native_args}, repo_root=ROOT)["result"]
                         self.assertEqual(native["total"], len(numbers))
@@ -528,7 +528,7 @@ class ContactParityTest(unittest.TestCase):
                 "contactQueries": [{"rnaX": "A", "rnaY": "A", "binSize": 10, "region": contact_region}],
                 "hybridQueries": region_queries, "viewpointQueries": viewpoints}))
             web = json.loads(subprocess.check_output([shutil.which("node"),
-                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
             try:
                 contact = handle({"operation": "analysis_contact_bins", **native_args,
                                   "region": contact_region}, repo_root=ROOT)["result"]
@@ -621,7 +621,7 @@ class ContactParityTest(unittest.TestCase):
                 request.write_text(json.dumps({"path": str(hyb), "reference": str(ref) if length is not None else None,
                     "pageQueries": [{"kind": kind, "query": q} for kind, q, _ in cases]}))
                 web = json.loads(subprocess.check_output([shutil.which("node"),
-                    str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                    str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
                 self.assertEqual(len(web), len(cases))
                 try:
                     for (kind, q, count), browser in zip(cases, web):
@@ -678,7 +678,7 @@ class ContactParityTest(unittest.TestCase):
                 + row("metadata_2", gene="B", tail="count_total\u00a0=\u20034")
                 + row("legacy_3", gene="B", tail="\ufeff3\u00a0")
                 # Python str.strip accepts these; JavaScript trim does not.
-                + row("invalid_17", start="\u008511\u0085") + row("invalid_19", start="\x1c11\x1c"))
+                + row("invalid_17", start="\u008511\u0085") + row("invalid_19", start="\x1c11\x1c"), encoding="utf-8")
             packed.write_bytes(gzip.compress(hyb.read_bytes()))
             new_project(project, "Unicode HYB fields")
             idx = project / "space.sqlite"
@@ -694,7 +694,7 @@ class ContactParityTest(unittest.TestCase):
                 {"rnaX": gene, "rnaY": gene, "binSize": 10, "measure": measure}
                 for gene, measure, _ in cases], "hybridQueries": [{"selection": "sample", "query": {}}]}))
             web = json.loads(subprocess.check_output([shutil.which("node"),
-                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
             try:
                 for (gene, measure, total), browser in zip(cases, web):
                     with self.subTest(gene=gene, measure=measure):
@@ -744,7 +744,7 @@ class ContactParityTest(unittest.TestCase):
             with self.subTest(fasta=label), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
                 ref, packed_ref, hyb, idx = base / "ref.fa", base / "ref.fa.GZ", base / "data.hyb", base / "data.sqlite"
-                ref.write_text(text)
+                ref.write_text(text, encoding="utf-8")
                 packed_ref.write_bytes(gzip.compress(ref.read_bytes()))
                 hyb.write_text(f"r_7\tACGU\t.\t{gene}\t1\t2\t11\t13\t1\t{gene}\t3\t4\t21\t23\t1\n")
                 index.build(hyb, idx)
@@ -752,7 +752,7 @@ class ContactParityTest(unittest.TestCase):
                 request.write_text(json.dumps({"path": str(hyb), "reference": str(ref), "pageQueries": [
                     {"kind": "viewpoint", "query": {"rna": gene, "rangeMode": "reference"}}]}))
                 web = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("web_compare_reference.js")),
-                                      str(request)], cwd=ROOT, text=True, capture_output=True)
+                                      str(request)], cwd=ROOT, encoding="utf-8", capture_output=True)
                 self.assertEqual(web.returncode, 1 if length is None else 0, web.stderr)
                 if length is None:
                     self.assertIn("Duplicate FASTA ID", web.stderr)
@@ -804,7 +804,7 @@ class ContactParityTest(unittest.TestCase):
                 {"kind": "viewpoint", "query": {"rna": "A", "start": 1, "end": 100_000, "binSize": size}}
                 for size in sizes]}))
             web = json.loads(subprocess.check_output([shutil.which("node"),
-                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
             try:
                 for size, browser in zip(sizes, web):
                     with self.subTest(bin_size=size):
@@ -851,7 +851,7 @@ class ContactParityTest(unittest.TestCase):
                      f"excluded_13\tACGU\t.\tA\t1\t2\t11\t19\t1\tB\t3\t4\t31\t39\t1\t{annotations[2]}\n"),
                 ]
                 hyb = base / f"{case}.hyb"
-                hyb.write_text("".join(rows))
+                hyb.write_text("".join(rows), encoding="utf-8")
                 idx = project / f"{case}.sqlite"
                 index.build(hyb, idx)
                 manifest = json.loads((project / "project.json").read_text())
@@ -865,13 +865,13 @@ class ContactParityTest(unittest.TestCase):
                 request.write_text(json.dumps({"path": str(hyb), "contactQueries": queries,
                                                "contactBudget": {"maximumCells": 64, "maximumBinContributions": 128}}))
                 web = json.loads(subprocess.check_output([shutil.which("node"),
-                    str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                    str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
                 self.assertEqual(len(web), len(queries))
                 # CLI coverage has no type or region flags. Give it the known
                 # selected rows for the type case; compare the requested cells
                 # of its whole-map export for the region case. No invented flags.
                 cli_hyb = base / "cli.hyb"
-                cli_hyb.write_text("".join(rows[:2] if case == "types" else rows))
+                cli_hyb.write_text("".join(rows[:2] if case == "types" else rows), encoding="utf-8")
                 try:
                     weights = ((2, 1), (2, 1) if case == "types" else (8, 3), (9, 7))
                     for q, w, (total, first) in zip(queries, web, weights):
@@ -990,7 +990,7 @@ class HybridParityTest(unittest.TestCase):
             sources = []
             for sample, rows in samples.items():
                 hyb, idx = base / f"{sample}.hyb", project / f"{sample}.sqlite"
-                hyb.write_text("".join(rows))
+                hyb.write_text("".join(rows), encoding="utf-8")
                 index.build(hyb, idx)
                 manifest["samples"].append({"id": sample, "outputs": {"index": idx.name}})
                 sources.append({"id": sample, "path": str(hyb)})
@@ -1000,7 +1000,7 @@ class HybridParityTest(unittest.TestCase):
                 {"selection": selection, "query": q} for selection, q, _, _ in cases]}))
             try:
                 web = json.loads(subprocess.check_output([shutil.which("node"),
-                    str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, text=True))
+                    str(Path(__file__).with_name("web_compare_reference.js")), str(request)], cwd=ROOT, encoding="utf-8"))
                 self.assertEqual(len(web), len(cases))
                 listed = handle({"operation": "analysis_hybrids", "project_path": str(project),
                                  "sample_ids": ["text"]}, repo_root=ROOT)["result"]["rows"]

@@ -396,7 +396,7 @@ class ViennaRunTests(unittest.TestCase):
         result = self._run(task_id="v1", parameters={"temperature": 30, "min_loop": 4})
         self.assertTrue(result["ok"], result)
         out = self.project / "structures" / "v1"
-        lines = (out / "structure.dbn").read_text().splitlines()
+        lines = (out / "structure.dbn").read_text(encoding="utf-8").splitlines()
         md = RNA.md()
         md.temperature, md.min_loop_size = 30, 4
         structure, energy = RNA.fold_compound(self.sequence, md, RNA.OPTION_MFE).mfe()
@@ -497,7 +497,7 @@ class ComradesRunTests(unittest.TestCase):
         self.assertEqual((sample["rows"], sum(b[4] for b in sample["shown"])), (60, 60))
         self.assertTrue(all(1 <= b[0] <= b[1] <= self.length and 1 <= b[2] <= b[3] <= self.length for b in sample["shown"]))
         # the accepted stem constraints are pairs of the structure
-        dbn = (out / "structure.dbn").read_text().splitlines()
+        dbn = (out / "structure.dbn").read_text(encoding="utf-8").splitlines()
         self.assertIn("COMRADES(ViennaRNA), 37 °C, RNAduplex evidence, min loop 3, 3 randomised folds, seed s1", dbn[0])
         pairs = {(int(r.split("\t")[2]), int(r.split("\t")[3])) for r in (out / "pairs.tsv").read_text().splitlines()[1:]}
         self.assertTrue(meta["parameters"]["hard_pairs"])
@@ -520,6 +520,7 @@ class ComradesRunTests(unittest.TestCase):
         self.assertIn("chimeras have both arms inside", failed["error"])
 
 
+@unittest.skipIf(sys.platform == "win32", "mfold 3.6 has no Windows build")
 class ComradesMfoldTests(ComradesRunTests):
     """COMRADES(mfold): fold_program "mfold" fits the stems with mfold 3.6."""
 
@@ -565,7 +566,7 @@ with open("s.ct", "w") as out:
         self.assertEqual(meta["engine"], "COMRADES(mfold)")
         self.assertEqual(meta["parameters"]["fold_program"], "mfold")
         self.assertTrue(meta["engine_version"].startswith("mfold 3.6; RNAduplex: ViennaRNA "), meta["engine_version"])
-        self.assertIn("COMRADES(mfold), 37 °C, RNAduplex evidence, min loop 3", (out / "structure.dbn").read_text().splitlines()[0])
+        self.assertIn("COMRADES(mfold), 37 °C, RNAduplex evidence, min loop 3", (out / "structure.dbn").read_text(encoding="utf-8").splitlines()[0])
         pairs = {(int(r.split("\t")[2]), int(r.split("\t")[3])) for r in (out / "pairs.tsv").read_text().splitlines()[1:]}
         self.assertTrue(meta["parameters"]["hard_pairs"])
         self.assertTrue({tuple(p) for p in meta["parameters"]["hard_pairs"]} <= pairs)
@@ -738,7 +739,7 @@ class CofoldRunTests(unittest.TestCase):
         result = self._run(regions, task_id="rc1", engine="viennarna")
         self.assertTrue(result["ok"], result)
         out = self.project / "structures" / "rc1"
-        self.assertEqual((out / "structure.dbn").read_text().splitlines(), [
+        self.assertEqual((out / "structure.dbn").read_text(encoding="utf-8").splitlines(), [
             f">{GENE}:1-60 + OTHER_RNA:50-110 RNAcofold MFE, 37 °C, min loop 3, energy {energy:.2f}",
             self.one[:60] + "&" + self.two[49:110], structure])
         meta = json.loads((out / "meta.json").read_text())
@@ -946,7 +947,7 @@ class PairedComradesTests(CofoldRunTests):
         record = meta["records"][0]
         self.assertEqual(record["comrades"]["evidence"]["inputRecords"], 9)
         self.assertEqual((record["cutpoint"], record["length"]), (60, 121))
-        dbn = (out / "structure.dbn").read_text().splitlines()
+        dbn = (out / "structure.dbn").read_text(encoding="utf-8").splitlines()
         self.assertEqual(dbn[1], self.one[:60] + "&" + self.one[169:230])
         self.assertIn("COMRADES(ViennaRNA), 37 °C", dbn[0])
         entry = _structure_entry(self.project.resolve(), "pc1", result)

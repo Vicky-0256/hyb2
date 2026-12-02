@@ -129,6 +129,14 @@ def relocate_scripts(python_root):
 
 
 def smoke(root, executable, portable):
+    if os.name == 'nt':
+        # The standalone CPython has only vcruntime140*.dll; numba, llvmlite and
+        # ViennaRNA need msvcp140.dll, numba's OpenMP layer vcomp140.dll. The
+        # build machine's System32 copies would let the import checks pass.
+        missing = [name for name in ('msvcp140.dll', 'vcomp140.dll') if not (executable.parent / name).is_file()]
+        if missing:
+            raise ValueError(f'{", ".join(missing)} missing beside {inside(root, executable)}: '
+                             'install desktop/runtime/requirements-native.txt into the standalone CPython')
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(('PYTHON', 'NUMBA')) and k not in ('VIRTUAL_ENV',)}
     env['PYTHONDONTWRITEBYTECODE'] = '1'

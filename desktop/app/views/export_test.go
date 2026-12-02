@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,11 +86,14 @@ func TestSaveExportReplacesAtomically(t *testing.T) {
 	if raw, _ := os.ReadFile(path); string(raw) != "new\n" {
 		t.Fatalf("not replaced: %q", raw)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
-		t.Fatalf("mode %v", info.Mode())
-	}
 	if names := listing(); len(names) != 1 {
 		t.Fatalf("left behind %v", names)
+	}
+	if runtime.GOOS == "windows" {
+		return // no permission bits: the mode and a read-only directory are POSIX's
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+		t.Fatalf("mode %v", info.Mode())
 	}
 	// a write that fails (here the directory is read-only) keeps the old file
 	if err := os.Chmod(dir, 0o555); err != nil {

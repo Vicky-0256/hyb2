@@ -2,3 +2,6 @@
 *.go text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+
+# Test fixtures are compared byte for byte (the web's exports): check them out as committed.
+**/testdata/** -text

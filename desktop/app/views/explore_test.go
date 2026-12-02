@@ -628,7 +628,7 @@ func TestInteractionPickerKeepsValidDrafts(t *testing.T) {
 // beside the map or a Display choice; typing a custom cap keeps the focus.
 func TestContactMapKeysAfterOtherControls(t *testing.T) {
 	a, f, p, tt := openExplore(t)
-	tt.SetSize(1400, 1400) // the whole map shows under the Data card
+	tt.SetSize(1400, 1800) // the whole map shows under the Data card
 	settle(a, tt)
 	s := &p.cm
 	d := s.data

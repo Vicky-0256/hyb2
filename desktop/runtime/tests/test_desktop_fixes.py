@@ -328,6 +328,7 @@ class PeakMemoryTests(unittest.TestCase):
         self.assertGreaterEqual(footprint, len(block))
         self.assertGreaterEqual(structure._peak_rss_bytes(), footprint)
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has no getrusage: the peak is 0 (unknown)")
     def test_peak_falls_back_to_resident_size_when_footprint_is_unreadable(self):
         from desktop.runtime import structure
 
@@ -359,7 +360,7 @@ class TaskMainTests(unittest.TestCase):
     def test_a_result_with_odd_values_still_succeeds(self):
         code, result, printed = self.run_main(lambda request, repo_root=None: {"ok": True, "path": Path("/x/y"), "nan": float("nan"), "name": "é"})
         self.assertEqual(code, 0)
-        self.assertEqual(result, {"ok": True, "path": "/x/y", "nan": None, "name": "é"})
+        self.assertEqual(result, {"ok": True, "path": str(Path("/x/y")), "nan": None, "name": "é"})
         self.assertEqual(printed, result)
 
 

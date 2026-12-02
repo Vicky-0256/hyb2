@@ -70,7 +70,7 @@ func TestComparePanelsRegionsAndEnergy(t *testing.T) {
 	}
 	for _, text := range []string{"Enriched regions", "Folding energy", "Show regions",
 		"mean dG AFR (2 merged) -24.53 · BRA (2 merged) -20.68 kcal/mol · t = -14.22",
-		"ZAFR · ZAFR_REP1 + ZAFR_REP2 · 2026-10-16 11:00",
+		"ZAFR · ZAFR_REP1 + ZAFR_REP2 · " + FormatTime("2026-10-16T10:00:00Z"),
 		"1,616 of 1,621 interactions with padj < 0.01 folded (5 ran off an end) · 40 nt fragments · ViennaRNA 2.7.2"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())

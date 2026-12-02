@@ -356,13 +356,14 @@ func TestRemovedDGProgramPreference(t *testing.T) {
 // apart from it, and given to task processes as HYB2_MFOLD.
 func TestMfoldPreference(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config", PrefsFileName)
+	mfold := filepath.Join(t.TempDir(), "m", "bin", "mfold") // a full path on every OS
 	if LoadMfold(path) != "" || DescribePreferences(path)["mfold"] != "" {
 		t.Fatal("default is not the search")
 	}
-	if _, err := ApplyPreferences(path, Obj{"mfold": " /opt/m/bin/mfold "}); err != nil {
+	if _, err := ApplyPreferences(path, Obj{"mfold": " " + mfold + " "}); err != nil {
 		t.Fatal(err)
 	}
-	if LoadMfold(path) != filepath.Clean("/opt/m/bin/mfold") {
+	if LoadMfold(path) != mfold {
 		t.Fatalf("stored %q", LoadMfold(path))
 	}
 	for _, bad := range []any{"bin/mfold", 3} {
@@ -372,7 +373,7 @@ func TestMfoldPreference(t *testing.T) {
 	}
 	s := &Service{prefsPath: path}
 	env := strings.Join(s.taskEnv([]string{"A=1"}), "\n")
-	if !strings.Contains(env, MfoldEnv+"="+filepath.Clean("/opt/m/bin/mfold")) {
+	if !strings.Contains(env, MfoldEnv+"="+mfold) {
 		t.Fatalf("task env %q", env)
 	}
 	if _, err := ApplyPreferences(path, Obj{"mfold": nil}); err != nil || LoadMfold(path) != "" {

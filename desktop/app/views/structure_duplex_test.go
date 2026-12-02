@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,9 @@ func TestExecutableFileFollowsGOOS(t *testing.T) {
 	t.Setenv("PATHEXT", ".COM;.BAT")
 	if executableFile(exe) {
 		t.Fatal("windows: .exe outside PATHEXT")
+	}
+	if runtime.GOOS == "windows" {
+		return // the files written here have no execute bits to tell apart
 	}
 	setGOOS(t, "linux")
 	if executableFile(exe) || !executableFile(bare) {

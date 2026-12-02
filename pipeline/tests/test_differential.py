@@ -44,6 +44,7 @@ counts are random rows of the reproduce_zikv comparisons:
 """
 import json
 import math
+import platform
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,12 @@ sys.path.insert(0, str(HERE.parent))
 from hyb2analysis import deseq, differential  # noqa: E402
 
 GOLDEN = HERE / "golden" / "deseq"
+# The goldens were made on arm64 macOS, where the port gives R's log posterior
+# to the last bit.  Another C library rounds some log / exp results
+# differently, which can move a line search's accept or stop test by a step,
+# so elsewhere the dispersions from the line search are checked to 1e-5
+# (Windows: one MAP dispersion of map_small_dispersion 2.9e-6 off).
+R_PLATFORM = sys.platform == "darwin" and platform.machine() == "arm64"
 
 # R 4.4.3: hist(log(rchisq(1e4, 2)) + rnorm(1e4, 0, sqrt(v)) - log(2), breaks =
 # -20:20/2)$counts for the 101st grid value v of seq(0, 8, length = 200), the
@@ -170,9 +177,9 @@ class DeseqMatchesR(unittest.TestCase):
                 r = np.array([expected[i] for i, k in zip(ids, keep) if k])
                 # baseMean lfc padj dispGeneEst dispFit dispersion dispPriorVar
                 self.assertAlmostEqual(res["dispPriorVar"], r[0, 6], places=12)
-                np.testing.assert_allclose(res["dispGeneEst"], r[:, 3], rtol=1e-9)
-                np.testing.assert_allclose(res["dispFit"], r[:, 4], rtol=1e-8)
-                np.testing.assert_allclose(res["dispersion"], r[:, 5], rtol=1e-8)
+                np.testing.assert_allclose(res["dispGeneEst"], r[:, 3], rtol=1e-9 if R_PLATFORM else 1e-5)
+                np.testing.assert_allclose(res["dispFit"], r[:, 4], rtol=1e-8 if R_PLATFORM else 1e-5)
+                np.testing.assert_allclose(res["dispersion"], r[:, 5], rtol=1e-8 if R_PLATFORM else 1e-5)
                 # (IRLS stops at a deviance tolerance: lfc within ~1e-5 where a cell is 0)
                 np.testing.assert_allclose(res["log2FoldChange"], r[:, 1], rtol=1e-4)
                 np.testing.assert_allclose(res["padj"], r[:, 2], rtol=1e-4)

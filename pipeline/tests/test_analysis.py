@@ -199,7 +199,10 @@ class IndexQueryTest(unittest.TestCase):
     def test_index_path_with_uri_characters(self):
         # Folder names such as "ZIKV #2" or "50% subset" must not change
         # which file SQLite opens, or how (the index stays read-only).
-        folder = Path(self.tmp.name) / "ZIKV #2 50% a?mode=rw&x"
+        name = "ZIKV #2 50% a?mode=rw&x"
+        if sys.platform == "win32":
+            name = name.replace("?", "&")  # "?" cannot be in a Windows file name
+        folder = Path(self.tmp.name) / name
         folder.mkdir()
         copy = folder / "testData.hyb2idx"
         copy.write_bytes(self.index.read_bytes())

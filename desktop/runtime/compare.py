@@ -207,7 +207,7 @@ def write_pair_contact(hyb: Path, gene_x: str, gene_y: str, out: Path) -> int:
                  for key, count in zip(keys.tolist(), counts.tolist()))
     fd, tmp = tempfile.mkstemp(prefix="." + out.name + ".", suffix=".tmp", dir=str(out.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write("".join(lines))
         os.replace(tmp, out)
     except BaseException:

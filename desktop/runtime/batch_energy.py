@@ -495,7 +495,7 @@ def _batch_energy_run(request: Dict[str, Any], repo_root: Optional[Path], state:
                 if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
                     raise ValueError("Source HYB or reference changed during energy calculation; calculate again.")
             status_path = run_dir / "status.json"
-            if status_path.is_file() and json.loads(status_path.read_text()).get("status") in ("cancelling", "cancelled"):
+            if status_path.is_file() and json.loads(status_path.read_text(encoding="utf-8")).get("status") in ("cancelling", "cancelled"):
                 raise ValueError("Energy calculation cancelled; the active dataset is unchanged.")
             # One manifest write exposes both the HYB and its index. A failed
             # build or stale task cannot leave a half-updated analysis dataset.

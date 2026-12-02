@@ -54,6 +54,9 @@ class BatchEnergyTests(unittest.TestCase):
                                  mode="linked")["id"]
 
     def tearDown(self):
+        from hyb2analysis import query
+
+        query.close_all()  # Windows cannot delete an index that is still open
         self.tmp.cleanup()
 
     def _run(self, task_id, **extra):

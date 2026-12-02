@@ -144,7 +144,8 @@ class ServiceTests(unittest.TestCase):
         card = service.describe({"operation": "describe", "rna_id": "hsa-mir-21"})["card"]
         self.assertEqual(card["status"], "local_error")
         self.assertEqual(len(client.calls), 1, "retried without the time for it")
-        self.assertLessEqual(client.timeouts[0], 0.3)
+        # deadline - now rounds up by ~1e-12 when the clock has not ticked (Windows)
+        self.assertLessEqual(client.timeouts[0], 0.3 + 1e-9)
 
     def test_the_default_budget_fits_go_s_deadline(self):
         from desktop.runtime.evidence import rnacentral

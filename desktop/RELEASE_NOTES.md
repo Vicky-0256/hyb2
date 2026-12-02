@@ -3,25 +3,21 @@ RNA structure, on your own computer. Your data is not uploaded anywhere. The
 only network use is the optional RNAcentral lookup, which is off until you
 turn it on in Preferences.
 
-## Changes in 0.1.5
+## Changes in 0.1.6
 
-- Binding-energy calculations refresh the analysis table from a new working
-  copy while preserving the original HYB file. The results show raw Cij
-  pair counts and include a full Cij TSV in the downloadable ZIP.
-- The Structure page displays and exports the same saved Cij counts used
-  for that prediction's folding bonus and candidate scores. Switching
-  candidates does not change the input counts.
-- New HYB and comparison energies, CPLfold/CPLcofold read support and the
-  default COMRADES variant use RNAduplex. RNAcofold remains available for
-  explicit requests; saved RNAcofold results retain their original model
-  labels. The default COMRADES variant does not reproduce the original
-  method's RNAcofold evidence model.
-- Comparison reports and exports record the actual energy model. Missing
-  duplex energies remain missing, and an interaction missing either
-  lineage's energy is excluded from both sides of paired statistics.
-- CLI, web and desktop readers detect gzip-compressed HYB data by its
-  contents rather than its filename. Cross-client regression checks cover
-  counts, coordinates, export metadata and real HYB inputs.
+- Windows: the installer now includes Microsoft's Visual C++ runtime. On a
+  PC without the Visual C++ Redistributable, 0.1.5 could not load Numba or
+  ViennaRNA, so CPLfold and ViennaRNA folds, hybrid energies (dG), DESeq2
+  Compare, COMRADES, IRIS and binding energies failed. They now work with
+  nothing else installed.
+- Windows: binding-energy calculations no longer fail at the end when the
+  project's folder path contains certain non-ASCII characters, such as a
+  Chinese user name.
+- Windows: a CPLfold run that fails is reported as failed rather than as a
+  success. `bin/cplfold` and `bin/cplcofold` wait for the fold and return
+  its exit status.
+- Windows: Compare writes inter-RNA contact files with LF line endings, as
+  the command line does.
 
 ## Download
 

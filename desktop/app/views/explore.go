@@ -141,6 +141,7 @@ func (p *explorePage) forProject() {
 // before. With "sampleIds", or the interactions tab asked for (QC's View
 // interactions), the Interactions filters start over.
 func (p *explorePage) Show() {
+	p.ix.revealed = -1 // an open record's drawer comes into view again
 	opts := p.a.NavOptions
 	if opts == nil {
 		return
@@ -532,6 +533,9 @@ func (p *explorePage) View(c *ui.Context) {
 	a := p.a
 	t := c.Theme()
 	p.track()
+	if p.tab != tabInteractions {
+		p.ix.revealed = -1 // as Show, for a return to the tab
+	}
 	PageRoot(c).Children(func() {
 		ui.Row(c).Gap(Space4).AlignItems(ui.Center).Wrap().Children(func() {
 			ui.Column(c).Grow(1).Basis(320).Gap(2).Children(func() {

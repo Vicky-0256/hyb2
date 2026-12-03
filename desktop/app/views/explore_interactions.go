@@ -118,6 +118,10 @@ type interactionsState struct {
 	partners []partnerTotal
 	list     ui.ListState
 	chosen   int
+	// revealed is the record whose drawer was last scrolled into view (-1:
+	// none since the view was shown), so each opened record's drawer comes
+	// into view once (hybridDetail).
+	revealed int
 	// lineLoad reads the chosen record's line number (lines, by lineKey).
 	lineLoad loader
 	lines    map[string]*int
@@ -159,7 +163,7 @@ func (s *interactionsState) init() {
 	s.countMode = countModes[0]
 	s.applied.minReads, s.applied.minSupport = 1, 1
 	s.minReads, s.minSupport = "1", "1"
-	s.chosen = -1
+	s.chosen, s.revealed = -1, -1
 }
 
 func (s *interactionsState) selectionChanged() {
@@ -483,110 +487,114 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 		s.applied = f
 	}
 	width := p.pageWidth()
-	ui.Column(c).Grow(1).Gap(Space3).Children(func() {
-		filterGrid(c, width, 9, 1, func() {
-			one, two := "RNA", "Partner"
-			if s.applied.oriented() {
-				one, two = "Arm 1 RNA", "Arm 2 RNA"
-			}
-			picker(c, "ix-gene1", one, &s.gene1, genes, 0).OnChange(s.applyPickers)
-			picker(c, "ix-gene2", two, &s.gene2, genes, 0).OnChange(s.applyPickers)
-			picker(c, "ix-scope", "Interaction type", &s.scope, scopeLabels, 0).OnChange(s.applyPickers)
-			p.patternPicker(c, "ix-type", &s.typ, 0, s.applyPickers)
-			picker(c, "ix-order", "Sort by", &s.order, orderLabels, 0)
-			picker(c, "ix-count-mode", "Count mode", &s.countMode, countModes, 0)
-			Field(c, "Search", func() {
-				ui.TextInput(c.Key("ix-search"), &s.search).Label("Search").Placeholder("Search ID or RNA").FillWidth().
-					Tooltip("Matches an RNA name, sequence ID or hybrid sequence").OnSubmit(submit)
-			})
-			Field(c, "Minimum reads", func() {
-				ui.TextInput(c.Key("ix-min"), &s.minReads).Label("Minimum reads").Placeholder("1").FillWidth().OnSubmit(submit)
-			})
-			Field(c, "Minimum support", func() {
-				ui.TextInput(c.Key("ix-min-support"), &s.minSupport).Label("Minimum support").Placeholder("1").FillWidth().OnSubmit(submit)
-			})
-		}, func() {
-			if ui.PrimaryButton(c, "Apply").Clicked() {
-				submit()
-			}
-			if ui.Button(c, "Clear").Clicked() {
-				s.clear()
-			}
-		})
-		set := 0
-		for _, v := range []string{s.minDG, s.maxDG, s.maxEvalue, s.x0, s.x1, s.y0, s.y1} {
-			if strings.TrimSpace(v) != "" {
-				set++
-			}
-		}
-		if set > 0 {
-			s.moreOpen = true
-		}
-		label := "ΔG, e-value and arm positions"
-		if set > 0 {
-			label += fmt.Sprintf(" (%d set)", set)
-		}
-		ui.Collapsible(c.Key("ix-arms"), label, &s.moreOpen, func() {
-			ui.Column(c).Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
-				FieldGrid(c, width, func() {
-					coordInput(c, "ix-x0", "Arm 1 start", &s.x0, "Any").OnSubmit(submit)
-					coordInput(c, "ix-x1", "Arm 1 end", &s.x1, "Any").OnSubmit(submit)
-					coordInput(c, "ix-y0", "Arm 2 start", &s.y0, "Any").OnSubmit(submit)
-					coordInput(c, "ix-y1", "Arm 2 end", &s.y1, "Any").OnSubmit(submit)
-					Field(c, "Maximum e-value", func() {
-						ui.TextInput(c.Key("ix-evalue"), &s.maxEvalue).Label("Maximum e-value").Placeholder("Any").FillWidth().OnSubmit(submit)
-					})
-					Field(c, "Minimum dG", func() {
-						ui.TextInput(c.Key("ix-dg0"), &s.minDG).Label("Minimum dG").Placeholder("Any").FillWidth().OnSubmit(submit)
-					})
-					Field(c, "Maximum dG", func() {
-						ui.TextInput(c.Key("ix-dg1"), &s.maxDG).Label("Maximum dG").Placeholder("Any").FillWidth().OnSubmit(submit)
-					})
+	// the page scrolls, as the other views do: the record drawer opens
+	// below the table
+	ui.Scroll(c).Grow(1).Children(func() {
+		ui.Column(c).Gap(Space3).Children(func() {
+			filterGrid(c, width, 9, 1, func() {
+				one, two := "RNA", "Partner"
+				if s.applied.oriented() {
+					one, two = "Arm 1 RNA", "Arm 2 RNA"
+				}
+				picker(c, "ix-gene1", one, &s.gene1, genes, 0).OnChange(s.applyPickers)
+				picker(c, "ix-gene2", two, &s.gene2, genes, 0).OnChange(s.applyPickers)
+				picker(c, "ix-scope", "Interaction type", &s.scope, scopeLabels, 0).OnChange(s.applyPickers)
+				p.patternPicker(c, "ix-type", &s.typ, 0, s.applyPickers)
+				picker(c, "ix-order", "Sort by", &s.order, orderLabels, 0)
+				picker(c, "ix-count-mode", "Count mode", &s.countMode, countModes, 0)
+				Field(c, "Search", func() {
+					ui.TextInput(c.Key("ix-search"), &s.search).Label("Search").Placeholder("Search ID or RNA").FillWidth().
+						Tooltip("Matches an RNA name, sequence ID or hybrid sequence").OnSubmit(submit)
 				})
-				ui.Text(c, "A ΔG bound leaves out hybrids without ΔG; a missing e-value passes. Positions are 1-based; Enter or Apply filters.").
-					FontSize(FontSmall).TextColor(t.TextMuted)
+				Field(c, "Minimum reads", func() {
+					ui.TextInput(c.Key("ix-min"), &s.minReads).Label("Minimum reads").Placeholder("1").FillWidth().OnSubmit(submit)
+				})
+				Field(c, "Minimum support", func() {
+					ui.TextInput(c.Key("ix-min-support"), &s.minSupport).Label("Minimum support").Placeholder("1").FillWidth().OnSubmit(submit)
+				})
+			}, func() {
+				if ui.PrimaryButton(c, "Apply").Clicked() {
+					submit()
+				}
+				if ui.Button(c, "Clear").Clicked() {
+					s.clear()
+				}
 			})
-		})
-		if s.inputErr != "" {
-			errorLine(c, s.inputErr)
-		}
-		ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
-			summary := "No hybrids loaded yet."
-			if s.key != "" {
-				summary = fmt.Sprintf("Showing %s of %s hybrids", FormatNumber(int64(len(s.rows))), FormatNumber(int64(s.total)))
-				if d := describeFilters(s.applied); d != "" {
-					summary += " · " + d
+			set := 0
+			for _, v := range []string{s.minDG, s.maxDG, s.maxEvalue, s.x0, s.x1, s.y0, s.y1} {
+				if strings.TrimSpace(v) != "" {
+					set++
 				}
 			}
-			ui.Text(c, summary).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0).SingleLine().Tooltip(summary)
-			if s.applied.anchor.gene != "" && ui.Button(c, "Remove region").Tooltip("List every record again, not only the region's").Clicked() {
-				f := s.applied
-				f.anchor = ixAnchor{}
-				s.applied = f
+			if set > 0 {
+				s.moreOpen = true
 			}
-			loadingLine(c, &s.load, "hybrids")
-			loadingLine(c, &s.more, "more hybrids")
-			if s.key != "" && len(s.rows) < s.total && !s.load.busy() {
-				if ui.Button(c, "Load more").Disabled(s.more.busy()).Clicked() {
-					p.loadMoreInteractions()
+			label := "ΔG, e-value and arm positions"
+			if set > 0 {
+				label += fmt.Sprintf(" (%d set)", set)
+			}
+			ui.Collapsible(c.Key("ix-arms"), label, &s.moreOpen, func() {
+				ui.Column(c).Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
+					FieldGrid(c, width, func() {
+						coordInput(c, "ix-x0", "Arm 1 start", &s.x0, "Any").OnSubmit(submit)
+						coordInput(c, "ix-x1", "Arm 1 end", &s.x1, "Any").OnSubmit(submit)
+						coordInput(c, "ix-y0", "Arm 2 start", &s.y0, "Any").OnSubmit(submit)
+						coordInput(c, "ix-y1", "Arm 2 end", &s.y1, "Any").OnSubmit(submit)
+						Field(c, "Maximum e-value", func() {
+							ui.TextInput(c.Key("ix-evalue"), &s.maxEvalue).Label("Maximum e-value").Placeholder("Any").FillWidth().OnSubmit(submit)
+						})
+						Field(c, "Minimum dG", func() {
+							ui.TextInput(c.Key("ix-dg0"), &s.minDG).Label("Minimum dG").Placeholder("Any").FillWidth().OnSubmit(submit)
+						})
+						Field(c, "Maximum dG", func() {
+							ui.TextInput(c.Key("ix-dg1"), &s.maxDG).Label("Maximum dG").Placeholder("Any").FillWidth().OnSubmit(submit)
+						})
+					})
+					ui.Text(c, "A ΔG bound leaves out hybrids without ΔG; a missing e-value passes. Positions are 1-based; Enter or Apply filters.").
+						FontSize(FontSmall).TextColor(t.TextMuted)
+				})
+			})
+			if s.inputErr != "" {
+				errorLine(c, s.inputErr)
+			}
+			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
+				summary := "No hybrids loaded yet."
+				if s.key != "" {
+					summary = fmt.Sprintf("Showing %s of %s hybrids", FormatNumber(int64(len(s.rows))), FormatNumber(int64(s.total)))
+					if d := describeFilters(s.applied); d != "" {
+						summary += " · " + d
+					}
 				}
+				ui.Text(c, summary).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0).SingleLine().Tooltip(summary)
+				if s.applied.anchor.gene != "" && ui.Button(c, "Remove region").Tooltip("List every record again, not only the region's").Clicked() {
+					f := s.applied
+					f.anchor = ixAnchor{}
+					s.applied = f
+				}
+				loadingLine(c, &s.load, "hybrids")
+				loadingLine(c, &s.more, "more hybrids")
+				if s.key != "" && len(s.rows) < s.total && !s.load.busy() {
+					if ui.Button(c, "Load more").Disabled(s.more.busy()).Clicked() {
+						p.loadMoreInteractions()
+					}
+				}
+				density := nameOr(p.a.Density, densityLabels[0])
+				ui.Select(c.Key("ix-density"), &density, densityLabels).Label("Table density").Width(170).OnChange(func() { p.a.setDensity(density) })
+				none := s.key == "" || s.total == 0
+				exportMenu(c,
+					exportItem{"Filtered records · CSV…", none, p.exportFilteredCSV},
+					exportItem{"Filtered records · HYB…", none, p.exportFilteredHYB},
+					exportItem{"Loaded rows · TSV…", len(s.rows) == 0, p.exportInteractions},
+					exportItem{"Parameters · JSON…", false, p.exportInteractionsParams})
+			})
+			if s.applied.withPartners() && s.key != "" {
+				p.ixPartners(c)
+			} else if s.applied.gene1 == "" {
+				ui.Text(c, "Choose an RNA in the filter bar to see its interaction partners.").FontSize(FontSmall).TextColor(t.TextMuted)
 			}
-			density := nameOr(p.a.Density, densityLabels[0])
-			ui.Select(c.Key("ix-density"), &density, densityLabels).Label("Table density").Width(170).OnChange(func() { p.a.setDensity(density) })
-			none := s.key == "" || s.total == 0
-			exportMenu(c,
-				exportItem{"Filtered records · CSV…", none, p.exportFilteredCSV},
-				exportItem{"Filtered records · HYB…", none, p.exportFilteredHYB},
-				exportItem{"Loaded rows · TSV…", len(s.rows) == 0, p.exportInteractions},
-				exportItem{"Parameters · JSON…", false, p.exportInteractionsParams})
+			p.hybridTable(c)
+			p.hybridDetail(c)
 		})
-		if s.applied.withPartners() && s.key != "" {
-			p.ixPartners(c)
-		} else if s.applied.gene1 == "" {
-			ui.Text(c, "Choose an RNA in the filter bar to see its interaction partners.").FontSize(FontSmall).TextColor(t.TextMuted)
-		}
-		p.hybridTable(c)
-		p.hybridDetail(c)
 	})
 }
 
@@ -694,6 +702,9 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 	}
 	ids := p.ids
 	compact := p.a.compact()
+	// a height of its own in the page's scroll, leaving the filters above
+	// it in view
+	_, height := p.a.ContentSize()
 	s.list.Selected = &s.chosen
 	s.list.Key = func(i int) any { return [2]int64{int64(rows[i].Index), rows[i].ID} }
 	ui.Table(c.Key("ix-table"), &s.list, cols, len(rows), func(row, col int) {
@@ -744,7 +755,7 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 		if muted {
 			el.TextColor(t.TextMuted)
 		}
-	}).Grow(1).MinHeight(240).Label("Hybrids").Children(func() {
+	}).Height(clampF(height-280, 240, 640)).Label("Hybrids").Children(func() {
 		if len(rows) == 0 && s.key != "" && !s.load.busy() {
 			ui.Text(c, "No hybrids match these filters.").TextColor(t.TextMuted).Padding(Space3)
 		}
@@ -757,11 +768,16 @@ func (p *explorePage) hybridDetail(c *ui.Context) {
 	s := &p.ix
 	t := c.Theme()
 	if s.chosen < 0 || s.chosen >= len(s.rows) {
+		s.revealed = -1
 		return
 	}
 	r := s.rows[s.chosen]
 	p.loadRecordLine(r)
-	Card(c, "", func() {
+	// below the table, the drawer comes into view when a record is opened,
+	// once, so the page can still be scrolled away from it
+	reveal := s.revealed != s.chosen
+	s.revealed = s.chosen
+	card := Card(c, "", func() {
 		ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, "Interaction record").FontSize(FontSmall).TextColor(t.TextMuted)
@@ -827,6 +843,9 @@ func (p *explorePage) hybridDetail(c *ui.Context) {
 			}
 		})
 	})
+	if reveal {
+		card.ScrollIntoView()
+	}
 }
 
 // armDetails is one arm's section of the record drawer.

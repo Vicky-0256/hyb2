@@ -219,9 +219,12 @@ func TestPageHybridsStopsAtTheEnd(t *testing.T) {
 
 func TestInteractionRecordActions(t *testing.T) {
 	a, fake, p, tt := openInteractions(t)
+	// a laptop's window: the record drawer opens below the table, out of
+	// view until it scrolls there
+	tt.SetSize(1100, 720)
 	s := &p.ix
 	s.chosen = 0
-	tt.Frame()
+	settle(a, tt)
 	r := s.rows[0]
 	if err := tt.Click("Copy record"); err != nil {
 		t.Fatal(err)
@@ -251,7 +254,7 @@ func TestInteractionRecordActions(t *testing.T) {
 	a.Navigate("explore", nil)
 	settle(a, tt)
 	s.chosen = 0
-	tt.Frame()
+	settle(a, tt)
 	if err := tt.Click("Explore RNA 2 region"); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +268,7 @@ func TestInteractionRecordActions(t *testing.T) {
 	p.cm.dataset = "AFR_REP1" // chosen on the map before; the record is not of it
 	settle(a, tt)
 	s.chosen = 0
-	tt.Frame()
+	settle(a, tt)
 	if err := tt.Click("Open in contact map"); err != nil {
 		t.Fatal(err)
 	}

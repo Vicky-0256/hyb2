@@ -124,6 +124,14 @@ func NewRuntimeWith(b Bridge, cacheDir string, env ...string) (*Runtime, error) 
 		// Never write .pyc into the (signed, possibly read-only) app bundle.
 		"PYTHONDONTWRITEBYTECODE=1",
 	}
+	if b.Python == pythonIn(b.Root) {
+		// The bundled Python runs its own packages only: not those the user
+		// installed for a Python of its version (pip install --user), nor a
+		// PYTHONHOME or PYTHONPATH set for another Python. (-I would also
+		// drop PYTHONIOENCODING and the bridge's folder from sys.path.) A
+		// development interpreter keeps them.
+		base = append(base, "PYTHONNOUSERSITE=1", "PYTHONHOME=", "PYTHONPATH=")
+	}
 	base = append(base, env...)
 	compute := append([]string(nil), base...)
 	if cacheDir != "" {

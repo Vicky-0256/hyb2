@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,26 @@ func testPython(t *testing.T) string {
 	}
 	t.Skip("python is not available")
 	return ""
+}
+
+// TestBundledPythonIgnoresTheUsersPython: the bundled interpreter runs
+// without the user's site-packages, PYTHONHOME and PYTHONPATH, in the
+// sidecars and the task children; a development interpreter keeps them.
+func TestBundledPythonIgnoresTheUsersPython(t *testing.T) {
+	root := repoRoot(t)
+	for python, isolated := range map[string]bool{pythonIn(root): true, "python3": false} {
+		rt, err := NewRuntimeWith(Bridge{Root: root, Python: python}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, env := range map[string][]string{"control": rt.control.spec.Env, "compute": rt.compute.spec.Env, "tasks": rt.ComputeEnv} {
+			for _, v := range []string{"PYTHONNOUSERSITE=1", "PYTHONHOME=", "PYTHONPATH="} {
+				if slices.Contains(env, v) != isolated {
+					t.Fatalf("%s env of %s: has %s %v, want %v: %v", name, python, v, !isolated, isolated, env)
+				}
+			}
+		}
+	}
 }
 
 func repoRoot(t *testing.T) string {

@@ -243,7 +243,11 @@ var reportPDF = func(html []byte) ([]byte, error) {
 	if page == nil {
 		return nil, errors.New("no web page is available to print the report")
 	}
-	page.LoadHTML(string(html), "")
+	// At a base URL, the page is served to the web view as a request.
+	// Without one, WebView2 loads it with NavigateToString, which loads
+	// nothing past 2 MB: a report with many significant cells. The host
+	// is reserved; the report fetches nothing.
+	page.LoadHTML(string(html), "https://report.hyb2.invalid/report.html")
 	// The report is loaded once its generator tag is in a complete document.
 	ready := `return document.readyState === "complete" && !!document.querySelector('meta[name="generator"][content="HYB2 Desktop"]')`
 	deadline := time.Now().Add(30 * time.Second)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,6 +48,43 @@ func TestStartPageOpensProject(t *testing.T) {
 	again := New(f, nil, a.DataDir)
 	if len(again.recent) != 1 {
 		t.Fatalf("recent not persisted: %+v", again.recent)
+	}
+}
+
+// TestPickSaveAddsTheExtension: a name typed without an extension saves
+// with the default name's; when that file exists, the dialog asks again
+// with it (it asked about the name typed only). A name with one is kept.
+func TestPickSaveAddsTheExtension(t *testing.T) {
+	dir := t.TempDir()
+	var asked []mygo.SaveDialogOptions
+	var answers []string
+	old := saveDialog
+	t.Cleanup(func() { saveDialog = old })
+	saveDialog = func(o mygo.SaveDialogOptions) (string, error) {
+		asked = append(asked, o)
+		answer := answers[0]
+		answers = answers[1:]
+		return answer, nil
+	}
+	pick := func(typed ...string) string {
+		asked, answers = nil, typed
+		return PickSave("Export QC", filepath.Join(dir, "qc_export.tsv"))
+	}
+	results := filepath.Join(dir, "results.tsv")
+	if got := pick(filepath.Join(dir, "results")); got != results || len(asked) != 1 || asked[0].Title != "Export QC" {
+		t.Fatalf("saved %q after dialogs %+v", got, asked)
+	}
+	if got := pick(filepath.Join(dir, "notes.txt")); got != filepath.Join(dir, "notes.txt") {
+		t.Fatalf("saved %q", got)
+	}
+	if err := os.WriteFile(results, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := pick(filepath.Join(dir, "results"), results); got != results || len(asked) != 2 || asked[1].DefaultPath != results {
+		t.Fatalf("saved %q after dialogs %+v", got, asked)
+	}
+	if got := pick(""); got != "" || len(asked) != 1 {
+		t.Fatalf("cancelled, saved %q after dialogs %+v", got, asked)
 	}
 }
 

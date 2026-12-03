@@ -45,10 +45,25 @@ var (
 		paths, _ := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Multiple: multiple})
 		return paths
 	}
+	// PickSave completes a name typed without an extension with the default
+	// name's: Windows' dialog adds none. It asks again when that file
+	// exists, so that the dialog asks before replacing it.
 	PickSave = func(title, defaultPath string) string {
-		path, _ := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: defaultPath})
-		return path
+		ext := filepath.Ext(defaultPath)
+		for {
+			path, _ := saveDialog(mygo.SaveDialogOptions{Title: title, DefaultPath: defaultPath})
+			if path == "" || ext == "" || filepath.Ext(path) != "" {
+				return path
+			}
+			path += ext
+			if _, err := os.Stat(path); err != nil {
+				return path
+			}
+			defaultPath = path
+		}
 	}
+	// saveDialog is PickSave's native dialog; tests replace it.
+	saveDialog = mygo.Dialog.Save
 )
 
 // SetRuntimeStatus shows the bundled runtime's state on the start page

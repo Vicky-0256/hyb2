@@ -260,10 +260,29 @@ class AnalysisBridgeTest(unittest.TestCase):
             self.assertEqual(json.loads((run_dir / "progress.json").read_text())["stage"], "done")
             stored = next(s for s in json.loads((project / "project.json").read_text())["samples"] if s["id"] == sample_id)
             self.assertEqual(stored["stages"]["index"]["status"], "succeeded")
-            self.assertEqual(stored["outputs"]["index"], "samples/%s/given_%s.index.sqlite" % (sample_id, mode))
+            first = stored["outputs"]["index"]
+            self.assertTrue(first.startswith("samples/%s/given_%s." % (sample_id, mode)) and first.endswith(".index.sqlite"), first)
             contact = project / stored["outputs"]["contact"]
             self.assertEqual(contact.name, "given_%s.18S_rRNA.contact.txt" % mode)
             self.assertEqual(contact.read_bytes(), (ROOT / "pipeline/tests/golden/testData.18S_rRNA.contact.txt").read_bytes())
+            summary = handle({"operation": "analysis_summary", "project_path": str(project), "sample_ids": [sample_id]},
+                             repo_root=ROOT)
+            self.assertEqual(summary["result"]["merged"]["records"], 10411)
+
+            # Run again while the query cache holds the index open, as the
+            # compute sidecar holds those the Data page queried: Windows
+            # cannot replace an open file, so the build writes another.
+            run_dir = project / "runs" / ("reindex-" + mode)
+            run_dir.mkdir(parents=True)
+            result = handle({"operation": "analysis_index_build", "project_path": str(project), "sample_id": sample_id,
+                             "task_id": "reindex-" + mode, "run_dir": str(run_dir)}, repo_root=ROOT)
+            self.assertTrue(result["ok"], result)
+            stored = next(s for s in json.loads((project / "project.json").read_text())["samples"] if s["id"] == sample_id)
+            old, new = project / first, project / stored["outputs"]["index"]
+            self.assertNotEqual(new, old)
+            # the earlier index is removed unless it is open (Windows)
+            left = set((project / "samples" / sample_id).glob("*.index.sqlite"))
+            self.assertEqual(left, {new, old} if os.name == "nt" else {new})
             summary = handle({"operation": "analysis_summary", "project_path": str(project), "sample_ids": [sample_id]},
                              repo_root=ROOT)
             self.assertEqual(summary["result"]["merged"]["records"], 10411)

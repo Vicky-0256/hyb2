@@ -16,6 +16,7 @@ import inspect
 import json
 import os
 import re
+import secrets
 import signal
 import sys
 import traceback
@@ -349,7 +350,10 @@ def _index_stage(project: Path, sample: Dict[str, Any], mark: Callable[..., Any]
         coverage.write_contact(hyb_path, gene_id, contact)
         stage_outputs["contact"] = _relative(project, contact)
     progress.write("index", "building analysis index")
-    index_path = sample_dir / (stem + ".index.sqlite")
+    # A new file for each build: the compute sidecar keeps the indexes it
+    # queried open (hyb2analysis.query), and Windows cannot replace an open
+    # file. The earlier ones are removed once this one is the sample's.
+    index_path = sample_dir / ("%s.%s.index.sqlite" % (stem, secrets.token_hex(4)))
     total = hyb_path.stat().st_size
 
     def on_bytes(done: int, size: int) -> None:
@@ -363,6 +367,12 @@ def _index_stage(project: Path, sample: Dict[str, Any], mark: Callable[..., Any]
     progress.write("index", "analysis index built", total, total)
     stage_outputs["index"] = _relative(project, index_path)
     mark("index", "succeeded", outputs=stage_outputs)
+    for earlier in sample_dir.glob("*.index.sqlite"):
+        if earlier != index_path:
+            try:
+                earlier.unlink()
+            except OSError:
+                pass  # still open in the compute sidecar (Windows): a later build removes it
     return stage_outputs
 
 

@@ -31,11 +31,14 @@ func TestStartPageOpensProject(t *testing.T) {
 	if !tt.HasText(openError(errors.New("project.json is missing"))) {
 		t.Fatalf("texts %q", tt.Texts())
 	}
-	a.Open("/projects/zikv.hyb2proj")
+	a.Open(`"/projects/zikv.hyb2proj"`) // pasted from Explorer's "Copy as path"
 	waitFlush(a)
 	tt.Frame()
 	if a.Project == nil || a.Project.Name != "ZIKV GUI check" {
 		t.Fatalf("project %+v", a.Project)
+	}
+	if got := strings.Join(f.calls, ","); !strings.Contains(got, "open:/projects/zikv.hyb2proj") {
+		t.Fatalf("calls %s", got)
 	}
 	if len(a.recent) != 1 || a.recent[0].Path != "/projects/zikv.hyb2proj" {
 		t.Fatalf("recent %+v", a.recent)

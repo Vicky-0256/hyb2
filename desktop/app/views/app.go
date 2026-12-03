@@ -236,7 +236,8 @@ type pendingFolder struct {
 
 // Open opens a project directory and shows it.
 func (a *App) Open(path string) {
-	path = strings.TrimSpace(path)
+	// in double quotes as Windows Explorer's "Copy as path" copies it
+	path = strings.Trim(strings.TrimSpace(path), `"`)
 	if path == "" {
 		return
 	}

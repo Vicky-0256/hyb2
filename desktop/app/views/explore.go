@@ -109,9 +109,11 @@ func newExplorePage(a *App) *explorePage {
 // "xEnd", "yEnd", "gene2"} (the caller sets a.Selected first): the contact
 // map picks and zooms to the cell (x, y); the region opens arm 1 x..xEnd
 // against arm 2 y..yEnd, on gene2 for an inter-RNA result, else on the same
-// gene (without "yEnd", any partner range is cleared). Compare's
-// "sampleIds" are the tested group's samples: when the selection does not
-// hold exactly those, Explore queries them instead (pinSamples).
+// gene (without "yEnd", any partner range is cleared). "sampleIds" are the
+// samples asked for (Compare's tested group, exploreSample's sample): when
+// the selection does not hold exactly those, Explore queries them instead
+// (pinSamples), and the contact map draws them, not a dataset chosen on it
+// before.
 func (p *explorePage) Show() {
 	opts := p.a.NavOptions
 	if opts == nil {
@@ -120,6 +122,7 @@ func (p *explorePage) Show() {
 	p.a.NavOptions = nil
 	if raw, ok := opts["sampleIds"]; ok {
 		p.pinSamples(sampleIDList(raw), "Compare")
+		p.cm.dataset = ""
 	}
 	p.track()
 	tab, _ := opts["tab"].(string)
@@ -285,6 +288,16 @@ func (p *explorePage) pinSamples(ids []string, source string) {
 		return
 	}
 	p.pinned, p.pinnedKey, p.pinnedFrom = ready, a.Selected.Key, source
+}
+
+// exploreSample is Data's and QC's Explore: the sample becomes the
+// selection and every view shows it. Its RNA is taken as the app's choice,
+// so an RNA the sample has no hybrid on gives way to its RNA with the most
+// (preferPopulatedGene).
+func (a *App) exploreSample(id string) {
+	a.selectKey("s:" + id)
+	a.autoGene = a.Selected.Gene
+	a.Navigate("explore", map[string]any{"sampleIds": []string{id}})
 }
 
 // sampleIDList reads a "sampleIds" option ([]string, or []any from JSON).

@@ -1072,8 +1072,7 @@ func (p *dataPage) rowAction(c *ui.Context, s model.Sample, task model.Task, act
 				p.runSamples([]model.Sample{s})
 			}
 		} else if ui.Button(c, "Explore").Clicked() {
-			a.Selected.Key = "s:" + id
-			a.Navigate("explore", nil)
+			a.exploreSample(id)
 		}
 	}
 }

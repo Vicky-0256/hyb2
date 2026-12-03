@@ -96,8 +96,9 @@ type App struct {
 	// autoKey is the selection normalizeSelection last chose by itself.
 	autoKey string
 	// autoGene is the RNA normalizeSelection last chose by itself (the
-	// reference's first); Explore swaps it for the RNA with the most
-	// hybrids when it has none (preferPopulatedGene).
+	// reference's first), or the one a sample was explored on
+	// (exploreSample); Explore swaps it for the RNA with the most hybrids
+	// when it has none (preferPopulatedGene).
 	autoGene string
 	// chord is the "g" of a go-to chord, pressed at chordAt.
 	chord   bool

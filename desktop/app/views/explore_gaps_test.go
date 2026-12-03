@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"hyb2desktop/model"
 )
 
 // The contact map draws the selection's datasets merged by default, as the
@@ -53,6 +55,31 @@ func TestContactMapDatasets(t *testing.T) {
 	settle(a, tt)
 	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP2]" || tt.HasText("All 2 datasets in scope merged") || !tt.HasText("Map data: SUB_REP2 only") {
 		t.Fatalf("one-sample selection: %s %q", got, tt.Texts())
+	}
+}
+
+// Data's Explore shows the sample on the contact map: a dataset chosen on
+// the map before gives way, and so does an RNA the sample has no hybrid on.
+func TestDataExploreShowsTheSample(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	const decoy = "AAA_decoy_RNA"
+	ref := &a.Project.References[0]
+	ref.Sequences = append([]model.Sequence{{Name: decoy, Length: 500}}, ref.Sequences...)
+	if !p.selectGene(decoy) {
+		t.Fatal("decoy not selectable")
+	}
+	p.cm.dataset = "AFR_REP1"
+	settle(a, tt)
+	a.Navigate("data", nil)
+	tt.Frame()
+	if err := tt.Click("Explore"); err != nil { // the first sample's, SUB_REP1
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	sent := f.mapQuery()
+	if a.Selected.Key != "s:SUB_REP1" || fmt.Sprint(sent["sample_ids"]) != "[SUB_REP1]" || sent["gene"] != zikvGene ||
+		!tt.HasText("Map data: SUB_REP1 only") {
+		t.Fatalf("selection %q, map of %v on %v: %q", a.Selected.Key, sent["sample_ids"], sent["gene"], tt.Texts())
 	}
 }
 

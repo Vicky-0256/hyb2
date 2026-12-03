@@ -460,8 +460,7 @@ func (p *qcPage) summaryRows(c *ui.Context, cols []ui.TableColumn, rows []qcRow,
 				if sample != nil {
 					id := sample.ID
 					if ui.Link(c, sample.Label(), "").Label("Explore " + sample.Label()).Tooltip("Select and explore").Clicked() {
-						a.Selected.Key = "s:" + id
-						a.Navigate("explore", nil)
+						a.exploreSample(id)
 					}
 					if sample.Replicate != nil {
 						ui.Text(c, "rep "+dataReplicate(sample.Replicate)).FontSize(11).TextColor(t.TextMuted).SingleLine()

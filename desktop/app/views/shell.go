@@ -233,7 +233,7 @@ func (a *App) genePicker(c *ui.Context) {
 		barLabel(c, "RNA")
 	}
 	barPicker(ui.Select(c.Key("gene"), &gene, names).Label("RNA"), width, 420).Grow(2).Tooltip(gene).OnChange(func() {
-		a.Selected.Gene = gene
+		a.Selected.Gene, a.autoGene = gene, "" // chosen, not the app's
 		a.saveUIState()
 	})
 }

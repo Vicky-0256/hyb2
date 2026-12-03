@@ -55,6 +55,14 @@ type explorePage struct {
 	a   *App
 	tab int
 
+	// opened is the project opening (App.opened) the page's choices belong
+	// to: a project opened since, another or the same again, starts the
+	// page over (forProject).
+	opened int
+	// key is the top bar's selection as of the last track: a new one
+	// clears the dataset chosen on the contact map, which follows it.
+	key string
+
 	// sel identifies what the data shown comes from (project, samples and
 	// their index stamps, gene); a change resets the sub-pages' choices
 	// that depend on it. Each sub-page's loader key includes it.
@@ -93,12 +101,28 @@ type exploreSummary struct {
 }
 
 func newExplorePage(a *App) *explorePage {
-	p := &explorePage{a: a, tab: tabContact}
+	p := &explorePage{}
+	p.init(a)
+	return p
+}
+
+func (p *explorePage) init(a *App) {
+	*p = explorePage{a: a, tab: tabContact, opened: a.opened}
 	p.cm.init()
 	p.ix.init()
 	p.vp.init()
 	p.rg.init()
-	return p
+}
+
+// forProject starts the page over, but for its tab, when a project was
+// opened since its choices were made: pinned samples, filters, a dataset
+// or a partner chosen for one project do not apply to the next.
+func (p *explorePage) forProject() {
+	if p.opened != p.a.opened {
+		tab := p.tab
+		p.init(p.a)
+		p.tab = tab
+	}
 }
 
 // Show applies navigation options; data loads as the view needs it.
@@ -107,25 +131,34 @@ func newExplorePage(a *App) *explorePage {
 // "energies"},
 // or Compare's {"view": "contact-map" | "region", "binSize": n, "x", "y",
 // "xEnd", "yEnd", "gene2"} (the caller sets a.Selected first): the contact
-// map picks and zooms to the cell (x, y); the region opens arm 1 x..xEnd
+// map, its Data controls back to their defaults as the test counted (Reset
+// map), picks and zooms to the cell (x, y); the region opens arm 1 x..xEnd
 // against arm 2 y..yEnd, on gene2 for an inter-RNA result, else on the same
 // gene (without "yEnd", any partner range is cleared). "sampleIds" are the
 // samples asked for (Compare's tested group, exploreSample's sample): when
 // the selection does not hold exactly those, Explore queries them instead
 // (pinSamples), and the contact map draws them, not a dataset chosen on it
-// before.
+// before. With "sampleIds", or the interactions tab asked for (QC's View
+// interactions), the Interactions filters start over.
 func (p *explorePage) Show() {
 	opts := p.a.NavOptions
 	if opts == nil {
 		return
 	}
 	p.a.NavOptions = nil
-	if raw, ok := opts["sampleIds"]; ok {
+	p.forProject()
+	raw, samples := opts["sampleIds"]
+	if samples {
 		p.pinSamples(sampleIDList(raw), "Compare")
 		p.cm.dataset = ""
 	}
-	p.track()
 	tab, _ := opts["tab"].(string)
+	if samples || tab == exploreTabIDs[tabInteractions] {
+		// an RNA or a contact cell filtered on before is not what another
+		// page asks to see
+		p.ix.clear()
+	}
+	p.track()
 	switch view, _ := opts["view"].(string); view {
 	case "contact-map":
 		tab = "contact"
@@ -152,6 +185,9 @@ func (p *explorePage) Show() {
 	}
 	switch p.tab {
 	case tabContact:
+		// a chimera pattern, subset, measure or orientation chosen before
+		// could leave the cell empty
+		p.cm.resetMap()
 		if bin := int(num(opts["binSize"])); bin > 0 {
 			p.cm.bin = binDefault
 			for _, option := range binOptions {
@@ -238,6 +274,12 @@ func (p *explorePage) query(path, operation string, ids []string, payload core.O
 // what depends on it.
 func (p *explorePage) track() {
 	a := p.a
+	p.forProject()
+	if a.Selected.Key != p.key {
+		// the contact map draws the new selection: a dataset chosen on it
+		// was one of the selection before
+		p.key, p.cm.dataset = a.Selected.Key, ""
+	}
 	ids := a.SelectionIDs(a.Selected.Key)
 	if p.pinned != nil {
 		if a.Selected.Key == p.pinnedKey {
@@ -370,9 +412,36 @@ func (p *explorePage) loadSummary() {
 		}
 		return func() {
 			p.summary = s
+			p.dropAbsentRNAs()
 			p.preferPopulatedGene()
 		}, nil
 	})
+}
+
+// dropAbsentRNAs clears the RNA filters naming an RNA the samples shown
+// have no hybrid on, e.g. after another selection in the top bar, as the
+// web's carryScopeSettings does: Interactions' RNA and partner, Viewpoint's
+// and Region's partner.
+func (p *explorePage) dropAbsentRNAs() {
+	absent := func(gene string) bool {
+		_, found := p.summary.geneRecords[gene]
+		return gene != "" && gene != allPartners && !found
+	}
+	if f := p.ix.applied; absent(f.gene1) || absent(f.gene2) {
+		if absent(f.gene1) {
+			f.gene1 = ""
+		}
+		if absent(f.gene2) {
+			f.gene2 = ""
+		}
+		p.ix.apply(f)
+	}
+	if absent(p.vp.partner) {
+		p.vp.partner = allPartners
+	}
+	if absent(p.rg.applied.partner) {
+		p.rg.setPartner("", 0, 0)
+	}
 }
 
 // preferPopulatedGene: when the app chose the RNA itself (the reference's
@@ -398,6 +467,7 @@ func (p *explorePage) preferPopulatedGene() {
 	}
 	if p.selectGene(best) {
 		a.autoGene = a.Selected.Gene
+		a.saveUIState() // as the app's choice
 	}
 }
 

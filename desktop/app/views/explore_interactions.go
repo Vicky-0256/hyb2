@@ -184,6 +184,9 @@ func (s *interactionsState) apply(f ixFilters) {
 	s.inputErr = ""
 }
 
+// clear sets the filters to none (Clear).
+func (s *interactionsState) clear() { s.apply(ixFilters{minReads: 1, minSupport: 1, typ: allTypes}) }
+
 // applyPickers applies the pickers at once, with the text drafts when they
 // are valid; an invalid draft would otherwise block the change, so then
 // only the pickers change.
@@ -507,7 +510,7 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 				submit()
 			}
 			if ui.Button(c, "Clear").Clicked() {
-				s.apply(ixFilters{minReads: 1, minSupport: 1, typ: allTypes})
+				s.clear()
 			}
 		})
 		set := 0
@@ -999,6 +1002,7 @@ func (p *explorePage) selectGene(gene string) bool {
 			a.Toast("%s is not in the project's references", gene)
 			return false
 		}
+		a.autoGene = "" // chosen (preferPopulatedGene marks its own choice)
 		a.saveUIState()
 	}
 	p.track()
@@ -1013,6 +1017,9 @@ func (p *explorePage) recordContact(r hybridRow) {
 		return
 	}
 	s := &p.cm
+	// the samples listed, the record's among them, not a dataset chosen on
+	// the map before
+	s.dataset = ""
 	s.gene2, s.typ, s.homodimer = r.Gene2, allPattern, cmHomodimerOptions[0]
 	// the record's cell, selected on the full extent (the web's)
 	s.focus, s.focusZoom = &[4]int{r.Start1, r.Start2, r.End1, r.End2}, false

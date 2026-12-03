@@ -94,6 +94,7 @@ type App struct {
 	// clipboard is text for the clipboard in the next frame (copyText).
 	clipboard *string
 	// autoKey is the selection normalizeSelection last chose by itself.
+	// It and autoGene are kept in ui_state (selection_auto, gene_auto).
 	autoKey string
 	// autoGene is the RNA normalizeSelection last chose by itself (the
 	// reference's first), or the one a sample was explored on
@@ -320,7 +321,6 @@ func (a *App) setProject(p *model.Project) {
 	a.Project = p
 	a.opened++
 	a.Tasks = map[string]model.Task{}
-	a.autoKey = ""
 	a.restoreUIState()
 	a.normalizeSelection()
 	a.remember(p.Path, p.Name)
@@ -586,6 +586,18 @@ func (a *App) restoreUIState() {
 	a.Selected.Gene, _ = desktop["gene"].(string)
 	a.Selected.Key, _ = desktop["selection"].(string)
 	a.Density, _ = desktop["density"].(string)
+	// whether the app chose the RNA and the samples itself, so that they
+	// still give way to better choices (normalizeSelection,
+	// preferPopulatedGene); a state saved before this was kept takes an RNA
+	// that is its reference's first as the app's, its default
+	a.autoGene, a.autoKey = "", ""
+	geneAuto, saved := desktop["gene_auto"].(bool)
+	if genes := a.Genes(); geneAuto || !saved && len(genes) > 0 && genes[0].Name == a.Selected.Gene {
+		a.autoGene = a.Selected.Gene
+	}
+	if auto, _ := desktop["selection_auto"].(bool); auto {
+		a.autoKey = a.Selected.Key
+	}
 }
 
 func (a *App) saveUIState() {
@@ -598,7 +610,8 @@ func (a *App) saveUIState() {
 		state[k] = v
 	}
 	desktop := map[string]any{"page": a.Page, "reference_id": a.Selected.ReferenceID, "gene": a.Selected.Gene, "selection": a.Selected.Key,
-		"density": a.Density}
+		"density": a.Density, "gene_auto": a.Selected.Gene != "" && a.Selected.Gene == a.autoGene,
+		"selection_auto": a.Selected.Key != "" && a.Selected.Key == a.autoKey}
 	state["desktop"] = desktop
 	a.Project.UIState = state
 	a.uiSaves.save(a, path, state)

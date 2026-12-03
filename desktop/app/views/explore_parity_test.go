@@ -218,7 +218,7 @@ func TestPageHybridsStopsAtTheEnd(t *testing.T) {
 }
 
 func TestInteractionRecordActions(t *testing.T) {
-	a, _, p, tt := openInteractions(t)
+	a, fake, p, tt := openInteractions(t)
 	s := &p.ix
 	s.chosen = 0
 	tt.Frame()
@@ -262,6 +262,7 @@ func TestInteractionRecordActions(t *testing.T) {
 	}
 
 	p.tab = tabInteractions
+	p.cm.dataset = "AFR_REP1" // chosen on the map before; the record is not of it
 	settle(a, tt)
 	s.chosen = 0
 	tt.Frame()
@@ -273,6 +274,9 @@ func TestInteractionRecordActions(t *testing.T) {
 	sel := p.cm.cmap.Selection
 	if p.tab != tabContact || d == nil || p.cm.gene2 != r.Gene2 || sel == nil || p.cm.cmap.Zoomed() {
 		t.Fatalf("tab %d data %v selection %v", p.tab, d != nil, sel)
+	}
+	if got, want := fmt.Sprint(fake.mapQuery()["sample_ids"]), fmt.Sprint(p.ids); got != want {
+		t.Fatalf("the record's map draws %s, not the samples listed %s", got, want)
 	}
 	if x, y := sel[0], sel[1]; x != r.Start1/d.bin*d.bin || y != r.Start2/d.bin*d.bin {
 		t.Fatalf("picked cell %d,%d for arms at %d,%d", x, y, r.Start1, r.Start2)

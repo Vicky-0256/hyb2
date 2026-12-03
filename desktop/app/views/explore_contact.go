@@ -21,7 +21,9 @@ import (
 //
 // As the web's, the map draws the selection's datasets merged when it has
 // several, or one dataset chosen in the Dataset picker (contactDatasetIDs);
-// its exports, Show hybrids and Explore region use those datasets too.
+// its exports, Show hybrids, Explore region and the folds use those
+// datasets too. Unlike the web's, a dataset chosen gives way to the next
+// selection made in the top bar (track).
 
 const (
 	// contactMaxCells is the web page's limit (web/page-data.js): the backend
@@ -79,8 +81,9 @@ func contactPalettes() []string {
 
 type contactState struct {
 	// dataset is the sample chosen in the Dataset picker ("" = the
-	// default, see contactDatasetIDs); stamp is the datasets drawn and their
-	// index (contactStamp), so a change of the other samples keeps the map.
+	// default, see contactDatasetIDs), until the top bar's selection
+	// changes; stamp is the datasets drawn and their index (contactStamp),
+	// so a change of the other samples (pinned ones) keeps the map.
 	dataset     string
 	stamp       string
 	gene2       string // partner gene on Y (the selected gene by default)
@@ -1026,8 +1029,10 @@ func (p *explorePage) exploreCellRegion(d *contactData, sel [2]int) {
 
 // foldCell opens Structure with each arm's bin padded by max(50, 2 bins)
 // and clamped to the gene: one window spanning both arms on one gene, else
-// arm 1's window (as the web page's fold request).
+// arm 1's window (as the web page's fold request), guided by the map's
+// datasets.
 func (p *explorePage) foldCell(d *contactData, sel [2]int) {
+	p.pinContactDataset(d)
 	first, second := p.cellArms(d, sel)
 	window := first
 	if d.gene == d.gene2 {
@@ -1060,8 +1065,10 @@ func (p *explorePage) cellArms(d *contactData, sel [2]int) (first, second [2]int
 
 // cofoldCell opens ⑤ Structure with the cell's two arm ranges (cellArms)
 // as the two strands of a CPLcofold fold (the web's "Send both regions to
-// CPLcofold"). Ranges that overlap are folded as two copies.
+// CPLcofold"), guided by the map's datasets. Ranges that overlap are
+// folded as two copies.
 func (p *explorePage) cofoldCell(d *contactData, sel [2]int) {
+	p.pinContactDataset(d)
 	first, second := p.cellArms(d, sel)
 	p.toStructure(map[string]any{
 		"regions": []core.Region{{GeneID: d.gene, Start: uint64(first[0]), End: uint64(first[1])},

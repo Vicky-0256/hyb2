@@ -466,9 +466,11 @@ func TestExploreReferenceFollowsSamples(t *testing.T) {
 		a.Project.References[0], a.Project.References[1] = a.Project.References[1], a.Project.References[0]
 	}
 	t.Run("contact dataset", func(t *testing.T) {
-		// The map can draw a different dataset from the top-bar selection.
+		// The map can draw a different dataset from the top-bar selection
+		// (chosen once that selection is made: a new one clears it).
 		a.Selected.Key = "s:two"
 		p.pinSamples(nil, "")
+		p.track()
 		p.cm.dataset, p.cm.bin = "one", "25 nt"
 		f.queries["analysis_contact_bins"] = core.Obj{"gene": zikvGene, "gene2": zikvGene,
 			"bin_size": 25, "length": 40, "length2": 40, "total": 1,

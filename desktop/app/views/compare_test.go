@@ -439,6 +439,17 @@ func TestCompareQuickView(t *testing.T) {
 	if p.mode != cmpModeTest {
 		t.Fatal("still in quick view")
 	}
+
+	// B on another strain's genome has no hybrid on the top bar's RNA:
+	// Quick view, which counts both groups on it, says so instead.
+	p.keyB = "c:BRA"
+	if err := tt.Click("Quick view"); err != nil {
+		t.Fatal(err)
+	}
+	csSettle(a, tt)
+	if p.mode != cmpModeTest || !strings.Contains(p.runMsg, "ZBRA_REP1 has no "+zikvGene) {
+		t.Fatalf("mode %d, message %q", p.mode, p.runMsg)
+	}
 }
 
 // The quick view's rows are built and sorted off the UI goroutine, and an

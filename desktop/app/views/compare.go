@@ -812,6 +812,25 @@ func (p *comparePage) runQuick() {
 		return
 	}
 	gene2 := nameOr(p.geneY, gene)
+	// Quick view counts both groups on these RNAs: a sample on a reference
+	// without them, as a group on another strain's genome, would count
+	// nothing (the differential test takes each group's own RNA).
+	for _, ids := range [][]string{idsA, idsB} {
+		for _, id := range ids {
+			s := a.Project.Sample(id)
+			if s == nil || s.ReferenceID == "" {
+				continue
+			}
+			for _, rna := range []string{gene, gene2} {
+				if ref, _ := a.Project.GeneReference(rna, s.ReferenceID); ref == nil {
+					p.runMsg = fmt.Sprintf("Quick view counts both groups on one RNA, and %s has no %s in its reference. "+
+						"Choose an RNA both groups' references have (RNA X in the settings), or run the differential test, which compares each group on its own RNA.",
+						p.sampleName(id), rna)
+					return
+				}
+			}
+		}
+	}
 	labelA, labelB := p.conditionLabels()
 	measure, normalisation := "records", "library"
 	if p.measure == cmpMeasureSupport {

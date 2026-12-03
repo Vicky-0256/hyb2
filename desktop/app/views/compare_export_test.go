@@ -192,7 +192,12 @@ func TestCompareSettings(t *testing.T) {
 		t.Fatalf("params %+v", params)
 	}
 
-	// the quick view: measure, normalisation and RNA Y in the query
+	// the quick view: measure, normalisation and RNA Y in the query, for
+	// two groups on a reference with both RNAs (it counts both groups on
+	// them, unlike the test)
+	zafr := a.Project.Reference("ZAFR")
+	zafr.Sequences = append(zafr.Sequences, a.Project.Reference("ZBRA").Sequences...)
+	p.keyB = "c:SUB"
 	p.measure, p.normalise = cmpMeasureSupport, cmpNormaliseNone
 	p.runQuick()
 	csSettle(a, tt)
@@ -206,7 +211,7 @@ func TestCompareSettings(t *testing.T) {
 	if ctx := p.quickContext(); ctx.LabelA != "African" || ctx.Partner != "ZIKV_Brazilian_MF073357-1_virusRNA" {
 		t.Fatalf("quick context %+v", ctx)
 	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Quick view · African vs BRA · 2 datasets merged") {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Quick view · African vs SUB · 2 datasets merged") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	if err := tt.Click("Back to tests"); err != nil {

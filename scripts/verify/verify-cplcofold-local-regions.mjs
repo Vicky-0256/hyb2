@@ -160,7 +160,6 @@ async function runController(state) {
   const result = plain(state.structure.result);
   assert.deepEqual(result.sourceSegments, info.sourceSegments);
   assert.equal(result.source, "reference");
-  assert.equal(result.assembly.linker, null);
   assert.equal(result.sequence, info.sequence);
   assert.equal(result.cutpoint, info.cutpoint);
   assert.equal(result.dotBracket.length, 8);

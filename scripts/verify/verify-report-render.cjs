@@ -292,7 +292,8 @@ assert.doesNotMatch(html, /HYB bonus-matrix provenance/, "no bonus-matrix proven
 });
 
 // ---- Export panel (Report -> Export -> For people / Result package)
-const read = function (file) { return fs.readFileSync(path.join(repository, "web", file), "utf8"); };
+// A Windows checkout gives the sources CRLF; the checks below match LF.
+const read = function (file) { return fs.readFileSync(path.join(repository, "web", file), "utf8").replace(/\r\n/g, "\n"); };
 
 // On a phone the panel opened below the fold with focus on <body>, so the
 // tap seemed to do nothing. report-page.js now brings it into view and

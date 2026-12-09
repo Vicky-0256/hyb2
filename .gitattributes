@@ -10,6 +10,10 @@
 /third_party/varna/LICENSE text eol=lf
 /web/cplfold/** text=auto eol=lf
 
+# The desktop app embeds the web's result schemas and writes them into result
+# packages as they are, so they keep the web's LF on every checkout too.
+/desktop/app/views/resultschema/*.json text eol=lf
+
 # The runtime source selector excludes these test and data directories.
 /desktop/runtime/tests/** !text !eol
 /pipeline/tests/** !text !eol

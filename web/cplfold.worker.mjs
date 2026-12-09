@@ -366,7 +366,8 @@ function getRuntime() {
 export function pyodideOptionsFor(runtimeDirectoryUrl, build) {
   const directory = new URL(runtimeDirectoryUrl);
   if (directory.protocol === "file:") {
-    let local = decodeURIComponent(directory.pathname);
+    // On Windows, file:///C:/site/ has the path C:/site/, not /C:/site/.
+    let local = decodeURIComponent(directory.pathname).replace(/^\/(?=[A-Za-z]:)/, "");
     if (!local.endsWith("/")) {
       local += "/";
     }

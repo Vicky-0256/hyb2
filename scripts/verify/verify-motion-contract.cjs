@@ -15,7 +15,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const web = path.resolve(__dirname, "..", "..", "web");
-const read = (name) => fs.readFileSync(path.join(web, name), "utf8");
+// A Windows checkout gives the sources CRLF; the checks below match LF.
+const read = (name) => fs.readFileSync(path.join(web, name), "utf8").replace(/\r\n/g, "\n");
 const stylesCss = read("styles.css");
 const appJs = read("app.js");
 const interactionJs = read("interaction.js");

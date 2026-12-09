@@ -75,6 +75,9 @@ for (const type of ["cplfold", "cplfold-bonus-matrix", "cplfold-capacity"]) {
   }
   assert.deepEqual(pyodideOptionsFor("file:///opt/runtime", "local"),
     { indexURL: "/opt/runtime/", packageBaseUrl: "/opt/runtime/" });
+  assert.deepEqual(pyodideOptionsFor("file:///C:/site%20copy/vendor/pyodide-cplfold/", "local"),
+    { indexURL: "C:/site copy/vendor/pyodide-cplfold/", packageBaseUrl: "C:/site copy/vendor/pyodide-cplfold/" },
+    "a Windows path starts at its drive letter");
 }
 
 // Failure messages: the package, the first real error line, and the advice.

@@ -66,8 +66,9 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	if p.viewA != structA || a.NavOptions != nil {
 		t.Fatalf("viewA %q", p.viewA)
 	}
-	// one strand opens folded, as the web; the arcs are a choice away
-	if p.view != "Folded" || !tt.HasText("Folded RNA structure") {
+	// one strand opens in VARNA's drawing, as the original Hyb2 drew it;
+	// the arcs are a choice away
+	if p.view != "VARNA" || !tt.HasText("VARNA drawing") {
 		t.Fatalf("view %q", p.view)
 	}
 	p.view = "Arc"
@@ -110,15 +111,8 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, "Hide setup")
 	snapshot(t, tt, "structure")
-	// Copy the dot-bracket: the web's "Copy dot-bracket" copies the structure alone
-	if err := tt.Click("Copy dot-bracket"); err != nil {
-		t.Fatal(err)
-	}
-	if got := tt.Clipboard(); got != p.cache[structA].Records[0].DBN {
-		t.Fatalf("clipboard %.80q", got)
-	}
-	// the .dbn file keeps the header and the energy, two decimals
-	if !strings.HasPrefix(p.dbnText, ">ZIKV_African_KX377335-1_virusRNA:3170-6229\n") || !strings.Contains(p.dbnText, " (-452.02)\n") {
+	// A's output heads it with the window and the energy, two decimals
+	if !strings.HasPrefix(p.dbnText, ">ZIKV_African_KX377335-1_virusRNA:3170-6229  dG -452.02 kcal/mol\n") {
 		t.Fatalf("dbn text %.80q", p.dbnText)
 	}
 	// Compare as B: shared pairs and pairs only in A / B.
@@ -339,24 +333,6 @@ func TestStructureReferenceWindowForm(t *testing.T) {
 	}
 }
 
-func TestStructureOneRegionPresetKeepsWindowOrder(t *testing.T) {
-	a, f, tt, p := stSetupPage(t, 1800)
-	mustClick(t, tt, "Regions (windows)")
-	mustClick(t, tt, "Windows")
-	tt.Type("30-1")
-	mustClick(t, tt, "Custom")
-	mustClick(t, tt, "Intramolecular · one region")
-	tt.Frame()
-	if p.windows != "30-1" || !tt.HasText("• 30-1: start must not exceed end.") {
-		t.Fatalf("one-region preset changed the input or cleared its precheck: %q, %v", p.windows, p.plan().problems)
-	}
-	mustClick(t, tt, "Run fold")
-	csSettle(a, tt)
-	if len(f.startedKinds()) != 0 {
-		t.Fatal("one-region preset submitted reversed coordinates")
-	}
-}
-
 func TestStructureTwoRegionInputForm(t *testing.T) {
 	for _, minimum := range []int{1, 3} {
 		for _, engine := range []string{engineCPLcofold, engineComrades} {
@@ -428,74 +404,6 @@ func TestStructureTwoRegionInputForm(t *testing.T) {
 				})
 			}
 		}
-	}
-}
-
-func TestStructureTwoRegionPresetKeepsOrder(t *testing.T) {
-	for _, preset := range []string{stWorkflowLong, stWorkflowInter, stWorkflowHomodimer, stWorkflowShort} {
-		t.Run(preset, func(t *testing.T) {
-			a, f, tt, p := stSetupPage(t, 2200)
-			if preset == stWorkflowInter {
-				ref := p.geneReference()
-				ref.RNASequences = append(slices.Clone(ref.RNAs()), model.Sequence{Name: "partner", Length: 100})
-				tt.Frame()
-			}
-			mustClick(t, tt, "Regions (windows)")
-			mustClick(t, tt, "Windows")
-			tt.Type("30-1")
-			mustClick(t, tt, "Custom")
-			longLabel := stWorkflowLabels[slices.Index(stWorkflows, stWorkflowLong)]
-			mustClick(t, tt, longLabel)
-			mustClick(t, tt, "Region 2")
-			tt.Type("41-70")
-			if preset != stWorkflowLong {
-				mustClick(t, tt, longLabel)
-				mustClick(t, tt, stWorkflowLabels[slices.Index(stWorkflows, preset)])
-			}
-			tt.Frame()
-			if p.region1 != "30-1" || !tt.HasText("30-1: start must not exceed end.") ||
-				(preset == stWorkflowHomodimer && p.region2 != "30-1") || (preset == stWorkflowShort && p.windows != "30-1") {
-				t.Errorf("preset changed or accepted reversed coordinates: first=%q second=%q windows=%q problems=%v", p.region1, p.region2, p.windows, p.plan().problems)
-			}
-			mustClick(t, tt, "Run fold")
-			csSettle(a, tt)
-			if started := f.startedKinds(); len(started) != 0 {
-				t.Fatalf("preset submitted invalid coordinates: regions=%+v windows=%+v", started[0].Regions, started[0].Windows)
-			}
-			t.Logf("preset=%s; region1=%q region2=%q windows=%q; StartTask calls=0", preset, p.region1, p.region2, p.windows)
-
-			// Correcting the field must unblock this same form and preserve the coordinates.
-			field := "Region 1"
-			if preset == stWorkflowShort {
-				field = "Windows"
-			}
-			mustClick(t, tt, field)
-			tt.TypeKey(ui.Cmd, ui.KeyA, "")
-			tt.Type("5-34")
-			mustClick(t, tt, "Run fold")
-			csSettle(a, tt)
-			started := f.startedKinds()
-			if len(started) != 1 {
-				t.Fatalf("corrected preset did not submit: %v", p.plan().problems)
-			}
-			if preset == stWorkflowShort {
-				if !slices.Equal(started[0].Windows, []core.Window{{Start: 5, End: 34}}) || len(started[0].Regions) != 0 {
-					t.Fatalf("single-region preset changed the corrected window: %+v", started[0])
-				}
-			} else {
-				second := core.Region{GeneID: africaGene, Start: 41, End: 70}
-				if preset == stWorkflowInter {
-					second.GeneID = "partner"
-				} else if preset == stWorkflowHomodimer {
-					second.Start, second.End = 5, 34 // CPLcofold's homodimer mirrors region 1
-				}
-				if !slices.Equal(started[0].Regions, []core.Region{{GeneID: africaGene, Start: 5, End: 34}, second}) ||
-					*started[0].Engine != engineCPLcofold {
-					t.Fatalf("two-region preset changed the corrected regions: %+v", started[0].Regions)
-				}
-			}
-			t.Logf("corrected preset=%s; submitted regions=%+v, windows=%+v", preset, started[0].Regions, started[0].Windows)
-		})
 	}
 }
 
@@ -760,7 +668,7 @@ func TestStructureViennaForm(t *testing.T) {
 	}
 }
 
-// The web's COMRADES(ViennaRNA) mode: evidence settings and its window limit.
+// COMRADES(ViennaRNA): evidence settings and its window limit.
 func TestStructureComradesForm(t *testing.T) {
 	a, f := openCS(t)
 	tt := ui.NewTester(a.View, 1100, 1400)
@@ -888,7 +796,7 @@ func TestStructureCofoldForm(t *testing.T) {
 	if pl := p.plan(); len(pl.problems) != 0 || pl.req.Regions[1] != (core.Region{GeneID: africaGene, Start: 1086, End: 1090}) {
 		t.Fatalf("a five-base independent fragment is valid: %+v %q", pl.req.Regions, pl.problems)
 	}
-	// COMRADES(ViennaRNA) of the same two regions joined by the web's spacer
+	// COMRADES(ViennaRNA) of the same two regions joined by the spacer
 	p.region2 = "1086-1134"
 	tt.Frame()
 	mustClick(t, tt, "COMRADES · for comparison")
@@ -988,26 +896,10 @@ func TestStructureCofoldRecord(t *testing.T) {
 	if ct := strings.Split(stCTText("G", []structureRecord{two}), "\n"); ct[7] != "7\tC\t0\t8\t0\t7" {
 		t.Fatalf("two-RNA ct %q", ct[7])
 	}
-	// the pairs TSV: the web's A+B positions and strand columns, then each end's RNA position
-	table := stPairsTable([]structureRecord{r}, "CPLcofold", nil, false)
-	if got := strings.Join(table[0][13:], ","); got != "cutpoint,left_strand,left_strand_position,right_strand,right_strand_position,left_rna,left_rna_position,right_rna,right_rna_position" {
-		t.Fatalf("pairs header %q", got)
-	}
-	if got := strings.Join(table[1], ","); got != "1,G,10,U,G–U,no,,,none,0,primary,,CPLcofold,6,A,1,B,4,G,1,G,104" {
-		t.Fatalf("pairs row %q", got)
-	}
-	if got := strings.Join(stPairsTable([]structureRecord{two}, "CPLcofold", nil, false)[4], ","); !strings.HasSuffix(got, ",6,B,7,B,8,H,46,H,47") {
-		t.Fatalf("two-RNA pairs row %q", got)
-	}
-	// BPSEQ has no break: the comment names the strands, positions are local
-	if bp := strings.Split(stBPSEQText("G", []structureRecord{two}), "\n"); !strings.HasPrefix(bp[0], "# G:1-6 + H:40-47; two strands: A is 1-6, B 7-14;") {
-		t.Fatalf("two-RNA bpseq %q", bp[0])
-	}
 	// a two-strand B shown on another reference is plain pairs there
-	ref := strings.Repeat("ACGUUGCA", 25)
-	m, err := seqmap.Align(ref, ref)
-	if err != nil {
-		t.Fatal(err)
+	m := &seqmap.Map{To: make([]int32, 200), Same: true}
+	for i := range m.To {
+		m.To[i] = int32(i + 1)
 	}
 	mapped, _ := stMapRecords([]structureRecord{r}, m)
 	if mapped[0].Cutpoint != 0 || mapped[0].Positions != nil || len(stRecordPairs(mapped[0])) != 4 {
@@ -1081,8 +973,9 @@ func TestStructureCofoldViewer(t *testing.T) {
 		t.Fatalf("svg lacks the chain break")
 	}
 	snapshot(t, tt, "structure-cofold-arcs")
-	// two strands: Arc (the default) and Matrix only, as the web
-	if p.view != "Arc" || !slices.Equal(stViewChoices(p.cache["structure-cofold1"]), []string{"Arc", "Matrix"}) {
+	// two strands: Arc (the default), Matrix and VARNA, not Folded, which
+	// the web does not offer either
+	if p.view != "Arc" || !slices.Equal(stViewChoices(p.cache["structure-cofold1"]), []string{"Arc", "Matrix", "VARNA"}) {
 		t.Fatalf("view %q of %q", p.view, stViewChoices(p.cache["structure-cofold1"]))
 	}
 	p.view = "Folded"

@@ -521,12 +521,14 @@ def _pair_chunk(sequence: str, blocks: list) -> tuple[Counter, int]:
     counts: Counter = Counter()
     with_pairs = 0
     for (one_start, one_end, two_start, two_end), weight in blocks:
-        found = 0
+        found = set()
         for a, b in _duplex_offsets(sequence[one_start - 1:one_end], sequence[two_start - 1:two_end]):
             i, j = one_start + a, two_start + b
             if i != j:
-                counts[(min(i, j), max(i, j))] += weight
-                found += 1
+                found.add((min(i, j), max(i, j)))
+        # Overlapping arms can map the same genomic pair in both directions.
+        for pair in found:
+            counts[pair] += weight
         if found:
             with_pairs += weight
     return counts, with_pairs

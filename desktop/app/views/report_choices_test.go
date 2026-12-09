@@ -33,7 +33,7 @@ func TestReportTaskCompletionRefreshesVisibleResults(t *testing.T) {
 			}
 			p.choice.purpose = "Check the background fold"
 			*p.choice.keepBox("differential_test") = false
-			*p.choice.includeBox("ai", "tables/samples.tsv") = false
+			*p.choice.includeBox("tables/samples.tsv") = false
 			csSettle(a, tt)
 
 			const id = "structure-background-task"
@@ -72,21 +72,19 @@ func TestReportTaskCompletionRefreshesVisibleResults(t *testing.T) {
 			}
 			tt.Frame()
 			before = lastToast(a)
-			if err := tt.Click("For AI (ZIP)…"); err != nil {
-				t.Fatal(err)
-			}
+			savePackage(t, tt)
 			waitToast(a, before)
 			readExport(t, asked)
 			if len(*asked) != 2 || !strings.HasSuffix((*asked)[1], ".zip") {
-				t.Fatalf("AI export did not save a ZIP: %q", *asked)
+				t.Fatalf("the package export did not save a ZIP: %q", *asked)
 			}
 			files := unzipExport(t, (*asked)[len(*asked)-1])
 			if table := files["tables/structures.tsv"]; !strings.Contains(table, id) ||
 				len(strings.Split(strings.TrimSpace(table), "\n")) != 4 {
-				t.Errorf("AI package did not include all three structures: %s", table)
+				t.Errorf("the package did not include all three structures: %s", table)
 			}
 			if !strings.Contains(files["summary.json"], id) || !strings.Contains(files["report.md"], "Check the background fold") {
-				t.Error("AI summary lost the new result or the researcher's purpose")
+				t.Error("the package lost the new result or the researcher's purpose")
 			}
 			for _, omitted := range []string{"tables/samples.tsv", "tables/differential_tests.tsv"} {
 				if _, ok := files[omitted]; ok {
@@ -172,9 +170,7 @@ func TestReportExportsDuringRefresh(t *testing.T) {
 	for _, tc := range []struct{ name, button, want string }{
 		{"HTML", "Export report…", "<dt>Structures</dt><dd>2</dd>"},
 		{"PDF", "Save PDF…", "<dt>Structures</dt><dd>2</dd>"},
-		{"AI ZIP", "For AI (ZIP)…", "structure-after-refresh"},
-		{"Analysis ZIP", "For analysis (ZIP)…", "structure-after-refresh"},
-		{"AI summary", "Copy AI summary (report.md)", "structure-after-refresh"},
+		{"ZIP", "Save ZIP…", "structure-after-refresh"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, f := openReport(t)
@@ -213,9 +209,7 @@ func TestReportExportsDuringRefresh(t *testing.T) {
 
 			var text string
 			switch tc.name {
-			case "AI summary":
-				text = tt.Clipboard()
-			case "AI ZIP", "Analysis ZIP":
+			case "ZIP":
 				readExport(t, asked)
 				text = unzipExport(t, (*asked)[0])["tables/structures.tsv"]
 			case "PDF":
@@ -234,7 +228,7 @@ func TestReportExportsDuringRefresh(t *testing.T) {
 }
 
 // openChosenReport opens the report with a purpose, S12 left out and
-// tables/samples.tsv left out of the AI package.
+// tables/samples.tsv left out of the result package.
 func openChosenReport(t *testing.T) (*App, *reportPage, *ui.Tester) {
 	t.Helper()
 	a, f := openReport(t)
@@ -246,14 +240,14 @@ func openChosenReport(t *testing.T) (*App, *reportPage, *ui.Tester) {
 	if len(p.steps) != 13 {
 		t.Fatalf("%d steps", len(p.steps))
 	}
-	for _, text := range []string{"Steps, scope and purpose", "S12 RNA structure prediction", "Result packages", "Save PDF…", "Copy AI summary (report.md)"} {
+	for _, text := range []string{"Steps, scope and purpose", "S12 RNA structure prediction", "Result package", "Save PDF…"} {
 		if !tt.HasText(text) {
 			t.Fatalf("report lacks %q: %q", text, tt.Texts())
 		}
 	}
 	p.choice.purpose = "  Which ZIKV contacts differ between lineages?  "
 	*p.choice.keepBox("structure") = false
-	*p.choice.includeBox("ai", "tables/samples.tsv") = false
+	*p.choice.includeBox("tables/samples.tsv") = false
 	csSettle(a, tt)
 	for _, text := range []string{"Selected results report: S12 left out.", "Include every step", "left out", reportLeftNote,
 		"Purpose: Which ZIKV contacts differ between lineages?", "tables/samples.tsv"} {
@@ -269,9 +263,7 @@ func TestReportSelectedResultsPackage(t *testing.T) {
 	a, _, tt := openChosenReport(t)
 	asked := pickSaveInto(t, t.TempDir())
 	before := lastToast(a)
-	if err := tt.Click("For AI (ZIP)…"); err != nil {
-		t.Fatal(err)
-	}
+	savePackage(t, tt)
 	waitToast(a, before)
 	files := unzipExport(t, (*asked)[0])
 	var summary struct {
@@ -326,31 +318,28 @@ func TestReportSelectedResultsPackage(t *testing.T) {
 	if strings.Join(manifest.Left, ",") != "tables/samples.tsv" || len(manifest.Files) != len(files)-1 {
 		t.Fatalf("manifest left %v, %d of %d files", manifest.Left, len(manifest.Files), len(files)-1)
 	}
-	// the analysis package keeps its own (here untouched) file list
+	// the palette's one package entry saves what Save ZIP… saves, with
+	// the files left out on the card
+	var zips []string
+	var save func()
+	for _, c := range a.pageCommands() {
+		if strings.Contains(c.title, "ZIP") {
+			zips, save = append(zips, c.title), c.run
+		}
+	}
+	if len(zips) != 1 || zips[0] != "Save result package (ZIP)…" {
+		t.Fatalf("package entries %q", zips)
+	}
+	// another folder: the same file name would repeat the last toast
+	asked = pickSaveInto(t, t.TempDir())
 	before = lastToast(a)
-	if err := tt.Click("For analysis (ZIP)…"); err != nil {
-		t.Fatal(err)
-	}
+	save()
 	waitToast(a, before)
-	analysis := unzipExport(t, (*asked)[1])
-	if _, ok := analysis["tables/samples.tsv"]; !ok {
-		t.Fatal("the analysis package lost tables/samples.tsv")
+	if len(*asked) != 1 || lastToast(a) != "Saved "+(*asked)[0] {
+		t.Fatalf("the palette did not save the package: %q, %q", *asked, lastToast(a))
 	}
-
-	// Copy AI summary: report.md with the same choices
-	before = lastToast(a)
-	if err := tt.Click("Copy AI summary (report.md)"); err != nil {
-		t.Fatal(err)
-	}
-	// the record (which reads significant.tsv) is built off the UI thread
-	if clip := tt.Clipboard(); clip != "" {
-		t.Fatalf("copied on the UI thread: %.80s", clip)
-	}
-	waitToast(a, before)
-	tt.Frame()
-	if clip := tt.Clipboard(); !strings.HasPrefix(clip, "# HYB2 analysis report") || !strings.Contains(clip, "Selected results report") ||
-		strings.Contains(clip, "| S12 |") {
-		t.Fatalf("clipboard %.400s", clip)
+	if _, ok := unzipExport(t, (*asked)[0])["tables/samples.tsv"]; ok || !strings.HasSuffix((*asked)[0], "_hyb2-result.zip") {
+		t.Fatalf("the palette saved %s with tables/samples.tsv %v", (*asked)[0], ok)
 	}
 
 	// Include every step: back to the whole project

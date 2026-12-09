@@ -41,12 +41,19 @@ var (
 	}
 )
 
-// contactStyleOf is the style with this label or value, else the first.
+// contactDefaultStyle is the style a map starts with, white and black (the
+// web's defaultContactState).
+const contactDefaultStyle = "monochrome"
+
+// contactStyleOf is the style with this label or value, else the default.
 func contactStyleOf(name string) contactStyle {
 	for _, s := range contactStyles {
 		if s.label == name || s.value == name {
 			return s
 		}
+	}
+	if name != contactDefaultStyle {
+		return contactStyleOf(contactDefaultStyle)
 	}
 	return contactStyles[0]
 }
@@ -161,12 +168,6 @@ func contactRamp(dark bool, style string) *[scaleSteps][3]uint8 {
 	}
 	ramps[key] = ramp
 	return ramp
-}
-
-// contactColor is the web's viridis()/viridisRgb(): ratio in [0, 1] on the
-// mint–navy ramp of the theme.
-func contactColor(ratio float64, dark bool) ui.Color {
-	return contactStyleColor(ratio, dark, "colour")
 }
 
 // contactStyleColor is ratio in [0, 1] on a colour style's ramp; the theme

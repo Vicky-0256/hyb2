@@ -604,7 +604,6 @@ func (p *dataPage) reproDialog(c *ui.Context) {
 				})
 			}
 			line("App version", nameOr(reportAppVersion(), "development build"))
-			line("Git commit", "Local development build")
 			ui.Scroll(c).MaxHeight(360).Children(func() {
 				ui.Column(c).Gap(6).Children(func() {
 					for _, s := range a.Project.Samples {

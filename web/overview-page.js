@@ -99,7 +99,6 @@
 
   function renderReferenceStatus(state) {
     // state.reference is DatasetInfo.reference from DataProvider.listDatasets().
-    const embedded = state.shell === false;
     if (state.reference) {
       // The mapping also covers RNAs of datasets outside the analysis scope.
       const mapping = state.reference.mapping || {};
@@ -107,17 +106,7 @@
       return [
         '      <section class="overview-callout overview-callout--compact" aria-label="Reference FASTA status">',
         '        <p class="overview-callout-line"><strong>Reference sequences loaded</strong><span>' + format(state.reference.sequenceCount) + (state.reference.sequenceCount === 1 ? " FASTA sequence · " : " FASTA sequences · ") + format(mapped) + " of " + format(state.summary.rnaNames.length) + " HYB RNA names matched locally.</span></p>",
-        embedded ? "" : '        <button class="quiet-button" type="button" data-action="open-files" data-open-section="data-mapping">Review mapping</button>',
-        "      </section>"
-      ].join("");
-    }
-    if (embedded) {
-      return [
-        '      <section class="overview-callout" aria-label="Reference FASTA status">',
-        "        <div>",
-        "          <h2>Reference sequences are not available</h2>",
-        "          <p>Interaction analysis and contact maps are available now. Add a reference to the project to extract reference regions and prepare structure input.</p>",
-        "        </div>",
+        '        <button class="quiet-button" type="button" data-action="open-files" data-open-section="data-mapping">Review mapping</button>',
         "      </section>"
       ].join("");
     }
@@ -309,9 +298,9 @@
       '        <div class="card-title-row"><h2>Contact-map binning</h2></div>',
       '        <p class="notice">For every HYB record, all bins covered by arm 1 are paired with all bins covered by arm 2. The chosen count measure is added to each bin pair. Log1p only changes display colour scaling.</p>',
       '        <div class="card-title-row"><h2>Viewpoint and comparison</h2></div>',
-      '        <p class="notice">Viewpoint plots interaction-arm coverage at one-nucleotide resolution or as binned mean coverage. Compare displays descriptive library-size-normalised effects and conserved bins, and exports the legacy HYB2 raw count and two-column names tables plus separate extended metadata. An official WebR 0.6 asset passed a recorded manual static-origin smoke, but it is not shipped or rerun in deployment CI; production DESeq2 remains gated until the pinned 1.52.0 WASM closure loads from static assets and passes native-R numerical parity.</p>',
+      '        <p class="notice">Viewpoint plots interaction-arm coverage at one-nucleotide resolution or as binned mean coverage. Compare displays descriptive library-size-normalised effects and conserved bins, and exports the legacy HYB2 raw count and two-column names tables. Its differential test is a JavaScript port of the DESeq2 Wald test.</p>',
       '        <div class="card-title-row"><h2>RNA structure</h2></div>',
-      '        <p class="notice">The structure workspace is set up in three steps: Evidence, Regions and Algorithm. Folds guided by HYB chimeras read reference regions: Hyb2’s own CPLfold (one region) and CPLcofold (two regions) run in pure Python (Pyodide) and predict nested and pseudoknotted candidates from a bonus matrix built from all eligible HYB rows in the selected regions; the browser folds 75 nt before the capacity test, up to 500 nt after it (the test gives a conservative, session-specific limit). For comparison, HYB2’s COMRADES(ViennaRNA) variant uses RNAduplex arm evidence with the compatible F-constraint, randomised-fold and COMRADES-scoring chain; IRIS fits a weighted ensemble. Sequence-only folds also accept a HYB record (one region) or pasted sequences and run pinned ViennaRNA WebAssembly: ViennaRNA MFE, with optional manual hard pairs, for one region and RNAcofold for two.</p>',
+      '        <p class="notice">The structure workspace is set up in three steps: Evidence, Regions and Algorithm. Folds guided by HYB chimeras read reference regions: Hyb2’s own CPLfold (one region) and CPLcofold (two regions) run in pure Python (Pyodide) and predict nested and pseudoknotted candidates from a bonus matrix built from all eligible HYB rows in the selected regions; the browser folds 75 nt before the capacity test, up to 500 nt after it (the test gives a conservative, session-specific limit). The COMRADES and IRIS folding methods run in HYB2 Desktop and on the command line, not in the browser. Sequence-only folds also accept a HYB record (one region) or pasted sequences and run pinned ViennaRNA WebAssembly: ViennaRNA MFE, with optional manual hard pairs, for one region and RNAcofold for two.</p>',
       "      </section>"
     ].join("");
   }
@@ -354,7 +343,7 @@
       '      <div class="page-heading"><div><h1>Privacy</h1><p>What happens to data opened in HYB2 Web Lite.</p></div></div>',
       '      <section class="data-card">',
       '        <div class="card-title-row"><h2>Local by design</h2><span class="card-kicker">No backend</span></div>',
-      '        <div class="notice">HYB2 Web Lite is a static GitHub Pages application. The selected HYB file is passed from the file picker to a Web Worker inside the same browser tab. No upload, analytics call or cloud save is used, and files and results are never stored in the browser. Browser storage (localStorage) keeps only the Display settings (theme, motion, table density) and the measured RNA Structure size limit, so they apply on the next visit; clearing this site’s data removes them.</div>',
+      '        <div class="notice">HYB2 Web Lite is a static GitHub Pages application. The selected HYB file is passed from the file picker to a Web Worker inside the same browser tab. No upload, analytics call or cloud save is used, and files and results are never stored in the browser. Browser storage (localStorage) keeps only the Display settings (theme, table density) and the measured RNA Structure size limit, so they apply on the next visit; clearing this site’s data removes them.</div>',
       '        <div class="card-title-row"><h2>Optional public lookups</h2><span class="card-kicker">Off by default</span></div>',
       '        <div class="notice">Related research on the RNA Structure page is the only feature that contacts another service. It stays off until you turn it on. Each lookup sends only the public identifier you confirm, plus its species to EBI Search, by GET to www.ebi.ac.uk (EBI Search and Europe PMC). HYB files, sequences, structures and file names are never sent, and results stay in this tab.</div>',
       '        <div class="card-title-row"><h2>Session lifetime</h2></div>',
@@ -364,11 +353,10 @@
     ].join("");
   }
 
-  // K9 (Hyb2UiKit.desktop), or null inside HYB2 Desktop and in tests that
-  // load this page without ui-kit.js
+  // K9 (Hyb2UiKit.desktop), or null in tests that load this page without
+  // ui-kit.js
   function desktopKit() {
-    const desktop = window.Hyb2UiKit && window.Hyb2UiKit.desktop;
-    return desktop && !desktop.isInsideDesktop() ? desktop : null;
+    return (window.Hyb2UiKit && window.Hyb2UiKit.desktop) || null;
   }
 
   function format(value) {

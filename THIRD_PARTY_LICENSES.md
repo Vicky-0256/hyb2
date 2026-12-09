@@ -6,8 +6,8 @@ Hyb2's own code is GPL-3.0-or-later ([`LICENSE`](LICENSE)). This file lists the 
 
 | Component | Location | Licence |
 |---|---|---|
-| VARNA 3.9, unmodified (source and the two jars; [upstream](third_party/varna/UPSTREAM.md)) | `third_party/varna/`; the desktop app ships `VARNA.jar` | GPL-3.0 ([`LICENSE`](third_party/varna/LICENSE)) |
-| IRIS, adapted from [JY-Zhou/IRIS](https://github.com/JY-Zhou/IRIS) | `third_party/iris/`, `web/iris-core.js` | GPL-3.0 ([`third_party/iris/LICENSE`](third_party/iris/LICENSE)) |
+| VARNA 3.9, with a small change to `VARNAGUI.java` and `VARNAcmd.java` (source and the two jars; [upstream and the change](third_party/varna/UPSTREAM.md)) | `third_party/varna/`; the desktop app ships `VARNA.jar` | GPL-3.0 ([`LICENSE`](third_party/varna/LICENSE)) |
+| IRIS, adapted from [JY-Zhou/IRIS](https://github.com/JY-Zhou/IRIS) | `third_party/iris/`, `pipeline/hyb2analysis/iris.py` | GPL-3.0 ([`third_party/iris/LICENSE`](third_party/iris/LICENSE)) |
 | Parsers derived from LinearFold and LinearCoFold | `third_party/cplfold/cplfold/_internal/parser.py`, `cofold_parser.py` | LinearFold and LinearCoFold terms: free use and modification, no redistribution fees beyond media costs, author credit required ([LinearFold](third_party/cplfold/LICENSES/LinearFold-LICENSE.txt), [LinearCoFold](third_party/cplfold/LICENSES/LinearCoFold-LICENSE.txt)) |
 | Energy evaluator and parameters derived from HotKnots 2.0 | `third_party/cplfold/cplfold/_internal/hotknots_energy.py`, `energy_params/` | GPL-2.0-or-later ([text](third_party/cplfold/LICENSES/GPL-2.0-or-later.txt)) |
 | Turner 2004 parameters from ViennaRNA | `third_party/cplfold/cplfold/_internal/energy_parameter.py`, `utility_v.py`, `turner_energy.py` | ViennaRNA terms ([`COPYING`](third_party/cplfold/LICENSES/ViennaRNA-COPYING.txt)) |
@@ -40,12 +40,13 @@ The desktop release stages these from verified archives (`desktop/scripts/`); th
 | llvmlite | 0.41.1 | BSD-2-Clause (bundled LLVM: Apache-2.0 with LLVM exception) |
 | ViennaRNA | 2.7.2 | ViennaRNA terms |
 | Bowtie2 (`bowtie2-align-s`, `bowtie2-build-s`) | 2.5.5 | GPL-3.0 |
+| OpenJDK (Eclipse Temurin), linked with jlink to `java.desktop` and the modules it needs, to run VARNA | 21.0.13.1 | GPL-2.0 with the Classpath Exception (each module's notices in `java/legal/`) |
 | cutadapt, dnaio, xopen | 5.2, 1.2.5, 2.1.0 | MIT |
 | backports.zstd | 1.8.1 | PSF-2.0 (bundled Zstandard: BSD-3-Clause) |
 | isal, zlib-ng (Windows and Linux x86_64 only) | 1.9.1, 1.1.0 | PSF-2.0 (bundled ISA-L: BSD-3-Clause; zlib-ng: zlib licence) |
 | Microsoft Visual C++ runtime DLLs (`msvcp140.dll`, `vcomp140.dll` and the rest of the redistributable set; Windows only, from the `msvc-runtime` wheel) | 14.44 | Microsoft Visual Studio 2022 Distributable Code, redistributed unmodified |
 
-Versions are pinned in [`desktop/runtime/requirements-native.txt`](desktop/runtime/requirements-native.txt).
+Versions are pinned in [`desktop/runtime/requirements-native.txt`](desktop/runtime/requirements-native.txt), and Bowtie2's and Java's in [`acquire-bowtie2.py`](desktop/scripts/acquire-bowtie2.py) and [`acquire-java.py`](desktop/scripts/acquire-java.py).
 
 ## Installed separately
 

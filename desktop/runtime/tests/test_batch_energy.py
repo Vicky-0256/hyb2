@@ -78,7 +78,7 @@ class BatchEnergyTests(unittest.TestCase):
         from desktop.runtime.energy import cofold
         from desktop.runtime.project import load_manifest
 
-        built = handle({"operation": "analysis_index_build", "project_path": str(self.project), "sample_id": self.sample,
+        built = handle({"operation": "sample_pipeline_run", "project_path": str(self.project), "sample_id": self.sample,
                         "task_id": "index-1", "run_dir": str(self._mkrun("index-1"))}, repo_root=ROOT)
         self.assertTrue(built["ok"], built)
         original = self.hyb.read_bytes()
@@ -141,7 +141,7 @@ class BatchEnergyTests(unittest.TestCase):
         from desktop.runtime import batch_energy
         from desktop.runtime.project import load_manifest
 
-        built = handle({"operation": "analysis_index_build", "project_path": str(self.project), "sample_id": self.sample,
+        built = handle({"operation": "sample_pipeline_run", "project_path": str(self.project), "sample_id": self.sample,
                         "task_id": "index-1", "run_dir": str(self._mkrun("index-1"))}, repo_root=ROOT)
         self.assertTrue(built["ok"], built)
         before = load_manifest(self.project)["samples"][0]
@@ -416,7 +416,7 @@ class BatchEnergyTests(unittest.TestCase):
                 self.assertEqual(source.read_bytes(), original)
 
     def test_filtered_records_use_the_index(self):
-        built = handle({"operation": "analysis_index_build", "project_path": str(self.project), "sample_id": self.sample,
+        built = handle({"operation": "sample_pipeline_run", "project_path": str(self.project), "sample_id": self.sample,
                         "task_id": "index-1", "run_dir": str(self._mkrun("index-1"))}, repo_root=ROOT)
         self.assertTrue(built["ok"], built)
         result, run = self._run("batch-energy-1", parameters={"engine": "rnacofold", "records": "filtered",

@@ -1,12 +1,13 @@
 "use strict";
 
 // Guards the motion and colour rules the web UI is built on:
-// - every duration, easing and stagger comes from the motion tokens;
+// - the web follows the system's prefers-reduced-motion setting and has no
+//   setting of its own: under it, responsive.css makes every transition,
+//   animation and smooth scroll instant, and the scripts ask the same query;
 // - no loop cycles more than 3 times a second (WCAG 2.3.1);
-// - springs drive position and size only, never opacity or colour;
-// - reduced motion switches everything off;
 // - text colour tokens clear WCAG 4.5:1 in both themes;
-// - toasts stay up long enough to read.
+// - toasts stay up long enough to read;
+// - the palette's theme command does not leave the Display panel open.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -15,43 +16,10 @@ const vm = require("node:vm");
 
 const web = path.resolve(__dirname, "..", "..", "web");
 const read = (name) => fs.readFileSync(path.join(web, name), "utf8");
-const motionCss = read("motion.css");
-const interactionCss = read("interaction.css");
-const motionJs = read("motion.js");
 const stylesCss = read("styles.css");
 const appJs = read("app.js");
-const motionSheets = { "motion.css": motionCss, "interaction.css": interactionCss };
-
-// ---------------------------------------------------------------- tokens
-
-const rootBlock = motionCss.match(/:root\s*{([\s\S]*?)\n}/);
-assert.ok(rootBlock, "motion.css must open with a :root block of motion tokens");
-const defined = new Set(Array.from(rootBlock[1].matchAll(/--((?:dur|ease|stagger)-[\w-]+)\s*:/g), (m) => m[1]));
-["dur-press", "dur-feedback", "dur-quick", "dur-move", "dur-hero", "dur-reveal", "dur-exit",
-  "ease-out", "ease-in", "ease-in-out", "ease-spring", "ease-pop",
-  "stagger-word", "stagger-item", "stagger-list"].forEach((name) => {
-  assert.ok(defined.has(name), "motion token --" + name + " must be defined in motion.css :root");
-});
-
-const referenced = [];
-Object.values(motionSheets).forEach((css) => {
-  for (const m of css.matchAll(/var\(--((?:dur|ease|stagger)-[\w-]+)/g)) referenced.push(m[1]);
-});
-for (const m of motionJs.matchAll(/cssVar\("--((?:dur|ease|stagger)-[\w-]+)"/g)) referenced.push(m[1]);
-referenced.forEach((name) => {
-  assert.ok(defined.has(name), "--" + name + " is used but not defined in motion.css :root");
-});
-
-const springSupports = motionCss.match(/@supports \(transition-timing-function: linear\(0, 1\)\)\s*{\s*:root\s*{([\s\S]*?)}\s*}/);
-assert.ok(springSupports, "the linear() spring curves must sit behind an @supports check");
-["ease-spring", "ease-pop"].forEach((name) => {
-  const curve = springSupports[1].match(new RegExp("--" + name + ":\\s*linear\\(([^)]*)\\)"));
-  assert.ok(curve, "--" + name + " must have a linear() spring curve");
-  const stops = curve[1].split(",").map(Number);
-  assert.equal(stops[0], 0, "--" + name + " must start at 0");
-  assert.equal(stops[stops.length - 1], 1, "--" + name + " must settle at 1");
-  assert.ok(Math.max.apply(null, stops) > 1, "--" + name + " must overshoot like a spring");
-});
+const interactionJs = read("interaction.js");
+const sheets = fs.readdirSync(web).filter((name) => name.endsWith(".css"));
 
 // Strip comments, then split each sheet into flat (selector, body) rules.
 function rules(css) {
@@ -88,61 +56,53 @@ const isLoop = (part) => /\binfinite\b/.test(part) || /\s\d+(?:\.\d+)?$/.test(pa
 
 function firstTime(part) {
   const tokens = part.match(/var\([^)]*\)|calc\((?:[^()]|\([^()]*\))*\)|[^\s]+/g) || [];
-  return tokens.find((t) => TIME.test(t) || t.startsWith("var(--dur") || t.startsWith("calc("));
+  return tokens.find((t) => TIME.test(t) || t.startsWith("var(") || t.startsWith("calc("));
 }
 
 function seconds(time) {
   return time.endsWith("ms") ? parseFloat(time) / 1000 : parseFloat(time);
 }
 
-const keyframes = {};
-Object.values(motionSheets).forEach((css) => {
-  for (const m of css.matchAll(/@keyframes\s+([\w-]+)\s*{((?:[^{}]|{[^{}]*})*)}/g)) keyframes[m[1]] = m[2];
-});
-
-Object.entries(motionSheets).forEach(([file, css]) => {
-  rules(css).forEach(({ selector, body }) => {
-    if (/!important/.test(body)) {
-      return; // the reduced-motion override
-    }
-    declarations(body, "transition").forEach((value) => {
-      splitTop(value).forEach((part) => {
-        const time = firstTime(part);
-        if (time && TIME.test(time)) {
-          assert.equal(seconds(time), 0, file + " " + selector + ": transition '" + part + "' must use a --dur token");
-        }
-        if (/\b(opacity|color|background|border-color|box-shadow)\b/.test(part.split(/\s/)[0])) {
-          assert.doesNotMatch(part, /--ease-(spring|pop)/, file + " " + selector + ": '" + part + "' must not spring; opacity and colour never bounce");
-        }
-      });
-    });
-    declarations(body, "transition-duration").forEach((value) => {
-      assert.match(value, /^var\(--dur-/, file + " " + selector + ": transition-duration must use a --dur token");
-    });
+// What still loops (loading spinners and placeholders) stays slow.
+sheets.forEach((file) => {
+  rules(read(file)).forEach(({ selector, body }) => {
     declarations(body, "animation").forEach((value) => {
       splitTop(value).forEach((part) => {
-        if (part === "none") return;
-        const name = part.split(/\s+/)[0];
+        if (!isLoop(part)) return;
         const time = firstTime(part);
-        if (isLoop(part)) {
-          assert.ok(time && TIME.test(time), file + " " + selector + ": loop '" + part + "' needs a literal period");
-          const cycles = (/\balternate\b/.test(part) ? 0.5 : 1) / seconds(time);
-          assert.ok(cycles <= 3, file + " " + selector + ": '" + part + "' cycles " + cycles.toFixed(1) + " times a second; WCAG allows 3");
-          return;
-        }
-        assert.ok(time && !TIME.test(time), file + " " + selector + ": animation '" + part + "' must use a --dur token");
-        if (/--ease-(spring|pop)/.test(part) && keyframes[name]) {
-          assert.doesNotMatch(keyframes[name], /\b(opacity|color|background)\s*:/,
-            file + " " + selector + ": @keyframes " + name + " rides a spring, so it must not animate opacity or colour");
-        }
+        assert.ok(time && TIME.test(time), file + " " + selector + ": loop '" + part + "' needs a literal period");
+        const cycles = (/\balternate\b/.test(part) ? 0.5 : 1) / seconds(time);
+        assert.ok(cycles <= 3, file + " " + selector + ": '" + part + "' cycles " + cycles.toFixed(1) + " times a second; WCAG allows 3");
       });
     });
   });
 });
 
-assert.match(motionCss, /@media \(prefers-reduced-motion: reduce\)/, "motion.css must honour prefers-reduced-motion");
-assert.match(motionCss, /:root\[data-motion="reduced"\] \*[\s\S]*?animation-duration: \.001ms !important;[\s\S]*?animation-iteration-count: 1 !important;/,
-  "the Tweaks reduced-motion switch must stop every animation and loop");
+// ---------------------------------------------------------- reduced motion
+// The system setting is the only switch: no stored choice, no data-motion
+// attribute, nothing that overrides it.
+
+assert.match(read("responsive.css"), /@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{\s*scroll-behavior: auto !important;\s*transition-duration: \.001ms !important;\s*animation-duration: \.001ms !important;\s*animation-iteration-count: 1 !important;/,
+  "under prefers-reduced-motion, responsive.css makes every smooth scroll, transition and animation instant and stops every loop");
+fs.readdirSync(web).filter((name) => /\.(css|js|mjs|html)$/.test(name)).forEach((name) => {
+  assert.doesNotMatch(read(name), /data-motion|dataset\.motion|hyb2-web-motion/,
+    name + ": motion follows prefers-reduced-motion only; the web has no motion setting of its own");
+});
+assert.match(appJs, /const reduce = window\.matchMedia && window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches;/,
+  "app.js asks the system's reduced-motion setting");
+assert.match(appJs, /behavior: pageChanged && !reduce \? "smooth" : "auto"/, "the phone nav scrolls smoothly only without reduced motion");
+{
+  const source = interactionJs.match(/  const reduceQuery = [^\n]*\n/)[0] + interactionJs.match(/  function motionReduced\(\) \{[\s\S]*?\n  \}/)[0];
+  for (const matches of [false, true]) {
+    const sandbox = {
+      window: { matchMedia(query) { assert.equal(query, "(prefers-reduced-motion: reduce)"); return { matches }; } },
+      // a left-over attribute must not count
+      document: { documentElement: { dataset: { motion: matches ? "full" : "reduced" } } }
+    };
+    assert.equal(vm.runInNewContext(source + "motionReduced();", sandbox), matches,
+      "the command palette's motion follows the system setting alone");
+  }
+}
 
 // ---------------------------------------------------------------- contrast
 
@@ -203,62 +163,12 @@ assert.equal(toastHoldMs(Array(60).fill("word").join(" ")), 10000, "toasts cap a
 
 process.stdout.write("motion-contract: ok\n");
 
-// Explicit choices override the OS, survive reload, and work without storage.
-function motionPreferences(saved, systemReduced, storageBlocked) {
-  const root = { dataset: {} };
-  const media = { matches: systemReduced };
-  const storage = { value: saved };
-  const sandbox = {
-    document: { documentElement: root },
-    window: { matchMedia: () => media, localStorage: {
-      getItem: () => { if (storageBlocked) throw new Error("blocked"); return storage.value; },
-      setItem: (_, value) => { if (storageBlocked) throw new Error("blocked"); storage.value = value; }
-    } },
-    hero: { refresh() {} },
-    CustomEvent: function (type) { this.type = type; }
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(motionJs.slice(motionJs.indexOf('  const root ='), motionJs.indexOf('  function cssVar')), sandbox);
-  const start = motionJs.indexOf('    const reduced = root.dataset.motion', motionJs.indexOf('// Display panel motion toggle'));
-  const end = motionJs.indexOf('    hero.refresh();', start) + '    hero.refresh();'.length;
-  sandbox.toggle = { classList: { contains: () => true } };
-  return { root, media, storage,
-    toggle: () => vm.runInContext(motionJs.slice(start, end), sandbox),
-    sync: () => vm.runInContext('syncMotionPreference()', sandbox) };
-}
-for (const systemReduced of [false, true]) {
-  const automatic = motionPreferences(null, systemReduced, false);
-  assert.equal(automatic.root.dataset.motion, systemReduced ? 'reduced' : 'full');
-  automatic.media.matches = !systemReduced;
-  automatic.sync();
-  assert.equal(automatic.root.dataset.motion, systemReduced ? 'full' : 'reduced');
-  for (const saved of ['full', 'reduced']) {
-    const explicit = motionPreferences(saved, systemReduced, false);
-    assert.equal(explicit.root.dataset.motion, saved);
-    explicit.media.matches = !systemReduced;
-    explicit.sync();
-    assert.equal(explicit.root.dataset.motion, saved, 'system changes must not replace an explicit preference');
-    explicit.toggle();
-    const next = saved === 'full' ? 'reduced' : 'full';
-    assert.equal(explicit.root.dataset.motion, next);
-    assert.equal(motionPreferences(explicit.storage.value, systemReduced, false).root.dataset.motion, next);
-  }
-}
-const noStorage = motionPreferences(null, true, true);
-noStorage.toggle();
-assert.equal(noStorage.root.dataset.motion, 'full');
-noStorage.sync();
-assert.equal(noStorage.root.dataset.motion, 'full');
-console.log('motion-preferences: ok');
-
 // ------------------------------------------------- palette theme switch
 // The palette's "Switch to dark/light theme" used to open the Display panel
 // to press its switch, and left the panel open (g c then did nothing until
-// Esc). It presses a proxy inside #app instead. motion.js swallows that
-// click, starts the reveal at the control and presses it again a frame
-// later, so the proxy must still be in the document then.
+// Esc). It presses a hidden proxy inside #app instead, for the length of
+// the click.
 {
-  const interactionJs = read("interaction.js");
   const slice = (name) => {
     const start = interactionJs.indexOf("  function " + name + "(");
     assert.ok(start !== -1, "interaction.js must define " + name + "()");
@@ -266,24 +176,23 @@ console.log('motion-preferences: ok');
   };
   assert.match(interactionJs, /label: root\.dataset\.theme === "dark" \? "Switch to light theme" : "Switch to dark theme",[\s\S]{0,80}run: function \(\) \{ toggleTheme\(\); \}/,
     "the palette's theme command switches the theme directly");
-  assert.match(motionJs, /closest\('\[data-action="toggle-theme"\]'\)[\s\S]*?startViewTransition\(function \(\) \{[\s\S]*?toggle\.click\(\);/,
-    "motion.js presses the theme control again inside its view transition");
   const palette = (displayPanelOpen) => {
     const clicks = [];
-    const control = (action) => ({
-      action, style: {}, attrs: {}, parent: null,
-      setAttribute(name, value) { this.attrs[name] = value; },
-      getBoundingClientRect: () => ({ left: 1300, top: 10, width: 40, height: 40 }),
-      click() { clicks.push(this.attrs["data-action"] || this.action); },
-      remove() { this.parent = null; }
-    });
     const page = { children: [], appendChild(node) { node.parent = page; page.children.push(node); } };
+    const control = (action) => ({
+      action, attrs: {}, parent: null, hidden: false,
+      setAttribute(name, value) { this.attrs[name] = value; },
+      click() { clicks.push({ action: this.attrs["data-action"] || this.action, inPage: this.parent === page, hidden: this.hidden }); },
+      remove() {
+        if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+        this.parent = null;
+      }
+    });
     const sandbox = {
       app: {
         firstElementChild: page,
         appendChild() { throw new Error("a child of #app would run the render observers"); },
-        querySelector: (selector) => selector === '[data-action="open-display"]' ? control("open-display")
-          : selector === '[data-action="toggle-theme"]' && displayPanelOpen ? control("toggle-theme") : null
+        querySelector: (selector) => selector === '[data-action="toggle-theme"]' && displayPanelOpen ? control("toggle-theme") : null
       },
       document: { createElement: () => control("") }
     };
@@ -292,13 +201,11 @@ console.log('motion-preferences: ok');
     return { clicks, page };
   };
   const direct = palette(false);
-  assert.deepEqual(direct.clicks, ["toggle-theme"], "the theme switches without opening the Display panel");
-  assert.equal(direct.page.children.length, 1, "through a proxy inside the page");
-  assert.equal(direct.page.children[0].parent, direct.page, "that stays for motion.js's second press (the redraw removes it)");
-  assert.equal(direct.page.children[0].style.left, "1320px", "the reveal starts at the header's Display button");
+  assert.deepEqual(direct.clicks, [{ action: "toggle-theme", inPage: true, hidden: true }],
+    "the theme switches without opening the Display panel, through a hidden proxy inside the page");
+  assert.equal(direct.page.children.length, 0, "the proxy goes once it has been pressed");
   const open = palette(true);
-  assert.deepEqual(open.clicks, ["toggle-theme"], "with the Display panel open, its own switch is pressed");
+  assert.deepEqual(open.clicks.map((click) => click.action), ["toggle-theme"], "with the Display panel open, its own switch is pressed");
   assert.equal(open.page.children.length, 0);
-  assert.match(interactionCss, /\.theme-proxy \{[^}]*position: fixed;[^}]*pointer-events: none;/, "the proxy takes no space and no pointer");
   console.log('palette-theme: ok');
 }

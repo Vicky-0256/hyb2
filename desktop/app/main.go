@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	goruntime "runtime"
 
@@ -57,15 +58,17 @@ func main() {
 		cache = ""
 	}
 	userData, _ := mygo.App.Path(mygo.PathUserData)
-	logs, _ := mygo.App.Path(mygo.PathLogs)
-	// The evidence worker (EVIDENCE.md) starts on the first external
-	// lookup and stops with the other sidecars in service.Shutdown.
-	options := core.ServiceOptions{PreferencesPath: filepath.Join(userData, "preferences.json")}
-	if cache != "" && logs != "" {
-		options.EvidenceCacheDir = filepath.Join(cache, "evidence")
-		options.EvidenceLogDir = logs
+	// What the former evidence worker left on disk: RNAcentral answers in
+	// the cache and its logs (the server's named the identifiers looked
+	// up). Lookups now keep answers in memory only (EVIDENCE.md).
+	if cache != "" {
+		_ = os.RemoveAll(filepath.Join(cache, "evidence"))
 	}
-	service := core.NewService(nil, options)
+	if logs, _ := mygo.App.Path(mygo.PathLogs); logs != "" {
+		_ = os.Remove(filepath.Join(logs, "evidence-worker.log"))
+		_ = os.Remove(filepath.Join(logs, "rnacentral-server.log"))
+	}
+	service := core.NewService(nil, core.ServiceOptions{PreferencesPath: filepath.Join(userData, "preferences.json")})
 	service.SetPending(true)
 	app := views.New(service, nil, userData)
 	mygo.App.WhenReady(func() {

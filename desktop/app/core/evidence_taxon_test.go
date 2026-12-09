@@ -18,8 +18,8 @@ func TestDescribeChecksTheSpeciesByTheNamePrefix(t *testing.T) {
 		!strings.Contains(err.Error(), "9606") || !strings.Contains(err.Error(), "10090") {
 		t.Fatalf("mismatch: %v", err)
 	}
-	if s.evidence.sidecar != nil {
-		t.Fatal("the worker was started for a refused lookup")
+	if got := f.rnac.uris(); len(got) != 0 {
+		t.Fatalf("RNAcentral was asked for a refused lookup: %v", got)
 	}
 	card, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false)
 	if err != nil || card.TaxonCheck != TaxonCheckedByName || card.TaxonText() != "9606" {

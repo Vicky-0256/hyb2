@@ -146,11 +146,10 @@ function runVarna(script,env={}){
 }
 // plot_VARNA, the original hyb2's drawing: VARNAcmd on the CT, each base
 // coloured by log2(count + 1) on Lau's scale, as the editor colours it
-// (counts 5 and 0: log2 6 = 2.58). The desktop's stVARNAText writes the same
-// script (TestStructureExportsMatchWeb).
+// (counts 5 and 0: log2 6 = 2.58).
 {
   const ct='6 ENERGY = NA U2:1-6\n1\tG\t0\t2\t6\t1\n2\tG\t1\t3\t5\t2\n3\tA\t2\t4\t0\t3\n4\tA\t3\t5\t0\t4\n5\tC\t4\t6\t2\t5\n6\tC\t5\t0\t1\t6\n';
-  const evidence=E.evidenceFor({sequence:'GGAACC',dotBracket:'((..))',pairs:E.pairsFrom('((..))'),constraintMode:'hyb-guided',nucleotideSupport:[5,0,0,0,0,5]});
+  const evidence=E.evidenceFor({sequence:'GGAACC',dotBracket:'((..))',pairs:E.pairsFrom('((..))'),comradesEvidence:{pairs:[{one:1,two:6,count:5}]}});
   assert.deepEqual(plain(evidence),{values:[2.58,0,0,0,0,2.58],maximum:2.58,kind:'log2(RNAcofold count + 1)',palette:'lau',source:'COMRADES support'});
   const script=E.plotVarna(ct,'U2:1-6',evidence.values);
   assert.equal(script,'#!/bin/sh\n'+

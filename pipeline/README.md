@@ -25,7 +25,7 @@ The command writes `<out>.hyb`, `<out>_homodimers.hyb` and
 `<out>_hybrids.hyb_stats.txt`, plus `<out>.sam` or `<out>.sam.gz` with
 `--keep-sam plain|gz` (default: no SAM). Invalid input or options stop it
 with exit status 2 and a one-line message. In the desktop app the same code
-runs as the `pipeline` task kind.
+runs as the `sample_pipeline` task kind, once per sample.
 
 ## Memory, temp files and resuming
 
@@ -38,9 +38,10 @@ and the collapse steps are external sorts (sorted chunks merged with
 - `--memory-mb N` (default 1024, or a quarter of `$HYB2_TASK_MEM_MB`) sizes
   the in-memory chunks; peak RSS is about 0.5 GB for the Python process
   plus Bowtie2.
-- `--tmp-dir DIR` holds work and sort files (default `<out>.work/`). They
-  peak at about twice the size of the collapsed reads FASTA (7.7 GB for
-  the 33M-read ZAFR_REP1) and are deleted at the end.
+- `--tmp-dir DIR` holds work and sort files and the Bowtie2 index
+  (default `<out>.work/`). They peak at about twice the size of the
+  collapsed reads FASTA (7.7 GB for the 33M-read ZAFR_REP1) and are
+  deleted at the end.
 - `<out>.checkpoint.json` records finished stages. Rerunning the same
   command (same input, reference and options) continues after the last
   finished stage; `--no-resume` starts over. A rerun that changes only the
@@ -55,9 +56,9 @@ The gene ranking used to break ties between a read's hybrids needs the whole
 BLAST table; it is only built when the reference has more than one sequence
 (with a single sequence the ranking cannot change the result).
 
-`scripts/benchmarks/bench.py` measures wall time, peak RSS and temp disk of one run;
 `tests/test_zafr_regression.py` checks a 2M-read ZAFR_REP1 subset against
-a golden made before the streaming rewrite (needs `zika_files/`).
+a golden made before the streaming rewrite (needs `zika_files/`). Wall time,
+peak RSS and temp disk of one run:
 
 | reads (ZAFR_REP1) | before: time / peak RSS | now: time / peak RSS (Python, Python + Bowtie2) / temp disk |
 |---|---|---|
@@ -119,6 +120,25 @@ When a header of the reference FASTA contains `|`, `hyb2pipe` maps to a copy,
 to `-`, `protein-coding` to `mRNA`, `|` to `_`, `__` to `_unknown_`
 (`>Zika|virusRNA` becomes `>Zika_virusRNA`); records whose header then
 contains `unknown` or `pseudogene` are left out. The `.hyb` uses these IDs.
+
+## Mapped, single and chimeric reads
+
+`Result.counts` (and the `--json-progress` result event) counts the reads
+of the mapping, in raw reads: a collapsed read counts as the `<count>` of its
+name, a read whose name carries no count once.
+
+- `mapped_reads`: reads with at least one alignment the hybrid caller reads
+  (flag 0, 16, 256 or 272). Unmapped reads and the records skipped above do
+  not count. As for hybrid calling, a read is a run of consecutive
+  alignments with the same name.
+- `chimeric_reads`: the mapped reads called as hybrids, counted when they are
+  called: before the homopolymer filter and the collapsing of the `.hyb`, so
+  the `.hyb`'s read counts can add up to slightly fewer.
+- `single_reads`: `mapped_reads - chimeric_reads`, the mapped reads without
+  a hybrid.
+
+The desktop app keeps them with the sample and shows chimeric reads /
+(single + chimeric reads) on its QC page.
 
 ## Differences from the original scripts
 
@@ -189,9 +209,8 @@ also fold.
 .hyb files without loading them into the WebView:
 
 - `coverage.write_contact(hyb, gene_id, out)` writes `hyb2_coverage`'s
-  `contact.txt` byte-for-byte for valid records (one-true-awk order included);
-  `coverage.write_for_table(contact, out, name)` writes `hyb2_compare`'s
-  forTable. Both stream; memory depends on gene length, not file size.
+  `contact.txt` byte-for-byte for valid records (one-true-awk order included).
+  It streams; memory depends on gene length, not file size.
 - `index.build(hyb, index_path)` writes a per-sample SQLite index (hybrid
   coordinates, read counts, dG, type, and per gene pair the distinct arm
   rectangles that every contact map is drawn from).
@@ -207,7 +226,14 @@ also fold.
   total count > `min_count`, alpha 0.01), `padj < 0.05` cells, and the greedy
   ±`range` merge into interactions (results.tsv, significant.tsv,
   interactions.tsv, similarity.tsv, summary.json). The legacy split's dummy
-  (0, 0) cell is not reproduced.
+  (0, 0) cell is not reproduced. Optional `library_sizes` supplies each
+  sample's target-RNA read count, converted to size factors by dividing by
+  their geometric mean; otherwise normalization remains median-of-ratios.
+  `differential.rna_library_sizes(hybs, genes)` gives the desktop's and the
+  CLI's sizes (`hyb-target-rna`): each sample's valid HYB records with either
+  arm on its RNA, one per record. `summary.json` records `normalization`
+  (`hyb-target-rna`, `supplied-target-rna` or `median-of-ratios`) and
+  `library_sizes`.
 - `deseq.deseq_two_conditions(counts, condition_one)` is a numpy port of
   DESeq2 1.46 for a two-level design (size factors, Cox-Reid gene-wise
   dispersions with the C++ line search, parametric trend with the locfit
@@ -285,13 +311,60 @@ The CLI SVG labels that sum as `cell contributions (MEASURE)`, not a record tota
   results.tsv, significant.tsv, interactions.tsv, similarity.tsv and
   summary.json, the maps it made under `contacts/`, `differential_map.svg`
   and `similarity_heatmap.svg`. A TABLE row is `<hyb> <contact.txt or ->
-  <condition_one|condition_two> [<gene>]` (TAB- or space-separated, as in
+  <condition> [<coverage or gene>]` (TAB- or space-separated, as in
   `data/hyb2_compare_input.table`), or `<hyb or contact.txt> <condition>`.
-  Relative paths are also looked up next to the table. The fourth column is
-  the gene of the row's map (`-a` overrides it). A supplied HYB always rebuilds
-  the map and requires a gene, even when contact.txt exists. To use a contact
-  file directly, omit the HYB path: `- contact.txt condition` or
+  Relative paths are also looked up next to the table. Use exactly two
+  condition labels (e.g. `Ar`, `NT`): log2FC is log2(first condition encountered
+  / second condition). Legacy `condition_one`/`condition_two` aliases
+  (`one`/`two`, `1`/`2`, case-insensitive) retain one-vs-two direction regardless
+  of row order. Labels appear in the SVGs and summary; `--label-one` and
+  `--label-two` override their display text.
+
+  `differential_map.svg` uses the paper's 18 x 17 cm layout: square nucleotide
+  axes, red/blue condition labels, and a blue-white-red CIELAB color scale.
+  It shows **all cells with finite adjusted p-values**, including nonsignificant
+  cells, at their original 10 x 10 nt resolution without display downsampling.
+  Color intensity is `-log10(padj)`, capped at 2; red means enriched in the first
+  condition, blue in the second, with magnitude labels `2 / 0 / 2` on the legend.
+  `--padj` still selects `significant.tsv` and interactions, not the plotted cells;
+  DESeq2 independent filtering (`--alpha`) still determines which padj values exist.
+
+  Open this SVG directly in a browser to zoom with the scroll wheel, drag to pan,
+  and double-click or press `Home` to reset. With the figure focused, `+` / `-`
+  zoom around the center. Its embedded script redraws the visible window from
+  the original nucleotide coordinates, so 10-nt cells remain distinct even at
+  billion-scale coordinates; axis labels retain the actual nucleotide positions.
+  No external script or network connection is needed. Image embeddings and
+  viewers with JavaScript disabled keep the original static figure, without
+  interactive zoom. The browser regression runs both high-coordinate fixtures
+  in Chromium, Firefox and WebKit: `python scripts/verify/verify-compare-svg.py`
+  (requires Playwright and all three browsers; installation commands are in
+  that script). Missing browser dependencies fail the check rather than skip it.
+
+  A numeric fourth column supplies focal-RNA read coverage for normalization,
+  **for every sample**. Values must be finite and positive. Size factors are
+  coverage divided by the geometric mean across all samples; the contact
+  counts remain integers, without pre-dividing or rounding them. Without a
+  coverage column, HYB inputs are normalized as the desktop normalizes them:
+  by each sample's valid HYB records with either arm on its gene
+  (`hyb-target-rna`). If any input is contact-only, the whole test falls back
+  to median-of-ratios with a warning. `summary.json` records the normalization
+  method, the library sizes and the resulting size factors.
+
+  Text fourth columns still select the gene of each row's map (`-a` overrides
+  it). Use a header `hyb contact condition gene` for numeric gene IDs, or
+  `hyb contact condition coverage` to declare coverage explicitly. A supplied
+  HYB always rebuilds the map and requires a gene, even when contact.txt
+  exists; with a coverage table, pass `-a GENE`. To use a contact file directly,
+  omit the HYB path: `- contact.txt condition [coverage]` or
   `contact.txt condition` (no gene is required).
+
+  For the NORAD four-column `ArvsNT_reads.input.table`, matching the upstream
+  DESeq2 filtering alpha requires `--alpha 0.05` (the local default stays 0.01):
+
+  ```bash
+  PYTHONPATH=pipeline python3 -m hyb2analysis compare -i ArvsNT_reads.input.table -a ENSG_ENST_NORAD_lincRNA --alpha 0.05 -o ArvsNT
+  ```
 
 On the bundled test data:
 

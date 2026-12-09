@@ -62,21 +62,13 @@ def _collapse(lines: Sequence[str], sort_field: int, key: KeyFn) -> List[str]:
     return result
 
 
-def collapse_blast(lines: Sequence[str]) -> List[str]:
-    """Port of ``collapse_blast_2.sh`` (unique by gene and mapped sequence)."""
-    return _collapse(lines, 13, lambda f: (awk.field(f, 2), awk.field(f, 13)))
-
-
-def collapse_hyb(lines: Sequence[str]) -> List[str]:
-    """Port of ``collapse_hyb_2.sh`` (unique by read sequence)."""
-    return _collapse(lines, 2, lambda f: (awk.field(f, 2),))
-
-
 def blast_key(f: List[str]) -> Tuple[str, ...]:
+    """``collapse_blast_2.sh``: unique by gene and mapped sequence."""
     return (awk.field(f, 2), awk.field(f, 13))
 
 
 def hyb_key(f: List[str]) -> Tuple[str, ...]:
+    """``collapse_hyb_2.sh``: unique by read sequence."""
     return (awk.field(f, 2),)
 
 

@@ -1,10 +1,10 @@
 package views
 
-// ⑥ Report, the result packages: the web app's hyb2-result/1.0 record
-// (web/results.js) built from the project, written as the web's two ZIPs —
-// "ai" (README, template report.md, summary, data dictionary, provenance,
-// evidence, bounded tables) and "analysis" (full tables, structures,
-// figures) — each with a manifest of sizes and SHA-256. Step and result ids
+// ⑥ Report, the result package: the web app's hyb2-result/1.0 record
+// (web/results.js) built from the project, written as the web's ZIP
+// (README, template report.md, summary, data dictionary, provenance,
+// evidence, full tables, structures and figures) with a manifest of sizes
+// and SHA-256. Step and result ids
 // are the web's (resultschema/catalog.json, exported from results.js), so
 // "R26" means the same in both apps; steps that are interactive views on
 // the desktop (Explore, the quick view) are not_run here.
@@ -107,7 +107,6 @@ type rpResult struct {
 
 type rpTable struct {
 	ID, File, Step, Title, Scope string
-	Audience                     []string
 	Header                       []string
 	Rows                         [][]string
 }
@@ -238,7 +237,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		if merged.Records == 0 {
 			status("parse", "no_result", "The analysed samples have no records.")
 		}
-		table("parse", &rpTable{File: "tables/samples.tsv", Title: "Analysed samples", Audience: []string{"ai", "analysis"},
+		table("parse", &rpTable{File: "tables/samples.tsv", Title: "Analysed samples",
 			Scope: fmt.Sprintf("all %d analysed samples", len(rows)), Header: []string{"sample", "label", "condition", "replicate", "valid_records", "reads", "with_dg", "intra", "inter"}, Rows: rows})
 		if ov := d.Overview; ov != nil {
 			values["invalid_records"], values["unique_rnas"], values["rna_pairs"], values["cluster_support"] = ov.Invalid, ov.UniqueRNAs, ov.UniquePairs, ov.Support
@@ -260,12 +259,12 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 				return out
 			}
 			top := min(len(ov.RNAs), 10)
-			table("parse", &rpTable{File: "tables/top_rnas.tsv", Title: "Top RNAs by cluster support", Audience: []string{"ai", "analysis"},
+			table("parse", &rpTable{File: "tables/top_rnas.tsv", Title: "Top RNAs by cluster support",
 				Scope: fmt.Sprintf("top %d of %d RNAs by support (each record counts once per arm)", top, ov.UniqueRNAs), Header: []string{"name", "records", "support"}, Rows: rna(ov.RNAs[:top])})
 			topPairs := min(len(ov.Pairs), 10)
-			table("parse", &rpTable{File: "tables/top_rna_pairs.tsv", Title: "Top RNA pairs by cluster support", Audience: []string{"ai", "analysis"},
+			table("parse", &rpTable{File: "tables/top_rna_pairs.tsv", Title: "Top RNA pairs by cluster support",
 				Scope: fmt.Sprintf("top %d of %d pairs by support", topPairs, ov.UniquePairs), Header: []string{"rna_1", "rna_2", "records", "support"}, Rows: pair(ov.Pairs[:topPairs])})
-			table("parse", &rpTable{File: "tables/rna_pairs.tsv", Title: "Every RNA pair", Audience: []string{"analysis"},
+			table("parse", &rpTable{File: "tables/rna_pairs.tsv", Title: "Every RNA pair",
 				Scope: fmt.Sprintf("all %d pairs", ov.UniquePairs), Header: []string{"rna_1", "rna_2", "records", "support"}, Rows: pair(ov.Pairs)})
 		}
 	} else {
@@ -324,7 +323,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 				all = append(all, append([]string{x.ID}, rpInteractionRow(it)...))
 			}
 		}
-		table("differential_test", &rpTable{File: "tables/differential_tests.tsv", Title: "Differential tests of the project", Audience: []string{"ai", "analysis"},
+		table("differential_test", &rpTable{File: "tables/differential_tests.tsv", Title: "Differential tests of the project",
 			Scope: fmt.Sprintf("all %d tests", len(d.Tests)), Header: []string{"test", "label_a", "label_b", "genes", "created", "cells_tested", "significant", "interactions_a", "interactions_b", "error"}, Rows: rows})
 		x := rpNewestTest(d.Tests)
 		e := x.Entry
@@ -339,7 +338,8 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		steps["differential_test"].Scope = strPtr("Datasets " + x.Datasets + "; 10-nt cells")
 		p := e.Parameters
 		steps["differential_test"].Parameters = map[string]any{"minCount": p.MinCount, "mergeRange": p.Range, "padjCutoff": p.PadjCutoff,
-			"independentFilteringAlpha": 0.01, "binSize": 10, "method": "DESeq2 1.46 Wald test (HYB2 Desktop numpy port); hyb2_compare interaction merge"}
+			"independentFilteringAlpha": 0.01, "binSize": 10, "method": "DESeq2 1.46 Wald test (HYB2 Desktop numpy port); hyb2_compare interaction merge",
+			"normalization": nameOr(x.Summary.Normalization, "median-of-ratios"), "librarySizes": x.Summary.LibrarySizes}
 		cutoff := 0.05
 		if p.PadjCutoff != nil {
 			cutoff = *p.PadjCutoff
@@ -368,18 +368,18 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 				newest = append(newest, rpInteractionRow(it))
 			}
 			table("differential_test", &rpTable{File: "tables/differential_interactions.tsv", Title: "Merged differential interactions of the S08 test",
-				Audience: []string{"ai", "analysis"}, Scope: fmt.Sprintf("all %d merged interactions with padj < %s", len(newest), jsNumber(cutoff)),
+				Scope:  fmt.Sprintf("all %d merged interactions with padj < %s", len(newest), jsNumber(cutoff)),
 				Header: []string{"direction", "x", "y", "log2FoldChange", "padj", "baseMean"}, Rows: newest})
 			if len(d.Tests) > 1 {
 				table("differential_test", &rpTable{File: "tables/differential_interactions_all_tests.tsv", Title: "Merged differential interactions of every test",
-					Audience: []string{"analysis"}, Scope: fmt.Sprintf("all merged interactions of the %d tests", len(d.Tests)),
+					Scope:  fmt.Sprintf("all merged interactions of the %d tests", len(d.Tests)),
 					Header: []string{"test", "direction", "x", "y", "log2FoldChange", "padj", "baseMean"}, Rows: all})
 			}
 			// the figure draws every significant cell, as the web's: those of
 			// significant.tsv, else the report's (capped) read
 			cells := x.Cells
 			if rows, err := rpSignificantRows(x.SignificantFile); err == nil {
-				table("differential_test", &rpTable{File: "tables/differential_significant_cells.tsv", Title: "Significant cells", Audience: []string{"analysis"},
+				table("differential_test", &rpTable{File: "tables/differential_significant_cells.tsv", Title: "Significant cells",
 					Scope: fmt.Sprintf("all %d significant cells, in padj order", s.Significant), Header: []string{"x", "y", "log2FoldChange", "padj", "baseMean"}, Rows: rows})
 				cells = rpSignificantCells(rows)
 			}
@@ -417,7 +417,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 					rowsE = append(rowsE, []string{length, rr.Side[k], rpInt(rr.X, k), rpInt(rr.Y, k), rpFloat(rr.LFC, k), rpFloat(rr.Padj, k), rpFloat(rr.DGOne, k), rpFloat(rr.DGTwo, k)})
 				}
 			}
-			table("folding_energy", &rpTable{File: "tables/folding_energy.tsv", Title: sum.model() + " energies per interaction", Audience: []string{"ai", "analysis"},
+			table("folding_energy", &rpTable{File: "tables/folding_energy.tsv", Title: sum.model() + " energies per interaction",
 				Scope: fmt.Sprintf("all %d folded interactions", len(rowsE)), Header: []string{"length", "side", "x", "y", "log2FoldChange", "padj", "dG_one", "dG_two"}, Rows: rowsE})
 			var tests [][]string
 			labels := [2]string{x.LabelA, x.LabelB}
@@ -425,7 +425,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 				s := sum.Sides[side]
 				tests = append(tests, []string{x.LabelA + " vs " + x.LabelB, length, labels[k], strconv.Itoa(s.N), rpPtr(s.MeanOne), rpPtr(s.MeanTwo), rpPtr(s.MeanDiff), rpPtr(s.T), rpPtr(s.P)})
 			}
-			table("folding_energy", &rpTable{File: "tables/folding_energy_tests.tsv", Title: "Paired t-tests", Audience: []string{"ai", "analysis"},
+			table("folding_energy", &rpTable{File: "tables/folding_energy_tests.tsv", Title: "Paired t-tests",
 				Scope: "both sides", Header: []string{"comparison", "length", "enriched_in", "n", "mean_dG_one", "mean_dG_two", "mean_diff_one_minus_two", "t", "p"}, Rows: tests})
 		} else {
 			steps["folding_energy"].Detail = strPtr("Not computed for the S08 test (Compare › Folding energy).")
@@ -446,7 +446,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 			}
 			rows = append(rows, []string{s.ID, s.Gene, s.Mode, s.Windows, engine, s.Evidence, strconv.Itoa(s.Length), strconv.Itoa(s.Pairs), strconv.Itoa(s.Pseudoknots), energy, s.Created, nameOr(s.Err, "")})
 		}
-		table("structure", &rpTable{File: "tables/structures.tsv", Title: "Structures of the project", Audience: []string{"ai", "analysis"},
+		table("structure", &rpTable{File: "tables/structures.tsv", Title: "Structures of the project",
 			Scope: fmt.Sprintf("all %d structures", len(d.Structures)), Header: []string{"structure", "rna", "mode", "windows", "engine", "evidence", "length", "pairs", "crossing_pairs", "energy", "created", "error"}, Rows: rows})
 		s := rpNewestStructure(d.Structures)
 		steps["structure"].CompletedAt = strPtr(s.Created)
@@ -1123,7 +1123,7 @@ func (r *rpRecord) reportMarkdown() string {
 		w("- **%s** (%s) `%s`: %s; %s.", t.ID, t.Step, t.File, t.Title, t.Scope)
 	}
 	for _, f := range r.Figures {
-		w("- **%s** (%s) `%s`: %s (analysis package).", f.ID, f.Step, f.File, f.Title)
+		w("- **%s** (%s) `%s`: %s.", f.ID, f.Step, f.File, f.Title)
 	}
 	for _, s := range r.Structures {
 		w("- `%s`: %s", s.Path, s.Description)
@@ -1159,16 +1159,12 @@ func (r *rpRecord) reportMarkdown() string {
 	return b.String()
 }
 
-func (r *rpRecord) readme(audience string, files []rpFile) string {
+func (r *rpRecord) readme(files []rpFile) string {
 	var b strings.Builder
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
-	what := "Context package for an AI assistant"
-	if audience == "analysis" {
-		what = "Data package for further analysis"
-	}
 	w("# HYB2 result package")
 	w("")
-	w("%s from %s %s, generated %s.", what, r.Application["name"], r.Application["version"], r.GeneratedAt)
+	w("Result package from %s %s, generated %s.", r.Application["name"], r.Application["version"], r.GeneratedAt)
 	w("")
 	w("Scope: **%s**: %s", r.Scope["label"], r.Scope["description"])
 	if r.selected() {
@@ -1178,17 +1174,10 @@ func (r *rpRecord) readme(audience string, files []rpFile) string {
 	w("")
 	w("## Reading order")
 	w("")
-	if audience == "ai" {
-		w("1. `report.md`: what was analysed, which steps ran and on what scope, the results with ids, warnings and limits.")
-		w("2. `summary.json`: the same results as typed values with status and unit.")
-		w("3. `data_dictionary.json` before reading a table; `provenance.json` for methods and parameters; `evidence.json` for external sources.")
-		w("4. Tables under `tables/` only when a question needs rows; structures under `results/` (`.dbn`, and `.json` with base pairs and coordinates).")
-	} else {
-		w("1. `data_dictionary.json`: columns, units, coordinates and missing values.")
-		w("2. `manifest.json`: every file with its size and SHA-256.")
-		w("3. `data_dictionary.json` before reading a table; `provenance.json` for methods and parameters.")
-		w("4. Tables under `tables/` only when a question needs rows; structures under `results/` (`.dbn`, and `.json` with base pairs and coordinates); figures under `figures/`.")
-	}
+	w("1. `report.md`: what was analysed, which steps ran and on what scope, the results with ids, warnings and limits.")
+	w("2. `summary.json`: the same results as typed values with status and unit.")
+	w("3. `data_dictionary.json` before reading a table; `provenance.json` for methods and parameters; `evidence.json` for external sources.")
+	w("4. Tables under `tables/` only when a question needs rows; structures under `results/` (`.dbn`, and `.json` with base pairs and coordinates); figures under `figures/`.")
 	w("5. `schema/` has a JSON Schema for each HYB2 JSON file; each file names its own in `$schema` (structure and types only).")
 	w("")
 	w("Run `%s`: results from different runs have different ids; do not mix them.", r.Run["id"])
@@ -1208,11 +1197,6 @@ func (r *rpRecord) readme(audience string, files []rpFile) string {
 	w("")
 	w("- The input reads, HYB, FASTA and project files themselves (only their names, and SHA-256 when the project recorded one).")
 	w("- Local file paths, keys or account details.")
-	if audience == "ai" {
-		w("- Large tables (every RNA pair, every test's interactions) and figures: use the analysis package.")
-	} else {
-		w("- Interpretation text: this package has data and definitions only.")
-	}
 	w("")
 	w("## Files")
 	w("")
@@ -1232,35 +1216,22 @@ func (r *rpRecord) readme(audience string, files []rpFile) string {
 	return b.String()
 }
 
-// files are a package's files ("ai" or "analysis"), README first, without
-// the manifest.
-func (r *rpRecord) files(audience string) []rpFile {
-	var out []rpFile
-	var tables, all []*rpTable
+// files are the package's files, README first, without the manifest.
+func (r *rpRecord) files() []rpFile {
+	var tables []*rpTable
 	for _, t := range r.Tables {
-		for _, a := range t.Audience {
-			if a == audience {
-				all = append(all, t)
-				if !r.leftOut(t.File) {
-					tables = append(tables, t)
-				}
-			}
+		if !r.leftOut(t.File) {
+			tables = append(tables, t)
 		}
 	}
-	if audience == "ai" {
-		out = append(out, rpFile{"report.md", "text/markdown", r.reportMarkdown(), "Template report: scope, steps, results with ids, warnings, limits, sources."})
-	}
-	out = append(out,
-		rpFile{"summary.json", "application/json", rpJSON(r.summaryJSON()), "Run, steps and results as typed values with status, nature, unit and scope."},
-		rpFile{"data_dictionary.json", "application/json", rpJSON(r.dataDictionary(tables)), "Conventions, status and nature vocabularies, every column of every table."},
-		rpFile{"provenance.json", "application/json", rpJSON(r.provenance()), "Run id, inputs, methods, parameters and completion time per step."})
-	if audience == "ai" {
-		out = append(out, rpFile{"evidence.json", "application/json", rpJSON(r.evidenceJSON()), "External sources added to the report, with query, nature and review state."})
+	out := []rpFile{
+		{"report.md", "text/markdown", r.reportMarkdown(), "Template report: scope, steps, results with ids, warnings, limits, sources."},
+		{"summary.json", "application/json", rpJSON(r.summaryJSON()), "Run, steps and results as typed values with status, nature, unit and scope."},
+		{"data_dictionary.json", "application/json", rpJSON(r.dataDictionary(tables)), "Conventions, status and nature vocabularies, every column of every table."},
+		{"provenance.json", "application/json", rpJSON(r.provenance()), "Run id, inputs, methods, parameters and completion time per step."},
+		{"evidence.json", "application/json", rpJSON(r.evidenceJSON()), "External sources added to the report, with query, nature and review state."},
 	}
 	for _, name := range []string{"summary", "provenance", "data_dictionary", "evidence", "structure"} {
-		if audience == "analysis" && name == "evidence" {
-			continue
-		}
 		raw, _ := resultSchemaFS.ReadFile("resultschema/" + name + ".schema.json")
 		out = append(out, rpFile{"schema/" + name + ".schema.json", "application/schema+json", string(raw),
 			"JSON Schema (2020-12) of " + name + ": structure and types, not scientific correctness."})
@@ -1268,26 +1239,19 @@ func (r *rpRecord) files(audience string) []rpFile {
 	for _, t := range tables {
 		out = append(out, rpFile{t.File, "text/tab-separated-values", t.tsv(), t.ID + " " + t.Title + " (" + t.Scope + ")."})
 	}
-	for _, s := range r.Structures {
-		if audience == "ai" && strings.HasPrefix(s.Path, "results/structures/") {
-			continue // the analysis package has every structure
-		}
-		out = append(out, s)
-	}
-	if audience == "analysis" {
-		for _, f := range r.Figures {
-			if svg := f.SVG(); svg != "" {
-				out = append(out, rpFile{f.File, "image/svg+xml", svg, f.ID + " " + f.Title + "."})
-			}
+	out = append(out, r.Structures...)
+	for _, f := range r.Figures {
+		if svg := f.SVG(); svg != "" {
+			out = append(out, rpFile{f.File, "image/svg+xml", svg, f.ID + " " + f.Title + "."})
 		}
 	}
-	out = r.keepFiles(out, all)
-	return append([]rpFile{{"README.md", "text/markdown", r.readme(audience, out), "What the package contains, reading order, conventions, what is excluded."}}, out...)
+	out = r.keepFiles(out, r.Tables)
+	return append([]rpFile{{"README.md", "text/markdown", r.readme(out), "What the package contains, reading order, conventions, what is excluded."}}, out...)
 }
 
 // zip is the package as a ZIP under hyb2-result/, with manifest.json.
-func (r *rpRecord) zip(audience string, now time.Time) ([]byte, error) {
-	files := r.files(audience)
+func (r *rpRecord) zip(now time.Time) ([]byte, error) {
+	files := r.files()
 	var entries []map[string]any
 	for _, f := range files {
 		sum := sha256.Sum256([]byte(f.Text))

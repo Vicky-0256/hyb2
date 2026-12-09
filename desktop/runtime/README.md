@@ -104,7 +104,7 @@ NumPy 1.24.4, Numba 0.58.1 and llvmlite 0.41.1.
 Obtain a pinned, relocatable CPython 3.11 distribution for the target platform
 (for example a verified python-build-standalone install-only archive). Record
 its exact source URL and SHA256. Follow the [native runtime acquisition guide](../scripts/README-native-release.md#acquire-a-verified-archive)
-to install the native and evidence-worker dependencies into that distribution
+to install the native dependencies into that distribution
 and acquire the target's Bowtie2 binaries. Then stage them into a fresh directory:
 
 ```bash
@@ -160,10 +160,10 @@ standalone app.
 ## Task lifecycle IPC
 
 The desktop IPC exposes `task_start`, `task_status`, and `task_cancel`. The Go
-scheduler allowlists `validate_project`, `cplfold`, `pipeline`, `sample_pipeline`,
-`analysis_index`, `structure`, `compare`, `energy`, and `batch_energy`
-(`desktop/app/core/tasks.go`). It invokes the bundled Python bridge through an
-argv array; unavailable engines return an explicit error. Every task has
+scheduler allowlists `validate_project`, `sample_pipeline`, `structure`,
+`compare`, `energy`, and `batch_energy` (`desktop/app/core/tasks.go`). It
+invokes the bundled Python bridge through an argv array; unavailable engines
+return an explicit error. Every task has
 `runs/<task-id>/status.json` (written only
 by the Go task scheduler, `desktop/app/core/tasks.go`), `stdout.log`, and `stderr.log`; the Python child
 (`bridge --request runs/<task-id>/task-request.json`) writes its own response
@@ -181,6 +181,13 @@ paths: {dbn, pairs, ct, meta}, summary}`, paths project-relative under
 it) is missing or terminal is saved as `interrupted` (`failed`/`cancelled`
 when the task record says so). Queued/running task records are left alone.
 
+`open_project` also deletes the run folders of older finished tasks:
+`runs/` keeps the 20 newest finished tasks, and older ones the project still
+needs (a task a sample stage names, a `batch_energy` task, whose results are
+in its folder, a task whose `registration.json` is not `registered`, and one
+whose owner or resume lock a live process holds). The manifest `runs` entries
+of deleted folders stay, without their paths into `runs/`.
+
 ## Project read operations (desktop UI)
 
 - `list_samples {path}` -> `{samples: [<sample> + {ready, stage_summary}],
@@ -194,7 +201,7 @@ when the task record says so). Queued/running task records are left alone.
   coordinates are 1-based gene positions.
 - `compare_bins {project_path, sample_ids_a, sample_ids_b, gene, bin_size,
   region?, max_cells?, fixed_bin?, gene2?, types?, measure?, orientation?}`
-  (alias `analysis_compare_bins`) -> `{result: {bin_size, length, x, y, a, b,
+  -> `{result: {bin_size, length, x, y, a, b,
   log2ratio, a_count, b_count, library_a, library_b, pseudocount, ...}}`;
   `a`/`b` are counts per million records of each side.
 - `analysis_contact_bins` also takes `orientation: "oriented"|"both"` and

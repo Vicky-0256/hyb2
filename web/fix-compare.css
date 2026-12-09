@@ -12,10 +12,6 @@
   backdrop-filter: blur(12px);
 }
 
-.workspace-embedded .compare-subnav {
-  top: 0;
-}
-
 .compare-subnav-list {
   display: flex;
   flex-wrap: wrap;
@@ -34,7 +30,7 @@
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--dur-feedback) var(--ease-out), border-color var(--dur-feedback) var(--ease-out), color var(--dur-feedback) var(--ease-out);
+  transition: background 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
 }
 
 .compare-subnav-item:hover {
@@ -89,7 +85,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .compare-subnav-item {
+  .compare-subnav-item {
     transition: none;
   }
 }
@@ -403,7 +399,7 @@
   line-height: 1;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-feedback) var(--ease-out), color var(--dur-feedback) var(--ease-out);
+  transition: background 150ms var(--ease), color 150ms var(--ease);
 }
 
 [data-density="compact"] .comparison-row {
@@ -426,7 +422,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .comparison-row {
+  .comparison-row {
     transition: none;
   }
 }
@@ -541,4 +537,47 @@
    (.num is nowrap) so the narrow tables do not scroll */
 .region-table th.num {
   white-space: normal;
+}
+
+/* ---- Panels C to G (arc-map.js, region-panels.js, folding-energy.js): a
+   card with nothing to show folds to its title line, with why it is empty
+   and Show; open, its Export menu and then Hide end the title row. */
+
+.card-fold-row {
+  align-items: baseline;
+}
+
+.card-fold-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+
+/* the leftover width of the line, cut with "…" (the full text is its title) */
+.card-fold-reason {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.is-folded > .card-fold-row {
+  margin-bottom: 0;
+}
+
+@media (max-width: 767px) {
+  /* phone: Export and Hide wrap under the title's note; a folded card keeps
+     Show beside its title and gives the reason the next line, whole */
+  .card-fold-row {
+    flex-wrap: wrap;
+  }
+
+  .card-fold-reason {
+    order: 1;
+    flex-basis: 100%;
+    white-space: normal;
+  }
 }

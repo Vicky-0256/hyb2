@@ -380,7 +380,7 @@ func (p *explorePage) regionView(c *ui.Context) {
 				coordInput(c, "rg-start", "Start", &s.start, "Start").OnSubmit(submit)
 				coordInput(c, "rg-end", "End", &s.end, "End").OnSubmit(submit)
 				picker(c, "rg-overlap", "Overlap rule", &s.overlap, overlapRules, 0)
-				picker(c, "rg-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), 0)
+				rnaField(c, "rg-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), nil)
 				coordInput(c, "rg-pstart", "Partner start", &s.partnerStart, "Optional").OnSubmit(submit)
 				coordInput(c, "rg-pend", "Partner end", &s.partnerEnd, "Optional").OnSubmit(submit)
 				p.patternPicker(c, "rg-type", &s.typ, 0, nil)
@@ -435,15 +435,7 @@ func (p *explorePage) regionView(c *ui.Context) {
 						p.showRegionHybrids(d)
 					}
 					ui.Row(c).Grow(1)
-					ref, _ := p.referenceFor(d.gene)
-					exportMenu(c,
-						exportItem{"Records · CSV…", d.records == 0, func() { p.exportRegionRecords(d, false) }},
-						exportItem{"Records · HYB…", d.records == 0, func() { p.exportRegionRecords(d, true) }},
-						exportItem{"Profile · SVG…", false, func() { p.exportRegionProfileSVG(d) }},
-						exportItem{"Profile · TSV…", false, func() { p.exportRegionProfileTSV(d) }},
-						exportItem{"Strongest interactions · TSV…", len(d.rows) == 0, func() { p.exportRegionInteractionsTSV(d) }},
-						exportItem{"Sequence · FASTA…", ref == "", func() { p.exportRegionFASTA(d) }},
-						exportItem{"Parameters · JSON…", false, func() { p.exportRegionParams(d) }})
+					exportMenu(c, p.regionExports(d)...)
 				})
 			})
 			partnerCard(c, "Top partners", d.partners, measureSupport, 8)
@@ -451,6 +443,18 @@ func (p *explorePage) regionView(c *ui.Context) {
 			p.regionRecords(c, d)
 		})
 	})
+}
+
+// regionExports are the items of the region's Export menu, which the
+// palette lists too; the sequence is the reference panel's Download FASTA.
+func (p *explorePage) regionExports(d *regionData) []exportItem {
+	return []exportItem{
+		{"Records · CSV…", d.records == 0, func() { p.exportRegionRecords(d, false) }},
+		{"Records · HYB…", d.records == 0, func() { p.exportRegionRecords(d, true) }},
+		{"Profile · SVG…", false, func() { p.exportRegionProfileSVG(d) }},
+		{"Profile · TSV…", false, func() { p.exportRegionProfileTSV(d) }},
+		{"Strongest interactions · TSV…", len(d.rows) == 0, func() { p.exportRegionInteractionsTSV(d) }},
+	}
 }
 
 // regionSubtitle says which hybrids the region holds.
@@ -473,7 +477,9 @@ func regionSubtitle(f regionFilters) string {
 }
 
 // regionReference is the web's reference panel: the region's sequence in
-// groups, with Copy, Structure and FASTA actions.
+// groups, with Copy sequence, Download FASTA and, for a partner range,
+// Send both regions to CPLcofold (the region alone folds from Fold this
+// region, beside Explore).
 func (p *explorePage) regionReference(c *ui.Context, d *regionData) {
 	s := &p.rg
 	t := c.Theme()
@@ -522,8 +528,6 @@ func (p *explorePage) regionReference(c *ui.Context, d *regionData) {
 				if ui.Button(c, "Send both regions to CPLcofold").Tooltip("Fold the region and the partner range as two strands").Clicked() {
 					p.cofoldRegion(d)
 				}
-			} else if ui.Button(c, "Send to RNA Structure").Clicked() {
-				p.foldRegion(d)
 			}
 			if ui.Button(c, "Download FASTA").Clicked() {
 				p.exportRegionFASTA(d)

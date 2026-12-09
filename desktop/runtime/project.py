@@ -354,6 +354,10 @@ def _validate_references_samples(manifest: Dict[str, Any], errors: List[str]) ->
             else:
                 for key, value in energy.items():
                     if value is not None and not isinstance(value, str): errors.append(where + ".energy." + str(key) + " must be a string or null")
+        if item.get("read_counts") is not None:
+            counts = item.get("read_counts")
+            if not isinstance(counts, dict) or any(type(value) is not int or value < 0 for value in counts.values()):
+                errors.append(where + ".read_counts must be an object of non-negative integers")
         if "stages" in item:
             stages = item.get("stages")
             if not isinstance(stages, dict): errors.append(where + ".stages must be an object")
@@ -407,68 +411,6 @@ def validate_project_directory(root: Path, check_files: bool = False) -> List[st
     return errors
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""): digest.update(chunk)
-    return digest.hexdigest()
-
-
-def import_input(root: Path, source: Path, *, role: str = "other", label: str = "") -> Dict[str, Any]:
-    """Copy an input into ``inputs/`` and append its portable manifest record.
-
-    The source is read only; project references always point at the copied file.
-    This makes an opened project self-contained and prevents later edits to an
-    arbitrary external file from silently changing a saved analysis.
-    """
-    root = Path(root).expanduser().resolve()
-    source = Path(source).expanduser().resolve()
-    if not source.is_file():
-        raise ValueError("input file does not exist: %s" % source)
-    if role not in {"hyb", "fasta", "fastq", "sam", "reference", "constraints", "other"}:
-        raise ValueError("invalid input role")
-    if not (root / "project.json").is_file():
-        raise ValueError("project.json is missing")
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", source.name).strip("._") or "input"
-    # Copy and hash *before* taking the manifest lock: a multi-GB copy must not
-    # block every other project mutation.  The temp name is registered (renamed)
-    # under the lock.
-    temp, digest = copy_into_project(root, source, "inputs")
-    def mutate(manifest: Dict[str, Any]) -> Dict[str, Any]:
-        inputs_dir = root / "inputs"
-        destination = inputs_dir / stem
-        if destination.exists():
-            for item in manifest["inputs"]:
-                if item.get("path") == "inputs/" + stem and item.get("sha256") == digest:
-                    temp.unlink()
-                    return item
-            destination = inputs_dir / (Path(stem).stem + "-" + uuid.uuid4().hex[:8] + Path(stem).suffix)
-        os.replace(temp, destination)
-        item = {"id": "input-" + uuid.uuid4().hex[:12], "role": role, "path": destination.relative_to(root).as_posix(),
-                "format": detect_input_format(source), "sha256": digest, "size_bytes": destination.stat().st_size,
-                "label": (label or source.stem)[:200], "imported_at": _now()}
-        manifest["inputs"].append(item)
-        return item
-    try:
-        return _mutate_manifest(root, mutate)
-    finally:
-        if temp.exists():
-            temp.unlink()
-
-
-_INPUT_FORMATS = {".hyb": "hyb", ".fasta": "fasta", ".fa": "fasta", ".fna": "fasta", ".fastq": "fastq", ".fq": "fastq", ".sam": "sam",
-                  ".ct": "ct", ".dbn": "dbn", ".json": "json", ".tsv": "tsv", ".csv": "csv"}
-
-
-def detect_input_format(path: Path) -> str:
-    """Suffix-based format for a legacy ``inputs[]`` record (gz aware)."""
-    name = Path(path).name.lower()
-    if name.endswith(".gz"):
-        inner = _INPUT_FORMATS.get(Path(name[:-3]).suffix)
-        return inner + ".gz" if inner in ("fastq", "fasta") else "other"
-    return _INPUT_FORMATS.get(Path(name).suffix, "other")
-
-
 def copy_into_project(root: Path, source: Path, directory: str) -> "tuple[Path, str]":
     """Copy ``source`` to a hidden temp file in ``root/directory`` while hashing it.
 
@@ -489,39 +431,6 @@ def copy_into_project(root: Path, source: Path, directory: str) -> "tuple[Path, 
         except OSError: pass
         raise
     return Path(temp), digest.hexdigest()
-
-
-def read_input(root: Path, relative: str, *, limit: int = 50_000_000) -> Dict[str, Any]:
-    """Read a project input for the integrated desktop analysis workspace."""
-    if not safe_relative_path(relative):
-        raise ValueError("input path must be relative and traversal-free")
-    root = Path(root).expanduser().resolve()
-    path = (root / relative).resolve()
-    if root not in path.parents or not path.is_file():
-        raise ValueError("project input does not exist")
-    if path.stat().st_size > limit:
-        raise ValueError("project input exceeds desktop preview limit")
-    return {"path": relative, "name": path.name, "content": path.read_text(encoding="utf-8", errors="replace")}
-
-
-def save_analysis_run(root: Path, result: Dict[str, Any]) -> Dict[str, Any]:
-    """Persist a compact structure result and register it in project.json."""
-    if not isinstance(result, dict): raise ValueError("analysis result must be an object")
-    root = Path(root).expanduser().resolve()
-    errors = validate_project_directory(root)
-    if errors: raise ValueError("invalid project: " + "; ".join(errors))
-    run_id = "run-" + uuid.uuid4().hex[:12]
-    run_dir = root / "runs" / run_id
-    run_dir.mkdir(parents=True, exist_ok=False)
-    output = run_dir / "structure-result.json"
-    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    relative = output.relative_to(root).as_posix()
-    run = {"id": run_id, "kind": str(result.get("algorithm", "structure")), "status": "succeeded", "input_ids": [], "parameters": {"engine": result.get("engine"), "constraintMode": result.get("constraintMode")}, "output_paths": [relative], "log_paths": []}
-    artifact = {"path": relative, "kind": "structure-result", "sha256": sha256_file(output), "size_bytes": output.stat().st_size}
-    def mutate(manifest: Dict[str, Any]) -> None:
-        manifest["runs"].append(run); manifest["artifacts"].append(artifact)
-    _mutate_manifest(root, mutate)
-    return {"run_id": run_id, "path": relative}
 
 
 def _check_ui_state(value: Any) -> None:

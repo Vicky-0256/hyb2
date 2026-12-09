@@ -74,6 +74,10 @@ def run_tests(page):
     page.locator('[data-feature-action="deseq-run"]').click()
     page.locator('[data-feature-action="deseq-export-interactions"]').wait_for(state="attached", timeout=300000)
     print("  differential test done")
+    # the energy card is folded until its energies are calculated: Show it
+    show = page.locator('[data-feature-action="energy-fold"][aria-expanded="false"]')
+    if show.count():
+        show.first.click()
     energy = page.locator('[data-feature-action="energy-run"]')
     if energy.count() and energy.first.is_enabled():
         energy.first.click()

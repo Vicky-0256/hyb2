@@ -1,7 +1,7 @@
 package views
 
 // Explore › Binding energies: the web's "HYB binding energies" batch tool
-// (web/batch-tools.js). Column 3 of one sample's .hyb (the ΔG of the two
+// (web/batch-tools.js). Column 3 of an imported .hyb (the ΔG of the two
 // arms) is recalculated for all its records, or for those matching the
 // Interactions filters, with RNAduplex (as the pipeline) or RNAcofold,
 // as a `batch_energy` task (desktop/runtime/batch_energy.py).
@@ -104,9 +104,20 @@ func batchEngineOf(label string) [3]string {
 	return batchEngines[0]
 }
 
+// batchSampleLabels are the selection's imported .hyb samples: a sample
+// run through the pipeline already has column 3 from that run.
 func (p *explorePage) batchSampleLabels() ([]string, map[string]string) {
-	return p.sampleLabels(p.ids)
+	var ids []string
+	for _, id := range p.ids {
+		if s := p.a.Project.Sample(id); s != nil && s.Reads.Format == "hyb" {
+			ids = append(ids, id)
+		}
+	}
+	return p.sampleLabels(ids)
 }
+
+const batchNoImports = "Only imported .hyb samples are offered: a sample run through the pipeline already has these energies from that run. " +
+	"None of the samples in the top bar's selection is an imported .hyb."
 
 // batchHasReference: the sample's reference is in the project, so its arms
 // can be cut from it.
@@ -217,10 +228,14 @@ func (p *explorePage) batchEnergyView(c *ui.Context) {
 	ui.Scroll(c.Key("be-scroll")).Grow(1).Children(func() {
 		ui.Column(c).Gap(Space3).Children(func() {
 			Card(c, "HYB binding energies", func() {
-				ui.Text(c, "Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) of one sample's .hyb from its reference's arm sequences. "+
+				ui.Text(c, "Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) of an imported .hyb from its reference's arm sequences. "+
 					"When complete, the analysis table uses the updated HYB and its new index. The original file stays unchanged; the updated HYB, audit and parameters are saved in the run folder.").
 					FontSize(12).TextColor(t.TextMuted)
 				running := cmpTaskRows(c, p.a, "batch_energy")
+				if len(labels) == 0 {
+					ui.Text(c, batchNoImports).FontSize(FontSmall).TextColor(t.TextMuted)
+					return
+				}
 				ui.Row(c).Gap(Space3).Wrap().AlignItems(ui.End).Children(func() {
 					picker(c, "be-sample", "Sample", &s.sample, labels, 180)
 					names := make([]string, len(batchEngines))

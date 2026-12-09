@@ -89,7 +89,6 @@ const emptyStates = {
 invokeEmptyExport("comparison-export-tsv", emptyStates.comparison);
 invokeEmptyExport("comparison-export-deseq-counts", emptyStates.comparison);
 invokeEmptyExport("comparison-export-hyb2-names", emptyStates.comparison);
-invokeEmptyExport("comparison-export-deseq-metadata", emptyStates.comparison);
 
 assert.equal(context.window.Hyb2UI.visualExportReady({ contact: { matrix: { cells: [{ x: 0, y: 0 }] } } }, "contact"), true);
 assert.equal(context.window.Hyb2UI.visualExportReady({ viewpoint: { results: { ready: true, bins: [{ start: 1 }] } } }, "viewpoint"), true);
@@ -275,14 +274,11 @@ const reproducibilityState = {
     result: { ready: true, binSize: 25, cells: [{ x: 50, y: 75 }], conservedCells: [] }
   }
 };
-const interactionReport = context.window.Hyb2UI.interactionParameters(reproducibilityState);
-assert.equal(interactionReport.version, "0.5.0");
-assert.equal(interactionReport.buildCommit, "test-commit");
-assert.equal(interactionReport.sourceHyb.sha256, "primary-sha");
-assert.equal(interactionReport.sourceHyb.sha256Status, "available");
-assert.equal(interactionReport.parameters.chimeraType, "Type_2");
-assert.equal(interactionReport.result.matchingRecords, 2);
 const viewpointReport = context.window.Hyb2UI.viewpointParameters(reproducibilityState);
+assert.equal(viewpointReport.version, "0.5.0");
+assert.equal(viewpointReport.buildCommit, "test-commit");
+assert.equal(viewpointReport.sourceHyb.sha256, "primary-sha");
+assert.equal(viewpointReport.sourceHyb.sha256Status, "available");
 assert.equal(viewpointReport.sourceFasta.mappedReferenceId, "ref_A");
 assert.equal(viewpointReport.parameters.measure, "cluster-support");
 assert.equal(viewpointReport.parameters.effectiveEnd, 80);
@@ -399,13 +395,6 @@ assert.match(comparisonReport.parameters.similarityPanel, /^white/);
   assert.ok(displayState.comparison.result && displayState.comparison.selection, "the panel colour does not drop the result");
   assert.equal(rendered, 1);
 }
-assert.equal(comparisonReport.methodScope.webRBaseRuntimeSmoke, "recorded-manual-pass");
-assert.equal(comparisonReport.methodScope.webRRuntimeValidated, false);
-assert.equal(comparisonReport.methodScope.webRRuntimeVendored, false);
-assert.equal(comparisonReport.methodScope.webRDeploymentCiSmoke, false);
-assert.equal(comparisonReport.methodScope.pinnedDeSeq2ClosureValidated, false);
-assert.equal(comparisonReport.methodScope.deSeq2WasmReady, false);
-assert.match(comparisonReport.methodScope.releaseBlocker, /DESeq2 1\.52\.0 WebAssembly closure.*numerical parity/);
 assert.equal(comparisonReport.methodScope.localCliExportAvailable, true);
 assert.equal(comparisonReport.datasets[1].sha256Status, "available");
 assert.match(analysisPagesSource, /renderNoContactData\(contact, matrix\)/);
@@ -415,9 +404,11 @@ assert.match(overviewPageSource, /data-action="download-rna-counts"/,
   "Overview must expose the planned RNA-count CSV export");
 assert.match(overviewPageSource, /data-action="download-rna-pairs"/,
   "Overview must expose the planned RNA-pair CSV export");
-["interactions-export-params", "viewpoint-export-params", "region-export-params", "comparison-export-params"].forEach(function (action) {
-  assert.match(analysisPagesSource, new RegExp('data-feature-action="' + action + '"'),
-    action + " must expose a companion reproducibility report");
+// One export per need: page parameters reach the report, not a JSON per page,
+// and the contact map has one vector and one raster figure
+["interactions-export-params", "contact-export-params", "viewpoint-export-params", "region-export-params", "comparison-export-params",
+  "contact-download-pdf", "contact-download-png-print", "comparison-export-deseq-metadata", "copy-structure-dot-bracket"].forEach(function (action) {
+  assert.doesNotMatch(analysisPagesSource, new RegExp('data-feature-action="' + action + '"'), action + " was removed as a redundant export");
 });
 assert.match(analysisPagesSource, /data-feature-action="comparison-export-selected"/,
   "a selected comparison bin must expose its per-dataset values for audit and export");
@@ -425,8 +416,6 @@ assert.match(analysisPagesSource, /data-feature-action="comparison-export-deseq-
   "Compare must expose its raw feature-by-sample matrix for the validated local DESeq2 fallback");
 assert.match(analysisPagesSource, /data-feature-action="comparison-export-hyb2-names"/,
   "Compare must expose the two-column headerless names.table required by the legacy HYB2 CLI");
-assert.match(analysisPagesSource, /data-feature-action="comparison-export-deseq-metadata"/,
-  "Compare must retain extended headered metadata for audit and custom R workflows");
 assert.doesNotMatch(overviewPageSource, /single-region HYB block bonus matrix/,
   "the Overview structure text must not imply that CPLfold uses one HYB block only");
 assert.match(overviewPageSource, /bonus matrix built from all eligible HYB rows in the selected regions/,
@@ -441,8 +430,6 @@ assert.doesNotMatch(fs.readFileSync(path.join(repository, "web", "local-cplfold.
   "the local CPLfold guide must not imply that the bonus matrix comes from one HYB block");
 assert.match(fs.readFileSync(path.join(repository, "web", "local-cplfold.html"), "utf8"), /all eligible HYB rows in the selected reference region/,
   "the local CPLfold guide must describe the full eligible-row bonus-matrix scope");
-assert.match(analysisPagesSource, /headerless HYB2 names\.table[\s\S]*?Extended metadata has a header/,
-  "Compare must distinguish legacy CLI input from extended metadata");
 
 const comparisonExportState = {
   comparison: { datasets: [{ id: "a", condition: "A" }], result: { ready: true, cells: [{ x: 0, y: 0 }] } }
@@ -450,8 +437,7 @@ const comparisonExportState = {
 const comparisonExportEvents = { downloads: [], toasts: [] };
 context.window.Hyb2Data = {
   comparisonCountMatrixToTsv: function () { return "counts"; },
-  comparisonLegacyNamesToTsv: function () { return "names"; },
-  comparisonSampleMetadataToTsv: function () { return "metadata"; }
+  comparisonLegacyNamesToTsv: function () { return "names"; }
 };
 const comparisonExportApi = {
   download: function (name, contents, mediaType) {
@@ -469,15 +455,9 @@ context.window.Hyb2UI.handleAction(
   { dataset: { featureAction: "comparison-export-hyb2-names" } },
   comparisonExportApi
 );
-context.window.Hyb2UI.handleAction(
-  comparisonExportState,
-  { dataset: { featureAction: "comparison-export-deseq-metadata" } },
-  comparisonExportApi
-);
 assert.deepEqual(JSON.parse(JSON.stringify(comparisonExportEvents.downloads)), [
   { name: "hyb2-web.table.txt", contents: "counts", mediaType: "text/tab-separated-values" },
-  { name: "hyb2-web_names.table", contents: "names", mediaType: "text/tab-separated-values" },
-  { name: "deseq2-sample-metadata.tsv", contents: "metadata", mediaType: "text/tab-separated-values" }
+  { name: "hyb2-web_names.table", contents: "names", mediaType: "text/tab-separated-values" }
 ]);
 comparisonExportEvents.downloads.length = 0;
 comparisonExportEvents.toasts.length = 0;
@@ -859,6 +839,8 @@ assert.match(appSource, /addEventListener\("input", handleInput\)/,
   "text controls must synchronise state before blur so asynchronous renders cannot erase typing");
 assert.match(appSource, /element\.type === "search"/,
   "searchable large-list and FASTA mapping controls must synchronise input before blur");
+assert.match(appSource, /window\.Hyb2UI\.handleInput\(state, element, event\)/,
+  "a suggestion picked from a long list's search field is told from typing by its input event");
 assert.match(appSource, /if \(isTextEntry\(event\.target\)\) \{\s*api\.render = function \(\) \{ scheduleCommittedInputRender\(event\.target\); \};/,
   "text-field blur must use the committed-input rendering path");
 assert.match(appSource, /addEventListener\("pointerdown", handlePointerDown\)[\s\S]*?addEventListener\("click", finishPointerAction\)/,
@@ -892,7 +874,7 @@ assert.match(appSource, /state\.dialog === "files" && state\.summary/,
   "Files dialog rendering must be defensive while a replacement HYB is loading");
 assert.match(appSource, /state\.dialog = null;\s*state\.file = file;/,
   "starting any HYB parse must close an open workspace dialog");
-assert.match(appSource, /state\.summary = null;\s*state\.records = \[\];\s*state\.filters = null;\s*state\.interactionResults = \[\];/,
+assert.match(appSource, /state\.summary = null;\s*state\.records = \[\];\s*state\.filters = null;/,
   "replacing a HYB must release old primary records and derived interaction state before parsing");
 assert.match(appSource, /rebuildFastaMapping\(summary\)/,
   "replacing HYB must rebuild the retained FASTA mapping for the new RNA names");
@@ -1125,8 +1107,6 @@ assert.match(appSource, /data-action="navigate" data-page="report">Report/,
   "the workspace header must expose the consolidated report action");
 assert.match(appSource, /action === "print-report"/,
   "the report must invoke the browser print dialog");
-assert.match(appSource, /action === "download-full-report"/,
-  "the report must expose a machine-readable download action");
 assert.match(appSource, /window\.Hyb2Report\.afterRender\(state, featureApi\(\)\)/,
   "the report must receive its post-render structure visualisation hook");
 assert.match(reportPageSource, /data-report-page/,
@@ -1274,7 +1254,7 @@ const resetSource = appSource.match(/function resetToLanding\(\)\s*{([\s\S]*?)\n
 assert.ok(resetSource);
 assert.match(resetSource[1], /state\.activePage = "landing";[\s\S]*?setRouteHash\("#\/"\);/,
   "resetting the analysis must also return the browser route to the landing hash");
-["summary", "records", "fasta", "filters", "interactionResults", "contact", "region", "viewpoint", "comparison", "structure", "analysisEntered"].forEach(function (field) {
+["summary", "records", "fasta", "filters", "contact", "region", "viewpoint", "comparison", "structure", "analysisEntered"].forEach(function (field) {
   assert.match(resetSource[1], new RegExp("state\\." + field + "\\s*="),
     "resetting after a failed replacement must release " + field);
 });
@@ -1428,9 +1408,7 @@ console.log('skip-link-routing: ok');
   };
   // what page-data.js loads for the setup now set
   const reload = function (page) {
-    const form = page.structure;
-    page.view.structureEvidence.guided = form.engine === "iris" ||
-      (form.engine === "cplfold" ? form.cplfoldEvidence === "hyb-blocks" : form.constraintMode === "hyb-guided");
+    page.view.structureEvidence.guided = sandbox.window.Hyb2Data.structureSteps(page.structure).evidence === "guided";
   };
   const disabledPredict = /data-feature-action="predict-structure"[^>]* disabled/;
   const fallbackNote = /class="notice structure-evidence-fallback"[^>]*>.*No HYB row lies fully inside the default region \(1–75\).*data-feature-action="structure-use-hyb-evidence"/;
@@ -1530,7 +1508,7 @@ console.log('structure-default-region-cap: ok');
       summary: { rnaNames: ["A"] },
       records: [rec(5, 20, 5000, 5020), rec(8, 22, 5005, 5025), rec(60, 70, 9000, 9010)],
       structure: Object.assign({ engine: "cplfold", cplfoldMode: "single", source: "reference", rna: "A", start: 1, end: 75,
-        defaultRegionEnd: 201, secondRna: "A", secondStart: 10607, secondEnd: 10807, workflow: "custom", cplfoldEnergyModel: "DP09" }, extra || {})
+        defaultRegionEnd: 201, secondRna: "A", secondStart: 10607, secondEnd: 10807, cplfoldEnergyModel: "DP09" }, extra || {})
     };
   };
   const change = function (state, key, value) {
@@ -1544,11 +1522,11 @@ console.log('structure-default-region-cap: ok');
   assert.ok(total <= 75, "default CPLcofold regions fit the 75 nt gate (" + total + " nt)");
   assert.deepEqual([s.start, s.end], [1, 38], "region 1 keeps its start and half the length");
   assert.ok(s.secondStart <= 5000 && s.secondEnd >= 5025 && s.secondRna === "A", "region 2 is the partner window with HYB rows");
-  // another algorithm for the same two regions keeps them
+  // an algorithm the browser no longer offers keeps CPLcofold and the two regions
   const fittedRegions = [s.start, s.end, s.secondRna, s.secondStart, s.secondEnd].join("|");
   change(fitted, "stepAlgorithm", "comrades");
-  assert.deepEqual([s.engine, s.constraintMode, s.evidenceLayout], ["viennarna", "hyb-guided", "paired"], "COMRADES on two regions is its spacer layout");
-  assert.equal([s.start, s.end, s.secondRna, s.secondStart, s.secondEnd].join("|"), fittedRegions, "COMRADES folds the same two regions");
+  assert.deepEqual([s.engine, s.constraintMode, s.cplfoldMode, s.evidenceLayout], ["cplfold", "none", "cofold", "paired"], "COMRADES falls back to CPLcofold");
+  assert.equal([s.start, s.end, s.secondRna, s.secondStart, s.secondEnd].join("|"), fittedRegions, "the fallback keeps the two regions");
   change(fitted, "stepAlgorithm", "cplcofold");
   assert.equal([s.start, s.end, s.secondRna, s.secondStart, s.secondEnd].join("|"), fittedRegions);
   change(fitted, "stepRegions", "one");
@@ -1639,7 +1617,7 @@ console.log('structure-default-evidence-fallback: ok');
   const fit = vm.runInContext("(function(){" + cut("foldableCplfoldLength") + cut("fitDefaultCofoldRegions") +
     ";return fitDefaultCofoldRegions;})()", ctx);
   const state = { records: [], structure: { engine: "cplfold", cplfoldMode: "cofold", source: "reference", defaultRegionEnd: 1000,
-    rna: "A", start: 1, end: 1000, secondRna: "B", secondStart: 1, secondEnd: 101, workflow: "custom" } };
+    rna: "A", start: 1, end: 1000, secondRna: "B", secondStart: 1, secondEnd: 101 } };
   fit(state);
   assert.equal(state.structure.end, 300, "region 1 is cut to half the limit");
   assert.equal(state.structure.secondEnd, 101, "region 2 keeps its shorter end");

@@ -229,8 +229,8 @@ func TestCompareSettings(t *testing.T) {
 	if p.simHeat.Background != cmpGrey235 {
 		t.Fatalf("grey panel %+v", p.simHeat.Background)
 	}
-	for _, text := range []string{"Download map PNG…", "Export significant cells TSV…", "Count table…", "names.table…", "Sample metadata…",
-		"Parameters JSON…", "Top 10 local maps per direction · ZIP…"} {
+	for _, text := range []string{"Download map PNG…", "Export significant cells TSV…", "Count table…", "names.table…",
+		"Top 10 local maps per direction · ZIP…"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}

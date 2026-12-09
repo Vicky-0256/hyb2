@@ -6,15 +6,16 @@ the input (see ``Options.memory_mb``):
 ``collapse``  FASTQ or uncollapsed FASTA -> collapsed FASTA (hash buckets +
               external merge)
 ``map``       Bowtie2 stdout (or the SAM input) is read once, line by line:
-              ``sam2blast`` rows feed the streaming ``get_mtop_hybrids``
+              ``sam2blast_3`` rows feed the streaming ``get_mtop_hybrids``
               caller, whose hybrids get the read's SAM sequence at once;
               the BLAST table is kept only when the reference has more than
               one sequence (gene ranking).  The SAM is not stored unless
               ``keep_sam`` asks for it.
-``rank``      external ``collapse_blast`` + ``mtophits`` -> gene ranking
-``hybrids``   ``remove_duplicate_hybrids`` (one read at a time)
+``rank``      external ``collapse_blast_2.sh`` + ``mtophits_blast`` -> gene
+              ranking
+``hybrids``   ``remove_duplicate_hybrids_hOH5_2.pl`` (one read at a time)
 ``energy``    optional ``-e 1`` folding, in chunks
-``annotate``  external ``collapse_hyb`` + the streaming annotation steps
+``annotate``  external ``collapse_hyb_2.sh`` + the streaming annotation steps
 
 ``<out>.checkpoint.json`` records finished stages; a rerun with the same
 input, reference and options continues after the last finished one.  The
@@ -40,7 +41,7 @@ ProgressBytes = Callable[[str, int, int], None]
 
 CHECKPOINT_VERSION = 1
 # bump when a change alters what a stage writes, so old checkpoints are not reused
-STAGE_FORMAT = "2026-11-29"
+STAGE_FORMAT = "2026-12-02"
 _FASTQ = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
 _FASTA = (".fasta", ".fa", ".fasta.gz", ".fa.gz")
 
@@ -93,6 +94,8 @@ class Result:
     stats: Path
     sam: Optional[Path] = None
     reference: Optional[Path] = None
+    # reads, unique_reads (collapsing), alignments, mapped_reads = single_reads
+    # + chimeric_reads (raw reads, see _scan), hybrids_called, hybrids
     counts: Dict[str, int] = field(default_factory=dict)
     # how the dG column was computed (None without energy): engine, program,
     # version, executable, parameters, scope (see energy.provenance)
@@ -288,7 +291,7 @@ def _open_sam_copy(path: Path, mode: str) -> TextIO:
 
 def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: bool, blast_table: Optional[bool],
           sam_copy: Optional[TextIO] = None, report: Callable[[str], None] = lambda key: None) -> Dict[str, int]:
-    """One pass over SAM lines: ``sam2blast`` -> ``get_mtop_hybrids`` with
+    """One pass over SAM lines: ``sam2blast_3`` -> ``get_mtop_hybrids`` with
     each hybrid's read sequence (``getseqs_sam``) noted at once.
 
     Writes ``called.tsv`` (``SEQ \\0 hybrid`` per called hybrid, in the
@@ -300,6 +303,11 @@ def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: b
     last line before the read's hybrids are called.  Otherwise a Bloom
     filter of reads with hybrids catches reads that reappear later, and
     their final SEQ goes to ``overrides.tsv``.
+
+    ``mapped_reads`` counts the reads with at least one alignment for the
+    caller (a read is a run of alignments with one name, as the caller reads
+    them), ``chimeric_reads`` those it calls hybrids for, in raw reads
+    (``sam.read_count``).
     """
     caller = hybrids.MtopCaller(blast_threshold=options.blast_threshold, max_overlap=options.max_overlap,
                                 max_hits=options.max_hits)
@@ -315,18 +323,20 @@ def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: b
     headers_sq = 0
     alignments = 0
     count_called = 0
+    mapped_reads = chimeric_reads = 0
     genes: set = set()
     decided = blast_table is not None
     number = 0
     named = False
 
     def emit(name: Optional[str], lines_out: List[str], seq: str) -> None:
-        nonlocal count_called
+        nonlocal count_called, chimeric_reads
         if wanted is not None:
             wanted.add(name or "")
         for item in lines_out:
             called.write(seq + "\0" + item + "\n")
         count_called += len(lines_out)
+        chimeric_reads += sam.read_count(name or "")
 
     try:
         for number, line in enumerate(lines, 1):
@@ -362,6 +372,8 @@ def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: b
                             table = open(work / "blast.tsv", "w", encoding="utf-8", newline="\n", buffering=1 << 20)
                         table.write(row + "\n")
                     name = caller.name
+                    if key != name:  # the caller's next read
+                        mapped_reads += sam.read_count(key)
                     out = caller.feed(row)
                     if out:
                         emit(name, out, cur_seq)
@@ -386,7 +398,7 @@ def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: b
             table.close()
     _write_lines(work / "overrides.tsv", ("%s\0%s" % item for item in overrides.items()))
     return {"sam_lines": number, "alignments": alignments, "hybrids_raw": count_called, "genes": len(genes),
-            "blast_table": int(table is not None)}
+            "blast_table": int(table is not None), "mapped_reads": mapped_reads, "chimeric_reads": chimeric_reads}
 
 
 def _attached(work: Path) -> Iterable[str]:
@@ -480,6 +492,13 @@ def _process(source: str, input_path: Path, reference: Path, out_prefix: Path, o
                       sam=Path(sam_info) if sam_info else None, reference=reference, counts=counts,
                       energy=_recorded_energy(ck, options))
 
+    # ---- Bowtie2 index of the reference, before the reads: a missing
+    # bowtie2-build stops the run at once. In the work directory: a resumed
+    # run reuses it, a finished run deletes it.
+    if source in ("fastq", "fasta") and not ck.done("map"):
+        progress("reference", "building the Bowtie2 index")
+        index = inputs.bowtie2_index(reference, work / "bowtie2-index", log)
+
     # ---- collapse: identical reads become one read named <rank>_<count>, the
     # name the later stages take the read count from.  FASTA reads that
     # already have such names are mapped as they are, which keeps their counts.
@@ -510,8 +529,6 @@ def _process(source: str, input_path: Path, reference: Path, out_prefix: Path, o
         counts.update(record.get("counts", {}))
         sam_kept = Path(record["sam"]) if record.get("sam") else None
     else:
-        if source in ("fastq", "fasta"):
-            index = inputs.bowtie2_index(reference, Path(str(out_prefix) + ".index"), log)
         blast_table: Optional[bool] = None
         while True:
             sam_copy = None
@@ -562,13 +579,19 @@ def _process(source: str, input_path: Path, reference: Path, out_prefix: Path, o
             break
         if sam_kept is not None:
             os.replace(Path(str(sam_kept) + ".part"), sam_kept)
-        counts["alignments"] = scanned["alignments"]
+        # Mapped reads are single or chimeric. Chimeric reads are counted as
+        # the hybrids are called, before the .hyb's homopolymer filter and
+        # collapsing, so single reads are the mapped reads without a hybrid.
+        map_counts = {"alignments": scanned["alignments"], "mapped_reads": scanned["mapped_reads"],
+                      "single_reads": scanned["mapped_reads"] - scanned["chimeric_reads"],
+                      "chimeric_reads": scanned["chimeric_reads"]}
+        counts.update(map_counts)
         outputs = [work / "called.tsv", work / "overrides.tsv"]
         if scanned["blast_table"]:
             outputs.append(work / "blast.tsv")
         if sam_kept is not None:
             outputs.append(sam_kept)
-        ck.finish("map", outputs, counts={"alignments": scanned["alignments"]}, blast_table=scanned["blast_table"],
+        ck.finish("map", outputs, counts=map_counts, blast_table=scanned["blast_table"],
                   sam=str(sam_kept) if sam_kept else None)
         record = ck.done("map")
     if collapsed:
@@ -647,9 +670,10 @@ def run(input_path: Path, reference: Path, out_prefix: Path, options: Options = 
         progress: Progress = lambda stage, detail: None, log=None,
         progress_bytes: Optional[ProgressBytes] = None) -> Result:
     """``hyb2 -i INPUT -d REFERENCE -o OUT`` step 1.  Outputs are written next
-    to ``out_prefix``; a formatted reference copy and the Bowtie2 index go
-    there too.  ``progress_bytes(stage, done, total)`` reports input bytes
-    consumed by the long stages."""
+    to ``out_prefix``; a formatted reference copy goes there too.  The
+    Bowtie2 index is built in the work directory and deleted with it.
+    ``progress_bytes(stage, done, total)`` reports input bytes consumed by
+    the long stages."""
     input_path, reference, out_prefix = Path(input_path), Path(reference), Path(out_prefix)
     return _process(_source(input_path), input_path, reference, out_prefix, options, progress, progress_bytes, log,
                     checkpointed=True)

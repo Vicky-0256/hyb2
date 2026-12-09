@@ -3,52 +3,179 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"hyb2desktop/model"
 )
 
+// rnacRequest is one request the stand-in for RNAcentral received.
+type rnacRequest struct {
+	Method, URI, Body string
+	Header            http.Header
+}
+
+// rnacServer stands in for https://rnacentral.org/api/v1/. It answers
+// from testdata/rnacentral (RNAcentral's answers of 2026-12-05, the xrefs
+// pages cut to a few entries) and with made-up failures, and it logs every
+// request.
+type rnacServer struct {
+	*httptest.Server
+	base string
+	mu   sync.Mutex
+	log  []rnacRequest
+}
+
+func newRNACServer(t *testing.T) *rnacServer {
+	t.Helper()
+	r := &rnacServer{}
+	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { r.serve(t, w, req) }))
+	r.base = r.URL + "/api/v1/"
+	t.Cleanup(r.Close)
+	return r
+}
+
+// requests is every request received so far.
+func (r *rnacServer) requests() []rnacRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.log)
+}
+
+// uris are the received requests' paths and queries.
+func (r *rnacServer) uris() []string {
+	var uris []string
+	for _, req := range r.requests() {
+		uris = append(uris, req.URI)
+	}
+	return uris
+}
+
+// waitFor waits until n requests for uri have arrived.
+func (r *rnacServer) waitFor(t *testing.T, uri string, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if got := slices.DeleteFunc(r.uris(), func(u string) bool { return u != uri }); len(got) >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not %d requests for %s: %v", n, uri, r.uris())
+		}
+	}
+}
+
+func (r *rnacServer) serve(t *testing.T, w http.ResponseWriter, req *http.Request) {
+	body, _ := io.ReadAll(req.Body)
+	r.mu.Lock()
+	r.log = append(r.log, rnacRequest{Method: req.Method, URI: req.URL.RequestURI(), Body: string(body), Header: req.Header.Clone()})
+	r.mu.Unlock()
+	// The client keeps no cookies: none comes back (RequestsCarryOnlyThePublicQuery).
+	http.SetCookie(w, &http.Cookie{Name: "csrftoken", Value: "tracked", Path: "/"})
+	answer := func(code int, text string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = io.WriteString(w, text)
+	}
+	recorded := func(name string) string {
+		data, err := os.ReadFile(filepath.Join("testdata", "rnacentral", name))
+		if err != nil {
+			t.Error(err)
+		}
+		return strings.ReplaceAll(string(data), "{{base}}", r.base)
+	}
+	xref := func(db, id string) string {
+		return `{"database":"` + db + `","accession":{"id":"` + id + `","external_id":"","optional_id":null}}`
+	}
+	path := strings.TrimPrefix(req.URL.Path, "/api/v1/")
+	page := req.URL.Query().Get("page")
+	switch path {
+	case "":
+		answer(http.StatusOK, `{"rna":"`+r.base+`rna"}`)
+	case "litsumm/hsa-mir-21":
+		answer(http.StatusOK, recorded("litsumm_hsa-mir-21.json"))
+	case "litsumm/no-summary":
+		answer(http.StatusOK, `{"rna_id":"no-summary","summary":"  ","primary_id":"URS0000000003_9606"}`)
+	case "litsumm/evil-url":
+		answer(http.StatusOK, `{"rna_id":"evil-url","summary":"A summary.","primary_id":"javascript:alert(1)"}`)
+	case "litsumm/weird":
+		answer(http.StatusOK, `["a summary in a list"]`)
+	case "litsumm/html":
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<html>Sign in to this network</html>")
+	case "litsumm/big":
+		answer(http.StatusOK, `{"summary":"`+strings.Repeat("a", maxRawText)+`"}`)
+	case "litsumm/broken":
+		answer(http.StatusServiceUnavailable, `{"detail":"down for maintenance"}`)
+	case "litsumm/moved":
+		http.Redirect(w, req, r.base+"litsumm/hsa-mir-21", http.StatusMovedPermanently)
+	case "litsumm/elsewhere":
+		http.Redirect(w, req, "http://elsewhere.example/api/v1/litsumm/hsa-mir-21", http.StatusFound)
+	case "litsumm/slow":
+		select {
+		case <-req.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
+	case "rna/":
+		if req.URL.Query().Get("external_id") == "MIMAT0000076" {
+			answer(http.StatusOK, recorded("external_id_MIMAT0000076.json"))
+			return
+		}
+		answer(http.StatusOK, `{"next":null,"previous":null,"results":[]}`)
+	case "rna/URS000039ED8D/xrefs/9606/":
+		if page == "2" {
+			answer(http.StatusOK, recorded("xrefs_URS000039ED8D_9606_page2.json"))
+			return
+		}
+		answer(http.StatusOK, recorded("xrefs_URS000039ED8D_9606.json"))
+	case "rna/URS000039ED8D/xrefs/10090/":
+		answer(http.StatusOK, `{"count":0,"next":null,"previous":null,"results":[]}`)
+	case "rna/URS000039ED8D/xrefs/7955/":
+		answer(http.StatusInternalServerError, `{"detail":"error"}`)
+	case "rna/URS0000000001/xrefs/9606/":
+		// next is on another host
+		answer(http.StatusOK, `{"next":"http://elsewhere.example/api/v1/rna/URS0000000001/xrefs/9606/?page=2","results":[`+xref("ENA", "A1")+`]}`)
+	case "rna/URS0000000002/xrefs/9606/":
+		// next is another list
+		answer(http.StatusOK, `{"next":"`+r.base+`rna/URS0000000009/xrefs/9606/?page=2","results":[`+xref("ENA", "B1")+`]}`)
+	case "rna/URS0000000003/xrefs/9606/":
+		// pages without end
+		n, _ := strconv.Atoi(page)
+		n = max(n, 1)
+		answer(http.StatusOK, fmt.Sprintf(`{"next":"%srna/URS0000000003/xrefs/9606/?page=%d","results":[%s]}`, r.base, n+1,
+			xref("ENA", fmt.Sprint("C", n))))
+	default:
+		answer(http.StatusNotFound, `{"detail":"Not found."}`)
+	}
+}
+
 type evidenceFixture struct {
 	s       *Service
 	prefs   string
-	cache   string
 	project string
+	rnac    *rnacServer
 }
 
-// evidenceService is a Service whose evidence worker is the fake in
-// testdata/fake_evidence_worker.py, with the real spec (environment
-// allowlist, process group) and a short timeout.
+// evidenceService is a Service whose lookups go to a local stand-in for
+// RNAcentral (rnacServer), with the given timeout and no pause between
+// requests.
 func evidenceService(t *testing.T, timeout time.Duration, enabled bool) *evidenceFixture {
 	t.Helper()
-	dir := t.TempDir()
-	prefs := filepath.Join(dir, "config", PrefsFileName)
-	cache := filepath.Join(dir, "cache", "evidence")
-	logs := filepath.Join(dir, "logs")
-	for _, d := range []string{cache, logs} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	script, err := filepath.Abs(filepath.Join("testdata", "fake_evidence_worker.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	python := testPython(t)
-	s := NewService(nil, ServiceOptions{PreferencesPath: prefs, EvidenceCacheDir: cache, EvidenceLogDir: logs})
-	s.evidence.spec = func() (SidecarSpec, error) {
-		spec := EvidenceSpec(Bridge{Root: dir, Python: python}, cache, logs)
-		spec.Args = []string{"-B", script, "--serve"}
-		spec.Timeout = timeout
-		return spec, nil
-	}
+	prefs := filepath.Join(t.TempDir(), "config", PrefsFileName)
+	rnac := newRNACServer(t)
+	s := NewService(nil, ServiceOptions{PreferencesPath: prefs})
+	s.evidence.base, s.evidence.client = rnac.base, newRNAcentralClient(rnac.base)
+	s.evidence.timeout, s.evidence.gap = timeout, 0
 	t.Cleanup(s.Shutdown)
 	if enabled {
 		if _, err := s.SetPreferences(Obj{"external_lookup": true}); err != nil {
@@ -59,7 +186,7 @@ func evidenceService(t *testing.T, timeout time.Duration, enabled bool) *evidenc
 	if err := os.WriteFile(filepath.Join(project, "project.json"), []byte(`{"project_id":"proj-123"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &evidenceFixture{s: s, prefs: prefs, cache: cache, project: project}
+	return &evidenceFixture{s: s, prefs: prefs, project: project, rnac: rnac}
 }
 
 func TestExternalLookupPreference(t *testing.T) {
@@ -109,11 +236,8 @@ func TestEvidenceRefusedWhileLookupOff(t *testing.T) {
 	if _, err := s.AttachEvidence(f.project, card, model.EvidenceBinding{}); !errors.Is(err, ErrExternalLookupOff) {
 		t.Fatalf("attach: %v", err)
 	}
-	if s.evidence.sidecar != nil || s.evidence.pid() != 0 {
-		t.Fatal("the worker was prepared while lookups are off")
-	}
-	if _, err := os.Stat(filepath.Join(f.cache, "worker.pid")); err == nil {
-		t.Fatal("the worker started while lookups are off")
+	if got := f.rnac.uris(); len(got) != 0 {
+		t.Fatalf("RNAcentral was asked while lookups are off: %v", got)
 	}
 	// Local cards stay manageable with lookups off.
 	if cards, err := s.ListEvidence(f.project); err != nil || len(cards) != 0 {
@@ -144,16 +268,20 @@ func TestEvidenceValidation(t *testing.T) {
 	}
 	f := evidenceService(t, 10*time.Second, true)
 	if _, err := f.s.DescribeRNA(f.project, "a b", "9606", true, false); err == nil {
-		t.Fatal("bad identifier reached the worker")
+		t.Fatal("bad identifier accepted")
 	}
 	if _, err := f.s.DescribeRNA(f.project, "hsa-mir-21", "9606;", true, false); err == nil {
-		t.Fatal("bad taxon reached the worker")
+		t.Fatal("bad taxon accepted")
 	}
 	if _, err := f.s.MapRNAID("hsa-mir-21", ""); err == nil {
 		t.Fatal("map without taxon accepted")
 	}
-	if f.s.evidence.pid() != 0 {
-		t.Fatal("validation failures started the worker")
+	// A summary takes a species name; a check needs the taxonomy id.
+	if _, err := f.s.MapRNAID("MIMAT0000076", "Homo sapiens"); err == nil || !strings.Contains(err.Error(), "NCBI taxonomy id") {
+		t.Fatalf("map with a species name: %v", err)
+	}
+	if got := f.rnac.uris(); len(got) != 0 {
+		t.Fatalf("RNAcentral was asked for a refused lookup: %v", got)
 	}
 }
 
@@ -167,138 +295,63 @@ func TestEvidenceUnconfirmedNeedsNoNetwork(t *testing.T) {
 		card.QueryIdentifier != "hsa-mir-21" || card.TaxonText() != "9606" || card.IdentityConfirmation != "unconfirmed" {
 		t.Fatalf("card %+v", card)
 	}
-	if f.s.evidence.pid() != 0 {
-		t.Fatal("an unconfirmed identity started the worker")
+	if got := f.rnac.uris(); len(got) != 0 {
+		t.Fatalf("an unconfirmed identity reached RNAcentral: %v", got)
 	}
 }
 
-func TestEvidenceWorkerAnswers(t *testing.T) {
-	f := evidenceService(t, 20*time.Second, true)
+// TestEvidenceTimeoutAndCancel: a lookup ends at its timeout or at once
+// on Cancel, as a card that says so and cannot be saved; the next lookup
+// is not held up.
+func TestEvidenceTimeoutAndCancel(t *testing.T) {
+	f := evidenceService(t, 300*time.Millisecond, true)
 	s := f.s
-	status, err := s.EvidenceStatus(true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !status.Enabled || !status.Connected || status.ServerPackageVersion != "0.1.1" || status.SDKVersion != "1.30.0" ||
-		!slices.Equal(status.Tools, []string{ToolDescribe, ToolMap}) {
-		t.Fatalf("status %+v", status)
-	}
-	// The worker sees only the environment allowlist.
-	raw, err := s.evidence.call(Obj{"operation": "status"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var env []string
-	if err := json.Unmarshal(raw["env"], &env); err != nil {
-		t.Fatal(err)
-	}
-	allowed := []string{"PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED", "PYTHONIOENCODING", "HYB2_EVIDENCE_CACHE", "HYB2_EVIDENCE_LOG", "SYSTEMROOT"}
-	for _, key := range env {
-		// Python's C-locale coercion (PEP 538) and macOS add these itself.
-		if !slices.Contains(allowed, key) && key != "LC_CTYPE" && !strings.HasPrefix(key, "__CF") {
-			t.Fatalf("worker environment has %s: %v", key, env)
-		}
-	}
-
-	card, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if card.Status != model.EvidenceSuccess || !strings.HasPrefix(card.Text(), "WARNING: This summary was generated by AI.") ||
-		card.ContentKind != "external_ai_summary" || card.IdentityConfirmation != "user_confirmed" {
-		t.Fatalf("card %+v", card)
-	}
-	// Fields only the user or Go may set are reset.
-	if card.Review.State != model.ReviewUnreviewed || card.Review.Reviewer != nil || card.CitationVerification != "not_checked" || card.Binding != nil {
-		t.Fatalf("worker set review/citation/binding: %+v", card)
-	}
-	if card.RawText == "" || model.EvidenceDigest(card.RawText) != card.RawResponseDigest {
-		t.Fatal("raw text not kept")
-	}
-	if card.SourceURL == nil || !strings.HasPrefix(*card.SourceURL, "https://rnacentral.org/") {
-		t.Fatalf("source url %v", card.SourceURL)
-	}
-
-	notFound, err := s.DescribeRNA(f.project, "KX377335", "", true, false)
-	if err != nil || notFound.Status != model.EvidenceNotFoundOrNoSummary || notFound.DisplayText != nil || notFound.Taxon != nil {
-		t.Fatalf("not found: %v %+v", err, notFound)
-	}
-	for _, id := range []string{"weird", "elsewhere", "nocard"} {
-		got, err := s.DescribeRNA(f.project, id, "9606", true, false)
-		if err != nil || got.Status != model.EvidenceUnexpectedResponse || got.Text() != "" {
-			t.Fatalf("%s: %v %+v", id, err, got)
-		}
-	}
-	evil, err := s.DescribeRNA(f.project, "evil-url", "9606", true, false)
-	if err != nil || evil.SourceURL != nil {
-		t.Fatalf("non-RNAcentral link kept: %v %v", err, evil.SourceURL)
-	}
-
-	mapped, err := s.MapRNAID("hsa-mir-21", "9606")
-	if err != nil || mapped.Status != model.EvidenceSuccess || mapped.ContentKind != "database_metadata" ||
-		mapped.IdentityConfirmation != "unconfirmed" || !strings.Contains(mapped.Text(), "No RNAcentral entry found") {
-		t.Fatalf("map: %v %+v", err, mapped)
-	}
-}
-
-func TestEvidenceTimeoutAndCancelRestartWorker(t *testing.T) {
-	f := evidenceService(t, 1500*time.Millisecond, true)
-	s := f.s
-	if _, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false); err != nil {
-		t.Fatal(err)
-	}
-	first := s.evidence.pid()
-	child := readPid(t, filepath.Join(f.cache, "child.pid"))
 	card, err := s.DescribeRNA(f.project, "slow", "9606", true, false)
-	if err != nil || card.Status != model.EvidenceTimeout || card.Text() != "" {
+	if err != nil || card.Status != model.EvidenceTimeout || card.Text() != "" || card.RetrievedAt != nil || card.Saveable() ||
+		card.StatusDetail == nil || *card.StatusDetail != "no answer within 0.3 s" {
 		t.Fatalf("timeout: %v %+v", err, card)
 	}
-	if s.evidence.pid() != 0 {
-		t.Fatal("timed-out worker is still registered")
-	}
-	waitGone(t, first)
-	waitGone(t, child)
-
-	again, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false)
-	if err != nil || again.Status != model.EvidenceSuccess {
-		t.Fatalf("restart: %v %+v", err, again)
-	}
-	second := s.evidence.pid()
-	if second == 0 || second == first {
-		t.Fatalf("worker not restarted: %d -> %d", first, second)
+	if c, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false); err != nil || c.Status != model.EvidenceSuccess {
+		t.Fatalf("after the timeout: %v %+v", err, c)
 	}
 
-	// Cancel kills the running call's worker.
-	s.evidence.sidecar.spec.Timeout = 30 * time.Second
+	s.evidence.timeout = 20 * time.Second
 	done := make(chan model.EvidenceCard, 1)
 	go func() {
 		c, _ := s.DescribeRNA(f.project, "slow", "9606", true, false)
 		done <- c
 	}()
-	time.Sleep(400 * time.Millisecond)
+	f.rnac.waitFor(t, "/api/v1/litsumm/slow", 2)
 	start := time.Now()
 	s.CancelEvidence()
 	select {
 	case c := <-done:
-		if c.Status != model.EvidenceCancelled {
+		if c.Status != model.EvidenceCancelled || c.Text() != "" || c.Saveable() {
 			t.Fatalf("cancel: %+v", c)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("cancel did not end the call")
+		t.Fatal("cancel did not end the lookup")
 	}
-	if time.Since(start) > 3*time.Second {
+	if time.Since(start) > 2*time.Second {
 		t.Fatal("cancel was slow")
 	}
-	waitGone(t, second)
-	if c, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false); err != nil || c.Status != model.EvidenceSuccess {
+	if c, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, true); err != nil || c.Status != model.EvidenceSuccess {
 		t.Fatalf("after cancel: %v %+v", err, c)
 	}
 	// Cancel with nothing running is harmless.
 	s.CancelEvidence()
+	// Nothing is asked once the app is quitting.
+	s.Shutdown()
+	if _, err := s.DescribeRNA(f.project, "hsa-mir-155", "9606", true, false); err == nil {
+		t.Fatal("a lookup ran after Shutdown")
+	}
+	if slices.Contains(f.rnac.uris(), "/api/v1/litsumm/hsa-mir-155") {
+		t.Fatal("RNAcentral was asked after Shutdown")
+	}
 }
 
-// Turning lookups off also stops a lookup that was waiting for the worker
-// behind the running one: it must not start a new worker afterwards.
+// Turning lookups off also stops a lookup that was waiting for its turn
+// behind the running one: it must not ask RNAcentral afterwards.
 func TestEvidenceLookupOffStopsWaitingCall(t *testing.T) {
 	f := evidenceService(t, 30*time.Second, true)
 	s := f.s
@@ -307,7 +360,7 @@ func TestEvidenceLookupOffStopsWaitingCall(t *testing.T) {
 		_, err := s.DescribeRNA(f.project, "slow", "9606", true, false)
 		slow <- err
 	}()
-	time.Sleep(400 * time.Millisecond)
+	f.rnac.waitFor(t, "/api/v1/litsumm/slow", 1)
 	waiting := make(chan error, 1)
 	go func() {
 		_, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false)
@@ -322,35 +375,77 @@ func TestEvidenceLookupOffStopsWaitingCall(t *testing.T) {
 		// cancelled in flight by the preference: lookups are off, not
 		// "cancelled by the user"
 		if !errors.Is(err, ErrExternalLookupOff) {
-			t.Fatalf("running call: %v", err)
+			t.Fatalf("running lookup: %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("turning lookups off did not end the running call")
+		t.Fatal("turning lookups off did not end the running lookup")
 	}
 	select {
 	case err := <-waiting:
 		if !errors.Is(err, ErrExternalLookupOff) {
-			t.Fatalf("waiting call: %v", err)
+			t.Fatalf("waiting lookup: %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the waiting call did not end")
+		t.Fatal("the waiting lookup did not end")
 	}
-	if s.evidence.pid() != 0 {
-		t.Fatal("a worker was started after lookups were turned off")
+	if slices.Contains(f.rnac.uris(), "/api/v1/litsumm/hsa-mir-21") {
+		t.Fatal("RNAcentral was asked after lookups were turned off")
 	}
 }
 
-func readPid(t *testing.T, path string) int {
-	t.Helper()
-	data, err := os.ReadFile(path)
+// TestEvidenceCacheAndForce: a summary answer (found, missing or not
+// found) is kept in memory for summaryCacheTTL and reused unless force or
+// Clear cache; a failure is not kept.
+func TestEvidenceCacheAndForce(t *testing.T) {
+	f := evidenceService(t, 20*time.Second, true)
+	s := f.s
+	asked := func(uri string) int {
+		n := 0
+		for _, got := range f.rnac.uris() {
+			if got == uri {
+				n++
+			}
+		}
+		return n
+	}
+	const summary = "/api/v1/litsumm/hsa-mir-21"
+	first, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
+	again, err := s.DescribeRNA(f.project, "hsa-mir-21", "", true, false)
+	if err != nil || asked(summary) != 1 {
+		t.Fatalf("asked %d times: %v", asked(summary), err)
+	}
+	// A kept answer is a new card with the answer's retrieval time.
+	if again.EvidenceID == first.EvidenceID || again.Text() != first.Text() || again.RawText != first.RawText ||
+		again.RetrievedAt == nil || *again.RetrievedAt != *first.RetrievedAt || again.Status != model.EvidenceSuccess {
+		t.Fatalf("kept answer: %+v", again)
+	}
+	for id, times := range map[string]int{"KX377335": 1, "no-summary": 1, "broken": 2} {
+		for range 2 {
+			if _, err := s.DescribeRNA(f.project, id, "", true, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := asked("/api/v1/litsumm/" + id); got != times {
+			t.Fatalf("%s asked %d times, want %d", id, got, times)
+		}
+	}
+	if _, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, true); err != nil || asked(summary) != 2 {
+		t.Fatalf("force asked %d times: %v", asked(summary), err)
+	}
+	if err := s.ClearEvidenceCache(); err != nil {
 		t.Fatal(err)
 	}
-	return pid
+	if _, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false); err != nil || asked(summary) != 3 {
+		t.Fatalf("after Clear cache asked %d times: %v", asked(summary), err)
+	}
+	later := time.Now().UTC().Add(summaryCacheTTL + time.Hour)
+	s.evidence.now = func() time.Time { return later }
+	if _, err := s.DescribeRNA(f.project, "hsa-mir-21", "9606", true, false); err != nil || asked(summary) != 4 {
+		t.Fatalf("an answer older than the cache's lifetime was reused: asked %d times, %v", asked(summary), err)
+	}
 }
 
 func sha256Hex(text string) string {
@@ -517,39 +612,5 @@ func TestEvidenceListSkipsForeignFiles(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "ev-00112233445566778899.json"), []byte(`not json`), 0o644)
 	if cards, err := f.s.ListEvidence(f.project); err != nil || len(cards) != 0 {
 		t.Fatalf("list %v %v", cards, err)
-	}
-}
-
-func TestClearEvidenceCache(t *testing.T) {
-	f := evidenceService(t, 20*time.Second, false)
-	if err := os.WriteFile(filepath.Join(f.cache, "entry.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.ClearEvidenceCache(); err != nil {
-		t.Fatal(err)
-	}
-	if entries, _ := os.ReadDir(f.cache); len(entries) != 0 {
-		t.Fatalf("cache not cleared: %v", entries)
-	}
-	bad := newEvidenceService(nil, func() bool { return true }, t.TempDir())
-	if bad.ClearCache() == nil {
-		t.Fatal("cleared a directory that is not the evidence cache")
-	}
-}
-
-func TestEvidenceSpecAllowlist(t *testing.T) {
-	spec := EvidenceSpec(Bridge{Root: "/r", Python: "/r/python/bin/python3"}, "/c/evidence", "/l")
-	if !spec.CleanEnv || !spec.Group || spec.Timeout != 45*time.Second || spec.Dir != "/r" ||
-		!slices.Equal(spec.Args, []string{"-m", "desktop.runtime.evidence.worker", "--serve"}) {
-		t.Fatalf("spec %+v", spec)
-	}
-	for _, kv := range spec.Env {
-		key, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains([]string{"PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED", "PYTHONIOENCODING", "HYB2_EVIDENCE_CACHE", "HYB2_EVIDENCE_LOG", "SYSTEMROOT"}, key) {
-			t.Fatalf("env %s", kv)
-		}
-	}
-	if !slices.Contains(spec.Env, "HYB2_EVIDENCE_CACHE=/c/evidence") || !slices.Contains(spec.Env, "HYB2_EVIDENCE_LOG=/l") {
-		t.Fatalf("env %v", spec.Env)
 	}
 }

@@ -177,7 +177,7 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 		width := p.pageWidth()
 		ui.Column(c).Gap(Space4).Children(func() {
 			filterGrid(c, width, 8, 2, func() {
-				picker(c, "vp-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), 0)
+				rnaField(c, "vp-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), nil)
 				modes := rangeModes[:1]
 				if p.geneLength(p.gene) > 0 {
 					modes = rangeModes
@@ -227,11 +227,7 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 							FontSize(FontSmall).TextColor(t.TextMuted)
 					})
 					ui.Text(c, measureKicker(d.measure)).FontSize(FontSmall).TextColor(t.TextMuted)
-					exportMenu(c,
-						exportItem{"Plot · SVG…", false, p.exportViewpointSVG},
-						exportItem{"Plot · PNG…", false, p.exportViewpointPNG},
-						exportItem{"Coverage bins · TSV…", false, p.exportViewpointTSV},
-						exportItem{"Parameters · JSON…", false, p.exportViewpointParams})
+					exportMenu(c, p.viewpointExports()...)
 				})
 				_, height := p.a.ContentSize()
 				ev := s.profile.Show(c, clampF(height*0.42, 180, 520), "Viewpoint coverage of "+d.gene, profileColor(t))
@@ -282,6 +278,16 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 			methodNote(c, "Each matching arm contributes across all of its inclusive RNA coordinates. One-nucleotide bins reproduce the original HYB2 viewpoint count; larger bins display mean coverage per nucleotide. A mapped FASTA can extend the graph across the complete reference, including zero-coverage positions.")
 		})
 	})
+}
+
+// viewpointExports are the items of the plot's Export menu, shown with the
+// plot, which the palette lists too.
+func (p *explorePage) viewpointExports() []exportItem {
+	return []exportItem{
+		{"Plot · SVG…", false, p.exportViewpointSVG},
+		{"Plot · PNG…", false, p.exportViewpointPNG},
+		{"Coverage bins · TSV…", false, p.exportViewpointTSV},
+	}
 }
 
 // cardColumns is how many cards of a row fit side by side in width: two

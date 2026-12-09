@@ -191,7 +191,7 @@ class StructureRunTests(unittest.TestCase):
         pairs = (out / "pairs.tsv").read_text().splitlines()
         self.assertEqual(pairs[0], "window_start\twindow_end\ti\tj\tbracket\tbonus")
         self.assertEqual(len(pairs) - 1, lines[2].count("("))
-        # HYB bonus at full precision, as the web's pairs TSV
+        # HYB bonus at full precision
         bonuses = [row.split("\t")[5] for row in pairs[1:]]
         self.assertTrue(all(repr(float(b)) == b for b in bonuses), bonuses[:5])
         self.assertTrue(any(len(b.split(".")[-1]) > 4 for b in bonuses), bonuses[:5])
@@ -695,8 +695,8 @@ class CofoldRunTests(unittest.TestCase):
         self.assertTrue(all(1 <= b[0] <= b[1] <= 121 and 1 <= b[2] <= b[3] <= 121 for b in record["arms"]["shown"]))
 
     def test_homodimer_filter(self):
-        # the homodimer preset folds the same region twice from the homodimer
-        # proxies only, as the web: both arms on one RNA, overlap score >= 5
+        # CPLcofold's homodimer filter folds the same region twice from the
+        # homodimer proxies only, as the web: both arms on one RNA, overlap score >= 5
         row = "h{k}\tACGU\t.\t{g1}\t1\t20\t{a0}\t{a1}\t1e-5\t{g2}\t21\t40\t{b0}\t{b1}\t1e-5\t\t{ov}\tType_1\n"
         rows = [row.format(k=k, g1=GENE, a0=10, a1=30, g2=GENE, b0=15, b1=35, ov=16) for k in range(3)]
         rows += [row.format(k=3, g1=GENE, a0=10, a1=30, g2=GENE, b0=20, b1=40, ov=5)]           # at the threshold

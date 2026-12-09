@@ -4,7 +4,7 @@
  * differential.py), which follows DESeq2 1.46 for a design with one
  * two-level factor:
  *
- *   - median-of-ratios size factors;
+ *   - size factors from supplied target-RNA library sizes, else median-of-ratios;
  *   - gene-wise dispersion (Cox-Reid adjusted likelihood, Armijo line search,
  *     grid search when it does not converge);
  *   - parametric trend asymptDisp + extraPois / mean, local fit fallback;
@@ -2258,30 +2258,40 @@
     const timings = {};
     let t0 = now();
 
-    // size factors
+    // size factors: library sizes over their geometric mean (as the desktop's
+    // differential.compare), else DESeq()'s median-of-ratios estimate
     progress("size", "size factors");
-    const loggeo = new Float64Array(n);
-    for (let i = 0; i < n; i += 1) {
-      let s = 0;
-      for (let j = 0; j < m; j += 1) {
-        s += Math.log(y[i * m + j]);
-      }
-      loggeo[i] = s / m;
-    }
     const sf = new Float64Array(m);
-    for (let j = 0; j < m; j += 1) {
-      const vals = [];
-      for (let i = 0; i < n; i += 1) {
-        const yij = y[i * m + j];
-        if (Number.isFinite(loggeo[i]) && yij > 0) {
-          vals.push(Math.log(yij) - loggeo[i]);
-        }
+    if (opts.librarySizes != null) {
+      const sizes = Float64Array.from(opts.librarySizes);
+      if (sizes.length !== m || !sizes.every(function (v) { return Number.isFinite(v) && v > 0; })) {
+        throw new Error("library sizes must contain one positive finite value per sample");
       }
-      sf[j] = vals.length ? Math.exp(npMedian(Float64Array.from(vals))) : NaN;
-      if (!(sf[j] > 0 && Number.isFinite(sf[j]))) {
-        // estimateSizeFactorsForMatrix: "every gene contains at least one zero"
-        throw new Error("every cell has a zero count in at least one sample, so size factors (log geometric means) " +
-          "cannot be computed; check that every sample has hybrids for this RNA pair");
+      const geometricMean = Math.exp(npMean(sizes.map(Math.log)));
+      for (let j = 0; j < m; j += 1) { sf[j] = sizes[j] / geometricMean; }
+    } else {
+      const loggeo = new Float64Array(n);
+      for (let i = 0; i < n; i += 1) {
+        let s = 0;
+        for (let j = 0; j < m; j += 1) {
+          s += Math.log(y[i * m + j]);
+        }
+        loggeo[i] = s / m;
+      }
+      for (let j = 0; j < m; j += 1) {
+        const vals = [];
+        for (let i = 0; i < n; i += 1) {
+          const yij = y[i * m + j];
+          if (Number.isFinite(loggeo[i]) && yij > 0) {
+            vals.push(Math.log(yij) - loggeo[i]);
+          }
+        }
+        sf[j] = vals.length ? Math.exp(npMedian(Float64Array.from(vals))) : NaN;
+        if (!(sf[j] > 0 && Number.isFinite(sf[j]))) {
+          // estimateSizeFactorsForMatrix: "every gene contains at least one zero"
+          throw new Error("every cell has a zero count in at least one sample, so size factors (log geometric means) " +
+            "cannot be computed; check that every sample has hybrids for this RNA pair");
+        }
       }
     }
     const maxDisp = Math.max(10.0, m);
@@ -3159,7 +3169,7 @@
     const tableMs = now() - t0;
     t0 = now();
     progress("deseq", "DESeq2 Wald test on " + n.toLocaleString("en-US") + " cells");
-    const res = yield* deseqSteps(table, n, m, one, { alpha: opts.alpha, progress: progress });
+    const res = yield* deseqSteps(table, n, m, one, { alpha: opts.alpha, librarySizes: opts.librarySizes, progress: progress });
     const testMs = now() - t0;
 
     progress("split", "merging significant cells");
@@ -3207,6 +3217,8 @@
       interactionsUp: up,
       interactionsDown: interactions.length - up,
       sizeFactors: Array.from(res.sizeFactors),
+      librarySizes: opts.librarySizes == null ? null : Array.from(opts.librarySizes),
+      normalization: opts.librarySizes == null ? "median-of-ratios" : opts.normalization || "supplied-target-rna",
       dispersionTrend: res.fitType === "parametric"
         ? { type: "parametric", asymptDisp: res.trend[0], extraPois: res.trend[1] }
         : { type: "local" },

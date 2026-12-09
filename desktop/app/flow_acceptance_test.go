@@ -43,8 +43,7 @@ func newFlowStack(t *testing.T, out string) *flowStack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := core.NewService(rt, core.ServiceOptions{PreferencesPath: filepath.Join(out, "userdata", "preferences.json"),
-		EvidenceCacheDir: filepath.Join(out, "cache", "evidence"), EvidenceLogDir: filepath.Join(out, "logs")})
+	service := core.NewService(rt, core.ServiceOptions{PreferencesPath: filepath.Join(out, "userdata", "preferences.json")})
 	q := &queue{}
 	app := views.New(service, q, filepath.Join(out, "userdata"))
 	return &flowStack{service: service, app: app, d: &driver{t: t, q: q, a: app, tt: ui.NewTester(app.View, 1400, 1000)}}
@@ -409,12 +408,12 @@ func TestAcceptanceFlow(t *testing.T) {
 	})
 	d.click("Test connection")
 	d.until("connection test", 90*time.Second, func() bool {
-		return !d.has("Testing") && (d.has("Could not") || d.has("tools") || d.has("RNAcentral"))
+		return !d.has("Testing") && (d.has("Connection failed") || d.has("RNAcentral answered"))
 	})
 	d.shot("flow-offline-test-connection")
 	prefsTexts := d.tt.Texts()
-	// Offline, the helper still starts: the message must not claim RNAcentral was reached.
-	if contains(prefsTexts, "Connected") || !contains(prefsTexts, "This does not contact RNAcentral") {
+	// Test connection asks rnacentral.org itself: offline, it says it failed.
+	if contains(prefsTexts, "RNAcentral answered") || !contains(prefsTexts, "Connection failed: ") {
 		t.Errorf("offline connection test: %q", prefsTexts)
 	}
 	d.tt.Key(0, ui.KeyEscape)

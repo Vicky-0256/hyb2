@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -83,7 +82,7 @@ func TestStructureCofoldReversedRegions(t *testing.T) {
 	if s, e := r.span(); s != 100 || e != 600 {
 		t.Fatalf("span %d-%d", s, e)
 	}
-	if r.localOf(148) != 150 || r.localOf(529) != 30 || r.localOf(300) != 0 || r.rnaPosition(150) != 148 {
+	if r.localOf(148) != 150 || r.localOf(529) != 30 || r.localOf(300) != 0 {
 		t.Fatalf("local %d %d %d", r.localOf(148), r.localOf(529), r.localOf(300))
 	}
 	// statistics: a result against itself shares every pair
@@ -114,34 +113,10 @@ func TestStructureCofoldReversedRegions(t *testing.T) {
 			t.Fatalf("tick %v inside the gap", tick)
 		}
 	}
-	// pairs TSV: A+B positions lower first, bases and RNA positions with them
-	rows := stPairsRows([]structureRecord{r}, "CPLcofold", nil, true)
-	var between []string
-	for _, row := range rows {
-		i, j := row[0], row[2]
-		if i == "30" {
-			between = row
-		}
-		if x, _ := strconv.Atoi(i); x >= func() int { y, _ := strconv.Atoi(j); return y }() {
-			t.Fatalf("row %v not left < right", row)
-		}
-	}
-	want := []string{"30", string(r.Sequence[29]), "150", string(r.Sequence[149])}
-	if between == nil || !slices.Equal(between[:4], want) ||
-		!slices.Equal(between[13:], []string{"101", "A", "30", "B", "49", res.Meta.GeneID, "529", res.Meta.GeneID, "148"}) {
-		t.Fatalf("between %v", between)
-	}
 	// CT: each base's partner on the A+B strand
 	ct := stCTText("x", []structureRecord{r})
 	if !strings.Contains(ct, "\n30\t"+string(r.Sequence[29])+"\t29\t31\t150\t30\n") || !strings.Contains(ct, "\n150\t"+string(r.Sequence[149])+"\t149\t151\t30\t150\n") {
 		t.Fatalf("ct %.300q", ct)
-	}
-	// the report's pairs: A+B positions lower first, strands and RNA positions
-	report := stReportPairs(&res, []structureRecord{r})
-	if i := slices.IndexFunc(report, func(m map[string]any) bool { return m["left"] == 30 }); i < 0 ||
-		report[i]["right"] != 150 || report[i]["leftRnaPosition"] != 529 || report[i]["rightStrand"] != "B" || report[i]["intermolecular"] != true ||
-		report[i]["leftBase"] != string(r.Sequence[29]) {
-		t.Fatalf("report %v", report)
 	}
 }
 
@@ -324,58 +299,6 @@ func TestStructureDrawingSessionsKept(t *testing.T) {
 	tt.Frame()
 	if p.drawing != first || len(p.drawings) != 3 {
 		t.Fatalf("sessions %d", len(p.drawings))
-	}
-}
-
-// "Download local inputs" never writes over a bonus matrix already beside
-// the FASTA: it takes the FASTA's name and the toast and command say so.
-func TestStructureLocalInputsNoClobber(t *testing.T) {
-	dir := t.TempDir()
-	matrix := filepath.Join(t.TempDir(), "bonus_matrix.tsv")
-	if err := os.WriteFile(matrix, []byte("1\t20\t0.5\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	existing := filepath.Join(dir, stLocalMatrix)
-	if err := os.WriteFile(existing, []byte("mine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if names := stMatrixNames("my run.fasta"); names[0] != stLocalMatrix || names[1] != "my run-bonus-matrix.tsv" || names[2] != "my run-bonus-matrix-2.tsv" {
-		t.Fatalf("names %q", names[:3])
-	}
-	name, err := stCopyNew(matrix, dir, stMatrixNames("my.fasta"))
-	if err != nil || name != "my-bonus-matrix.tsv" {
-		t.Fatalf("copy %q %v", name, err)
-	}
-	if got, _ := os.ReadFile(existing); string(got) != "mine\n" {
-		t.Fatalf("overwrote %q", got)
-	}
-	if got, _ := os.ReadFile(filepath.Join(dir, name)); string(got) != "1\t20\t0.5\n" {
-		t.Fatalf("copied %q", got)
-	}
-	if name, _ = stCopyNew(matrix, dir, stMatrixNames("my.fasta")); name != "my-bonus-matrix-2.tsv" {
-		t.Fatalf("second copy %q", name)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
-		t.Fatalf("left behind %v", entries)
-	}
-	// through the page: the toast and the command name the files written
-	a, _ := openCS(t)
-	p := a.PageFor("structure").(*structurePage)
-	asked := pickSaveInto(t, dir)
-	before := lastToast(a)
-	run := stLocalRun{guided: true, beam: 100, phase1: 1, delta: 5, alpha: 0.5, model: "DP09", pseudoknot: true}
-	p.saveLocalInputs(">x\nGGGAAACCC\n", matrix, run, false)
-	waitToast(a, before)
-	if got := readExport(t, asked); got != ">x\nGGGAAACCC\n" {
-		t.Fatalf("FASTA %q", got)
-	}
-	toast := lastToast(a)
-	if !strings.Contains(toast, "saved in "+dir+": cplfold-input.fasta and cplfold-input-bonus-matrix.tsv. Run: ") ||
-		!strings.Contains(toast, "--bonus-matrix-file cplfold-input-bonus-matrix.tsv ") {
-		t.Fatalf("toast %q", toast)
-	}
-	if got, _ := os.ReadFile(existing); string(got) != "mine\n" {
-		t.Fatalf("overwrote %q", got)
 	}
 }
 

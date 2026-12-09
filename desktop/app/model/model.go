@@ -80,6 +80,15 @@ type SampleEnergy struct {
 	RecordedAt string `json:"recorded_at"`
 }
 
+// SampleReadCounts is samples[].read_counts: the raw reads hyb2pipe mapped
+// in the run that wrote the sample's .hyb, Mapped = Single + Chimeric
+// (chimeric reads counted as the hybrids were called).
+type SampleReadCounts struct {
+	Mapped   int64 `json:"mapped_reads"`
+	Single   int64 `json:"single_reads"`
+	Chimeric int64 `json:"chimeric_reads"`
+}
+
 type Sample struct {
 	ID          string           `json:"id"`
 	Name        string           `json:"name"`
@@ -96,6 +105,9 @@ type Sample struct {
 	Ready        bool          `json:"ready"`
 	StageSummary string        `json:"stage_summary"`
 	CreatedAt    string        `json:"created_at"`
+	// ReadCounts are the last pipeline run's mapped reads (nil for an
+	// imported .hyb or a sample analysed before they were counted).
+	ReadCounts *SampleReadCounts `json:"read_counts"`
 }
 
 // IsReady: the runtime found an available analysis index (it can be explored).

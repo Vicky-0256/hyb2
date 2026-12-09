@@ -4,7 +4,6 @@
 /bin/iris text eol=lf
 /desktop/runtime/** text=auto eol=lf
 /desktop/spec/** text=auto eol=lf
-/desktop/task-runner/** text=auto eol=lf
 /pipeline/** text=auto eol=lf
 /third_party/cplfold/** text=auto eol=lf
 /third_party/iris/** text=auto eol=lf

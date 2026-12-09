@@ -35,7 +35,7 @@ fi
 
 # ViennaRNA's Python module for Pyodide (scripts/build/build-vienna-pyodide.sh):
 # the duplex read-support kernel imports RNA in the browser as the desktop
-# does. The separate COMRADES and HYB dG tools use vendor/viennarna.
+# does. ViennaRNA MFE, RNAcofold and the HYB dG tools use vendor/viennarna.
 # The Python wheel is added to pyodide-lock.json,
 # so the worker loads it with pyodide.loadPackage("viennarna") and Pyodide
 # checks its SHA-256.  Checked first, so a missing wheel fails before any

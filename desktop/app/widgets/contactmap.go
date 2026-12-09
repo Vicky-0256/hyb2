@@ -13,7 +13,7 @@ import (
 // ContactMap is the Explore page's contact map, drawn and driven as the web
 // page's (web/analysis-ui.js drawContactStageCanvas): one nucleotide is the
 // same length on both axes, the view is a range of bins, a drag zooms to the
-// bins it covers, a click selects a cell and zooms one step, the wheel
+// bins it covers, a click selects a cell and keeps the view, the wheel
 // zooms, a double click returns to the full extent, and the arrow keys move
 // the selection. A colour bar sits over the top right of the plot.
 //
@@ -133,21 +133,6 @@ func (m *ContactMap) Zoomed() bool { return m.view != nil }
 
 // SetView shows v (nil: the full extent).
 func (m *ContactMap) SetView(v *BinView) { m.view = v }
-
-// Focus selects the cell at (x, y) and shows span bins around it.
-func (m *ContactMap) Focus(x, y, span int) {
-	p := [2]int{m.snap(x), m.snap(y)}
-	m.Selection = &p
-	v := m.focused(p, span)
-	m.view = &v
-}
-
-func (m *ContactMap) snap(v int) int {
-	if m.bin <= 0 {
-		return v
-	}
-	return int(math.Floor(float64(v)/float64(m.bin))) * m.bin
-}
 
 // MapGeometry is where a view of the map lies in a width x height area:
 // the room for the y ticks and title (left), the colour bar (top) and the
@@ -298,7 +283,6 @@ func (m *ContactMap) Show(c *ui.Context, width, height float32, label string) Co
 			} else {
 				p := d.start
 				m.Selection = &p
-				m.zoom(p, 0.5)
 			}
 			m.changed = true
 			return true
@@ -368,6 +352,11 @@ func (m *ContactMap) colors(t *ui.Theme) MapColors {
 	return MapColors{Surface: t.Background, Ink: t.Text, Muted: t.TextMuted, Line: t.Border}
 }
 
+// selectionFrame is the least side of the selected cell's frame, in DIPs: a
+// cell at the full extent of a long RNA is under a pixel (10 nt of 10 kb on
+// 600 DIPs), so its frame is a square this wide around it.
+const selectionFrame = 14
+
 // Paint draws the map at r with geometry g (from Geometry for r's size).
 func (m *ContactMap) Paint(p *ui.Painter, r ui.Rect, g MapGeometry) {
 	t := p.Theme()
@@ -380,9 +369,15 @@ func (m *ContactMap) Paint(p *ui.Painter, r ui.Rect, g MapGeometry) {
 	bin := float32(max(m.bin, 1))
 	p.Clip(ui.Rect{X: area.X - 2, Y: area.Y - 2, W: area.W + 4, H: area.H + 4}, 0, func() {
 		if s := m.Selection; s != nil && s[0] >= g.View.XStart && s[0] <= g.View.XEnd && s[1] >= g.View.YStart && s[1] <= g.View.YEnd {
-			x := area.X + float32(s[0]-g.View.XStart)/bin*g.Cell
-			y := area.Y + float32(g.View.YEnd-s[1])/bin*g.Cell
-			p.Stroke(ui.Rect{X: x + 1, Y: y + 1, W: max(2, g.Cell-2), H: max(2, g.Cell-2)}, col.Ink, 0, 2)
+			// the cell's frame, at least selectionFrame wide around it and
+			// kept in the plot: an ink line between two bands of the
+			// surface colour shows it on any cell colour
+			side := max(selectionFrame, g.Cell)
+			x := area.X + (float32(s[0]-g.View.XStart)/bin+0.5)*g.Cell - side/2
+			y := area.Y + (float32(g.View.YEnd-s[1])/bin+0.5)*g.Cell - side/2
+			frame := ui.Rect{X: min(max(x, area.X), area.X+area.W-side), Y: min(max(y, area.Y), area.Y+area.H-side), W: side, H: side}
+			p.Stroke(frame, col.Surface, 0, 4)
+			p.Stroke(ui.Rect{X: frame.X + 1, Y: frame.Y + 1, W: side - 2, H: side - 2}, col.Ink, 0, 2)
 		}
 		if d := m.drag; d != nil && d.moved {
 			x := area.X + float32(min(d.start[0], d.end[0])-g.View.XStart)/bin*g.Cell

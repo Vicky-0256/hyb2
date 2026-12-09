@@ -55,6 +55,14 @@ type explorePage struct {
 	a   *App
 	tab int
 
+	// opened is the project opening (App.opened) the page's choices belong
+	// to: a project opened since, another or the same again, starts the
+	// page over (forProject).
+	opened int
+	// key is the top bar's selection as of the last track: a new one
+	// clears the dataset chosen on the contact map, which follows it.
+	key string
+
 	// sel identifies what the data shown comes from (project, samples and
 	// their index stamps, gene); a change resets the sub-pages' choices
 	// that depend on it. Each sub-page's loader key includes it.
@@ -93,12 +101,28 @@ type exploreSummary struct {
 }
 
 func newExplorePage(a *App) *explorePage {
-	p := &explorePage{a: a, tab: tabContact}
+	p := &explorePage{}
+	p.init(a)
+	return p
+}
+
+func (p *explorePage) init(a *App) {
+	*p = explorePage{a: a, tab: tabContact, opened: a.opened}
 	p.cm.init()
 	p.ix.init()
 	p.vp.init()
 	p.rg.init()
-	return p
+}
+
+// forProject starts the page over, but for its tab, when a project was
+// opened since its choices were made: pinned samples, filters, a dataset
+// or a partner chosen for one project do not apply to the next.
+func (p *explorePage) forProject() {
+	if p.opened != p.a.opened {
+		tab := p.tab
+		p.init(p.a)
+		p.tab = tab
+	}
 }
 
 // Show applies navigation options; data loads as the view needs it.
@@ -107,19 +131,32 @@ func newExplorePage(a *App) *explorePage {
 // "energies"},
 // or Compare's {"view": "contact-map" | "region", "binSize": n, "x", "y",
 // "xEnd", "yEnd", "gene2"} (the caller sets a.Selected first): the contact
-// map picks and zooms to the cell (x, y); the region opens arm 1 x..xEnd
+// map, its Data controls back to their defaults as the test counted (Reset
+// map), picks the cell (x, y) at full extent; the region opens arm 1 x..xEnd
 // against arm 2 y..yEnd, on gene2 for an inter-RNA result, else on the same
-// gene (without "yEnd", any partner range is cleared). Compare's
-// "sampleIds" are the tested group's samples: when the selection does not
-// hold exactly those, Explore queries them instead (pinSamples).
+// gene (without "yEnd", any partner range is cleared). "sampleIds" are the
+// samples asked for (Compare's tested group, exploreSample's sample): when
+// the selection does not hold exactly those, Explore queries them instead
+// (pinSamples), and the contact map draws them, not a dataset chosen on it
+// before. With "sampleIds", or "clearFilters": true (QC's View
+// interactions), the Interactions filters start over; "tab" alone (the
+// keys, the palette) keeps them.
 func (p *explorePage) Show() {
 	opts := p.a.NavOptions
 	if opts == nil {
 		return
 	}
 	p.a.NavOptions = nil
-	if raw, ok := opts["sampleIds"]; ok {
+	p.forProject()
+	raw, samples := opts["sampleIds"]
+	if samples {
 		p.pinSamples(sampleIDList(raw), "Compare")
+		p.cm.dataset = ""
+	}
+	if reset, _ := opts["clearFilters"].(bool); samples || reset {
+		// an RNA or a contact cell filtered on before is not what another
+		// page asks to see
+		p.ix.clear()
 	}
 	p.track()
 	tab, _ := opts["tab"].(string)
@@ -149,6 +186,9 @@ func (p *explorePage) Show() {
 	}
 	switch p.tab {
 	case tabContact:
+		// a chimera pattern, subset, measure or orientation chosen before
+		// could leave the cell empty
+		p.cm.resetMap()
 		if bin := int(num(opts["binSize"])); bin > 0 {
 			p.cm.bin = binDefault
 			for _, option := range binOptions {
@@ -158,7 +198,7 @@ func (p *explorePage) Show() {
 			}
 		}
 		p.cm.gene2 = gene2
-		p.cm.focus, p.cm.focusZoom = &[4]int{x, y, xEnd, yEnd}, true
+		p.cm.focus = &[2]int{x, y}
 		p.cm.load.reset()
 	case tabRegion:
 		s := &p.rg
@@ -235,6 +275,12 @@ func (p *explorePage) query(path, operation string, ids []string, payload core.O
 // what depends on it.
 func (p *explorePage) track() {
 	a := p.a
+	p.forProject()
+	if a.Selected.Key != p.key {
+		// the contact map draws the new selection: a dataset chosen on it
+		// was one of the selection before
+		p.key, p.cm.dataset = a.Selected.Key, ""
+	}
 	ids := a.SelectionIDs(a.Selected.Key)
 	if p.pinned != nil {
 		if a.Selected.Key == p.pinnedKey {
@@ -285,6 +331,16 @@ func (p *explorePage) pinSamples(ids []string, source string) {
 		return
 	}
 	p.pinned, p.pinnedKey, p.pinnedFrom = ready, a.Selected.Key, source
+}
+
+// exploreSample is Data's and QC's Explore: the sample becomes the
+// selection and every view shows it. An RNA the app chose that the sample
+// has no hybrid on gives way to its RNA with the most (preferPopulatedGene);
+// one the user picked, or the RNA of a reference they picked, stays, and
+// Explore says where the sample's reads were mapped (missingGeneNote).
+func (a *App) exploreSample(id string) {
+	a.selectKey("s:" + id)
+	a.Navigate("explore", map[string]any{"sampleIds": []string{id}})
 }
 
 // sampleIDList reads a "sampleIds" option ([]string, or []any from JSON).
@@ -357,22 +413,58 @@ func (p *explorePage) loadSummary() {
 		}
 		return func() {
 			p.summary = s
+			p.dropAbsentRNAs()
 			p.preferPopulatedGene()
 		}, nil
 	})
+}
+
+// dropAbsentRNAs clears the RNA filters naming an RNA the samples shown
+// have no hybrid on, e.g. after another selection in the top bar, as the
+// web's carryScopeSettings does: Interactions' RNA and partner, Viewpoint's
+// and Region's partner.
+func (p *explorePage) dropAbsentRNAs() {
+	absent := func(gene string) bool {
+		_, found := p.summary.geneRecords[gene]
+		return gene != "" && gene != allPartners && !found
+	}
+	if f := p.ix.applied; absent(f.gene1) || absent(f.gene2) {
+		if absent(f.gene1) {
+			f.gene1 = ""
+		}
+		if absent(f.gene2) {
+			f.gene2 = ""
+		}
+		p.ix.apply(f)
+	}
+	if absent(p.vp.partner) {
+		p.vp.partner = allPartners
+	}
+	if absent(p.rg.applied.partner) {
+		p.rg.setPartner("", 0, 0)
+	}
 }
 
 // preferPopulatedGene: when the app chose the RNA itself (the reference's
 // first sequence, e.g. a decoy) and the samples have no hybrid on it, the
 // RNA with the most hybrids (of the project's references) is shown
 // instead, as the web lists only RNAs present in the data. An RNA the user
-// picked is kept.
+// picked, or the RNA of a reference they picked, is kept (missingGeneNote).
 func (p *explorePage) preferPopulatedGene() {
 	a := p.a
 	gene := a.Selected.Gene
 	if a.Project == nil || gene == "" || gene != a.autoGene || p.summary.geneRecords[gene] > 0 {
 		return
 	}
+	if best := p.populatedGene(); best != "" && p.selectGene(best) {
+		a.autoGene = a.Selected.Gene
+		a.saveUIState() // as the app's choice
+	}
+}
+
+// populatedGene is the RNA with the most hybrids in the samples queried
+// that a reference of the project holds, or "".
+func (p *explorePage) populatedGene() string {
 	best, most := "", int64(0)
 	for _, g := range p.summary.genes {
 		ref, _ := p.referenceFor(g)
@@ -380,12 +472,41 @@ func (p *explorePage) preferPopulatedGene() {
 			best, most = g, n
 		}
 	}
-	if best == "" {
+	return best
+}
+
+// missingGeneNote says when the samples queried have no hybrid on the top
+// bar's RNA (the user chose it, e.g. with another reference), where their
+// reads were mapped, and offers the RNA with the most hybrids.
+func (p *explorePage) missingGeneNote(c *ui.Context) {
+	a := p.a
+	if p.sumLoad.shown != p.sel || p.sumLoad.err != "" || p.summary.records == 0 || p.summary.geneRecords[p.gene] > 0 {
 		return
 	}
-	if p.selectGene(best) {
-		a.autoGene = a.Selected.Gene
+	note := p.samplesLabel() + " has no hybrids on " + p.gene
+	var refs []string
+	mapped := false // to the selected reference
+	for _, id := range p.ids {
+		if s := a.Project.Sample(id); s != nil && s.ReferenceID != "" {
+			mapped = mapped || s.ReferenceID == a.Selected.ReferenceID
+			if r := a.Project.Reference(s.ReferenceID); r != nil && !slices.Contains(refs, nameOr(r.Label, r.ID)) {
+				refs = append(refs, nameOr(r.Label, r.ID))
+			}
+		}
 	}
+	if !mapped && len(refs) > 0 {
+		whose := "its"
+		if len(p.ids) > 1 {
+			whose = "their"
+		}
+		note += ": " + whose + " reads were mapped to " + strings.Join(refs, ", ")
+	}
+	ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Text(c, note+".").TextColor(c.Theme().TextMuted).Shrink(1).MinWidth(0)
+		if best := p.populatedGene(); best != "" && ui.Button(c, "Show "+best).Tooltip("Show the RNA with the most hybrids in these samples").Clicked() {
+			p.selectGene(best)
+		}
+	})
 }
 
 // referenceFor follows the bridge's _reference_lengths: the first selected
@@ -481,6 +602,9 @@ func (p *explorePage) View(c *ui.Context) {
 		if p.sumLoad.err != "" {
 			errorLine(c, "Could not read the samples' analysis summary: "+p.sumLoad.err)
 		}
+		if p.tab != tabEnergies {
+			p.missingGeneNote(c)
+		}
 		switch p.tab {
 		case tabInteractions:
 			p.interactionsView(c.Key("tab-interactions"))
@@ -559,6 +683,14 @@ func picker(c *ui.Context, key, label string, value *string, options []string, w
 		}
 	})
 	return el
+}
+
+// rnaField is picker for a list of RNAs, which may be long: a labelled
+// rnaPicker filling its cell; onChange, unless nil, follows a choice.
+func rnaField(c *ui.Context, key, label string, value *string, names []string, onChange func()) {
+	Field(c, label, func() {
+		rnaPicker(c.Key(key), value, names, label, onChange).FillWidth()
+	})
 }
 
 // coordInput is a labelled text field for a coordinate (empty = unset),

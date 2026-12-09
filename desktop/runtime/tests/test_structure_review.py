@@ -65,7 +65,7 @@ class PairBonusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "toy.hyb2proj"
             new_project(project, "Synthetic")
-            for op in ("structure_run", "cplfold_predict", "cplfold_run"):
+            for op in ("structure_run", "cplfold_predict"):
                 base_request = {"project_path": str(project), "operation": op, "sequence": "GGGAAACCC" * 3}
                 if op == "structure_run":
                     base_request["source"] = "paste"

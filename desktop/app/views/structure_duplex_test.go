@@ -224,20 +224,6 @@ func TestStructureRawPairScoreViewer(t *testing.T) {
 			if row := rows[2]; !slices.Equal(row[len(row)-2:], []string{tc.kernel, "0"}) {
 				t.Fatalf("zero-score export: %v", rows)
 			}
-			pairs := stPairsTable(a.Records, "CPLfold", nil, true)
-			if row := pairs[1]; !slices.Equal(pairs[0][len(row)-2:], []string{"support_kernel", "raw_pair_count"}) ||
-				!slices.Equal(row[len(row)-2:], []string{tc.kernel, "0"}) || row[8] != "saturating_hyb_bonus" {
-				t.Fatalf("pair export: %v", pairs)
-			}
-			report := make(map[string]any)
-			p.stReportWeb(a, report)
-			prediction := report["prediction"].(map[string]any)
-			candidates := report["cplfoldCandidates"].([]map[string]any)
-			if prediction["supportKernel"] != tc.kernel || prediction["comradesScore"] != 0 ||
-				prediction["pairs"].([]map[string]any)[0]["rawPairCount"] != 0 ||
-				!slices.Equal(candidates[0]["comradesPairCounts"].([]int), []int{5, 1, 0}) {
-				t.Fatalf("score and count report: %v", report)
-			}
 		})
 	}
 }
@@ -274,8 +260,11 @@ func TestStructurePerWindowCountShading(t *testing.T) {
 	if got := stShadeWeights(records, false); !slices.Equal(got, []float64{2, 5, 0}) {
 		t.Fatalf("HYB bonus shading: %v", got)
 	}
-	rows := stPairsRows(records, "COMRADES(ViennaRNA)", nil, true)
-	if rows[0][6] != "5" || rows[1][6] != "0" || rows[2][6] != "2" {
-		t.Fatalf("standalone window export: %v", rows)
+	// the pair list gives each window's pair its own Cij
+	comrades := &structureResult{}
+	comrades.Meta.Engine = "COMRADES(ViennaRNA)"
+	want := [][]string{{"window", "i", "j", "Cij"}, {"1-8", "1", "8", "5"}, {"1-8", "2", "7", "2"}, {"1-9", "1", "8", "0"}}
+	if rows := stPairCijRows(comrades, records); !slices.EqualFunc(rows, want, slices.Equal) {
+		t.Fatalf("standalone window pair list: %v", rows)
 	}
 }

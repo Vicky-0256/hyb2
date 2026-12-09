@@ -2,10 +2,10 @@
 
 Raw data is *linked* by default: the manifest records the absolute path, size,
 mtime and a quick fingerprint (``quick_hash`` = SHA-256 of the decimal size,
-a newline, the first MiB and the last MiB).  The full SHA-256 is optional and
-computed later by :func:`hash_inputs`, which is suitable for a background task.
-*Copied* files are copied into ``inputs/`` under a temporary name while no
-manifest lock is held and are renamed into place under the lock.
+a newline, the first MiB and the last MiB); the full ``sha256`` stays null.
+*Copied* files are hashed while they are copied into ``inputs/`` under a
+temporary name while no manifest lock is held, and are renamed into place
+under the lock.
 
 Every mutation goes through :func:`project._mutate_manifest` (locked
 read-modify-write with an atomic replace); slow work (hashing, copying,
@@ -46,8 +46,6 @@ _READ_SUFFIXES = (
 )
 _REFERENCE_SUFFIXES = (".fasta", ".fa", ".fna", ".fasta.gz", ".fa.gz", ".fna.gz")
 
-ByteProgress = Callable[[str, str, Optional[int], Optional[int]], None]
-
 
 class SampleSheetError(ValueError):
     """A sample sheet could not be imported; ``errors`` lists every problem."""
@@ -69,20 +67,6 @@ def quick_hash(path: Path, size: Optional[int] = None) -> str:
         digest.update(handle.read(MiB))
         handle.seek(max(0, size - MiB))
         digest.update(handle.read(MiB))
-    return digest.hexdigest()
-
-
-def sha256_with_progress(path: Path, progress: Optional[Callable[[int, int], None]] = None) -> str:
-    path = Path(path)
-    total = path.stat().st_size
-    digest = hashlib.sha256()
-    done = 0
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(4 * MiB), b""):
-            digest.update(chunk)
-            done += len(chunk)
-            if progress is not None:
-                progress(done, total)
     return digest.hexdigest()
 
 
@@ -622,16 +606,19 @@ class StaleSampleError(ValueError):
     """A task updating a sample that was removed (and maybe re-added) since it started."""
 
 
-_KEEP = object()  # set_sample_stage: leave samples[].energy as it is
+_KEEP = object()  # set_sample_stage: leave samples[].energy (read_counts) as it is
 
 
 def set_sample_stage(root: Path, sample_id: str, stage: str, status: str, *, task_id: Optional[str] = None,
                      outputs: Optional[Dict[str, Optional[str]]] = None, extra_stages: Optional[Dict[str, str]] = None,
-                     claim: bool = True, created_at: Optional[str] = None, energy: Any = _KEEP) -> Dict[str, Any]:
+                     claim: bool = True, created_at: Optional[str] = None, energy: Any = _KEEP,
+                     read_counts: Any = _KEEP) -> Dict[str, Any]:
     """Atomically update one (or more) stage statuses and output paths of a sample.
 
     ``energy`` (when given) replaces the sample's ``energy`` record: how its
     .hyb dG column was computed (sample_run.energy_record); None removes it.
+    ``read_counts`` likewise replaces ``read_counts``: the reads the run
+    mapped, single and chimeric (sample_run.read_counts_record).
 
     A task's first update claims the sample (``claim``); later ones
     (``claim=False``) need a stage of the sample to still carry ``task_id``,
@@ -655,6 +642,11 @@ def set_sample_stage(root: Path, sample_id: str, stage: str, status: str, *, tas
                 sample.pop("energy", None)
             else:
                 sample["energy"] = dict(energy)
+        if read_counts is not _KEEP:
+            if read_counts is None:
+                sample.pop("read_counts", None)
+            else:
+                sample["read_counts"] = dict(read_counts)
         return sample
     return _mutate_manifest(Path(root), mutate)
 
@@ -672,11 +664,11 @@ _STALE_STAGE_STATUS = {"interrupted": "interrupted", "cancelled": "cancelled", "
 _OWNER_LOCK = "owner.lock"
 
 
-def _run_dir_owned(run_dir: Path) -> bool:
-    """Whether a live process (any instance) holds ``run_dir/owner.lock``, as the
-    desktop scheduler's runDirLocked: an flock on POSIX, an unshared handle on
-    Windows.  No lock file means no owner."""
-    path = Path(run_dir) / _OWNER_LOCK
+def _run_dir_owned(run_dir: Path, lock: str = _OWNER_LOCK) -> bool:
+    """Whether a live process (any instance) holds ``run_dir/owner.lock`` (or
+    ``lock``), as the desktop scheduler's runDirLocked: an flock on POSIX, an
+    unshared handle on Windows.  No lock file means no owner."""
+    path = Path(run_dir) / lock
     if os.name == "nt":
         try:
             with open(path, "rb"):
@@ -811,6 +803,80 @@ def normalize_stale_stages(root: Path, manifest: Optional[Dict[str, Any]] = None
         return load_manifest(root), applied
     except OSError:
         return manifest, apply(manifest)
+
+
+# runs/ keeps the folders of the newest finished tasks, and older ones the
+# project still needs: one a sample stage names (its log explains the
+# stage), a batch energy task (its results are in its folder), one whose
+# project.json record is not written yet (registration.json not
+# "registered"), and one a live process still holds.
+KEEP_TASK_RUNS = 20
+_FINISHED_TASK_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
+# A run folder is renamed to this (not a task id, so no listing shows it) and then deleted.
+_DELETED_RUN = ".deleted-"
+
+
+def _read_run_json(path: Path) -> Any:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > _MAX_SETTINGS_BYTES:
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def prune_task_runs(root: Path, manifest: Dict[str, Any], keep: int = KEEP_TASK_RUNS) -> List[str]:
+    """Delete the run folders of older finished tasks (opening a project
+    does), and the paths into them from their project.json run records,
+    which stay. Returns the deleted task ids."""
+    root = Path(root).expanduser().resolve()
+    runs = root / "runs"
+    if runs.is_symlink() or not runs.is_dir():
+        return []
+    named = {stage.get("task_id") for sample in manifest["samples"] for stage in sample["stages"].values()}
+    finished = []
+    for entry in runs.iterdir():
+        if entry.name.startswith(_DELETED_RUN):
+            shutil.rmtree(entry, ignore_errors=True)  # a deletion an earlier open did not finish
+            continue
+        if not _ID.match(entry.name) or entry.is_symlink() or not entry.is_dir():
+            continue
+        status = _read_run_json(entry / "status.json")
+        if isinstance(status, dict) and status.get("status") in _FINISHED_TASK_STATUSES:
+            started = status.get("started_at") if isinstance(status.get("started_at"), str) else ""
+            finished.append((started, entry.name, status.get("kind")))
+    finished.sort(reverse=True)
+    deleted = []
+    for _, task_id, kind in finished[keep:]:
+        run_dir = runs / task_id
+        registration = _read_run_json(run_dir / "registration.json")
+        if task_id in named or kind == "batch_energy" or not isinstance(registration, dict) \
+                or registration.get("status") != "registered" \
+                or _run_dir_owned(run_dir) or _run_dir_owned(run_dir, "resume.lock"):
+            continue
+        try:
+            run_dir.rename(runs / (_DELETED_RUN + task_id))
+        except OSError:
+            continue  # a file in it is open (Windows): the next open tries again
+        deleted.append(task_id)
+    if not deleted:
+        return []
+    inside = tuple("runs/%s/" % task_id for task_id in deleted)
+
+    def forget(target: Dict[str, Any]) -> None:
+        for run in target["runs"]:
+            if run.get("id") in deleted:
+                for key in ("output_paths", "log_paths"):
+                    if isinstance(run.get(key), list):
+                        run[key] = [path for path in run[key] if not path.startswith(inside)]
+
+    try:
+        _mutate_manifest(root, forget)
+    except OSError:
+        pass
+    for task_id in deleted:
+        shutil.rmtree(runs / (_DELETED_RUN + task_id), ignore_errors=True)
+    return deleted
 
 
 def stage_summary(stages: Any) -> str:
@@ -1290,57 +1356,6 @@ def read_reference_sequence(root: Path, reference_id: str, name: str) -> Dict[st
     _, header, sequence = records[0]
     return {"reference_id": reference_id, "name": name, "header": header, "length": len(sequence), "sequence": sequence,
             **({"sequence_name": target} if target != name else {})}
-
-
-def hash_inputs(root: Path, *, ids: Optional[List[str]] = None, force: bool = False,
-                progress: Optional[ByteProgress] = None) -> Dict[str, Any]:
-    """Compute full SHA-256 for references/sample reads (``sha256: null`` ones unless ``force``).
-
-    Hashing happens without the manifest lock; the result is stored only if the
-    file's size/mtime still match the record when the lock is taken.
-    """
-    root = _project_root(root)
-    manifest = load_manifest(root)
-    targets = []
-    for kind, entries in (("reference", manifest["references"]), ("sample", manifest["samples"])):
-        for entry in entries:
-            if ids is not None and entry["id"] not in ids:
-                continue
-            record = entry if kind == "reference" else entry.get("reads", {})
-            if record.get("sha256") and not force:
-                continue
-            targets.append((kind, entry["id"], dict(record)))
-    total = sum(record.get("size_bytes") or 0 for _, _, record in targets)
-    done_before = 0
-    computed, skipped = [], []
-    for kind, entry_id, record in targets:
-        status, detail = check_record(root, record)
-        if status != "ok":
-            skipped.append({"kind": kind, "id": entry_id, "reason": status, "detail": detail}); continue
-        path = resolve_record_path(root, record)
-        label = "hashing %s %s" % (kind, entry_id)
-        if progress:
-            progress("hash", label, done_before, total)
-        digest = sha256_with_progress(path, (lambda done, _t, base=done_before: progress("hash", label, base + done, total)) if progress else None)
-        done_before += record.get("size_bytes") or 0
-        computed.append({"kind": kind, "id": entry_id, "sha256": digest, "size_bytes": record.get("size_bytes"), "mtime": record.get("mtime")})
-
-    def mutate(manifest: Dict[str, Any]) -> List[Dict[str, Any]]:
-        stored = []
-        for item in computed:
-            entries = manifest["references"] if item["kind"] == "reference" else manifest["samples"]
-            entry = next((e for e in entries if e.get("id") == item["id"]), None)
-            if entry is None:
-                continue
-            record = entry if item["kind"] == "reference" else entry.get("reads", {})
-            if record.get("size_bytes") == item["size_bytes"] and record.get("mtime") == item["mtime"]:
-                record["sha256"] = item["sha256"]
-                stored.append({"kind": item["kind"], "id": item["id"], "sha256": item["sha256"]})
-        return stored
-    stored = _mutate_manifest(root, mutate) if computed else []
-    if progress:
-        progress("done", "%d file(s) hashed" % len(stored), total, total)
-    return {"hashed": stored, "skipped": skipped, "bytes_total": total}
 
 
 # Disk estimate heuristics (documented in the response so the UI can show them).

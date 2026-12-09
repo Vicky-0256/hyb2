@@ -16,7 +16,6 @@ The normative schemas are:
 
 - [`project.schema.json`](project.schema.json): portable desktop project and
   run provenance;
-- [`task.schema.json`](task.schema.json): task request/lifecycle record;
 - [`result.schema.json`](result.schema.json): result envelope;
 - [`capabilities.schema.json`](capabilities.schema.json): runtime capability
   snapshot.
@@ -37,12 +36,12 @@ The normative schemas are:
 
 Web tasks may be executed in Workers or WebAssembly and may include a browser
 capacity profile for CPLfold. Desktop CPLfold tasks use the bundled native
-Python/NumPy runtime and advertise `cplfoldNative`; they must not require the
+Python/NumPy runtime; they must not require the
 browser capacity probe. A desktop result can still be opened by the web app
 because the result payload and provenance are independent of the execution
 environment.
 
-The schemas intentionally leave `payload` and task `parameters` extensible.
+The schemas intentionally leave `payload` and `parameters` extensible.
 Each result kind should document its payload fields before adding a required
 field. This allows the desktop application to expose additional batch,
 mapping, and project-management features without changing the web contract.

@@ -1,13 +1,12 @@
 package views
 
 // ⑤ Structure: the result details the web shows beside the diagram — the
-// CPLfold candidates (pick one to display it; candidates TSV/JSON and the
+// CPLfold candidates (pick one to display it; the candidates TSV and the
 // bonus matrix for a local CPLfold run), the COMRADES(ViennaRNA) score,
 // ensemble and stem tables with their downloads, and the nucleotide
 // inspector's text.
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -268,40 +267,6 @@ func stCandidatesRows(gene string, records []structureRecord) [][]string {
 	return rows
 }
 
-// stCandidatesJSON is every candidate of the records, each with its
-// pairs' HYB bonus, as JSON.
-func stCandidatesJSON(id, engine, gene string, records []structureRecord) ([]byte, error) {
-	type window struct {
-		Region            string        `json:"region"`
-		Start             int           `json:"window_start"`
-		End               int           `json:"window_end"`
-		Cutpoint          int           `json:"cutpoint,omitempty"`
-		SelectedCandidate int           `json:"selected_candidate"`
-		Candidates        []stCandidate `json:"candidates"`
-	}
-	body := struct {
-		Structure string   `json:"structure_id"`
-		Engine    string   `json:"engine"`
-		RNA       string   `json:"rna"`
-		Note      string   `json:"note"`
-		Windows   []window `json:"windows"`
-	}{Structure: id, Engine: engine, RNA: gene,
-		Note: "candidates best first (rank 0 is the structure as folded); energies in kcal/mol, effective_energy is the beta-adjusted rank; structure positions are 1-based within the region; bonus is each pair's folding bonus, pairs ordered by their left end"}
-	if stScoredEstimator(records) != "" {
-		body.Note += "; comradesPairCounts are raw observations in that order; comradesScore sums both matched endpoints, each capped at 1,000,000"
-	}
-	for _, r := range records {
-		if len(r.Candidates) == 0 {
-			continue
-		}
-		start, end := r.span()
-		body.Windows = append(body.Windows, window{Region: stRecordLabel(gene, r), Start: start, End: end, Cutpoint: r.Cutpoint,
-			SelectedCandidate: r.SelectedCandidate, Candidates: r.Candidates})
-	}
-	out, err := json.MarshalIndent(body, "", "  ")
-	return append(out, '\n'), err
-}
-
 // ---- the candidate table
 
 // candidatesPanel lists the CPLfold candidates of the window shown; a
@@ -330,14 +295,7 @@ func (p *structurePage) candidatesPanel(c *ui.Context, a *structureResult) {
 					return webTSV(rows), nil
 				})
 			}
-			if ui.Button(c, "Candidates JSON…").Tooltip("Every candidate with each pair's HYB bonus").Clicked() {
-				id, engine := p.viewA, nameOr(a.Meta.Engine, "CPLfold")
-				saveExport(p.a, "Save the CPLfold candidates", stExportFiles["candidates_json"], func() ([]byte, error) {
-					return stCandidatesJSON(id, engine, gene, records)
-				})
-			}
 			p.bonusMatrixButton(c, a)
-			p.localInputsButton(c, a)
 		})
 		index := p.shownRecord(a)
 		if index < 0 {

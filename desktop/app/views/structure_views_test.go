@@ -152,11 +152,10 @@ func TestStructureFoldedViewInteraction(t *testing.T) {
 	tt := ui.NewTester(a.View, 1100, 1800)
 	a.Navigate("structure", map[string]any{"structureId": structA})
 	csSettle(a, tt)
-	csSettle(a, tt)
 	p := a.PageFor("structure").(*structurePage)
-	if p.view != "Folded" {
-		t.Fatalf("view %q", p.view)
-	}
+	p.view = "Folded" // one strand opens in VARNA's drawing
+	csSettle(a, tt)
+	csSettle(a, tt)
 	for _, text := range []string{"Folded RNA structure", "Zoom in", "Zoom out", "Fit to view", "Full screen", stFoldHint,
 		"phase 1", "pseudoknot", "deeper layer", "Click a nucleotide to inspect it.", "NUCLEOTIDE INSPECTOR", "Base-pair list (1,055)"} {
 		if !tt.HasText(text) {
@@ -256,20 +255,16 @@ func TestStructureFoldedViewInteraction(t *testing.T) {
 	if strings.Contains(svg, stHex(ui.DarkTheme().Surface)) {
 		t.Fatal("dark colours in the export")
 	}
-	// the other views share the selection and the styles
-	for _, view := range []string{"Circular", "Radial", "Matrix"} {
-		p.view = view
-		tt.Frame()
-		if !tt.HasText(stViewTitles[stViewModes[view]]) || !tt.HasText("Click along the ring, or focus it and use the arrow keys, to inspect a nucleotide.") &&
-			!tt.HasText("Click along the track under the matrix, or focus it and use the arrow keys, to inspect a nucleotide.") {
-			t.Fatalf("%s: %q", view, tt.Texts())
-		}
-		snapshot(t, tt, "structure-styled-"+strings.ToLower(view))
-	}
-	p.view = "Radial"
+	// the matrix shares the selection and the styles
+	p.view = "Matrix"
 	tt.Frame()
+	if !tt.HasText(stViewTitles[widgets.ModeMatrix]) ||
+		!tt.HasText("Click along the track under the matrix, or focus it and use the arrow keys, to inspect a nucleotide.") {
+		t.Fatalf("matrix: %q", tt.Texts())
+	}
+	snapshot(t, tt, "structure-styled-matrix")
 	sel := p.arcs.Selected
-	if err := tt.Click("Radial view of the base pairs"); err != nil {
+	if err := tt.Click("Matrix view of the base pairs"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyRight)

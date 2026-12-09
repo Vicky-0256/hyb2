@@ -1,13 +1,14 @@
 package core
 
 // Service implements Backend: the request building, validation and lane of
-// every Tauri command of desktop/src-tauri/src/main.rs.
+// the Tauri commands of desktop/src-tauri/src/main.rs that views use.
 //
 // Intentionally dropped with the webview: the asset-protocol scope that
 // project_open granted (views read project files directly) and
 // file_save_dialog's base64 payload (views write files themselves after
-// mygo.Dialog.Save). Native dialogs are the views' business; project_
-// import_input_dialog becomes ImportInput with the picked source path.
+// mygo.Dialog.Save). Native dialogs are the views' business. Commands no
+// view called are not served: project_validate, project_import_input_dialog,
+// project_read_input, project_save_analysis_run and cplfold_predict.
 
 import (
 	"errors"
@@ -31,7 +32,6 @@ var AnalysisOperations = []string{
 	"analysis_summary",
 	"analysis_contact_bins",
 	"analysis_hybrids",
-	"analysis_top",
 	"compare_bins",
 	"analysis_viewpoint",
 	"analysis_region",
@@ -76,8 +76,10 @@ var ProjectOperations = []string{
 	"read_energy",
 	// The folded view's 2-D layout of a structure (desktop/runtime/layout.py).
 	"structure_layout",
+	// The map of one sequence onto a related one: B, differential arcs and a
+	// gene track from another strain on A's coordinates (desktop/runtime/seqmap.py).
+	"seqmap_align",
 	// Files a project links outside its folder (desktop/runtime/trust.py).
-	"list_untrusted_links",
 	"trust_links",
 	// The bundled example data set, copied into an empty project
 	// (desktop/runtime/example.py).
@@ -92,11 +94,6 @@ type ServiceOptions struct {
 	// Logf receives errors nobody waits for (register_task_run, warm-up);
 	// nil uses log.Printf.
 	Logf func(format string, args ...any)
-	// EvidenceCacheDir and EvidenceLogDir are the evidence worker's
-	// HYB2_EVIDENCE_CACHE (<app cache>/evidence) and HYB2_EVIDENCE_LOG
-	// (<app logs>).
-	EvidenceCacheDir string
-	EvidenceLogDir   string
 }
 
 // Service is the Backend over a Runtime and a task Scheduler.
@@ -132,31 +129,13 @@ func NewService(rt *Runtime, opts ServiceOptions) *Service {
 	s.taskCommand = func(rt *Runtime, task *Prepared) *exec.Cmd {
 		return BridgeCommand(rt.Bridge.Python, rt.Bridge.Root, task.RequestFile, s.taskEnv(rt.ComputeEnv))
 	}
-	cacheDir, logDir := opts.EvidenceCacheDir, opts.EvidenceLogDir
-	s.evidence = newEvidenceService(func() (SidecarSpec, error) {
-		rt, err := s.runtime()
-		if err != nil {
-			return SidecarSpec{}, err
-		}
-		if cacheDir == "" || logDir == "" {
-			return SidecarSpec{}, errors.New("the evidence cache and log directories are not set")
-		}
-		for _, dir := range []string{cacheDir, logDir} {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return SidecarSpec{}, fmt.Errorf("could not create %s: %w", dir, err)
-			}
-		}
-		return EvidenceSpec(rt.Bridge, cacheDir, logDir), nil
-	}, func() bool { return LoadExternalLookup(s.prefsPath) }, cacheDir)
+	s.evidence = newEvidenceService(func() bool { return LoadExternalLookup(s.prefsPath) })
 	if opts.PreferencesPath != "" {
 		// Beside the preferences, not in the cache: clearing it keeps the seals.
 		s.evidence.sealKeyPath = filepath.Join(filepath.Dir(opts.PreferencesPath), sealKeyFile)
 	}
 	return s
 }
-
-// Scheduler is the task scheduler (for views that need the budget).
-func (s *Service) Scheduler() *Scheduler { return s.tasks }
 
 func (s *Service) runtime() (*Runtime, error) {
 	s.rtMu.RLock()
@@ -227,11 +206,6 @@ func (s *Service) CreateProject(path, name, description string) (Obj, error) {
 	return s.call(Control, Obj{"operation": "create_project", "path": path, "name": name, "description": description})
 }
 
-// ValidateProject is project_validate.
-func (s *Service) ValidateProject(path string, checkFiles bool) (Obj, error) {
-	return s.call(Control, Obj{"operation": "validate_project", "path": path, "check_files": checkFiles})
-}
-
 // OpenProject is project_open (without the asset scope, see above).
 func (s *Service) OpenProject(path string) (Obj, error) {
 	request := Obj{"operation": "open_project", "path": path, "check_files": false}
@@ -246,43 +220,9 @@ func (s *Service) OpenProject(path string) (Obj, error) {
 	return opened, nil
 }
 
-// ImportInput is project_import_input_dialog after the dialog: it links or
-// copies source into the project's inputs. role defaults to "other".
-func (s *Service) ImportInput(path, source, role, label string) (Obj, error) {
-	if role == "" {
-		role = "other"
-	}
-	return s.call(Control, Obj{"operation": "import_input", "path": path, "source": source, "role": role, "label": label})
-}
-
-// ReadInput is project_read_input.
-func (s *Service) ReadInput(path, relative string) (Obj, error) {
-	return s.call(Control, Obj{"operation": "read_input", "path": path, "relative": relative})
-}
-
-// SaveAnalysisRun is project_save_analysis_run.
-func (s *Service) SaveAnalysisRun(path string, result Obj) (Obj, error) {
-	return s.call(Control, Obj{"operation": "save_analysis_run", "path": path, "result": result})
-}
-
 // UpdateUIState is project_update_ui_state.
 func (s *Service) UpdateUIState(path string, uiState Obj) (Obj, error) {
 	return s.call(Control, Obj{"operation": "update_ui_state", "path": path, "ui_state": uiState})
-}
-
-// CplfoldPredict is cplfold_predict on the compute lane.
-func (s *Service) CplfoldPredict(sequence, evidenceMode string, evidenceArms any, parameters Obj) (Obj, error) {
-	if evidenceMode == "" {
-		evidenceMode = "none"
-	}
-	if evidenceArms == nil {
-		evidenceArms = []any{}
-	}
-	if parameters == nil {
-		parameters = Obj{}
-	}
-	return s.call(Compute, Obj{"operation": "cplfold_predict", "sequence": sequence,
-		"evidenceMode": evidenceMode, "evidenceArms": evidenceArms, "parameters": parameters})
 }
 
 // mergeRequest copies payload and adds the fixed keys, which payload must
@@ -621,20 +561,21 @@ func (s *Service) Shutdown() {
 
 // ---- external evidence (EVIDENCE.md)
 
-// EvidenceStatus asks the evidence worker for its versions; connect also
-// starts the RNAcentral MCP server and lists its tools.
+// EvidenceStatus is whether lookups are on; connect also asks whether
+// RNAcentral's API answers.
 func (s *Service) EvidenceStatus(connect bool) (model.EvidenceStatus, error) {
 	return s.evidence.Status(connect)
 }
 
-// DescribeRNA is get_rna_description. Only rnaID and taxon reach the
-// worker; projectPath is not sent. Without confirmed the answer is an
-// identity_unconfirmed card made locally, without network.
+// DescribeRNA reads RNAcentral's literature summary. Only rnaID leaves
+// the computer; projectPath is not sent. Without confirmed the answer is
+// an identity_unconfirmed card made locally, without network.
 func (s *Service) DescribeRNA(projectPath, rnaID, taxon string, confirmed, force bool) (model.EvidenceCard, error) {
 	return s.evidence.Describe(rnaID, taxon, confirmed, force)
 }
 
-// MapRNAID is map_rna_id (advisory; the taxon is required).
+// MapRNAID checks an identifier within a taxon (advisory; the taxon, an
+// NCBI taxonomy id, is required).
 func (s *Service) MapRNAID(identifier, taxon string) (model.EvidenceCard, error) {
 	return s.evidence.Map(identifier, taxon)
 }
@@ -662,5 +603,5 @@ func (s *Service) DeleteEvidence(projectPath, id string) error {
 	return s.evidence.Delete(projectPath, id)
 }
 
-// ClearEvidenceCache empties the worker's response cache.
+// ClearEvidenceCache forgets the RNAcentral answers kept in memory.
 func (s *Service) ClearEvidenceCache() error { return s.evidence.ClearCache() }

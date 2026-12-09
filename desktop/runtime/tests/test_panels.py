@@ -1,4 +1,5 @@
-"""Enriched-region panels (regions.py), folding energy (energy.py) and the seqmap port."""
+"""Enriched-region panels (regions.py), folding energy (energy.py) and the seqmap alignment."""
+import dataclasses
 import json
 import math
 import random
@@ -11,17 +12,77 @@ from desktop.runtime.bridge import handle
 from desktop.runtime.project import _atomic_write_json, load_manifest, new_project, register_task_run
 
 ROOT = Path(__file__).resolve().parents[3]
+ZIKV = ROOT / "web" / "assets" / "examples" / "zikv-virion"
 GENE_A, GENE_B = "LINEAGE_A_virusRNA", "LINEAGE_B_virusRNA"
 LENGTH = 600
 
 
-class SeqmapPortTests(unittest.TestCase):
-    def test_matches_the_go_package(self):
-        # (a, b, To) triples written by desktop/app/seqmap.Align
-        cases = json.loads((Path(__file__).parent / "seqmap_go_cases.json").read_text())
+class SeqmapTests(unittest.TestCase):
+    def test_recorded_cases(self):
+        # (a, b, to) triples recorded from the app's Go seqmap.Align, which
+        # this module replaced
+        cases = json.loads((Path(__file__).parent / "seqmap_cases.json").read_text())
         self.assertGreater(len(cases), 3)
         for case in cases:
             self.assertEqual(seqmap.align(case["a"], case["b"]).to, case["to"])
+
+    def test_indels_mismatch_and_counts(self):
+        to = list(_random(5000, 1))
+        # distinct bases around the edits, so each gap has one place
+        to[998:1002], to[2998:3002] = "ACGU", "ACUA"
+        to = "".join(to)
+        # to position 1001 deleted, "GG" after to position 3000, to position 4000 changed
+        source = list(to[:1000] + to[1001:3000] + "GG" + to[3000:])
+        source[4000] = "C" if source[4000] == "A" else "A"
+        source = "".join(source)
+        m = seqmap.align(source, to)
+        want = {1: 1, 1000: 1000, 1001: 1002, 2999: 3000, 3000: 0, 3001: 0, 3002: 3001, 4001: 4000, len(source): len(to)}
+        self.assertEqual({i: m.pos(i) for i in want}, want)
+        self.assertEqual((m.matches, m.mismatches, m.gaps, m.same), (4998, 1, 3, False))
+        self.assertEqual(m.identity, 4998 / 5002)
+        # a position facing a gap takes the base after the previous aligned one
+        self.assertEqual((m.nearest(3000, 5), m.nearest(3000, 0)), (3001, 0))
+
+    def test_errors_and_maximum_length(self):
+        for source, target in (("", "ACGU"), ("ACGU", "")):
+            with self.assertRaisesRegex(ValueError, "empty sequence"):
+                seqmap.align(source, target)
+        longest = seqmap.MAX_LENGTH
+        with self.assertRaisesRegex(ValueError, "400,000"):
+            seqmap.align("A" * (longest + 1), "C" * (longest + 1))
+        with self.assertRaisesRegex(ValueError, "400,000"):
+            seqmap.align("ACGU", "A" * (longest + 1))
+        # identical sequences need no alignment, whatever their length
+        m = seqmap.align("ACGU" * (longest // 4 + 1), "acgu" * (longest // 4 + 1))
+        self.assertTrue(m.same)
+        self.assertEqual((m.identity, m.pos(longest + 4), m.pos(longest + 5)), (1.0, longest + 4, 0))
+
+    @unittest.skipUnless((ZIKV / "ZILM.fasta").is_file(), "the example data set is not in this checkout")
+    def test_zikv_references(self):
+        # ZILM position i is ZAFR i-1 after the 1-nt indel near 72; the counts
+        # are those the Go seqmap.Align gave
+        zafr, zilm = (_fasta(ZIKV / name) for name in ("ZAFR.fasta", "ZILM.fasta"))
+        m = seqmap.align(zilm, zafr)
+        self.assertEqual(m.pos(50), 50)
+        self.assertEqual([m.pos(i) for i in (100, 1000, 5000, 10000)], [99, 999, 4999, 9999])
+        self.assertEqual((m.mismatches, m.gaps), (1169, 6))
+
+    def test_bridge_operation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "p.hyb2proj"
+            new_project(project, "Align")
+            target = _random(300, 2)
+            request = {"operation": "seqmap_align", "path": str(project), "source": target[:100] + target[101:],
+                       "target": target}
+            reply = handle(request, repo_root=ROOT)
+            want = dataclasses.asdict(seqmap.align(request["source"], target))
+            self.assertTrue(reply["ok"])
+            self.assertEqual({key: reply[key] for key in want}, want)
+            self.assertEqual((reply["gaps"], reply["same"]), (1, False))
+            self.assertTrue(handle({**request, "source": target.lower()}, repo_root=ROOT)["same"])
+            for bad in ({"target": None}, {"source": 5}, {"source": ""}, {"path": tmp}):
+                with self.assertRaises(ValueError):
+                    handle({**request, **bad}, repo_root=ROOT)
 
     def test_identity_indel_and_nearest(self):
         m = seqmap.align("ACGTACGT", "acguacgu")
@@ -160,6 +221,10 @@ class RegionFunctionTests(unittest.TestCase):
 def _random(n, seed):
     rng = random.Random(seed)
     return "".join(rng.choice("ACGU") for _ in range(n))
+
+
+def _fasta(path):
+    return "".join(line.strip() for line in path.read_text().splitlines() if not line.startswith(">"))
 
 
 def _dbn(n, pairs):

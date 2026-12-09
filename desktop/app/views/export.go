@@ -10,6 +10,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"html"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -45,15 +46,42 @@ func saveExport(a *App, title, name string, render func() ([]byte, error)) {
 	})
 }
 
+// saveCopy asks where to save a copy of the file src and copies it there
+// off the main thread, a block at a time (a .hyb can be gigabytes); a toast
+// reports the path or the error.
+func saveCopy(a *App, title, name, src string) {
+	a.Go(func() func() {
+		path := PickSave(title, name)
+		if path == "" {
+			return nil
+		}
+		in, err := os.Open(src)
+		if err == nil {
+			err = writeAtomic(path, in)
+			in.Close()
+		}
+		return func() {
+			if err != nil {
+				a.Toast("Could not save: %v", err)
+				return
+			}
+			a.Toast("Saved %s", path)
+		}
+	})
+}
+
 // writeFileAtomic writes data to a temporary file next to path and renames
 // it over path, so a failed write leaves a file being replaced untouched.
-func writeFileAtomic(path string, data []byte) error {
+func writeFileAtomic(path string, data []byte) error { return writeAtomic(path, bytes.NewReader(data)) }
+
+// writeAtomic is writeFileAtomic for what r reads.
+func writeAtomic(path string, r io.Reader) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
 	name := tmp.Name()
-	_, err = tmp.Write(data)
+	_, err = io.Copy(tmp, r)
 	if err == nil {
 		err = tmp.Chmod(0o644)
 	}

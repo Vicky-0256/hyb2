@@ -222,7 +222,7 @@ func TestDataReproducibility(t *testing.T) {
 	a, _, tt := dataMatchingOpen(t)
 	a.Project.Samples[2].Reads.SHA256 = "abc123"
 	dataClick(t, tt, a, "Reproducibility…")
-	dataExpect(t, tt, "Versions and file fingerprints for your methods section", "App version", "Git commit",
+	dataExpect(t, tt, "Versions and file fingerprints for your methods section", "App version",
 		"AFR_REP1 SHA-256", "abc123", "ZAFR FASTA SHA-256", "Not computed yet")
 	snapshot(t, tt, "data-reproducibility")
 }

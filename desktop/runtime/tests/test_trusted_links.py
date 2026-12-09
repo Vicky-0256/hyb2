@@ -51,7 +51,7 @@ class TrustedLinksTest(unittest.TestCase):
         self.link_here()
         checked = self.call("check_inputs", self.here)
         self.assertTrue(checked["all_ok"], checked)
-        self.assertEqual(self.call("list_untrusted_links", self.here)["files"], [])
+        self.assertEqual(self.call("list_samples", self.here)["untrusted_links"], [])
 
     def test_files_linked_on_another_computer_are_not_opened(self):
         self.link_here()
@@ -59,8 +59,7 @@ class TrustedLinksTest(unittest.TestCase):
         checked = self.call("check_inputs", self.elsewhere)
         self.assertEqual({item["status"] for item in checked["items"]}, {"unconfirmed"}, checked)
         self.assertFalse(checked["all_ok"])
-        files = self.call("list_untrusted_links", self.elsewhere)["files"]
-        self.assertEqual(self.call("list_samples", self.elsewhere)["untrusted_links"], files)
+        files = self.call("list_samples", self.elsewhere)["untrusted_links"]
         self.assertEqual(self.call("list_samples", self.here)["untrusted_links"], [])
         self.assertEqual(sorted(item["path"] for item in files),
                          sorted(str(p.resolve()) for p in (self.fasta, self.reads)))
@@ -74,7 +73,7 @@ class TrustedLinksTest(unittest.TestCase):
         other.write_text("x", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "not a file this project links"):
             self.call("trust_links", self.elsewhere, paths=[str(other)])
-        files = [item["path"] for item in self.call("list_untrusted_links", self.elsewhere)["files"]]
+        files = [item["path"] for item in self.call("list_samples", self.elsewhere)["untrusted_links"]]
         self.assertTrue(self.call("trust_links", self.elsewhere, paths=files)["ok"])
         self.assertTrue(self.call("check_inputs", self.elsewhere)["all_ok"])
 

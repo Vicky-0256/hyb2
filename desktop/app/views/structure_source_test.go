@@ -12,11 +12,6 @@ import (
 	"hyb2desktop/core"
 )
 
-const (
-	stAllowKnots = "Allow pseudoknots: run Phase 2 to search for crossing base pairs"
-	stNoKnots    = "Secondary structure only: Phase 1 candidates, no pseudoknot search"
-)
-
 func TestStructureSequenceSourceMinimumForm(t *testing.T) {
 	for _, injected := range []bool{false, true} {
 		pastedMin, sequenceMin := 5, 1
@@ -528,9 +523,6 @@ func TestStructurePastedResult(t *testing.T) {
 		t.Fatalf("strands %q", got)
 	}
 	records := []structureRecord{{WindowStart: 1, WindowEnd: 12, Sequence: "GGGAAAUCCCAA", DBN: "(((....)))..", Energy: nil}}
-	if bpseq := stBPSEQText("pasted_sequence", records); !strings.HasPrefix(bpseq, "# pasted_sequence:1-12; energy NA\n1 G 10\n") {
-		t.Fatalf("bpseq %q", bpseq)
-	}
 	if ct := stCTText("pasted_sequence", records); !strings.Contains(ct, "pasted_sequence") || strings.Count(ct, "\n") != 13 {
 		t.Fatalf("ct %q", ct)
 	}

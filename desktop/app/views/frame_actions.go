@@ -61,28 +61,12 @@ func (a *App) pageCommands() []command {
 	case *explorePage:
 		switch p.tab {
 		case tabInteractions:
-			s := &p.ix
-			none := s.key == "" || s.total == 0
-			exports(exportItem{"Filtered records · CSV…", none, p.exportFilteredCSV},
-				exportItem{"Filtered records · HYB…", none, p.exportFilteredHYB},
-				exportItem{"Loaded rows · TSV…", len(s.rows) == 0, p.exportInteractions},
-				exportItem{"Parameters · JSON…", false, p.exportInteractionsParams})
+			exports(p.interactionsExports()...)
 		case tabContact:
-			// contactExportMenu's items
-			none := p.cm.data == nil || len(p.cm.data.count) == 0
-			exports(exportItem{"Map · SVG (vector)…", none, p.exportContactSVG},
-				exportItem{"Map · PDF…", none, p.exportContactPDF},
-				exportItem{"Map · PNG…", none, func() { p.exportContactPNG(false) }},
-				exportItem{"Map · PNG, print resolution…", none, func() { p.exportContactPNG(true) }},
-				exportItem{"Contact cells · TSV…", none, p.exportContactTSV},
-				exportItem{"Matrix · CSV (bins × bins)…", none, p.exportContactMatrix},
-				exportItem{"Parameters · JSON…", p.cm.data == nil, p.exportContactParams})
+			exports(p.contactExports()...)
 		case tabViewpoint:
 			if p.vp.data != nil {
-				exports(exportItem{"Plot · SVG…", false, p.exportViewpointSVG},
-					exportItem{"Plot · PNG…", false, p.exportViewpointPNG},
-					exportItem{"Coverage bins · TSV…", false, p.exportViewpointTSV},
-					exportItem{"Parameters · JSON…", false, p.exportViewpointParams})
+				exports(p.viewpointExports()...)
 			}
 		case tabRegion:
 			s := &p.rg
@@ -97,13 +81,7 @@ func (a *App) pageCommands() []command {
 			})
 			if d := s.data; d != nil {
 				add("Fold this region", func() { p.foldRegion(d) })
-				exports(exportItem{"Records · CSV…", d.records == 0, func() { p.exportRegionRecords(d, false) }},
-					exportItem{"Records · HYB…", d.records == 0, func() { p.exportRegionRecords(d, true) }},
-					exportItem{"Profile · SVG…", false, func() { p.exportRegionProfileSVG(d) }},
-					exportItem{"Profile · TSV…", false, func() { p.exportRegionProfileTSV(d) }},
-					exportItem{"Strongest interactions · TSV…", len(d.rows) == 0, func() { p.exportRegionInteractionsTSV(d) }},
-					exportItem{"Sequence · FASTA…", stReferenceOf(a.Project, d.gene) == "", func() { p.exportRegionFASTA(d) }},
-					exportItem{"Parameters · JSON…", false, func() { p.exportRegionParams(d) }})
+				exports(p.regionExports(d)...)
 				// the reference panel's buttons (regionReference)
 				if seq := s.seq; seq != "" {
 					add("Copy sequence", func() {
@@ -131,7 +109,6 @@ func (a *App) pageCommands() []command {
 			add("Download map PNG…", p.exportMapPNG)
 			add("Export interactions TSV…", p.exportInteractionsTSV)
 			add("Export significant cells TSV…", p.exportSignificantTSV)
-			add("Export parameters JSON…", p.exportParamsJSON)
 		}
 	case *structurePage:
 		if len(p.plan().problems) == 0 && !p.running() {
@@ -147,16 +124,13 @@ func (a *App) pageCommands() []command {
 			add("Export SVG…", func() { p.exportStructureView(r, false) })
 			add("Export PNG…", func() { p.exportStructureView(r, true) })
 			add("Save .ct", func() { p.exportCT(r) })
-			add("Save .bpseq", func() { p.exportBPSEQ(r) })
-			add("Export pairs TSV…", func() { p.exportPairsTSV(r) })
-			add("Export report JSON…", func() { p.exportReport(r) })
 		}
 	case *reportPage:
 		if p.data != nil {
 			add("Export report…", p.export)
 			add("Save PDF…", p.exportPDF)
-			add("Export for AI (ZIP)…", func() { p.exportPackage("ai") })
-			add("Export for analysis (ZIP)…", func() { p.exportPackage("analysis") })
+			// the Result package card's Save ZIP…
+			add("Save result package (ZIP)…", p.exportPackage)
 		}
 	}
 	return out
@@ -171,6 +145,8 @@ func (p *structurePage) exportStructureView(r *structureResult, asPNG bool) {
 	}
 	_, other := stViewModes[p.view]
 	switch {
+	case p.view == "VARNA" && b == nil:
+		p.exportVARNA(r, asPNG)
 	case other && b == nil:
 		p.exportViewSVG(r, asPNG)
 	case asPNG:

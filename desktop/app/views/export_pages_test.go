@@ -2,7 +2,6 @@ package views
 
 import (
 	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -239,8 +238,8 @@ func TestStructureExportArcsSVG(t *testing.T) {
 	a.Navigate("structure", map[string]any{"structureId": structA})
 	csSettle(a, tt)
 	p := a.PageFor("structure").(*structurePage)
-	if p.view != "Folded" {
-		t.Fatalf("one strand opens in the folded view, not %q", p.view)
+	if p.view != "VARNA" {
+		t.Fatalf("one strand opens in VARNA's drawing, not %q", p.view)
 	}
 	p.view = "Arc"
 	tt.Frame()
@@ -291,8 +290,16 @@ func TestExploreViewpointAndRegionExports(t *testing.T) {
 		}
 	}
 
+	// The reference holds the RNA, so the reference panel shows it.
+	seq := strings.Repeat("ACGU", 3000)
+	f.ops["read_reference_sequence"] = map[string]any{"ok": true, "sequence": seq}
 	p.exploreRegion(3000, 3600)
 	settle(a, tt)
+	// the palette lists the region's buttons and its Export menu's items
+	if got := strings.Join(paletteTitles(a, "On this page"), "|"); got != "Explore|Fold this region|Export records · CSV…|Export records · HYB…|"+
+		"Export profile · SVG…|Export profile · TSV…|Export strongest interactions · TSV…|Copy sequence|Download FASTA" {
+		t.Fatalf("region palette %q", got)
+	}
 	name, text = exportMenuClick(t, a, tt, "Profile · TSV…")
 	if rows = tsvRecords(t, text); !strings.HasSuffix(name, "_profile.tsv") || rows[0][2] != "cluster_support" || len(rows) != p.rg.profile.Len()+1 {
 		t.Fatalf("%s: %q", name, rows[:1])
@@ -301,10 +308,8 @@ func TestExploreViewpointAndRegionExports(t *testing.T) {
 	if rows = tsvRecords(t, text); !strings.HasSuffix(name, "_interactions.tsv") || len(rows) != 26 || rows[0][7] != "hybrids" {
 		t.Fatalf("%s: %d rows %q", name, len(rows), rows[:1])
 	}
-	// The reference holds the RNA: FASTA as the web writes it.
-	seq := strings.Repeat("ACGU", 3000)
-	f.ops["read_reference_sequence"] = map[string]any{"ok": true, "sequence": seq}
-	name, text = exportMenuClick(t, a, tt, "Sequence · FASTA…")
+	// the panel's Download FASTA: FASTA as the web writes it
+	name, text = exportClick(t, a, tt, "Download FASTA")
 	want := ">" + zikvGene + ":3000-3600\n" + seq[2999:3600] + "\n"
 	if name != exportName(".fasta", zikvGene+"_3000-3600") || text != want {
 		t.Fatalf("%s:\n%q", name, text[:min(len(text), 120)])
@@ -337,7 +342,7 @@ func TestCompareQuickViewExportTSV(t *testing.T) {
 	}
 }
 
-func TestStructureExportCTPairsAndReport(t *testing.T) {
+func TestStructureExportCT(t *testing.T) {
 	a, _ := openCS(t)
 	tt := ui.NewTester(a.View, 1100, 1400)
 	a.Navigate("structure", map[string]any{"structureId": structA})
@@ -370,40 +375,6 @@ func TestStructureExportCTPairsAndReport(t *testing.T) {
 	if partners != 2*len(pairs) {
 		t.Fatalf("%d partner entries for %d pairs", partners, len(pairs))
 	}
-
-	name, text := exportClick(t, a, tt, "Pairs TSV…")
-	rows := tsvRecords(t, text)
-	if name != "rna-secondary-structure-pairs.tsv" || len(rows) != len(pairs)+1 || strings.Join(rows[0], ",") != strings.Join(stPairsHeader, ",") ||
-		strings.HasPrefix(text, "#") {
-		t.Fatalf("%s: %d rows for %d pairs, header %q", name, len(rows), len(pairs), rows[0])
-	}
-	last := 0
-	for _, row := range rows[1:] {
-		left, _ := strconv.Atoi(row[0])
-		if row[4] != row[1]+"–"+row[3] || row[5] != "no" || row[6] != "" || row[7] != "" || row[8] != "log1p_hyb_bonus" ||
-			(row[10] != "primary" && !strings.HasPrefix(row[10], "pseudoknot-")) || row[12] != "CPLfold" || left < last {
-			t.Fatalf("row %q", row)
-		}
-		last = left
-	}
-
-	name, text = exportClick(t, a, tt, "Report JSON…")
-	var report map[string]any
-	if err := json.Unmarshal([]byte(text), &report); err != nil {
-		t.Fatal(err)
-	}
-	windows := report["windows"].([]any)
-	if name != "rna-secondary-structure-report.json" || report["structure_id"] != structA || len(windows) != len(res.Records) ||
-		windows[0].(map[string]any)["base_pairs"] != float64(len(pairs)) {
-		t.Fatalf("%s: %.400s", name, text)
-	}
-	// the web's sections: the pair list, the selected candidate, the inputs, the view
-	prediction, _ := report["prediction"].(map[string]any)
-	visualization, _ := report["visualization"].(map[string]any)
-	if list, _ := prediction["pairs"].([]any); len(list) != len(pairs) || prediction["selectedCandidateIndex"] != 0.0 ||
-		visualization["viewMode"] != strings.ToLower(p.view) || report["sourceHyb"] == nil {
-		t.Fatalf("web sections: %v %v %v", prediction["selectedCandidateIndex"], visualization, report["sourceHyb"])
-	}
 }
 
 func TestStructureOtherViews(t *testing.T) {
@@ -417,22 +388,20 @@ func TestStructureOtherViews(t *testing.T) {
 	if len(pairs) == 0 || start < 1 || length < 1 {
 		t.Fatalf("view data: %d pairs from %d over %d", len(pairs), start, length)
 	}
-	for _, view := range []string{"Circular", "Radial", "Matrix"} {
-		p.view = view
-		tt.Frame()
-		if _, ok := tt.Find(view + " view of the base pairs"); !ok {
-			t.Fatalf("%s: %q", view, tt.Texts())
-		}
-		snapshot(t, tt, "structure-"+strings.ToLower(view))
-		name, svg := exportClick(t, a, tt, "Export SVG…")
-		xmlWellFormed(t, svg)
-		if name != "rna-secondary-structure-"+strings.ToLower(view)+".svg" || !strings.Contains(svg, strings.ToLower(view)+" view") {
-			t.Fatalf("%s: %.300s", name, svg)
-		}
-		want := map[string]string{"Circular": "<line", "Radial": "<path", "Matrix": "<circle"}[view]
-		if strings.Count(svg, want) < len(pairs) {
-			t.Fatalf("%s: %d %s for %d pairs", view, strings.Count(svg, want), want, len(pairs))
-		}
+	// Matrix: a point per pair
+	p.view = "Matrix"
+	tt.Frame()
+	if _, ok := tt.Find("Matrix view of the base pairs"); !ok {
+		t.Fatalf("matrix: %q", tt.Texts())
+	}
+	snapshot(t, tt, "structure-matrix")
+	name, svg := exportClick(t, a, tt, "Export SVG…")
+	xmlWellFormed(t, svg)
+	if name != "rna-secondary-structure-matrix.svg" || !strings.Contains(svg, "matrix view") {
+		t.Fatalf("%s: %.300s", name, svg)
+	}
+	if strings.Count(svg, "<circle") < len(pairs) {
+		t.Fatalf("matrix: %d <circle for %d pairs", strings.Count(svg, "<circle"), len(pairs))
 	}
 	// Folded: one window, laid out by structure_layout
 	p.view = "Folded"
@@ -459,7 +428,7 @@ func TestStructureOtherViews(t *testing.T) {
 		t.Fatalf("folded: %q", tt.Texts())
 	}
 	snapshot(t, tt, "structure-folded")
-	_, svg := exportClick(t, a, tt, "Export SVG…")
+	_, svg = exportClick(t, a, tt, "Export SVG…")
 	xmlWellFormed(t, svg)
 	if strings.Count(svg, "<line") < length-1 {
 		t.Fatalf("folded svg has %d lines for %d nt", strings.Count(svg, "<line"), length)
@@ -476,7 +445,7 @@ func TestNestedDBN(t *testing.T) {
 	}
 }
 
-// The web's basePairTsv, dotBracketFile, ctFile (structure-ui.js) and
+// The web's dotBracketFile, ctFile (structure-ui.js) and
 // plotVarna (structure-editor.js), run in Node, on the same structures.
 func TestStructureExportsMatchWeb(t *testing.T) {
 	f := func(v float64) *float64 { return &v }
@@ -486,59 +455,17 @@ func TestStructureExportsMatchWeb(t *testing.T) {
 		Pairs: [][2]int{{3, 7}, {2, 8}, {1, 9}, {11, 14}, {10, 15}},
 		Bonus: []*float64{f(1.0986122886681098), f(0), f(0.6931471805599453), f(0), f(2.5e-7)}}
 	recs := []structureRecord{cpl}
-	if got := string(webTSV(append([][]string{stPairsHeader}, stPairsRows(recs, "CPLfold", nil, true)...))); got != "left_position\tleft_base\tright_position\tright_base\tpair_type\thard_constraint\trna_cofold_evidence\tmfe_kcal_per_mol\tevidence_kind\tevidence_support\tpair_layer\tselected_energy_kcal_per_mol\tengine\n1\tG\t9\tC\tG–C\tno\t\t\tlog1p_hyb_bonus\t0.6931471805599453\tprimary\t0.00\tCPLfold\n2\tG\t8\tC\tG–C\tno\t\t\tlog1p_hyb_bonus\t0\tprimary\t0.00\tCPLfold\n3\tG\t7\tC\tG–C\tno\t\t\tlog1p_hyb_bonus\t1.0986122886681098\tprimary\t0.00\tCPLfold\n10\tA\t15\tG\tA–G\tno\t\t\tlog1p_hyb_bonus\t2.5e-7\tpseudoknot-1\t0.00\tCPLfold\n11\tG\t14\tA\tG–A\tno\t\t\tlog1p_hyb_bonus\t0\tpseudoknot-1\t0.00\tCPLfold\n" {
-		t.Errorf("CPLfold pairs:\n%s", got)
-	}
 	if got := stDBNText("G", recs); got != ">G:1-17\nGGGAAACCCAGCAAGCU\n(((...)))[[..]].. (0.00)\n" {
 		t.Errorf("CPLfold dbn %q", got)
 	}
 	if got := stCTText("G", recs); got != "17 ENERGY = 0.00 G:1-17\n1\tG\t0\t2\t9\t1\n2\tG\t1\t3\t8\t2\n3\tG\t2\t4\t7\t3\n4\tA\t3\t5\t0\t4\n5\tA\t4\t6\t0\t5\n6\tA\t5\t7\t0\t6\n7\tC\t6\t8\t3\t7\n8\tC\t7\t9\t2\t8\n9\tC\t8\t10\t1\t9\n10\tA\t9\t11\t15\t10\n11\tG\t10\t12\t14\t11\n12\tC\t11\t13\t0\t12\n13\tA\t12\t14\t0\t13\n14\tA\t13\t15\t11\t14\n15\tG\t14\t16\t10\t15\n16\tC\t15\t17\t0\t16\n17\tU\t16\t0\t0\t17\n" {
 		t.Errorf("CPLfold ct %q", got)
 	}
-	if got := stBPSEQText("G", recs); got != "# G:1-17; energy 0.00\n1 G 9\n2 G 8\n3 G 7\n4 A 0\n5 A 0\n6 A 0\n7 C 3\n8 C 2\n9 C 1\n10 A 15\n11 G 14\n12 C 0\n13 A 0\n14 A 11\n15 G 10\n16 C 0\n17 U 0\n" {
-		t.Errorf("CPLfold bpseq %q", got)
-	}
-	// the VARNA command (plotVarna, structure-editor.js): without chimera
-	// counts, plot_VARNA on the CT alone
-	var g structureResult
-	g.Meta.GeneID = "G"
-	if got := stVARNAText(&g, recs); !strings.Contains(got, "cat >hyb2-structure.ct <<'EOF'\n"+stCTText("G", recs)+"EOF\n") ||
-		strings.Contains(got, "colorMap") || !strings.HasSuffix(got, "  -title 'G:1-17' -spaceBetweenBases 0.6 -o hyb2-structure.svg\n") {
-		t.Errorf("CPLfold varna %q", got)
-	}
-	// with COMRADES counts 5 and 0 at the two pairs, the web's script for
-	// the same structure (verify-structure-editor.cjs): log2 6 = 2.58
-	var cm structureResult
-	cm.Meta.Engine, cm.Meta.GeneID = "COMRADES(ViennaRNA)", "U2"
-	u2 := structureRecord{WindowStart: 1, WindowEnd: 6, Sequence: "GGAACC", DBN: "((..))", Pairs: [][2]int{{1, 6}, {2, 5}}, Bonus: []*float64{f(5), f(0)}}
-	web := "#!/bin/sh\n" +
-		"# VARNA command from HYB2: the original hyb2's plot_VARNA. Run it in a folder with VARNA.jar\n" +
-		"# (VARNA 3.9, GPL: github.com/yannponty/VARNA) or with VARNA_JAR set to its path; it needs Java 8\n" +
-		"# or later. Each java line writes the SVG named by -o; without -o, VARNA opens its window instead.\n" +
-		"# Bases are coloured by log2(C_ij + 1), C_ij the chimeras supporting the pair each forms.\n" +
-		"set -e\ncat >hyb2-structure.ct <<'EOF'\n" +
-		"6 ENERGY = NA U2:1-6\n1\tG\t0\t2\t6\t1\n2\tG\t1\t3\t5\t2\n3\tA\t2\t4\t0\t3\n4\tA\t3\t5\t0\t4\n5\tC\t4\t6\t2\t5\n6\tC\t5\t0\t1\t6\n" +
-		"EOF\ncat >hyb2-structure.log2scores.txt <<'EOF'\n2.58\n0\n0\n0\n0\n2.58\nEOF\n" +
-		"java -cp \"${VARNA_JAR:-VARNA.jar}\" fr.orsay.lri.varna.applications.VARNAcmd -i hyb2-structure.ct -bpStyle simple \\\n" +
-		"  -colorMap hyb2-structure.log2scores.txt -colorMapMin 0 -colorMapMax 2.58 \\\n" +
-		"  -colorMapStyle '0:#FFFFFF,0.52:#4747FF,1.42:#1CFF47,1.68:#FFFF47,2.32:#FF4747,2.58:#B64747' \\\n" +
-		"  -title 'U2:1-6' -spaceBetweenBases 0.6 -o hyb2-structure.svg\n"
-	if got := stVARNAText(&cm, []structureRecord{u2}); got != web {
-		t.Errorf("COMRADES varna:\n%s", got)
-	}
-	// two windows shown: a block for each, numbered as VARNAcmd numbers its SVGs
-	if got := stVARNAText(&cm, []structureRecord{u2, u2}); strings.Count(got, "set -e\n") != 1 ||
-		!strings.Contains(got, "-o hyb2-structure-1.svg\ncat >hyb2-structure-2.ct <<'EOF'\n") || !strings.HasSuffix(got, "-o hyb2-structure-2.svg\n") {
-		t.Errorf("two windows %q", got)
-	}
 	// plain ViennaRNA MFE: no HYB evidence, even when a stored bonus is 0
 	energy := -1.005
 	vienna := structureRecord{WindowStart: 1, WindowEnd: 17, Sequence: seq, DBN: "(((...)))........", Energy: &energy,
 		Pairs: [][2]int{{3, 7}, {2, 8}, {1, 9}}, Bonus: []*float64{f(0), f(0), f(0)}}
 	recs = []structureRecord{vienna}
-	if got := string(webTSV(append([][]string{stPairsHeader}, stPairsRows(recs, "ViennaRNA", nil, false)...))); got != "left_position\tleft_base\tright_position\tright_base\tpair_type\thard_constraint\trna_cofold_evidence\tmfe_kcal_per_mol\tevidence_kind\tevidence_support\tpair_layer\tselected_energy_kcal_per_mol\tengine\n1\tG\t9\tC\tG–C\tno\t0\t-1.00\tnone\t0\tnested\t-1.00\tViennaRNA\n2\tG\t8\tC\tG–C\tno\t0\t-1.00\tnone\t0\tnested\t-1.00\tViennaRNA\n3\tG\t7\tC\tG–C\tno\t0\t-1.00\tnone\t0\tnested\t-1.00\tViennaRNA\n" {
-		t.Errorf("ViennaRNA pairs:\n%s", got)
-	}
 	if got := stDBNText("G", recs); got != ">G:1-17\nGGGAAACCCAGCAAGCU\n(((...)))........ (-1.00)\n" {
 		t.Errorf("ViennaRNA dbn %q", got)
 	}

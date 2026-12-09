@@ -221,8 +221,8 @@ same(rp.runs([]), []);
   assert.match(html, /D, E · Region structures/);
   assert.match(html, /data-regions-figure/);
   assert.match(html, /<option value="2"/);
-  // missing inputs
-  assert.match(rp.renderCard(arc.defaultState(), opts), /Load structure A and structure B/);
+  // missing inputs (the card is folded then; Show opens it)
+  assert.match(rp.renderCard(arc.defaultState(), Object.assign(rp.defaultState(), { cardOpen: true })), /Load structure A and structure B/);
   // without sequences: FASTA inputs are offered and used for the alignment
   const noSeq = arc.defaultState();
   noSeq.a = arc.parseStructure(dotBracket(1200, pairsA), "A.dbn");
@@ -261,6 +261,65 @@ same(rp.runs([]), []);
   assert.match(rp.renderCard(state, rp.defaultState()), /cannot be placed on B/);
   assert.match(rp.svg(model), /^<svg/);
   rp.panelsTsv(model);
+}
+
+// ---- without both structures or the interactions the card folds to its
+// title, why it is empty and Show (as HYB2 Desktop's compare cards); with
+// both it is open, Export before Hide at the end of the title row. Show or
+// Hide, once pressed, holds whatever the card then has.
+{
+  const n = 300;
+  const seq = randomRNA(5, n);
+  const pairs = helix(100, 135, 8);
+  const ui = { arcMap: arc.defaultState(), regionPanels: rp.defaultState() };
+  const downloads = [];
+  let renders = 0;
+  const api = { render: function () { renders += 1; }, download: function (name, text) { downloads.push([name, text]); } };
+  const card = function () { return rp.renderCard(ui.arcMap, ui.regionPanels); };
+  // a press on the Show / Hide button as rendered
+  const press = function (html) {
+    const expanded = (html.match(/ aria-expanded="(true|false)" data-feature-action="regions-fold"/) || [])[1];
+    assert.ok(expanded, "the card has a Show / Hide button");
+    const element = { dataset: { featureAction: "regions-fold" }, getAttribute: function (name) { return name === "aria-expanded" ? expanded : null; } };
+    const handled = rp.handleAction(ui, element, api);
+    assert.deepEqual([handled, ui.regionPanels.cardOpen], [true, expanded !== "true"], "the choice is kept in the card's state");
+  };
+  const folded = function (reason) {
+    return new RegExp('^<section class="data-card region-panels-card is-folded" id="region-panels-card"><div class="card-title-row card-fold-row"><h2>D, E · Region structures</h2>' +
+      (reason ? '<span class="card-fold-reason" title="' + reason + '">' + reason + "</span>" : "") +
+      '<div class="inline-actions card-fold-actions"><button class="button button-secondary card-fold-toggle" type="button" aria-expanded="false" data-feature-action="regions-fold">Show<span class="visually-hidden"> region structures</span></button></div></div></section>$');
+  };
+  const hide = '<div class="inline-actions card-fold-actions">(<details class="export-menu card-export-menu">.*?data-feature-action="regions-download-layout">Download layout TSV</button></div></details>)?' +
+    '<button class="button button-secondary card-fold-toggle" type="button" aria-expanded="true" data-feature-action="regions-fold">Hide<span class="visually-hidden"> region structures</span></button></div></div>';
+  assert.match(card(), folded("Needs structures A and B \\(Arc map card\\)\\."), "before both structures are loaded");
+  ui.arcMap.a = arc.parseStructure(">a\n" + seq + "\n" + dotBracket(n, pairs) + "\n", "a.dbn");
+  assert.match(card(), folded("Needs structures A and B \\(Arc map card\\)\\."), "one structure is not enough");
+  ui.arcMap.b = arc.parseStructure(">b\n" + seq + "\n" + dotBracket(n, pairs) + "\n", "b.dbn");
+  assert.match(card(), folded("Needs differential interactions \\(panel A, or a TSV in the Arc map card\\)\\."), "both structures, no interactions");
+  // a FASTA file that could not be read keeps the card open with its error
+  const noSeq = Object.assign(arc.defaultState(), { a: arc.parseStructure(dotBracket(n, pairs), "a.dbn"), b: arc.parseStructure(dotBracket(n, pairs), "b.dbn") });
+  assert.match(rp.renderCard(noSeq, Object.assign(rp.defaultState(), { errors: { fastaA: "no sequence found in a.fa" } })),
+    new RegExp(hide + "[\\s\\S]*Could not read this file: no sequence found in a\\.fa"));
+  // Show brings back the settings and the reason, and holds while the card is empty
+  press(card());
+  assert.match(card(), new RegExp('^<section class="data-card region-panels-card" id="region-panels-card"><div class="card-title-row card-fold-row"><div><h2>D, E · Region structures</h2>.*?</div>' + hide +
+    '<div class="comparison-control-grid">[\\s\\S]*No differential interactions yet'));
+  // with the interactions: open by default, its Export menu then Hide
+  const interactions = arc.parseInteractions("x\ty\tpadj\tdirection\n101\t121\t0.001\tup\n", "i.tsv");
+  const filled = Object.assign(arc.defaultState(), { a: ui.arcMap.a, b: ui.arcMap.b, interactions: interactions });
+  const open = new RegExp('^<section class="data-card region-panels-card" id="region-panels-card"><div class="card-title-row card-fold-row"><div><h2>D, E · Region structures</h2>.*?</div>' +
+    hide.replace(")?<button", ")<button") + '[\\s\\S]*data-regions-figure');
+  assert.match(rp.renderCard(filled, rp.defaultState()), open, "both structures and the interactions open the card");
+  // Hide holds with the regions; the files it exports are as they were
+  ui.arcMap.interactions = interactions;
+  assert.match(card(), open);
+  const tsv = rp.regionsTsv(rp.select(ui.arcMap, ui.regionPanels));
+  press(card());
+  assert.match(card(), folded(""), "hidden with regions: folded, without a reason");
+  rp.handleAction(ui, { dataset: { featureAction: "regions-download-tsv" } }, api);
+  assert.deepEqual([ui.regionPanels.cardOpen, downloads.length === 1 && downloads[0][1].split("\n#")[0]], [false, tsv],
+    "Hide is kept in the card's state, and the hidden card still exports the same regions");
+  assert.equal(renders, 2);
 }
 
 // ---- a FASTA read that finishes after another file was chosen is dropped

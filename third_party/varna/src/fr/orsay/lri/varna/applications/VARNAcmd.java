@@ -410,7 +410,7 @@ public class VARNAcmd implements InterfaceParameterLoader {
             // No output file => Open GUI
             else
             {
-                VARNAGUI d = new VARNAGUI();
+                VARNAGUI d = new VARNAGUI(false); // HYB2, 2026-12-08: without the two demo structures
                 d.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
                 d.pack();
                 d.setVisible(true);

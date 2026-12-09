@@ -21,7 +21,7 @@ After conversion to double precision, `K` must be an integer from 1 to 3 and `C`
 
 ## Stem lengths
 
-`--stem-lengths 4 6` and `--stem-lengths '4, 6'` both select lengths 4 and 6. The CLI, browser worker and desktop form share the [`kRange` grammar](../pipeline/hyb2analysis/iris_parameters.py):
+`--stem-lengths 4 6` and `--stem-lengths '4, 6'` both select lengths 4 and 6. The CLI and the desktop form share the [`kRange` grammar](../pipeline/hyb2analysis/iris_parameters.py):
 
 - Each number uses ASCII decimal notation. A sign, decimal point or base-ten exponent is allowed (`+4`, `4.0`, `4e0`). After conversion to double precision, each value must be a whole number from 2 through 12.
 - Separate numbers with ASCII whitespace or a single comma. Whitespace may surround commas and the list. Leading, trailing or repeated commas are invalid, as are `1_2`, `0xA`, `4.5` and non-ASCII digits.

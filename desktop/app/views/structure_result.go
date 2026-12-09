@@ -317,8 +317,8 @@ func (p *structurePage) resultDetails(c *ui.Context, a *structureResult) {
 		})
 	}
 	p.nucleotideInspector(c, a, records)
-	p.sequenceAlignment(c, records)
-	p.pairList(c, a, pairs)
+	p.sequenceAlignment(c, a, records)
+	p.pairList(c, a, records, pairs)
 	p.howComputed(c, a, records)
 }
 
@@ -575,29 +575,24 @@ func (p *structurePage) nucleotideInspector(c *ui.Context, a *structureResult, r
 
 // sequenceAlignment is the web's "Sequence / dot-bracket": 50 nt a line in
 // groups of 10, each line led by its position, the structure under the
-// sequence, the inspected base marked and "&" at a two-strand break.
-func (p *structurePage) sequenceAlignment(c *ui.Context, records []structureRecord) {
+// sequence, the inspected base marked and "&" at a two-strand break. Each
+// window is headed by the line its output copies (stOutputHeader: ΔG, Cij
+// sum, COMRADES score); a note says what the Cij numbers are.
+func (p *structurePage) sequenceAlignment(c *ui.Context, a *structureResult, records []structureRecord) {
 	t := c.Theme()
 	sel := p.arcs.Selected
 	ui.Column(c).Gap(Space2).Children(func() {
-		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
 			ui.Text(c, "Sequence / dot-bracket").Bold().Grow(1)
-			if ui.Button(c, "Copy dot-bracket").Clicked() {
-				var parts []string
-				for _, r := range records {
-					parts = append(parts, stWithBreak(r.DBN, r.Cutpoint))
-				}
-				c.WriteClipboard(strings.Join(parts, "\n"))
-				p.a.Toast("Dot-bracket notation copied to the clipboard.")
+			if ui.Button(c, "Copy sequence and dot-bracket").Tooltip("Each window's header line, sequence and dot-bracket").Clicked() {
+				c.WriteClipboard(stOutputText(a, records))
+				p.a.Toast("Sequence and dot-bracket copied to the clipboard.")
 			}
 		})
 		ui.Column(c).Gap(0).Padding(Space2, 10).Radius(RadiusSmall).Background(t.Surface).MaxHeight(360).Children(func() {
 			ui.Scroll(c.Key("st-seq")).MaxHeight(340).Children(func() {
 				for ri, r := range records {
-					if len(records) > 1 {
-						s, e := r.span()
-						ui.Text(c.Key(fmt.Sprint("w", ri)), fmt.Sprintf("Window %s–%s", FormatNumber(int64(s)), FormatNumber(int64(e)))).FontSize(11).Bold().TextColor(t.TextMuted)
-					}
+					ui.Text(c.Key(fmt.Sprint("w", ri)), stOutputHeader(a, r)).Font("monospace").FontSize(11).Bold()
 					for at := 0; at < len(r.Sequence); at += 50 {
 						end := min(at+50, len(r.Sequence))
 						p.alignmentLine(c.Key(fmt.Sprint(ri, ":", at)), r, at, end, sel)
@@ -605,6 +600,7 @@ func (p *structurePage) sequenceAlignment(c *ui.Context, records []structureReco
 				}
 			})
 		})
+		ui.Text(c, stCijNote(a, records)).FontSize(FontSmall).TextColor(t.TextMuted)
 	})
 }
 
@@ -648,16 +644,37 @@ func stWithBreak(s string, cut int) string {
 	return s
 }
 
-// pairList is the web's "Base-pair list (N)".
-func (p *structurePage) pairList(c *ui.Context, a *structureResult, pairs []stPairInfo) {
+// pairList is the web's "Base-pair list (N)", by window and i, each pair
+// with its Cij when recorded; the list (i, j, Cij) copies or saves as TSV.
+func (p *structurePage) pairList(c *ui.Context, a *structureResult, records []structureRecord, pairs []stPairInfo) {
 	t := c.Theme()
+	comrades := stComradesResult(a)
+	cij := make([]bool, len(records))
+	for i, r := range records {
+		cij[i] = stCijRecorded(r, comrades)
+	}
 	ui.Collapsible(c.Key("st-pair-list"), fmt.Sprintf("Base-pair list (%s)", FormatNumber(int64(len(pairs)))), &p.pairListOpen, func() {
 		if len(pairs) == 0 {
 			ui.Text(c, "The selected predictor did not place any base pairs.").TextColor(t.TextMuted)
 			return
 		}
+		what := "Each pair's i and j, tab-separated."
+		if slices.Contains(cij, true) {
+			what = "Each pair's i, j and Cij, tab-separated."
+		}
+		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Text(c, what).FontSize(FontSmall).TextColor(t.TextMuted).Grow(1)
+			if ui.Button(c, "Copy pair list").Clicked() {
+				c.WriteClipboard(string(webTSV(stPairCijRows(a, records))))
+				p.a.Toast("Pair list copied to the clipboard.")
+			}
+			if ui.Button(c, "Pair list TSV…").Tooltip(what).Clicked() {
+				rows := stPairCijRows(a, records)
+				saveExport(p.a, "Save the pair list", stPairCijFile, func() ([]byte, error) { return webTSV(rows), nil })
+			}
+		})
 		ui.Scroll(c.Key("st-pairs")).MaxHeight(320).Children(func() {
-			for i, pr := range pairs {
+			for i, pr := range stSortedPairs(pairs) {
 				label := "MFE pair"
 				switch {
 				case stIsCPL(a):
@@ -665,9 +682,12 @@ func (p *structurePage) pairList(c *ui.Context, a *structureResult, pairs []stPa
 				case pr.Hard:
 					label = "Hard pair"
 				}
-				if pr.Count != nil {
-					label += " · " + pr.Estimator + " count " + strconv.Itoa(*pr.Count) + " · HYB bonus " + jsFixed(pr.Bonus, 4)
-				} else if pr.Bonus > 0 {
+				switch {
+				case pr.Count != nil:
+					label += " · Cij " + FormatNumber(int64(*pr.Count)) + " · HYB bonus " + jsFixed(pr.Bonus, 4)
+				case comrades && pr.record < len(cij) && cij[pr.record]:
+					label += " · Cij " + FormatNumber(int64(stPairCij(pr, true)))
+				case pr.Bonus > 0:
 					label += " · evidence " + strconv.FormatFloat(pr.Bonus, 'f', 3, 64)
 				}
 				text := fmt.Sprintf("%s %c | %s | %s %c | %s", FormatNumber(int64(pr.I)), pr.BaseI, stPairType(pr.BaseI, pr.BaseJ),

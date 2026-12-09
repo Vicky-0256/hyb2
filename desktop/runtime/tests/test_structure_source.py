@@ -200,22 +200,6 @@ class SequenceSourceTests(unittest.TestCase):
                         if cofold:  # both catalogs currently cap cofold at 200
                             policy.assert_called_once_with("desktop")
 
-    def test_native_cli_task_preserves_pseudoknot_mode_in_saved_report(self):
-        request = {"operation": "cplfold_run", "project_path": str(self.project), "sequence": "GGCGCGGCACCGUCCGCGGAACAAACGG"}
-        for flags, enabled in (({}, False), ({"no_pseudoknot": True}, False), ({"no_pseudoknot": False}, True)):
-            with self.subTest(flags=flags):
-                result = handle({**request, "parameters": flags}, repo_root=ROOT)
-                self.assertTrue(result["ok"], result)
-                report = Path(result["output"]).read_text()
-                if enabled:
-                    self.assertRegex(report, r"Pseudoknot Structures: [1-9]\d*")
-                else:
-                    self.assertIn("Pseudoknot Structures: disabled", report)
-        for flags, error in (({"no_pseudoknot": "false"}, "must be a boolean"),
-                             ({"no_pseudoknot": True, "allowPseudoknot": True}, "conflicting pseudoknot")):
-            with self.subTest(flags=flags), self.assertRaisesRegex(ValueError, error):
-                handle({**request, "parameters": flags}, repo_root=ROOT)
-
     def test_pasted_region_of_the_reference_uses_its_chimeras(self):
         result = self._run(task_id="p2", sequence=self.one[39:200])
         self.assertTrue(result["ok"], result)

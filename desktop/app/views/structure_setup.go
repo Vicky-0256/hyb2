@@ -1,17 +1,13 @@
 package views
 
-// ⑤ Structure, the setup side of the web RNA Structure page: the "Folding
-// workflow" presets (web/analysis-ui.js applyLegacyWorkflow), "Preview
-// sequence" with its copy and FASTA, "Download local inputs" for
-// bin/cplfold and bin/cplcofold (web/structure-ui.js
-// downloadLocalCplfoldInput), and the warning when the evidence chosen in
-// the form is not the evidence of the result shown.
+// ⑤ Structure, the setup side of the web RNA Structure page: "Preview
+// sequence" with its copy and FASTA, and the warning when the evidence
+// chosen in the form is not the evidence of the result shown. The web's
+// "Download local inputs" (bin/cplfold beyond the browser's length limit)
+// is not here: the desktop folds those lengths itself.
 
 import (
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,222 +15,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// stSetup is the state of the setup parts in this file.
+// stSetup is the state of the setup parts in this file: the "Preview
+// sequence" fold and the reference sequences it read.
 type stSetup struct {
-	// workflow is one of stWorkflows; snap is the form as the preset left
-	// it (or as last seen), to tell when the user changes what the preset
-	// set.
-	workflow string
-	snap     stWorkflowSnap
-	// the "Preview sequence" fold and the reference sequences it read
 	previewOpen bool
 	seqs        map[string]stFoldReference
 	seqErr      map[string]string
 	reading     map[string]bool
-	// localFASTA is the name the form's local FASTA was last saved under,
-	// for the local command shown ("" until saved).
-	localFASTA string
 }
 
 type stFoldReference struct {
 	referenceBases
 	invalid string
-}
-
-// ---- Folding workflow
-
-// The web's workflow presets.
-const (
-	stWorkflowCustom    = "custom"
-	stWorkflowShort     = "short-intramolecular"
-	stWorkflowLong      = "long-intramolecular"
-	stWorkflowInter     = "intermolecular"
-	stWorkflowHomodimer = "homodimer"
-)
-
-var stWorkflows = []string{stWorkflowCustom, stWorkflowShort, stWorkflowLong, stWorkflowInter, stWorkflowHomodimer}
-
-// stWorkflowLabels are the web's labels of stWorkflows: the interaction and
-// its regions. A preset stays set when another algorithm folds its regions,
-// so they name no algorithm. The homodimer one leaves out the web's
-// "(overlap ≥ 5)", which would not fit the select; the note under it says so.
-var stWorkflowLabels = []string{"Custom", "Intramolecular · one region",
-	"Intramolecular · two regions of one RNA", "Intermolecular · two RNAs",
-	"Homodimer · the same region twice"}
-
-// stWorkflowSnap is what a preset sets: the Evidence and Regions steps (not
-// the algorithm, which can change under a preset) and the regions.
-type stWorkflowSnap struct {
-	source, gene, gene2, region1, region2 string
-	reference, reference2                 string
-	guided, two, homodimer                bool
-}
-
-func (p *structurePage) workflowSnap() stWorkflowSnap {
-	return stWorkflowSnap{source: p.src.kind, gene: p.gene, gene2: p.gene2, region1: p.region1, region2: p.region2,
-		reference: p.referenceID, reference2: p.referenceID2, guided: stGuidedEngine(p.engine), two: p.twoRegionsForm(),
-		homodimer: p.homodimerOnly}
-}
-
-// stCPL: CPLfold or CPLcofold, the web's "CPLfold" engine.
-func stCPL(engine string) bool { return engine == engineCPLfold || engine == engineCPLcofold }
-
-func (p *structurePage) workflow() string { return nameOr(p.setup.workflow, stWorkflowCustom) }
-
-// applyWorkflow sets the form as the web's preset does: the three steps,
-// guided by the chimeras, with CPLfold for one region and CPLcofold for two
-// (DP09 unless DP03 or DP09 is chosen). Another algorithm can then fold the
-// same regions under the preset; the homodimer preset's proxy filter
-// (overlap score ≥ 5) holds for CPLcofold and COMRADES. A region from a
-// two-region or windows form carries over as the one region or region 1.
-// As the web, Custom drops the filter of a CPLfold or CPLcofold form.
-func (p *structurePage) applyWorkflow(value string) {
-	s := &p.setup
-	s.workflow = value
-	defer func() { s.snap = p.workflowSnap() }()
-	if value == stWorkflowCustom {
-		if stCPL(p.engine) {
-			p.homodimerOnly = false
-		}
-		return
-	}
-	if strings.TrimSpace(p.region1) == "" && p.mode == "windows" {
-		if lines := strings.Fields(p.windows); len(lines) > 0 {
-			p.region1 = lines[0]
-		}
-	}
-	one := value == stWorkflowShort
-	p.setSource(stSourceReference)
-	p.engine, p.homodimerOnly = engineCPLcofold, value == stWorkflowHomodimer
-	if one {
-		p.engine = engineCPLfold
-	}
-	if one && stWindowLine.MatchString(strings.TrimSpace(p.region1)) {
-		// Carry the coordinates as entered; the single-strand window check owns their order and length.
-		p.mode, p.windows = "windows", p.region1
-	} else if one && p.mode == "paired" {
-		p.mode = "genome"
-	}
-	switch value {
-	case stWorkflowLong, stWorkflowHomodimer:
-		p.gene2, p.referenceID2 = p.gene, p.referenceID
-	case stWorkflowInter:
-		if p.gene2 == p.gene || p.gene2 == "" {
-			p.gene2, p.referenceID2 = p.otherRNA(), ""
-		}
-	}
-	if value == stWorkflowHomodimer {
-		p.region2 = p.region1
-	}
-	p.engineChanged()
-}
-
-// otherRNA is the first RNA other than the one folded, of its reference
-// when it has one (both regions must be on one reference), else of any.
-func (p *structurePage) otherRNA() string {
-	ref, other := p.geneReference(), ""
-	for _, r := range p.a.Project.References {
-		for _, s := range r.RNAs() {
-			switch {
-			case s.Name == p.gene:
-			case ref != nil && r.ID == ref.ID:
-				return s.Name
-			case other == "":
-				other = s.Name
-			}
-		}
-	}
-	return other
-}
-
-// syncWorkflow keeps a preset in step with the form, as the web: another
-// algorithm for its regions keeps it; changing the Evidence or Regions step,
-// the source, the homodimer filter or region 2's RNA goes back to Custom
-// (dropping the filter of a CPLfold or CPLcofold form, or of a step change);
-// changing the RNA of a same-RNA preset moves region 2 with it, and the
-// homodimer preset copies region 1 into region 2 (editing region 2 goes back
-// to Custom).
-func (p *structurePage) syncWorkflow() {
-	s := &p.setup
-	defer func() { s.snap = p.workflowSnap() }()
-	wf := p.workflow()
-	if wf == stWorkflowCustom {
-		return
-	}
-	now, was := p.workflowSnap(), s.snap
-	steps := now.guided != was.guided || now.two != was.two
-	custom := func() {
-		s.workflow = stWorkflowCustom
-		if steps || stCPL(p.engine) {
-			p.homodimerOnly = false
-		}
-	}
-	switch {
-	case steps || now.source != was.source || now.homodimer != was.homodimer:
-		custom()
-		return
-	case (now.gene != was.gene || now.reference != was.reference) && (wf == stWorkflowLong || wf == stWorkflowHomodimer):
-		p.gene2, p.referenceID2 = p.gene, p.referenceID
-	case now.gene2 != was.gene2 || now.reference2 != was.reference2:
-		custom()
-		return
-	}
-	if wf == stWorkflowHomodimer {
-		if now.region2 != was.region2 {
-			custom()
-		} else if now.region1 != was.region1 {
-			p.region2 = p.region1
-		}
-	}
-}
-
-// workflowProblems are the web's preset checks of the two regions.
-func (p *structurePage) workflowProblems(pl *foldPlan) {
-	wf := p.workflow()
-	if wf == stWorkflowCustom || wf == stWorkflowShort || p.src.kind != stSourceReference || p.gene == "" {
-		return
-	}
-	same := nameOr(p.gene2, p.gene) == p.gene
-	// regions the other checks find invalid are not compared
-	r1, err1 := stParseRegion(p.region1, 0, "")
-	r2, err2 := stParseRegion(p.region2, 0, "")
-	switch {
-	case wf == stWorkflowInter && same:
-		pl.problems = append(pl.problems, "Choose different RNAs for the intermolecular preset, or use the two-regions-of-the-same-RNA preset.")
-	case wf != stWorkflowInter && !same:
-		pl.problems = append(pl.problems, "This preset requires two regions of the same RNA; choose Custom for different RNAs.")
-	case wf == stWorkflowHomodimer && strings.Join(strings.Fields(p.region1), "") != strings.Join(strings.Fields(p.region2), ""):
-		pl.problems = append(pl.problems, "The homodimer preset requires two copies of the same region; choose Custom for different coordinates.")
-	case wf == stWorkflowLong && err1 == "" && err2 == "" && max(r1.Start, r2.Start) <= min(r1.End, r2.End):
-		// one molecule cannot hold the shared positions in both strands
-		pl.problems = append(pl.problems, "This preset requires two regions that do not overlap; choose Custom for overlapping regions.")
-	}
-}
-
-// workflowField is the web's "Folding workflow" select, with its note.
-func (p *structurePage) workflowField(c *ui.Context) {
-	t := c.Theme()
-	labels := stWorkflowLabels
-	wf := p.workflow()
-	current := labels[max(slices.Index(stWorkflows, wf), 0)]
-	Field(c, "Folding workflow", func() {
-		if ui.Select(c.Key("st-workflow"), &current, labels).FillWidth().Label("Folding workflow").Tooltip(current).Changed() {
-			if i := slices.Index(labels, current); i >= 0 {
-				p.applyWorkflow(stWorkflows[i])
-			}
-		}
-		if wf == stWorkflowCustom {
-			return
-		}
-		ui.Text(c, "Each preset sets Evidence, Regions and Algorithm. One region folds with CPLfold; two regions of one RNA, "+
-			"two RNAs and homodimer (the same region twice, HYB rows with overlap score ≥ 5) fold with CPLcofold, as two "+
-			"excised fragments with a strand break and no reference sequence or spacer between them. "+
-			"Choose COMRADES as the Algorithm afterwards to compare on the same regions.").FontSize(FontSmall).TextColor(t.TextMuted)
-		if wf == stWorkflowHomodimer && p.engine == engineCPLcofold && p.homodimerOnly {
-			ui.Text(c, "Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute. "+
-				"Choose another workflow or Custom to include all eligible rows.").FontSize(FontSmall).TextColor(t.TextMuted)
-		}
-	})
 }
 
 // ---- Preview sequence
@@ -257,7 +49,7 @@ type stPrepared struct {
 	linker   bool
 }
 
-// stSpacer is the web's spacer between two COMRADES regions (pipeline/hyb2analysis/comrades.py LINKER).
+// stSpacer is the spacer between two COMRADES regions (pipeline/hyb2analysis/comrades.py LINKER).
 var stSpacer = strings.Repeat("A", stSpacerNT/2) + strings.Repeat("U", stSpacerNT/2)
 
 // stRange is "a–b" with thousands separators.
@@ -450,8 +242,7 @@ func stShort(s string, n int) string {
 }
 
 // previewPanel is the web's "Preview sequence": the prepared layout, the
-// sequence, Copy sequence, Download FASTA and (CPLfold) Download local
-// inputs with the local command line.
+// sequence, Copy sequence and Download FASTA.
 func (p *structurePage) previewPanel(c *ui.Context, pl foldPlan) {
 	t := c.Theme()
 	s := &p.setup
@@ -495,26 +286,7 @@ func (p *structurePage) previewPanel(c *ui.Context, pl foldPlan) {
 						return []byte(text), nil
 					})
 				}
-				if stCPL(p.engine) {
-					one := len(parts) == 1
-					tip := "Download prepared FASTA and HYB bonus matrix for local bin/cplfold"
-					if !one {
-						tip = "bin/cplfold folds one sequence: fold one window (or the whole RNA) to download its local inputs"
-					}
-					if ui.Button(c, "Download local inputs").Disabled(!one).Tooltip(tip).Clicked() {
-						p.saveLocalInputs(stFASTA(parts), "", p.localRun(pl, parts[0]), true)
-					}
-				}
 			})
-			if stCPL(p.engine) && len(parts) == 1 {
-				run := p.localRun(pl, parts[0])
-				ui.Text(c, "Local command").FontSize(FontSmall).Bold().TextColor(t.TextMuted)
-				ui.Text(c, stLocalCommand(run, nameOr(p.setup.localFASTA, stLocalFASTA), stLocalMatrix)).Font("monospace").FontSize(11).Selectable()
-				if run.guided {
-					ui.Text(c, "The bonus matrix is built when the fold runs: after Run fold, “Local inputs…” under CPLfold candidates saves it with the FASTA.").
-						FontSize(12).TextColor(t.TextMuted)
-				}
-			}
 		})
 	})
 }
@@ -564,231 +336,6 @@ func (p *structurePage) previewPart(c *ui.Context, part stPrepared, titled bool)
 			})
 		})
 	})
-}
-
-// ---- Download local inputs
-
-// The web's local input files.
-const (
-	stLocalFASTA  = "cplfold-input.fasta"
-	stLocalMatrix = "cplfold-bonus-matrix.tsv"
-)
-
-// stLocalRun is what the local command line needs.
-type stLocalRun struct {
-	cofold, guided, pseudoknot bool
-	beam, phase1               int
-	delta, beta, alpha         float64
-	model                      string
-	// length is the FASTA's nucleotides, both strands: above bin/cplfold's
-	// guard the command raises it to that length.
-	length int
-}
-
-// localRun is the form's fold of part, its one prepared sequence.
-func (p *structurePage) localRun(pl foldPlan, part stPrepared) stLocalRun {
-	return stLocalRun{cofold: p.engine == engineCPLcofold, guided: true, pseudoknot: pl.pk, beam: int(p.beam),
-		phase1: int(p.phase1), delta: p.delta, beta: p.beta, alpha: p.alpha, model: p.model, length: len(part.seq)}
-}
-
-// stResultRun is a CPLfold result's fold of part, from its parameters.
-func stResultRun(a *structureResult, part stPrepared) stLocalRun {
-	num := func(key string, fallback float64) float64 {
-		if v, ok := a.Meta.Parameters[key].(float64); ok {
-			return v
-		}
-		return fallback
-	}
-	pk, _ := a.Meta.Parameters["allow_pseudoknot"].(bool)
-	model, _ := a.Meta.Parameters["energy_model"].(string)
-	cofold := stEngine(a) == "CPLcofold"
-	return stLocalRun{cofold: cofold, guided: stGuided(a), pseudoknot: pk,
-		beam: int(num("beam", stDefaultBeam)), phase1: int(num("max_phase1", stDefaultPhase1)), delta: num("energy_delta", stDefaultDelta),
-		beta: num("beta", stDefaultBeta), alpha: num("alpha", stDefaultAlpha), model: nameOr(model, cplSettings(cofold).DefaultModel),
-		length: len(part.seq)}
-}
-
-// stShellWord quotes a file name for the shell when it needs it.
-func stShellWord(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t'\"$`\\!*?&;|<>()[]{}#~") {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// stLocalCommand is the web's local command line (localCplfoldCommand),
-// with the FASTA and bonus matrix file names given.
-func stLocalCommand(r stLocalRun, fasta, matrix string) string {
-	num := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-	cmd := []string{"bin/cplfold", "--sequence-file", stShellWord(fasta)}
-	if r.cofold {
-		mode := "pseudoknot"
-		if !r.pseudoknot {
-			mode = "standard"
-		}
-		cmd[0] = "bin/cplcofold"
-		cmd = append(cmd, "--mode", mode)
-	}
-	if r.guided {
-		cmd = append(cmd, "--bonus-matrix-file", stShellWord(nameOr(matrix, stLocalMatrix)))
-	}
-	cmd = append(cmd, "--beam", strconv.Itoa(r.beam), "--delta", num(r.delta), "--max-phase1", strconv.Itoa(r.phase1),
-		"--max-phase2", "1", "--model", strings.ToUpper(nameOr(r.model, cplSettings(r.cofold).DefaultModel)), "--beta", num(r.beta))
-	if r.guided {
-		cmd = append(cmd, "--alpha", num(r.alpha))
-	}
-	if !r.pseudoknot {
-		cmd = append(cmd, "--no-pseudoknot")
-	}
-	if r.length > stKernels.FoldText.LocalMaxNT {
-		cmd = append([]string{"HYB2_CPLFOLD_MAX_NT=" + strconv.Itoa(r.length)}, cmd...)
-	}
-	return strings.Join(cmd, " ")
-}
-
-// saveLocalInputs asks where to save the FASTA and writes the bonus matrix
-// (a file the runtime wrote, "" when there is none) beside it as
-// cplfold-bonus-matrix.tsv, or, when that file is already there, under a
-// name of the FASTA's (stMatrixNames) rather than over it; the toast gives
-// the names and the command. setup: saved from the form, before the fold
-// has built a bonus matrix.
-func (p *structurePage) saveLocalInputs(fasta, matrix string, run stLocalRun, setup bool) {
-	a := p.a
-	a.Go(func() func() {
-		path := PickSave("Save the CPLfold local inputs", stLocalFASTA)
-		if path == "" {
-			return nil
-		}
-		// the save dialog asked before replacing the FASTA
-		err := stWriteAtomic(path, []byte(fasta))
-		guided := run.guided
-		withMatrix := err == nil && guided && matrix != ""
-		matrixName := ""
-		if withMatrix {
-			matrixName, err = stCopyNew(matrix, filepath.Dir(path), stMatrixNames(filepath.Base(path)))
-		}
-		// without its bonus matrix, bin/cplfold folds the sequence alone
-		run.guided = withMatrix
-		cmd := stLocalCommand(run, filepath.Base(path), matrixName)
-		return func() {
-			if err == nil && setup {
-				p.setup.localFASTA = filepath.Base(path)
-			}
-			switch {
-			case err != nil:
-				a.Toast("Could not export: %v", err)
-			case withMatrix:
-				a.Toast("CPLfold local inputs saved in %s: %s and %s. Run: %s", filepath.Dir(path), filepath.Base(path), matrixName, cmd)
-			case guided && setup:
-				a.Toast("CPLfold FASTA saved as %s. The HYB bonus matrix is built when the fold runs: save it with “Local inputs…” "+
-					"under the result's CPLfold candidates. Sequence only: %s", path, cmd)
-			case guided:
-				a.Toast("CPLfold FASTA saved as %s. This result has no bonus matrix file (more than 2,000,000 cells). Sequence only: %s", path, cmd)
-			default:
-				a.Toast("CPLfold FASTA saved as %s. Run: %s", path, cmd)
-			}
-		}
-	})
-}
-
-// stMatrixNames are the names the bonus matrix may take beside the FASTA
-// fasta, first free one wins: the web's cplfold-bonus-matrix.tsv, then
-// "<fasta stem>-bonus-matrix.tsv", then numbered.
-func stMatrixNames(fasta string) []string {
-	stem := strings.TrimSuffix(fasta, filepath.Ext(fasta))
-	names := []string{stLocalMatrix, stem + "-bonus-matrix.tsv"}
-	for k := 2; k <= 99; k++ {
-		names = append(names, fmt.Sprintf("%s-bonus-matrix-%d.tsv", stem, k))
-	}
-	return names
-}
-
-// stWriteAtomic writes path through a temporary file beside it, renamed
-// over it once complete, so a failed write leaves the old file.
-func stWriteAtomic(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Chmod(0o644)
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(name, path)
-	}
-	if err != nil {
-		_ = os.Remove(name)
-	}
-	return err
-}
-
-// stCopyNew copies from into dir under the first of names that does not
-// exist yet, never over an existing file, and returns that name. The copy
-// is written to a temporary file first and then linked in whole, so a
-// failed copy leaves nothing half written.
-func stCopyNew(from, dir string, names []string) (string, error) {
-	in, err := os.Open(from)
-	if err != nil {
-		return "", err
-	}
-	defer in.Close()
-	tmp, err := os.CreateTemp(dir, ".hyb2-bonus-matrix.*.tmp")
-	if err != nil {
-		return "", err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	_, err = io.Copy(tmp, in)
-	if err == nil {
-		err = tmp.Chmod(0o644)
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return "", err
-	}
-	for _, candidate := range names {
-		target := filepath.Join(dir, candidate)
-		linkErr := os.Link(name, target) // fails when target exists
-		if linkErr == nil {
-			return candidate, nil
-		}
-		if os.IsExist(linkErr) {
-			continue
-		}
-		// a file system without hard links: rename when the name is free
-		if _, statErr := os.Lstat(target); os.IsNotExist(statErr) {
-			if err := os.Rename(name, target); err != nil {
-				return "", err
-			}
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("%s and the other bonus matrix names are taken in %s", stLocalMatrix, dir)
-}
-
-// localInputsButton is the web's "Download local inputs" of a CPLfold
-// result: the shown window's FASTA, its bonus matrix and the command.
-func (p *structurePage) localInputsButton(c *ui.Context, a *structureResult) {
-	if !stIsCPL(a) {
-		return
-	}
-	index := p.shownRecord(a)
-	tip := "Download prepared FASTA and HYB bonus matrix for local bin/cplfold"
-	if index < 0 {
-		tip = "Choose a window: each window has its own local inputs"
-	}
-	if ui.Button(c, "Local inputs…").Disabled(index < 0).Tooltip(tip).Clicked() {
-		r := a.Records[index]
-		part := stPrepared{seq: r.Sequence, cutpoint: r.Cutpoint}
-		p.saveLocalInputs(stFASTA([]stPrepared{part}), r.BonusMatrixPath, stResultRun(a, part), false)
-	}
 }
 
 // ---- Evidence provenance

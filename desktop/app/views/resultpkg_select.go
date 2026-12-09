@@ -1,9 +1,9 @@
 package views
 
-// ⑥ Report, what the researcher chooses for the result packages (as
+// ⑥ Report, what the researcher chooses for the result package (as
 // web/results.js and web/report-page.js): a stated purpose, a
 // selected-results report that keeps only some steps (ids are not
-// renumbered), and files left out of a package (README.md and
+// renumbered), and files left out of the package (README.md and
 // manifest.json always stay; both list what was left out).
 
 import (
@@ -26,8 +26,8 @@ type reportChoices struct {
 	// Omit are the step keys left out of a selected-results report (S01,
 	// "parse", is always kept).
 	Omit map[string]bool
-	// Exclude are package paths left out, per audience ("ai", "analysis").
-	Exclude map[string]map[string]bool
+	// Exclude are the result package's paths left out.
+	Exclude map[string]bool
 }
 
 // purposeText is the trimmed purpose, at most rpPurposeMax characters.

@@ -19,8 +19,9 @@ from __future__ import annotations
 import functools
 import gzip
 import re
+import zlib
 from pathlib import Path
-from typing import BinaryIO, Iterator, NamedTuple, Optional
+from typing import BinaryIO, Dict, Iterator, NamedTuple, Optional
 
 _DIGITS = re.compile(rb"^\d+$")
 # ECMAScript String.trim / \s, not Python's broader Unicode whitespace.
@@ -209,3 +210,20 @@ def parse(line: bytes) -> Optional[Record]:
     return Record(g1, s1, e1, g2, s2, e2, raw_read_count(cols[0]), _optional_number(cols[2]),
                   None if overlap is None else (int(overlap) if overlap.is_integer() and abs(overlap) <= _SAFE_INTEGER else overlap),
                   ctype or infer_type(g1, s1, e1, g2, s2, e2), support)
+
+
+def records(path: Path, skipped: Dict[str, int]) -> Iterator[Record]:
+    """The records of a .hyb(.gz).  Lines ``parse`` (the web parser's rules)
+    rejects are left out, as ``index.build`` and the web's differential test
+    leave them out, and counted in ``skipped["invalid"]``."""
+    try:
+        for line in file_lines(path):
+            try:
+                record = parse(line)
+            except ValueError:
+                skipped["invalid"] = skipped.get("invalid", 0) + 1
+                continue
+            if record is not None:
+                yield record
+    except (EOFError, zlib.error, gzip.BadGzipFile) as error:  # a truncated or corrupt .gz
+        raise ValueError(f"{path}: {error}") from error

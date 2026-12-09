@@ -89,7 +89,7 @@ type drawDrag struct {
 var (
 	drawLayoutChoices = [][2]string{{"radiate", "Radiate (VARNA)"}, {"simple", "RNA polygon (ViennaRNA)"}, {"circular", "Circular"}, {"linear", "Linear with arcs"}}
 	drawExportChoices = [][2]string{{"svg", "SVG image"}, {"eps", "EPS (PostScript)"}, {"json", "Drawing JSON (re-loadable)"}, {"ct", "Edited CT"},
-		{"bpseq", "Edited BPSEQ"}, {"dbn", "Edited DBN"}, {"varna", "VARNA command"}}
+		{"bpseq", "Edited BPSEQ"}, {"dbn", "Edited DBN"}}
 	drawPairStyleChoices = [][2]string{{"simple", "Simple line"}, {"lw", "Leontis–Westhof"}, {"rnaviz", "RNAViz"}, {"none", "None"}}
 	drawCurveChoices     = [][2]string{{"line", "Straight"}, {"arc", "Arc"}}
 	drawFontChoices      = [][2]string{{"sans-serif", "Sans serif"}, {"serif", "Serif"}, {"monospace", "Monospace"}}
@@ -102,7 +102,7 @@ var (
 	drawPaletteChoices   = [][2]string{{"lau", "Lau / VARNA"}, {"brand", "Website palette"}, {"heat", "Heat"}, {"bluered", "Blue–white–red"},
 		{"grey", "Greyscale"}, {"viridis", "Viridis"}}
 	drawExportFiles = map[string]string{"svg": "rna-edited-drawing.svg", "eps": "rna-edited-drawing.eps", "json": "rna-drawing.json",
-		"ct": "rna-edited-drawing.ct", "bpseq": "rna-edited-drawing.bpseq", "dbn": "rna-edited-drawing.dbn", "varna": "rna-drawing-varna.sh"}
+		"ct": "rna-edited-drawing.ct", "bpseq": "rna-edited-drawing.bpseq", "dbn": "rna-edited-drawing.dbn"}
 )
 
 const (
@@ -685,9 +685,6 @@ func (e *drawingEditor) exportBytes(format string) ([]byte, error) {
 	case "dbn":
 		s, err := drawingDBN(d)
 		return []byte(s), err
-	case "varna":
-		s, err := drawingVARNA(d)
-		return []byte(s), err
 	}
 	return nil, errors.New("Unknown export format.")
 }
@@ -714,11 +711,7 @@ func (e *drawingEditor) export(format string) {
 				return
 			}
 			a.Toast("Saved %s", path)
-			if format == "varna" {
-				e.message = "VARNA command saved. Run it next to VARNA.jar to redraw this structure in VARNA."
-			} else {
-				e.message = filepath.Base(path) + " saved."
-			}
+			e.message = filepath.Base(path) + " saved."
 		}
 	})
 }

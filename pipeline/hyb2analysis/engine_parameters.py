@@ -36,8 +36,6 @@ def task_allow_pseudoknot(parameters, *aliases, default=DEFAULT_ALLOW_PSEUDOKNOT
         value = parameters[key]
         if not isinstance(value, bool):
             raise ValueError(f"{key} must be a boolean")
-        if key == "no_pseudoknot":  # inverse CLI flag in native cplfold_run requests
-            value = not value
         if selected is not None and value != selected:
             raise ValueError("conflicting pseudoknot parameters")
         selected = value

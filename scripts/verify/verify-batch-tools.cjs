@@ -163,13 +163,13 @@ assert.match(B.renderMaps(controlState.comparison,false),/value="0.75"/);
 // Exact Lau colour-map control points and interpolation (Java truncates RGB).
 for(const [fraction,color] of [[0,'#ffffff'],[.2,'#4747ff'],[.55,'#1cff47'],[.65,'#ffff47'],[.9,'#ff4747'],[1,'#b64747']])assert.equal(E.supportColor(fraction*100,100),color);
 assert.equal(E.supportColor(10,100),'#a3a3ff');
-const supported={...prediction,constraintMode:'hyb-guided',nucleotideSupport:[20,55,100,0,0,0,100,55,20]};
+const supported={...prediction,comradesEvidence:{pairs:[{one:1,two:9,count:20},{one:2,two:8,count:55},{one:3,two:7,count:100}]}};
 const evidenceDrawing=E.initial(supported);
 // log2(count + 1): log2 21 / log2 101 = 4.39 / 6.66 = 0.659, just past Lau's yellow stop (20/100 = 0.2 would be blue)
 assert.equal(evidenceDrawing.styles[1].fill,'#fff847');
 assert.equal(evidenceDrawing.styles[4].fill,'#ffffff');
 assert.equal(evidenceDrawing.evidence.kind,'log2(RNAcofold count + 1)');
-// IRIS and CPLfold are coloured by COMRADES support scored from their RNAcofold evidence.
+// Recorded arm-pair evidence colours each shown pair by its count in both arm orders; nucleotideSupport is not read.
 const scoredByComrades=E.evidenceFor({...prediction,engine:'CPLfold',nucleotideSupport:[9,9,9,9,9,9,9,9,9],comradesEvidence:{pairs:[{one:2,two:8,count:3},{one:8,two:2,count:1},{one:4,two:6,count:7}]}});
 assert.deepEqual(Array.from(scoredByComrades.values),[0,2.32,0,0,0,0,0,2.32,0]);assert.equal(scoredByComrades.maximum,2.32);
 assert.equal(E.evidenceFor({...prediction,engine:'CPLfold',nucleotideSupport:[1,1,1,1,1,1,1,1,1]}),null);

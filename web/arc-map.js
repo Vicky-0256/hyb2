@@ -14,7 +14,7 @@
 // Structure B, cells of either condition and a GenBank annotation can sit
 // on another reference (another strain); they are moved onto A's
 // coordinates by a banded global alignment of the sequences, the same
-// algorithm as HYB2 Desktop's seqmap package.
+// algorithm as HYB2 Desktop's seqmap (desktop/runtime/seqmap.py).
 (function () {
   "use strict";
 
@@ -640,9 +640,11 @@
 
   // ---- model
 
+  // cardOpen: the user's Show / Hide on the card for this session; null
+  // follows whether the card has something to show (renderCard)
   function defaultState() {
     return { a: null, b: null, interactions: null, annotation: null, errors: {}, padj: "0.01", mono: true, showStructures: false,
-      oneOn: "a", twoOn: "a", start: "", end: "", labelOne: "", labelTwo: "" };
+      oneOn: "a", twoOn: "a", start: "", end: "", labelOne: "", labelTwo: "", cardOpen: null };
   }
 
   const numberFormat = new Intl.NumberFormat("en-US");
@@ -1000,8 +1002,8 @@
   let lastCard = null;
 
   function stateKey(s) {
-    // errors are shown by the card, not drawn
-    return Object.keys(s).filter(function (key) { return key !== "errors"; }).sort().map(function (key) {
+    // errors and Show / Hide are the card's, not drawn
+    return Object.keys(s).filter(function (key) { return key !== "errors" && key !== "cardOpen"; }).sort().map(function (key) {
       const value = s[key];
       if (value && typeof value === "object") {
         if (!objectIds.has(value)) {
@@ -1072,9 +1074,25 @@
         options.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === value ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") +
         "</select></label>";
     };
+    // Nothing drawn and no file error to show: the card folds to its title
+    // line and says why, as HYB2 Desktop's compare cards; Show brings back
+    // the files and settings that fill it. Open, the Export menu (K2: as
+    // every other card's) and then Hide end the title row.
+    const failed = Object.keys(s.errors || {}).some(function (key) { return s.errors[key]; });
+    const empty = model.ready || failed ? "" : !s.interactions && !s.showStructures
+      ? "Needs differential interactions (panel A, or a TSV file)." : "Needs structure A or differential interactions.";
+    const open = typeof s.cardOpen === "boolean" ? s.cardOpen : !empty;
+    const actions = '<div class="inline-actions card-fold-actions">' + (open && model.ready
+      ? '<details class="export-menu card-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu"><button class="export-menu-item" type="button" role="menuitem" data-feature-action="arcmap-download-svg">Download arc map SVG</button></div></details>'
+      : "") + '<button class="button button-secondary card-fold-toggle" type="button" aria-expanded="' + open + '" data-feature-action="arcmap-fold">' +
+      (open ? "Hide" : "Show") + '<span class="visually-hidden"> arc map</span></button></div>';
+    if (!open) {
+      return '<section class="data-card arcmap-card is-folded" id="arcmap-card"><div class="card-title-row card-fold-row"><h2>C · Arc map</h2>' +
+        (empty ? '<span class="card-fold-reason" title="' + esc(empty) + '">' + esc(empty) + "</span>" : "") + actions + "</div></section>";
+    }
     const out = [
       '<section class="data-card arcmap-card" id="arcmap-card">',
-      '<div class="card-title-row"><div><h2>C · Arc map</h2><span class="card-note">HYB-derived merged differential interactions: condition one above in red, condition two below in cyan. Arc height follows span; opacity follows −log10(padj), full at 20. Structures are optional overlays. Its padj cutoff is separate from the differential test\'s and also drives panels D to G. Files stay in this browser.</span></div></div>',
+      '<div class="card-title-row card-fold-row"><div><h2>C · Arc map</h2><span class="card-note">HYB-derived merged differential interactions: condition one above in red, condition two below in cyan. Arc height follows span; opacity follows −log10(padj), full at 20. Structures are optional overlays. Its padj cutoff is separate from the differential test\'s and also drives panels D to G. Files stay in this browser.</span></div>' + actions + "</div>",
       '<div class="arcmap-files">',
       fileRow("a", "Reference structure A (optional; .dbn / .ct)", ".dbn,.db,.ct,.txt", s.a && s.a.name, s.a ? formatNumber(s.a.pairs.length) + " pairs · " + formatNumber(s.a.length) + " nt" : ""),
       fileRow("b", "Reference structure B (optional)", ".dbn,.db,.ct,.txt", s.b && s.b.name, s.b ? formatNumber(s.b.pairs.length) + " pairs" : ""),
@@ -1112,8 +1130,6 @@
         out.push('<p class="card-note">No HYB interactions pass the current padj cutoff.</p>');
       }
       model.notes.forEach(function (note) { out.push('<p class="card-note">' + esc(note) + "</p>"); });
-      // K2: the card's download sits in an Export menu like every other card
-      out.push('<div class="inline-actions"><details class="export-menu card-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu"><button class="export-menu-item" type="button" role="menuitem" data-feature-action="arcmap-download-svg">Download arc map SVG</button></div></details></div>');
     }
     out.push("</section>");
     return out.join("");

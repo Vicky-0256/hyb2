@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The web's COMRADES result: its four stage cards and the bar chart of
+// The COMRADES result: its four stage cards and the bar chart of
 // the top 12 COMRADES scores, the selected run marked.
 
 // stCountLabel is the web's countLabel: "1 stem", "3 stems".
@@ -19,7 +19,7 @@ func stCountLabel(n int, noun string) string {
 	return FormatNumber(int64(n)) + " " + noun + plural(n)
 }
 
-// stComradesStages are the web's stage cards: title, value and note.
+// stComradesStages are the result's stage cards: title, value and note.
 func stComradesStages(cm *stComrades) [][3]string {
 	ev, rnd := &cm.Evidence, &cm.Randomisation
 	enforced := 0
@@ -44,7 +44,7 @@ func stEnsembleBarLabel(k int, e stEnsembleEntry) string {
 	return fmt.Sprintf("#%d · %s", k, what)
 }
 
-// stComradesBars are the web's "Top COMRADES structure scores": the
+// stComradesBars are the "Top COMRADES structure scores": the
 // ensemble's best 12, bars as long as the score over the best, the fold
 // shown marked.
 func stComradesBars(c *ui.Context, cm *stComrades) {
@@ -53,7 +53,7 @@ func stComradesBars(c *ui.Context, cm *stComrades) {
 	if len(rnd.Structures) == 0 {
 		return
 	}
-	// as the web: score, then lower energy, then earlier run
+	// by score, then lower energy, then earlier run
 	structures := slices.Clone(rnd.Structures)
 	energy := func(e stEnsembleEntry) float64 {
 		if e.Energy == nil {

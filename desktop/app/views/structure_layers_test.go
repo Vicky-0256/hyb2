@@ -2,6 +2,7 @@ package views
 
 import (
 	"encoding/json"
+	"errors"
 	"math/rand"
 	"strings"
 	"testing"
@@ -14,17 +15,25 @@ import (
 
 const braGene = "ZIKV_Brazilian_MF073357-1_virusRNA"
 
-// layersFake answers read_reference_sequence per gene.
+// layersFake answers read_reference_sequence per gene, and seqmap_align
+// for BRA onto AFR with stLayerMap.
 type layersFake struct {
 	*csFake
 	seqs map[string]string
 }
 
 func (f *layersFake) ProjectOp(path, operation string, payload core.Obj) (core.Obj, error) {
-	if operation == "read_reference_sequence" {
+	switch operation {
+	case "read_reference_sequence":
 		f.record("op:" + operation)
 		name, _ := payload["name"].(string)
 		return core.Obj{"name": name, "sequence": f.seqs[name], "length": float64(len(f.seqs[name]))}, nil
+	case "seqmap_align":
+		f.record("op:" + operation)
+		if payload["source"] != f.seqs[braGene] || payload["target"] != f.seqs[africaGene] {
+			return nil, errors.New("the fake aligns BRA onto AFR only")
+		}
+		return stLayerMap(), nil
 	}
 	return f.csFake.ProjectOp(path, operation, payload)
 }
@@ -46,6 +55,23 @@ func stLayerSequences() (string, string) {
 		insert = "G"
 	}
 	return afr, afr[:72] + insert + afr[72:len(afr)-1]
+}
+
+// stLayerMap is the runtime's seqmap_align reply for BRA onto AFR of
+// stLayerSequences (desktop/runtime/seqmap.py gives it): BRA 72 and the
+// extra nucleotide after it are both AFR 72's base, and BRA 72 faces the
+// gap; BRA i is AFR i before it and AFR i-1 after it.
+func stLayerMap() core.Obj {
+	to := make([]int32, 10807)
+	for i := range to {
+		switch p := int32(i + 1); {
+		case p < 72:
+			to[i] = p
+		case p > 72:
+			to[i] = p - 1
+		}
+	}
+	return core.Obj{"to": to, "identity": 10806.0 / 10808, "matches": 10806, "mismatches": 0, "gaps": 2, "same": false}
 }
 
 // stShiftedB is A's result moved by +1 onto the Brazilian reference.

@@ -1,14 +1,13 @@
-"""Tests for hyb2analysis: legacy-identical contact.txt/forTable, index and queries.
+"""Tests for hyb2analysis: legacy-identical contact.txt, index and queries.
 
-The golden ``testData.<gene>.contact.txt`` / ``.forTable.txt`` files were made
-from ``golden/testData.hyb`` with the legacy commands under macOS
-``/usr/bin/awk`` (one-true-awk 20200816)::
+The golden ``testData.<gene>.contact.txt`` files were made from
+``golden/testData.hyb`` with the legacy command under macOS ``/usr/bin/awk``
+(one-true-awk 20200816)::
 
     plot_hybrids_3.awk USE_ENTIRE_HYBRIDS=1 BIN_SIZE=10 GENE_1=G GENE_2=G testData.hyb \
         | sed '2s/^/x\\ty\\tcount\\n/' > testData.G.contact.txt
-    sort -k3,3nr testData.G.contact.txt | awk -v a=testData.G '!/^#/{print $1 "_" $2 "\\t" a "=" $3}'
 
-The Zika files are large, so only their sha256 is kept.
+The Zika file is large, so only its sha256 is kept.
 """
 import hashlib
 import random
@@ -28,7 +27,6 @@ GOLDEN = HERE / "golden"
 HYB = GOLDEN / "testData.hyb"
 ZIKA_SHA256 = {
     "contact": "9373b0422f4465cae981a32fc88342b48412c884ab8b553b0e73d68a66f1f43f",
-    "forTable": "7b35a78227b3dd3059ec968d49ce210707bbac66a43231f380786e1e8fcfe9ca",
 }
 
 
@@ -62,17 +60,13 @@ class CoverageTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_contact_and_for_table_match_legacy(self):
+    def test_contact_matches_legacy(self):
         out = coverage.write_contact(HYB, "18S_rRNA", self.dir / "testData.18S_rRNA.contact.txt")
         self.assertEqual(out.read_bytes(), (GOLDEN / "testData.18S_rRNA.contact.txt").read_bytes())
-        table = coverage.write_for_table(out, self.dir / "t.forTable.txt", name="testData.18S_rRNA")
-        self.assertEqual(table.read_bytes(), (GOLDEN / "testData.18S_rRNA.forTable.txt").read_bytes())
 
     def test_large_gene_matches_legacy_hash(self):
         out = coverage.write_contact(HYB, "Zika_virusRNA", self.dir / "z.contact.txt")
         self.assertEqual(hashlib.sha256(out.read_bytes()).hexdigest(), ZIKA_SHA256["contact"])
-        table = coverage.write_for_table(out, self.dir / "z.forTable.txt", name="testData.Zika_virusRNA")
-        self.assertEqual(hashlib.sha256(table.read_bytes()).hexdigest(), ZIKA_SHA256["forTable"])
 
     def test_reference_port_agrees_with_fast_path(self):
         fast = list(coverage.contact_lines(HYB, "Zika_virusRNA"))
@@ -82,12 +76,10 @@ class CoverageTest(unittest.TestCase):
     def test_absent_gene_has_no_header_line(self):
         out = coverage.write_contact(HYB, "NoSuchGene", self.dir / "n.contact.txt")
         self.assertEqual(out.read_bytes(), (GOLDEN / "testData.NoSuchGene.contact.txt").read_bytes())
-        self.assertEqual(coverage.write_for_table(out, self.dir / "n.forTable.txt").read_bytes(), b"")
 
     def test_default_names_follow_the_shell_substitution(self):
         self.assertEqual(coverage.contact_path("/a/S.hyb", "G"), Path("/a/S.G.contact.txt"))
         self.assertEqual(coverage.contact_path("/data/run.hyb2/S.hyb", "G"), Path("/data/run.hyb2/S.G.contact.txt"))
-        self.assertEqual(coverage.for_table_name("/a/S.G.contact.txt"), "/a/S.G")
 
     def test_invalid_coordinates_are_skipped_in_both_counting_paths(self):
         hyb = self.dir / "odd.hyb"

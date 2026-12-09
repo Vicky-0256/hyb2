@@ -12,7 +12,7 @@ from unittest import mock
 from desktop.runtime import bridge
 from desktop.runtime.bridge import handle, serve
 from desktop.runtime.detector import detect_runtime
-from desktop.runtime.project import new_project, register_task_run, save_analysis_run, update_ui_state, validate_project_directory
+from desktop.runtime.project import new_project, register_task_run, update_ui_state, validate_project_directory
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -143,33 +143,43 @@ class ComradesSeedTests(unittest.TestCase):
 
 
 class ManifestConcurrencyTests(unittest.TestCase):
+    # Finished tasks register their runs (register_task_run) while other
+    # writers update project.json; the manifest lock must not lose any.
+    REGISTER = ("import json, sys\nfrom pathlib import Path\nfrom desktop.runtime.project import register_task_run\n"
+                "root, prefix, count = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])\n"
+                "for i in range(count):\n"
+                "    run = root / 'runs' / ('%s-%d' % (prefix, i)); run.mkdir()\n"
+                "    (run / 'status.json').write_text(json.dumps({'kind': 'custom', 'status': 'succeeded'}))\n"
+                "    register_task_run(root, run.name)\n")
+
     def test_concurrent_writers_do_not_lose_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "p"; new_project(root, "P")
             errors = []
-            def runs():
+            def runs(prefix):
                 try:
-                    for i in range(10): save_analysis_run(root, {"algorithm": "structure", "i": i})
+                    for i in range(10):
+                        run = root / "runs" / ("%s-%d" % (prefix, i)); run.mkdir()
+                        (run / "status.json").write_text(json.dumps({"kind": "custom", "status": "succeeded"}))
+                        register_task_run(root, run.name)
                 except Exception as error: errors.append(error)
             def states():
                 try:
                     for i in range(20): update_ui_state(root, {"desktop": {"route": "analysis"}, "analysis": {"n": i}})
                 except Exception as error: errors.append(error)
-            threads = [threading.Thread(target=runs) for _ in range(3)] + [threading.Thread(target=states) for _ in range(2)]
+            threads = [threading.Thread(target=runs, args=("task%d" % n,)) for n in range(3)] + [threading.Thread(target=states) for _ in range(2)]
             for thread in threads: thread.start()
             for thread in threads: thread.join()
             self.assertEqual(errors, [])
             manifest = json.loads((root / "project.json").read_text())
             self.assertEqual(len(manifest["runs"]), 30)
-            self.assertEqual(len(manifest["artifacts"]), 30)
             self.assertEqual(validate_project_directory(root, check_files=True), [])
             self.assertEqual([p.name for p in root.iterdir() if p.name.endswith(".tmp")], [])
 
     def test_concurrent_processes_do_not_lose_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "p"; new_project(root, "P")
-            code = "import sys\nfrom pathlib import Path\nfrom desktop.runtime.project import save_analysis_run\nfor i in range(8): save_analysis_run(Path(sys.argv[1]), {'algorithm': 'structure'})\n"
-            procs = [subprocess.Popen([sys.executable, "-c", code, str(root)], cwd=ROOT) for _ in range(4)]
+            procs = [subprocess.Popen([sys.executable, "-c", self.REGISTER, str(root), "task%d" % n, "8"], cwd=ROOT) for n in range(4)]
             self.assertEqual([proc.wait(timeout=120) for proc in procs], [0, 0, 0, 0])
             self.assertEqual(len(json.loads((root / "project.json").read_text())["runs"]), 32)
 

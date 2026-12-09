@@ -184,6 +184,9 @@ func (s *interactionsState) apply(f ixFilters) {
 	s.inputErr = ""
 }
 
+// clear sets the filters to none (Clear).
+func (s *interactionsState) clear() { s.apply(ixFilters{minReads: 1, minSupport: 1, typ: allTypes}) }
+
 // applyPickers applies the pickers at once, with the text drafts when they
 // are valid; an invalid draft would otherwise block the change, so then
 // only the pickers change.
@@ -486,8 +489,8 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 			if s.applied.oriented() {
 				one, two = "Arm 1 RNA", "Arm 2 RNA"
 			}
-			picker(c, "ix-gene1", one, &s.gene1, genes, 0).OnChange(s.applyPickers)
-			picker(c, "ix-gene2", two, &s.gene2, genes, 0).OnChange(s.applyPickers)
+			rnaField(c, "ix-gene1", one, &s.gene1, genes, s.applyPickers)
+			rnaField(c, "ix-gene2", two, &s.gene2, genes, s.applyPickers)
 			picker(c, "ix-scope", "Interaction type", &s.scope, scopeLabels, 0).OnChange(s.applyPickers)
 			p.patternPicker(c, "ix-type", &s.typ, 0, s.applyPickers)
 			picker(c, "ix-order", "Sort by", &s.order, orderLabels, 0)
@@ -507,7 +510,7 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 				submit()
 			}
 			if ui.Button(c, "Clear").Clicked() {
-				s.apply(ixFilters{minReads: 1, minSupport: 1, typ: allTypes})
+				s.clear()
 			}
 		})
 		set := 0
@@ -570,12 +573,7 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 			}
 			density := nameOr(p.a.Density, densityLabels[0])
 			ui.Select(c.Key("ix-density"), &density, densityLabels).Label("Table density").Width(170).OnChange(func() { p.a.setDensity(density) })
-			none := s.key == "" || s.total == 0
-			exportMenu(c,
-				exportItem{"Filtered records · CSV…", none, p.exportFilteredCSV},
-				exportItem{"Filtered records · HYB…", none, p.exportFilteredHYB},
-				exportItem{"Loaded rows · TSV…", len(s.rows) == 0, p.exportInteractions},
-				exportItem{"Parameters · JSON…", false, p.exportInteractionsParams})
+			exportMenu(c, p.interactionsExports()...)
 		})
 		if s.applied.withPartners() && s.key != "" {
 			p.ixPartners(c)
@@ -585,6 +583,18 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 		p.hybridTable(c)
 		p.hybridDetail(c)
 	})
+}
+
+// interactionsExports are the Interactions Export menu's items, which the
+// palette lists too.
+func (p *explorePage) interactionsExports() []exportItem {
+	s := &p.ix
+	none := s.key == "" || s.total == 0
+	return []exportItem{
+		{"Filtered records · CSV…", none, p.exportFilteredCSV},
+		{"Filtered records · HYB…", none, p.exportFilteredHYB},
+		{"Loaded rows · TSV…", len(s.rows) == 0, p.exportInteractions},
+	}
 }
 
 func describeFilters(f ixFilters) string {
@@ -999,6 +1009,7 @@ func (p *explorePage) selectGene(gene string) bool {
 			a.Toast("%s is not in the project's references", gene)
 			return false
 		}
+		a.autoGene = "" // chosen (preferPopulatedGene marks its own choice)
 		a.saveUIState()
 	}
 	p.track()
@@ -1013,9 +1024,12 @@ func (p *explorePage) recordContact(r hybridRow) {
 		return
 	}
 	s := &p.cm
+	// the samples listed, the record's among them, not a dataset chosen on
+	// the map before
+	s.dataset = ""
 	s.gene2, s.typ, s.homodimer = r.Gene2, allPattern, cmHomodimerOptions[0]
 	// the record's cell, selected on the full extent (the web's)
-	s.focus, s.focusZoom = &[4]int{r.Start1, r.Start2, r.End1, r.End2}, false
+	s.focus = &[2]int{r.Start1, r.Start2}
 	s.load.reset()
 	p.tab = tabContact
 }

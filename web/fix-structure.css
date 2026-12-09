@@ -190,7 +190,7 @@
 .structure-setup-summary::before {
   color: var(--muted);
   content: "▸";
-  transition: transform var(--dur-quick, .15s) var(--ease-out, ease-out);
+  transition: transform 240ms var(--ease);
 }
 
 .structure-setup-panel[open] > .structure-setup-summary::before {
@@ -800,6 +800,46 @@
   height: calc(max(360px, min(70vh, 720px)) - 12px);
 }
 
+/* The VARNA view (structure-ui.js renderVarnaDiagram) is as wide as the
+   panel and as tall as the drawing's proportions need, up to about one
+   screen; a taller drawing is scaled down to fit. */
+.structure-diagram[data-view-mode="varna"] {
+  padding-bottom: var(--space-2);
+}
+
+.structure-diagram[data-view-mode="varna"] > svg {
+  height: auto;
+  max-height: min(70vh, 720px);
+}
+
+/* Its colour scale, above the drawing at text size (structure-ui.js
+   varnaLegend): the caption, then lowest value, colours, highest value. */
+.structure-varna-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--muted-strong);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.structure-varna-legend-scale {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.structure-varna-legend-bar {
+  display: block;
+  width: 200px;
+  height: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+}
+
 .structure-result-title {
   display: flex;
   flex-wrap: wrap;
@@ -1125,6 +1165,31 @@
   gap: var(--space-2);
 }
 
+/* The output's header line (label, ΔG, Cij sum, COMRADES score), copied
+   with the sequence and dot-bracket. */
+.structure-output-header {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.base-pair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.base-pair-actions .card-note {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
 .sequence-blocks {
   display: grid;
   align-content: start;
@@ -1178,21 +1243,12 @@
   color: inherit;
 }
 
-/* P4: the ring views (radial, circular) and the matrix are drawn 650-760
-   units wide. A phone fits them in ~370 px; with the drawn height of 650 px
-   the picture was letterboxed (~150 px blank above the legend) and its
-   11-unit labels came out 6 px tall. The box now follows the drawing's own
-   proportions, and the ring and legend labels are drawn larger so they
-   read at about 11 px (legend items are spaced for it: structure-ui.js
-   legend roomy). */
+/* P4: the matrix is drawn 760 units wide. A phone fits it in ~370 px; with
+   the drawn height of 560 px the picture was letterboxed. The box now
+   follows the drawing's own proportions. */
 @media (max-width: 767px) {
-  .structure-diagram:is([data-view-mode="radial"], [data-view-mode="circular"], [data-view-mode="matrix"]) > svg {
+  .structure-diagram[data-view-mode="matrix"] > svg {
     height: auto;
-  }
-
-  .structure-diagram:is([data-view-mode="radial"], [data-view-mode="circular"]) > svg .structure-ring-label,
-  .structure-diagram:is([data-view-mode="radial"], [data-view-mode="circular"]) > svg .structure-legend-label {
-    font-size: var(--text-lg);
   }
 }
 

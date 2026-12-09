@@ -10,10 +10,9 @@ packages and the project format.
 |---|---|
 | `app/` | The application (Go module `hyb2desktop`): `core/` runtime link, task scheduler, preferences; `views/` the native pages; `widgets/` heatmap, arc and profile widgets; `model/` typed project data |
 | `runtime/` | `bridge.py`, the Python process boundary (project, samples, analysis queries, `compare_run`, `structure_run`) and its tests |
-| `resources/native/` | The staged runtime (CPython 3.11 + numpy/numba/ViennaRNA, Bowtie2, the Python sources), made by `scripts/stage-native.py`; not in git |
+| `resources/native/` | The staged runtime (CPython 3.11 + numpy/numba/ViennaRNA, Bowtie2, Java and VARNA, the Python sources), made by `scripts/stage-native.py`; not in git |
 | `scripts/` | Runtime acquisition, staging and release verification |
 | `spec/` | Project, task, capability and result schemas (`PROTOCOL.md`) |
-| `task-runner/` | The structured child-process contract, staged with the runtime |
 
 The original migration and product plans, `MYGO_DESKTOP_PLAN.md` and
 `RAWDATA_APP_PLAN.md`, are historical references not included in this repository.
@@ -50,7 +49,8 @@ cache directories. Stage and pack it with:
 
 ```bash
 python3 desktop/scripts/stage-native.py --standalone-python <cpython> \
-  --bowtie2 <bowtie2 dir> --source-id "<source id>" --output <empty dir>
+  --bowtie2 <bowtie2 dir> --java <acquire-java.py output> \
+  --source-id "<source id>" --output <empty dir>
 python3 desktop/scripts/verify-native-release.py --resource-root <same staged dir>
 python3 desktop/scripts/pack-runtime.py --platform darwin-arm64 --runtime <same staged dir>
 ```
@@ -70,7 +70,7 @@ runtime; packaged builds ignore them.
   newline JSON, contract C1): `control` for project operations and `compute`
   for analysis queries, so Numba stays warm (`NUMBA_CACHE_DIR` in the app
   cache).
-- Long jobs (`sample_pipeline`, `analysis_index`, `structure`, `compare`, ...)
+- Long jobs (`sample_pipeline`, `structure`, `compare`, ...)
   run as one child process each under `core.Scheduler`: a CPU/memory budget
   (Preferences), FIFO admission, `runs/<id>/status.json` written by Go,
   `progress.json` and `result.json` by Python, cancel of the whole process
@@ -131,8 +131,7 @@ task drawer and Preferences.
      inside / between the windows and the partners outside; another
      candidate, the reach and flank can be chosen (`structure_regions`,
      `runtime/regions.py`).  B's fold, and cells of condition two, move onto
-     A's coordinates by the Structure page's alignment (`runtime/seqmap.py`
-     is a port of `app/seqmap`).
+     A's coordinates by the Structure page's alignment (`runtime/seqmap.py`).
    - *Folding energy*: an `energy` task hybridises the arms (RNAduplex, ViennaRNA
      defaults) 2 × 40 nt around the arms of every interaction with
      padj < 0.01 in both lineages' sequences and shows violins with a paired
@@ -148,19 +147,18 @@ task drawer and Preferences.
 5. **Structure**: CPLfold genome and window folds with chimera evidence, and
    the arc viewer comparing two structures.  A structure folded on another
    reference (another strain) is moved onto A's coordinates by a banded
-   global alignment (`app/seqmap`), so arcs and shared pairs compare the
-   same nucleotides.  A Compare test can be overlaid as differential arcs
+   global alignment (`runtime/seqmap.py`), so arcs and shared pairs compare
+   the same nucleotides.  A Compare test can be overlaid as differential arcs
    (higher in condition one above, two below, padj cutoff), with the
    structures in one colour, and the reference's gene annotation (GenBank,
    GFF/GTF, BED or TSV, attached with "Gene annotation…") is drawn as a
    track; a GenBank file's own sequence is aligned to the reference first.
 6. **Report**: the project summary, its HTML export and Save PDF (that
-   file printed, A4), and the web's two result packages (For AI, For
-   further analysis).  As on the web, the researcher can state the purpose
+   file printed, A4), and the web's result package (one ZIP for scripts
+   and other tools).  As on the web, the researcher can state the purpose
    of the analysis, untick steps for a selected-results report (every
-   export then leaves them out and says so), leave files out of a package
-   (listed in README.md and manifest.json) and copy the AI summary
-   (report.md).
+   export then leaves them out and says so) and leave files out of the
+   package (listed in README.md and manifest.json).
 
 ## Checks
 

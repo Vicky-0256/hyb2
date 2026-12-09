@@ -34,7 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 RUNNER = textwrap.dedent(r'''
-    import hashlib, io, contextlib, json, os, random, sys, types
+    import hashlib, io, contextlib, json, os, random, sys, types, unittest
     import numpy as np
 
     MODE = sys.argv[2]                        # "stub": identity numba; "numba": the real JIT
@@ -67,6 +67,17 @@ RUNNER = textwrap.dedent(r'''
             if not isinstance(kernel, CPUDispatcher):
                 raise AssertionError(f"{name} is not a Numba CPU dispatcher")
             native_kernels[name] = kernel
+
+    # Public regressions must pass in every runtime, not merely agree with
+    # another kernel that could share the same scoring or boundary mistake.
+    sys.path.insert(0, os.path.join(sys.argv[1], "tests"))
+    from test_turner_energy import TurnerEnergyTests
+    regressions = unittest.TestSuite(TurnerEnergyTests(name) for name in (
+        "test_guided_suboptimal_threshold_includes_outer_pair_bonus",
+        "test_single_loop_limit_counts_unpaired_bases_on_both_sides"))
+    log = io.StringIO()
+    if not unittest.TextTestRunner(stream=log).run(regressions).wasSuccessful():
+        raise AssertionError(log.getvalue())
 
     STATE = ("_scores", "_manners", "_splits", "_l1s", "_l2s", "_c_scores", "_c_manners", "_c_splits",
              "_beta_scores", "_beta_manners", "_beta_splits", "_beta_l1s", "_beta_l2s",

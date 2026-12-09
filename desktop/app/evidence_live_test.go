@@ -5,29 +5,23 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hyb2desktop/core"
 	"hyb2desktop/model"
 )
 
-// TestEvidenceLive goes Go service -> real evidence worker -> MCP SDK ->
-// rnacentral-mcp-server -> rnacentral.org with public ids only.
+// TestEvidenceLive goes Go service -> RNAcentral's REST API at
+// rnacentral.org with public ids only (GET requests, EVIDENCE.md).
 //
 //	HYB2_EVIDENCE_LIVE=1 CGO_ENABLED=0 go test -tags e2e -run TestEvidenceLive -v .
 func TestEvidenceLive(t *testing.T) {
 	if os.Getenv("HYB2_EVIDENCE_LIVE") == "" {
 		t.Skip("HYB2_EVIDENCE_LIVE is not set (makes real requests to rnacentral.org)")
 	}
-	root := repoRoot()
-	python := filepath.Join(root, "desktop", "resources", "native", "python", "bin", "python3")
-	rt, err := core.NewRuntime(core.Bridge{Root: root, Python: python}, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	prefs := filepath.Join(t.TempDir(), "preferences.json")
-	service := core.NewService(rt, core.ServiceOptions{PreferencesPath: prefs,
-		EvidenceCacheDir: t.TempDir(), EvidenceLogDir: t.TempDir()})
+	service := core.NewService(nil, core.ServiceOptions{PreferencesPath: prefs})
 	defer service.Shutdown()
 
 	if _, err := service.DescribeRNA("", "hsa-mir-21", "9606", true, false); err == nil {
@@ -41,21 +35,26 @@ func TestEvidenceLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("status %+v", status)
+	if !status.Connected {
+		t.Fatalf("status %+v", status)
+	}
 
+	// Evidence needs only the project's manifest, not the Python runtime.
 	project := filepath.Join(t.TempDir(), "p.hyb2proj")
-	if _, err := service.CreateProject(project, "Evidence", ""); err != nil {
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "project.json"), []byte(`{"project_id":"live"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	card, err := service.DescribeRNA(project, "hsa-mir-21", "9606", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := ""
-	if card.DisplayText != nil {
-		text = *card.DisplayText
-	}
-	t.Logf("hsa-mir-21: %s %s, %d chars, ids %v", card.Status, card.ContentKind, len(text), card.SourceIdentifiers)
-	if card.Status != "success" || card.ContentKind != "external_ai_summary" || len(card.SourceIdentifiers) == 0 {
+	t.Logf("hsa-mir-21: %s %s, %d chars, ids %v, %s", card.Status, card.ContentKind, len(deref(card.DisplayText)),
+		card.SourceIdentifiers, deref(card.SourceURL))
+	if card.Status != "success" || card.ContentKind != "external_ai_summary" || len(card.SourceIdentifiers) == 0 ||
+		!strings.HasPrefix(deref(card.SourceURL), "https://rnacentral.org/rna/URS") {
 		t.Fatalf("card %+v", card)
 	}
 	missing, err := service.DescribeRNA(project, "KX377335", "", true, false)
@@ -69,6 +68,15 @@ func TestEvidenceLive(t *testing.T) {
 	unconfirmed, _ := service.DescribeRNA(project, "hsa-mir-21", "9606", false, false)
 	if unconfirmed.Status != "identity_unconfirmed" {
 		t.Fatalf("unconfirmed %+v", unconfirmed)
+	}
+	mapped, err := service.MapRNAID("MIMAT0000076", "9606")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("MIMAT0000076 in 9606: %s %s, %s", mapped.Status, mapped.ContentKind, deref(mapped.SourceURL))
+	if mapped.Status != "success" || mapped.ContentKind != "database_metadata" ||
+		!strings.HasPrefix(deref(mapped.SourceURL), "https://rnacentral.org/rna/URS") {
+		t.Fatalf("mapped %+v", mapped)
 	}
 	saved, err := service.AttachEvidence(project, card, model.EvidenceBinding{StructureID: "s1", Record: "all",
 		ResultDigest: model.EvidenceDigest("((..))"), IncludeInReport: true})

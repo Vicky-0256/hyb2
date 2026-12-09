@@ -368,13 +368,14 @@ a {
   max-width: 700px;
   margin: var(--space-4) 0 var(--space-5);
   color: var(--ink);
-  font-size: 64px;
+  font-size: clamp(48px, 5.4vw, 76px);
   font-weight: 700;
-  letter-spacing: 0;
-  line-height: 1.02;
+  letter-spacing: -.025em;
+  line-height: .98;
 }
 
 .landing-copy h1 span {
+  display: block;
   color: var(--primary-ink);
 }
 
@@ -866,6 +867,37 @@ a {
   align-self: center;
 }
 
+/* Desktop: hero copy and file panel side by side, then "Two ways to run
+   HYB2" across the full width. Narrow layouts keep source order: copy,
+   panel, then the comparison. */
+.landing-ways {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+@media (min-width: 1081px) {
+  .landing-main {
+    grid-template-rows: auto auto;
+    row-gap: clamp(40px, 6vh, 72px);
+  }
+
+  .landing-copy {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .landing-ways {
+    grid-row: 2;
+  }
+
+  .landing-panel {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 58px;
+  }
+}
+
 .file-card {
   padding: 0;
   border: 0;
@@ -1063,17 +1095,6 @@ a {
   margin-top: var(--space-4);
 }
 
-.prepared-file-group {
-  margin: 0;
-  padding: var(--space-2) 0 2px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-caps);
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-}
-
 .prepared-file-row-example {
   padding: var(--space-2) 0;
 }
@@ -1098,7 +1119,7 @@ a {
   margin-left: var(--space-2);
   color: var(--primary-ink);
   content: "▸";
-  transition: transform var(--dur-feedback) var(--ease-out);
+  transition: transform 150ms var(--ease);
 }
 
 .prepared-file-list-example[open] > .prepared-file-summary strong::after {
@@ -1224,24 +1245,6 @@ a {
   display: inline-flex;
 }
 
-.example-strip-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.example-kicker {
-  display: block;
-  margin-bottom: var(--space-2);
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: var(--text-caps);
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-
 .example-strip h3 {
   margin: 0;
   color: var(--ink);
@@ -1307,13 +1310,6 @@ a {
   white-space: nowrap;
 }
 
-.example-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .example-file-link {
   flex: 0 0 auto;
   margin-left: auto;
@@ -1349,13 +1345,6 @@ a {
 
 .example-setup.is-error {
   color: var(--error);
-}
-
-.example-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  text-decoration: none;
 }
 
 .reference-upload {
@@ -1454,16 +1443,16 @@ a {
   background: var(--surface-subtle);
   outline: none;
   text-align: center;
-  transition: border-color 180ms var(--ease), background 180ms var(--ease), transform 180ms var(--ease);
+  transition: border-color 180ms var(--ease), background 180ms var(--ease);
 }
 
+/* the drop target shows under the pointer, keyboard focus and a dragged file */
 .dropzone:hover,
 .dropzone:focus-visible,
 .dropzone.is-dragging {
+  border-color: var(--primary);
   background-color: var(--primary-soft);
 }
-
-/* the hover/drag border (marching ants) and the drag scale live in motion.css */
 
 .dropzone-content {
   max-width: 310px;
@@ -1612,7 +1601,7 @@ a {
   height: 100%;
   border-radius: inherit;
   background: var(--primary);
-  /* width is set inline by JS; its transition lives in motion.css */
+  /* width is set inline by JS */
 }
 
 .parse-steps {

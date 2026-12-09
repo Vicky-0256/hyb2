@@ -18,6 +18,13 @@ func TestBatchEnergyStartsTaskAndSavesOutputs(t *testing.T) {
 	if p.tab != tabEnergies {
 		t.Fatalf("tab %d", p.tab)
 	}
+	// only imported .hyb samples are offered; the fixture's were run through the pipeline
+	if !tt.HasText(batchNoImports) || tt.HasText("Calculate binding energies") {
+		t.Fatalf("pipeline samples offered: %q", tt.Texts())
+	}
+	snapshot(t, tt, "explore-energies-no-imports")
+	importedHyb(a)
+	tt.Frame()
 	for _, text := range []string{"HYB binding energies", "Sample", "Engine", "Records", "RNAduplex (ViennaRNA), intermolecular pairs only", "Calculate binding energies"} {
 		if !tt.HasText(text) {
 			t.Fatalf("binding energies lack %q: %q", text, tt.Texts())
@@ -156,6 +163,7 @@ func TestBatchEnergyStartsTaskAndSavesOutputs(t *testing.T) {
 // index: a rebuilt index counts again.
 func TestBatchEnergyCountsFollowTheIndex(t *testing.T) {
 	a, _, p, tt := openExplore(t)
+	importedHyb(a)
 	a.Navigate("explore", map[string]any{"tab": "energies"})
 	settle(a, tt)
 	old := p.batchCountKey(p.ids[0])
@@ -182,6 +190,7 @@ func TestBatchEnergyCountsFollowTheIndex(t *testing.T) {
 func TestBatchEnergyRNAduplexDefault(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	a, f, p, tt := openExplore(t)
+	importedHyb(a)
 	a.Navigate("explore", map[string]any{"tab": "energies"})
 	settle(a, tt)
 	if p.be.engine != batchEngines[0][1] || !tt.HasText("RNAduplex (ViennaRNA), intermolecular pairs only") {
@@ -196,5 +205,13 @@ func TestBatchEnergyRNAduplexDefault(t *testing.T) {
 	params, _ := json.Marshal(f.started[0].Parameters)
 	if len(f.started) != 1 || string(params) != `{"engine":"rnaduplex","records":"all"}` {
 		t.Fatalf("request %s", params)
+	}
+}
+
+// importedHyb marks the project's samples as imported .hyb files, the ones
+// Binding energies is for (the fixture's were run through the pipeline).
+func importedHyb(a *App) {
+	for i := range a.Project.Samples {
+		a.Project.Samples[i].Reads.Format = "hyb"
 	}
 }

@@ -77,8 +77,6 @@ func researchStatusLabel(status string) string {
 		return "Not found or no summary"
 	case model.EvidenceUpstreamError:
 		return "RNAcentral error"
-	case model.EvidenceLocalError:
-		return "Local error"
 	case model.EvidenceTimeout:
 		return "Timed out"
 	case model.EvidenceCancelled:
@@ -107,9 +105,6 @@ func researchStatusText(card *model.EvidenceCard) string {
 			"a missing summary does not mean the RNA has not been studied."
 	case model.EvidenceUpstreamError:
 		return "RNAcentral could not be reached or answered with an error. Nothing is concluded; try again later."
-	case model.EvidenceLocalError:
-		return "The RNAcentral helper on this computer failed to start or stopped, so RNAcentral was not asked. " +
-			"Nothing is concluded; try again, and restart HYB2 Desktop if it keeps failing."
 	case model.EvidenceTimeout:
 		return fmt.Sprintf("No answer within %d s; the lookup was stopped. Nothing is concluded.", int(core.EvidenceTimeout.Seconds()))
 	case model.EvidenceCancelled:
@@ -163,8 +158,13 @@ func researchQuery(card *model.EvidenceCard) string {
 	return out + " (as entered; not sent to RNAcentral, not checked)"
 }
 
-// researchVersions is the server, SDK and adapter versions.
+// researchVersions is what answered: RNAcentral's REST API and the
+// adapter version, or for a card saved before 2.0 the MCP server and SDK
+// versions it records.
 func researchVersions(card *model.EvidenceCard) string {
+	if card.ServerPackageVersion == "" && card.SDKVersion == "" {
+		return "RNAcentral REST API · " + nameOr(card.AdapterVersion, "unknown adapter")
+	}
 	return fmt.Sprintf("RNAcentral MCP server %s · MCP SDK %s · %s", nameOr(card.ServerPackageVersion, "unknown"),
 		nameOr(card.SDKVersion, "unknown"), nameOr(card.AdapterVersion, "unknown adapter"))
 }
@@ -450,20 +450,23 @@ func (p *researchPanel) queryView(c *ui.Context) {
 		})
 		ui.Column(c).Grow(1).Basis(160).Children(func() {
 			Field(c, "Species (taxon)", func() {
-				ui.TextInput(c.Key("rs-taxon"), &p.taxon).Placeholder("e.g. 9606 or Homo sapiens").Label("Species (taxon)").Disabled(running)
+				ui.TextInput(c.Key("rs-taxon"), &p.taxon).Placeholder("e.g. 9606").Label("Species (taxon)").Disabled(running)
 			})
 		})
 	})
 	ui.Checkbox(c.Key("rs-confirm"), &p.confirmed, "I confirm this identifier and species refer to the RNA I am studying").Disabled(running)
 	ui.Text(c, "Sends only: identifier, taxon. Nothing else leaves this computer.").FontSize(FontSmall).TextColor(t.TextMuted)
 	id, taxon := strings.TrimSpace(p.identifier), strings.TrimSpace(p.taxon)
+	// A species name is only checked against a miRBase name (a summary);
+	// RNAcentral maps identifiers within a taxonomy id.
+	named := taxon != "" && !core.IsTaxonID(taxon)
 	ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
 		if ui.PrimaryButton(c, "View existing summary").Disabled(running || id == "").
 			Tooltip("RNAcentral's existing literature summary for the identifier").Clicked() {
 			p.lookup("describe", false)
 		}
-		if ui.Button(c, "Check identifier").Disabled(running || id == "" || taxon == "").
-			Tooltip("Ask RNAcentral how it maps the identifier within the species (needs the taxon)").Clicked() {
+		if ui.Button(c, "Check identifier").Disabled(running || id == "" || taxon == "" || named).
+			Tooltip("Ask RNAcentral how it maps the identifier within the species (needs an NCBI taxonomy id such as 9606)").Clicked() {
 			p.lookup("map", false)
 		}
 		if running {
@@ -474,6 +477,10 @@ func (p *researchPanel) queryView(c *ui.Context) {
 			}
 		}
 	})
+	if named {
+		ui.Text(c, "Check identifier needs the species as an NCBI taxonomy id such as 9606; "+
+			"a species name works only for View existing summary.").FontSize(FontSmall).TextColor(t.TextMuted)
+	}
 }
 
 func (p *researchPanel) cardView(c *ui.Context, card *model.EvidenceCard, target *researchTarget) {

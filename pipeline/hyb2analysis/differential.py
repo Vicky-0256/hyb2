@@ -15,7 +15,10 @@ Differences from the legacy script, all intentional:
   correlation with R is 1.0 on the ZIKV comparisons);
 - the legacy split prepends a dummy cell (0, 0) to both lists, which hides
   real interactions within RANGE of the origin; it is not reproduced;
-- cells are compared as integers, and ties in padj keep table order.
+- cells are compared as integers, and ties in padj keep table order;
+- the CLI and desktop pass target-RNA library sizes (:func:`rna_library_sizes`)
+  instead of letting DESeq2 estimate median-of-ratios size factors, which
+  remain the fallback when an input is contact-only.
 
 Outputs (``compare`` writes them into one directory)::
 
@@ -38,13 +41,34 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-from . import deseq
+from . import deseq, hybfile
 
 PathLike = Union[str, "os.PathLike[str]"]
 Progress = Optional[Callable[[str, str], None]]
 
 DEFAULTS = {"min_count": 2, "range": 100, "alpha": 0.01, "padj_cutoff": 0.05}
 _SHIFT = np.int64(1) << np.int64(32)
+
+
+def rna_library_sizes(hybs: Sequence[Optional[PathLike]], genes: Sequence[Optional[str]],
+                      progress: Progress = None) -> Tuple[Optional[List[int]], str]:
+    """``(sizes, normalization)``: each sample's valid HYB records with either
+    arm on its target RNA ("hyb-target-rna"), one per record, not per read
+    count or covered cell.  A sample without a HYB (contact-only) leaves the
+    whole test to median-of-ratios: ``(None, "median-of-ratios")``."""
+    if any(hyb is None for hyb in hybs):
+        return None, "median-of-ratios"
+    sizes = []
+    for hyb, gene in zip(hybs, genes):
+        if progress:
+            progress("normalization", f"target-RNA library size of {Path(hyb).name} ({gene})")
+        target = gene.encode("utf-8")
+        size = sum(1 for record in hybfile.records(Path(hyb), {}) if target in (record.gene1, record.gene2))
+        if not size:
+            raise ValueError(f"{hyb} has no records on {gene}, so its target-RNA library size is zero; "
+                             "leave it out of the test or choose another RNA")
+        sizes.append(size)
+    return sizes, "hyb-target-rna"
 
 
 def read_contact(path: PathLike) -> Tuple[np.ndarray, np.ndarray]:
@@ -155,8 +179,17 @@ def _atomic_text(path: Path, write: Callable[[Any], None]) -> None:
 
 def compare(contacts: Sequence[PathLike], names: Sequence[str], condition_one: Sequence[bool], out_dir: PathLike,
             *, min_count: int = 2, radius: int = 100, alpha: float = 0.01, padj_cutoff: float = 0.05,
-            similarity_min: int = 1, progress: Progress = None) -> Dict[str, Any]:
-    """Run the comparison and write the five outputs into ``out_dir``."""
+            similarity_min: int = 1, progress: Progress = None,
+            library_sizes: Optional[Sequence[float]] = None, normalization: Optional[str] = None) -> Dict[str, Any]:
+    """Run the comparison and write the five outputs into ``out_dir``.
+
+    Optional ``library_sizes`` are each sample's target-RNA read count (or
+    supplied focal-RNA coverage), in sample order. They set DESeq size factors
+    relative to their geometric mean; raw integer counts stay unchanged.
+    Without them DESeq estimates median-of-ratios size factors. summary.json
+    records ``normalization`` (default "supplied-target-rna" with library
+    sizes, else "median-of-ratios") and the library sizes.
+    """
     started = time.monotonic()
     say = progress or (lambda stage, detail: None)
     if len(contacts) != len(names) or len(names) != len(condition_one):
@@ -170,6 +203,13 @@ def compare(contacts: Sequence[PathLike], names: Sequence[str], condition_one: S
         raise ValueError("range must be a non-negative integer")
     if isinstance(similarity_min, bool) or not isinstance(similarity_min, int) or similarity_min < 1:
         raise ValueError("similarity_min must be a positive integer")
+    size_factors = None
+    if library_sizes is not None:
+        library_sizes = np.asarray(library_sizes, dtype=float)
+        if (library_sizes.shape != (len(names),) or not np.isfinite(library_sizes).all()
+                or (library_sizes <= 0).any()):
+            raise ValueError("library_sizes must supply finite positive read coverage for every sample")
+        size_factors = library_sizes / np.exp(np.log(library_sizes).mean())
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -186,7 +226,7 @@ def compare(contacts: Sequence[PathLike], names: Sequence[str], condition_one: S
 
     say("deseq", "DESeq2 Wald test on %d cells" % len(keys))
     t0 = time.monotonic()
-    res = deseq.deseq_two_conditions(table, one, alpha=alpha)
+    res = deseq.deseq_two_conditions(table, one, alpha=alpha, size_factors=size_factors)
     test_seconds = time.monotonic() - t0
 
     say("write", "writing results")
@@ -252,6 +292,8 @@ def compare(contacts: Sequence[PathLike], names: Sequence[str], condition_one: S
         "interactions_down": len(interactions) - up,
         "similarity_cells": int(len(sim["x"])),
         "similarity_cap": sim["cap"],
+        "normalization": normalization or ("median-of-ratios" if library_sizes is None else "supplied-target-rna"),
+        "library_sizes": None if library_sizes is None else library_sizes.tolist(),
         "size_factors": [float(v) for v in res["sizeFactors"]],
         "dispersion_trend": ({"type": "parametric", "asymptDisp": float(res["trend"][0]), "extraPois": float(res["trend"][1])}
                              if res["fitType"] == "parametric" else {"type": "local"}),

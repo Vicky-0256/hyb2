@@ -100,7 +100,7 @@ const defaultStructure = data.defaultStructureState();
 assert.equal(defaultStructure.engine, "cplfold", "CPLfold should be the default structure engine");
 assert.equal(defaultStructure.constraintMode, "none", "Structure folding should default to plain MFE mode");
 assert.equal(defaultStructure.constraintText, "", "Manual structure constraints should default to empty input");
-assert.equal(defaultStructure.viewMode, "folded", "The molecule-like folded view should be the default structure visualization");
+assert.equal(defaultStructure.viewMode, "varna", "The VARNA drawing in Lau's colours should be the default structure visualization");
 assert.equal(defaultStructure.cplfoldEvidence, "hyb-blocks", "CPLfold should default to the post-HYB evidence path when selected");
 assert.equal(defaultStructure.cplfoldBeam, "200");
 assert.equal(defaultStructure.cplfoldMaxPhase1, "1");
@@ -816,12 +816,6 @@ assert.equal(data.comparisonCountMatrixToTsv(deSeq2Comparison, comparison), [
   "feature_id\ta\tb\tabsent",
   "0_0\t2\t1\t0"
 ].join("\n") + "\n", "DESeq2 export must use raw integer counts and explicit zeroes, not condition means or normalised values");
-assert.equal(data.comparisonSampleMetadataToTsv(deSeq2Comparison), [
-  "sample_id\tcondition\tcondition_label\tfile_name",
-  "a\tcondition_one\tControl\ta.hyb",
-  "b\tcondition_two\tTreatment\tb.hyb",
-  "absent\tcondition_two\tTreatment\tabsent.hyb"
-].join("\n") + "\n","DESeq2 metadata columns must follow count-matrix sample order and retain condition labels");
 assert.equal(data.comparisonLegacyNamesToTsv(deSeq2Comparison), [
   "a\tcondition_one",
   "b\tcondition_two",
@@ -1067,17 +1061,6 @@ assert.equal(data.safeFileName(""), "download");
 assert.equal(data.safeFileName("plain-name_1.csv"), "plain-name_1.csv");
 assert.equal(data.safeFileName("a".repeat(400) + ".fasta").length, 180);
 assert.ok(data.safeFileName("a".repeat(400) + ".fasta").endsWith(".fasta"));
-{
-  // the desktop adapter keeps its own copy (it loads first); both agree
-  const adapter = fs.readFileSync(path.join(repository, "web", "desktop-adapter.js"), "utf8");
-  assert.match(adapter, /suggested_name: safeFileName\(fileName\)/);
-  const desktopContext = vm.createContext({ window: { __TAURI__: { core: { invoke: async function (name, args) { if (name === "file_save_dialog") desktopContext.saved = args; return { saved: true }; } } } },
-    FileReader: function () { this.readAsDataURL = function () { this.result = "data:x;base64,QQ=="; this.onload(); }; }, Blob: function () {} });
-  vm.runInContext(adapter, desktopContext);
-  desktopContext.window.Hyb2Desktop.saveFile("chr1:10-20|x.fasta", new desktopContext.Blob()).then(function () {
-    assert.equal(desktopContext.saved.request.suggested_name, data.safeFileName("chr1:10-20|x.fasta"));
-  });
-}
 
 // incremental SHA-256 equals node:crypto for any split of the input
 {
@@ -1181,6 +1164,137 @@ assert.ok(data.safeFileName("a".repeat(400) + ".fasta").endsWith(".fasta"));
   assert.equal(crowdedWindow.records, 50000);
   assert.equal(crowdedWindow.rna, "target");
   assert.ok(crowdedMs < 500, "partnerWindow over 50k arms at one start takes " + crowdedMs.toFixed(0) + " ms (< 500 ms)");
+}
+
+// web/comrades-analysis.js: the reference regions that CPLfold and CPLcofold
+// fold, with the HYB rows whose arms lie in them, and the COMRADES score.
+{
+  const comrades = require(path.join(repository, "web", "comrades-analysis.js"));
+  const fasta = {
+    mapping: { RNA_A: "ref-a", RNA_B: "ref-b" },
+    sequences: [
+      { id: "ref-a", sequence: "AACCGGUUAACCGGUUAACCGGUU" },
+      { id: "ref-b", sequence: "GGGGAAAACCCCUUUUGGGGAAAA" }
+    ]
+  };
+  const records = [
+    { id: "forward", index: 0, rnaOne: "RNA_A", rnaOneStart: 2, rnaOneEnd: 5, rnaTwo: "RNA_A", rnaTwoStart: 10, rnaTwoEnd: 13, isHomodimer: false },
+    { id: "antisense", index: 1, rnaOne: "RNA_A", rnaOneStart: 5, rnaOneEnd: 2, rnaTwo: "RNA_A", rnaTwoStart: 10, rnaTwoEnd: 13, isHomodimer: false },
+    { id: "paired-reverse", index: 2, rnaOne: "RNA_B", rnaOneStart: 4, rnaOneEnd: 7, rnaTwo: "RNA_A", rnaTwoStart: 3, rnaTwoEnd: 6, isHomodimer: false }
+  ];
+
+  const single = comrades.prepareReferenceAssembly(records, fasta, { regions: [{ rna: "RNA_A", start: 1, end: 16 }] });
+  assert.equal(single.sequence, "AACCGGUUAACCGGUU");
+  assert.equal(single.eligibleRecordCount, 1);
+  assert.equal(single.skipped.antisense, 1);
+  assert.equal(single.skipped.outsideSelectedRegions, 1);
+  assert.equal(single.evidenceArms[0].sequenceOne, "ACCG");
+  assert.equal(single.evidenceArms[0].oneStart, 2);
+  assert.equal(single.evidenceArms[0].twoStart, 10);
+
+  // Two regions are strands A and B with nothing between them.
+  const paired = comrades.prepareReferenceAssembly(records, fasta, {
+    regions: [{ rna: "RNA_A", start: 1, end: 10 }, { rna: "RNA_B", start: 1, end: 10 }],
+    cofold: true
+  });
+  assert.equal(paired.sequence, "AACCGGUUAA" + "GGGGAAAACC");
+  assert.equal(paired.eligibleRecordCount, 1);
+  // the record's arm order, as hyb2_fold's: RNA_B 4-7 first, in region 2
+  assert.deepEqual([paired.evidenceArms[0].sequenceOne, paired.evidenceArms[0].oneStart], ["GAAA", 14]);
+  assert.deepEqual([paired.evidenceArms[0].sequenceTwo, paired.evidenceArms[0].twoStart], ["CCGG", 3]);
+
+  // Raw coordinates must be checked before Number can coerce a type or round
+  // decimal text to an integer. Test the public preparation boundary, each side.
+  const invalid = coordinateCases.invalid.concat(coordinateCases.nonFinite.map(Number));
+  for (const cofold of [false, true]) {
+    for (const count of [1, 2]) {
+      const original = [{ rna: "RNA_A", start: 1, end: 20 }, { rna: "RNA_B", start: 3, end: 14 }].slice(0, count);
+      for (let index = 0; index < count; index++) {
+        for (const endpoint of ["start", "end"]) {
+          for (const value of invalid) {
+            const regions = original.map(region => ({ ...region }));
+            regions[index][endpoint] = value;
+            assert.throws(() => comrades.prepareReferenceAssembly([], fasta, { regions, cofold }), /1-based start\/end/,
+              `cofold=${cofold}, region=${index + 1}/${count}, ${endpoint}=${JSON.stringify(value)} (${typeof value})`);
+          }
+        }
+      }
+    }
+    for (const { input: [start, end], expected } of coordinateCases.validWindows) {
+      const prepared = comrades.prepareReferenceAssembly([], fasta, { regions: [{ rna: "RNA_A", start, end }], cofold });
+      assert.equal(prepared.sequence, fasta.sequences[0].sequence.slice(expected[0] - 1, expected[1]));
+      assert.deepEqual([prepared.segments[0].referenceStart, prepared.segments[0].referenceEnd], expected);
+    }
+    const regions = [{ rna: "RNA_A", start: " 2 ", end: "11" }, { rna: "RNA_B", start: 3, end: 14 }];
+    const prepared = comrades.prepareReferenceAssembly([], fasta, { regions, cofold });
+    assert.equal(prepared.sequence, "ACCGGUUAAC" + "GGAAAACCCCUU");
+    assert.deepEqual(prepared.segments.map(segment => [segment.referenceStart, segment.referenceEnd, segment.length]), [[2, 11, 10], [3, 14, 12]]);
+    assert.deepEqual(prepared.segments.map(segment => [segment.preparedStart, segment.preparedEnd]), [[1, 10], [11, 22]]);
+    for (const { input: [start, end] } of coordinateCases.safeMaximumWindows) {
+      assert.throws(() => comrades.prepareReferenceAssembly([], fasta, { regions: [{ rna: "RNA_A", start, end }], cofold }), /exceeds the mapped FASTA length/);
+    }
+  }
+
+  // Preparation callers obey the same source/layout policy as the form.
+  const rules = globalThis.Hyb2FoldText;
+  const minimums = { minWindowNt: rules.minWindowNt, minSequenceNt: rules.minSequenceNt };
+  const short = { sequences: [{ id: "A", sequence: "g\u0085ggg" }, { id: "B", sequence: "cccc" }] };
+  for (const cofold of [false, true]) {
+    // Even a full-span explicit single window keeps the window minimum.
+    assert.throws(() => comrades.prepareReferenceAssembly([], short, { regions: [{ rna: "A", start: 1, end: 4 }], cofold }), /at least 10 nt/);
+    for (const length of [1, 4]) {
+      const regions = [{ rna: "A", start: 1, end: length }, { rna: "B", start: 1, end: length }];
+      const prepared = comrades.prepareReferenceAssembly([], short, { regions, cofold });
+      assert.deepEqual(prepared.segments.map(s => s.length), [length, length]);
+      assert.equal(prepared.sequence, "G".repeat(length) + "C".repeat(length));
+      for (const index of [0, 1]) {
+        const backwards = regions.map(r => ({ ...r }));
+        backwards[index] = { ...backwards[index], start: 4, end: 1 };
+        assert.throws(() => comrades.prepareReferenceAssembly([], short, { regions: backwards, cofold }), /1-based start\/end/);
+      }
+    }
+  }
+  try {
+    rules.minSequenceNt = 3;
+    rules.minWindowNt = 11;
+    for (const cofold of [false, true]) {
+      for (const [one, two] of [[2, 3], [3, 2]]) {
+        const regions = [{ rna: "A", start: 1, end: one }, { rna: "B", start: 1, end: two }];
+        assert.throws(() => comrades.prepareReferenceAssembly([], short, { regions, cofold }), /at least 3 nt/);
+      }
+      const regions = [{ rna: "A", start: 1, end: 3 }, { rna: "B", start: 1, end: 3 }];
+      assert.deepEqual(comrades.prepareReferenceAssembly([], short, { regions, cofold }).segments.map(s => s.length), [3, 3]);
+    }
+    const twelve = { sequences: [{ id: "A", sequence: "G".repeat(12) }] };
+    assert.throws(() => comrades.prepareReferenceAssembly([], twelve, { regions: [{ rna: "A", start: 1, end: 10 }] }), /at least 11 nt/);
+    assert.equal(comrades.prepareReferenceAssembly([], twelve, { regions: [{ rna: "A", start: 1, end: 11 }] }).sequence, "G".repeat(11));
+  } finally { Object.assign(rules, minimums); }
+  assert.throws(() => comrades.prepareReferenceAssembly([], fasta, { regions: [{ rna: "RNA_A", start: 1, end: 9 }] }), /at least 10 nt/);
+  assert.equal(comrades.prepareReferenceAssembly([], fasta, { regions: [{ rna: "RNA_A", start: 1, end: 10 }] }).sequence, "AACCGGUUAA");
+
+  // Cofold ignores invalid flanks, but each unsupported symbol still occupies
+  // one reference position, including symbols encoded by two UTF-16 code units.
+  const flanked = { sequences: [{ id: "X", sequence: "\u{1F9EC}A\u0085cgtNccgg" }] };
+  const strands = [{ rna: "X", start: 2, end: 5 }, { rna: "X", start: 7, end: 10 }];
+  assert.equal(comrades.prepareReferenceAssembly([], flanked, { regions: strands, cofold: true }).sequence, "ACGUCCGG");
+  assert.throws(() => comrades.prepareReferenceAssembly([], flanked, { regions: strands }), /unsupported symbols/);
+  assert.throws(() => comrades.prepareReferenceAssembly([], flanked, { regions: [{ ...strands[0], end: 6 }, strands[1]], cofold: true }), /unsupported symbols: N/);
+
+  // The COMRADES score of a candidate (Lau's bp_score): each endpoint of a
+  // pair adds its count up to the cap. The same counts as
+  // pipeline/tests/test_support_kernel_catalog.py: the JS and Python scores agree.
+  const score = counts => counts.reduce((sum, count) => sum + comrades.pairScoreContribution(count), 0);
+  assert.equal(score([999_999, 1_000_000, 1_500_000, 0]), 5_999_998);
+  // The cap and endpoint count come from the generated catalog
+  // (support_kernels.COMRADES_SCORE), which the Python runtime also reads.
+  const scoreRule = globalThis.Hyb2SupportKernels.comradesScore;
+  assert.deepEqual({ ...scoreRule }, { endpointCap: 1_000_000, endpointsPerPair: 2 });
+  assert.equal(comrades.scoreCapLabel(), "1,000,000");
+  try {
+    globalThis.Hyb2SupportKernels.comradesScore = { endpointCap: 10, endpointsPerPair: 3 };
+    assert.equal(comrades.pairScoreContribution(12), 30);
+    assert.equal(comrades.scoreCapLabel(), "10");
+  } finally { globalThis.Hyb2SupportKernels.comradesScore = scoreRule; }
 }
 
 process.stdout.write("analysis-data-contract: ok\n");

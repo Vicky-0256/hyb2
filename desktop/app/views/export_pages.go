@@ -6,8 +6,6 @@ package views
 
 import (
 	"bytes"
-	"compress/zlib"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -269,73 +267,6 @@ func (p *explorePage) exportFilteredHYB() {
 		[]core.Obj{s.applied.payload()}, s.orderValue(), true)
 }
 
-// optFloat is a JSON number, or null for none.
-func optFloat(v *float64) any {
-	if v == nil {
-		return nil
-	}
-	return *v
-}
-
-// optInt is a JSON number, or null for 0 (unset).
-func optInt(n int) any {
-	if n <= 0 {
-		return nil
-	}
-	return n
-}
-
-// optName is a JSON string, or null for "".
-func optName(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}
-
-// exploreParams is the web's parameters JSON of an Explore view: what was
-// shown, from which samples, with which settings.
-func (p *explorePage) exploreParams(analysis string, parameters, result map[string]any) map[string]any {
-	a := p.a
-	return map[string]any{
-		"application": "HYB2 Desktop", "version": nameOr(reportAppVersion(), "development build"), "analysis": analysis,
-		"generatedLocally": true, "selection": a.SelectionLabel(a.Selected.Key), "samples": append([]string(nil), p.ids...),
-		"parameters": parameters, "result": result,
-	}
-}
-
-// saveJSON writes payload as indented JSON.
-func saveJSON(a *App, title, name string, payload any) {
-	saveExport(a, title, name, func() ([]byte, error) {
-		out, err := json.MarshalIndent(payload, "", "  ")
-		return append(out, '\n'), err
-	})
-}
-
-// interactionsParams are the Interactions view's settings (the web's
-// filters, with the desktop's reads and order).
-func (p *explorePage) interactionsParams() map[string]any {
-	s := &p.ix
-	f := s.applied
-	countMode := "support"
-	if s.countMode == countModes[1] {
-		countMode = "records"
-	}
-	parameters := map[string]any{
-		"rna": optName(f.gene1), "partner": optName(f.gene2), "orientedArms": f.oriented(), "scope": nameOr(f.scope, scopeLabels[0]),
-		"chimeraType": nameOr(f.typ, allTypes), "countMode": countMode, "search": f.search,
-		"armOneStart": optInt(f.x0), "armOneEnd": optInt(f.x1), "armTwoStart": optInt(f.y0), "armTwoEnd": optInt(f.y1),
-		"maxEvalue": optFloat(f.maxEvalue), "minDg": optFloat(f.minDG), "maxDg": optFloat(f.maxDG),
-		"minSupport": max(f.minSupport, 1), "minReads": max(f.minReads, 1), "order": s.orderValue(),
-	}
-	return p.exploreParams("interactions", parameters, map[string]any{"matchingRecords": s.total})
-}
-
-func (p *explorePage) exportInteractionsParams() {
-	saveJSON(p.a, "Export the interaction parameters", exportName(".json", selectionName(p.a.Selected.Key), "interactions-parameters"),
-		p.interactionsParams())
-}
-
 // ---- ③ Explore: contact map
 
 // contactExportSize is the web's CONTACT_EXPORT_SIZE: the map, its axes,
@@ -345,18 +276,16 @@ const (
 	contactExportHeight = 916
 )
 
-// contactExportMenu is the web's Export menu of the Contact Map.
-func (p *explorePage) contactExportMenu(c *ui.Context) {
+// contactExports are the items of the web's Export menu of the Contact
+// Map, which the palette lists too.
+func (p *explorePage) contactExports() []exportItem {
 	none := p.cm.data == nil || len(p.cm.data.count) == 0
-	// the menu leaves the keyboard focus on the map
-	exportMenu(c,
-		exportItem{"Map · SVG (vector)…", none, p.exportContactSVG},
-		exportItem{"Map · PDF…", none, p.exportContactPDF},
-		exportItem{"Map · PNG…", none, func() { p.exportContactPNG(false) }},
-		exportItem{"Map · PNG, print resolution…", none, func() { p.exportContactPNG(true) }},
-		exportItem{"Contact cells · TSV…", none, p.exportContactTSV},
-		exportItem{"Matrix · CSV (bins × bins)…", none, p.exportContactMatrix},
-		exportItem{"Parameters · JSON…", p.cm.data == nil, p.exportContactParams}).KeepFocus()
+	return []exportItem{
+		{"Map · SVG (vector)…", none, p.exportContactSVG},
+		{"Map · PNG…", none, p.exportContactPNG},
+		{"Contact cells · TSV…", none, p.exportContactTSV},
+		{"Matrix · CSV (bins × bins)…", none, p.exportContactMatrix},
+	}
 }
 
 func (p *explorePage) contactExportName(ext string) string {
@@ -423,83 +352,19 @@ func (p *explorePage) contactImage(scale float32) *image.RGBA {
 	}, contactExportWidth, contactExportHeight, scale)
 }
 
-// exportContactPNG is the web's Map · PNG (twice the CSS size), or with
-// print the print-resolution PNG (four times).
-func (p *explorePage) exportContactPNG(print bool) {
+// exportContactPNG is the web's Map · PNG (twice the CSS size).
+func (p *explorePage) exportContactPNG() {
 	if p.cm.data == nil {
 		return
 	}
-	scale, name := float32(2), ".png"
-	if print {
-		scale, name = 4, "_print.png"
-	}
-	img := p.contactImage(scale)
-	saveExport(p.a, "Export the contact map", p.contactExportName(name), func() ([]byte, error) {
+	img := p.contactImage(2)
+	saveExport(p.a, "Export the contact map", p.contactExportName(".png"), func() ([]byte, error) {
 		var b bytes.Buffer
 		if err := png.Encode(&b, img); err != nil {
 			return nil, err
 		}
 		return b.Bytes(), nil
 	})
-}
-
-// exportContactPDF is the web's Map · PDF: the map at three times its CSS
-// size as a lossless image on one page of 0.75 pt per CSS pixel.
-func (p *explorePage) exportContactPDF() {
-	if p.cm.data == nil {
-		return
-	}
-	img := p.contactImage(3)
-	saveExport(p.a, "Export the contact map", p.contactExportName(".pdf"), func() ([]byte, error) {
-		return imagePDF(img, contactExportWidth*0.75, contactExportHeight*0.75)
-	})
-}
-
-// imagePDF is a one-page PDF holding img (Flate-compressed RGB),
-// widthPt x heightPt points (web/ui-kit.js canvasToPdf).
-func imagePDF(img *image.RGBA, widthPt, heightPt float64) ([]byte, error) {
-	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	rgb := make([]byte, 0, w*h*3)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		row := img.Pix[(y-b.Min.Y)*img.Stride:]
-		for x := range w {
-			// image.RGBA is premultiplied; exports are opaque
-			rgb = append(rgb, row[x*4], row[x*4+1], row[x*4+2])
-		}
-	}
-	var packed bytes.Buffer
-	zw := zlib.NewWriter(&packed)
-	if _, err := zw.Write(rgb); err != nil {
-		return nil, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	wPt, hPt := strconv.FormatFloat(widthPt, 'f', 2, 64), strconv.FormatFloat(heightPt, 'f', 2, 64)
-	content := "q " + wPt + " 0 0 " + hPt + " 0 0 cm /Im0 Do Q"
-	var out bytes.Buffer
-	var offsets []int
-	object := func(body string) {
-		offsets = append(offsets, out.Len())
-		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", len(offsets), body)
-	}
-	out.WriteString("%PDF-1.4\n")
-	object("<< /Type /Catalog /Pages 2 0 R >>")
-	object("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-	object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + wPt + " " + hPt + "] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>")
-	offsets = append(offsets, out.Len())
-	fmt.Fprintf(&out, "4 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n", w, h, packed.Len())
-	out.Write(packed.Bytes())
-	out.WriteString("\nendstream\nendobj\n")
-	object(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
-	xref := out.Len()
-	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)
-	for _, o := range offsets {
-		fmt.Fprintf(&out, "%010d 00000 n \n", o)
-	}
-	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xref)
-	return out.Bytes(), nil
 }
 
 // exportContactSVG is the web's buildContactSvg: the cells of the export
@@ -761,76 +626,6 @@ func (p *explorePage) exportContactCellRecords() {
 	y0, y1 := cellRange(sel[1], d.bin)
 	name := exportName(".csv", selectionName(p.a.Selected.Key), "cell", fmt.Sprintf("%d-%d_x_%d-%d", x0, x1, y0, y1), "records")
 	p.exportRecordsOf(d.ids, "Export the cell's records", name, contactCellFilters(d, sel), "file", false)
-}
-
-// capCode is the web's colourCap value for a cap option.
-func capCode(option string) string {
-	switch option {
-	case capOptions[0]:
-		return "90"
-	case capOptions[1]:
-		return "95"
-	case capOptions[2]:
-		return "99"
-	case capMaximum:
-		return "max"
-	}
-	return "custom"
-}
-
-// exportContactParams writes the web's contact-map-parameters.json.
-func (p *explorePage) exportContactParams() {
-	s := &p.cm
-	d := s.data
-	if d == nil {
-		return
-	}
-	var customCap any
-	if v, err := strconv.ParseFloat(strings.TrimSpace(s.customCap), 64); err == nil && v > 0 && s.colorCap == capCustom {
-		customCap = v
-	}
-	var selected, view any
-	if sel := s.cmap.Selection; sel != nil {
-		selected = map[string]any{"xStart": sel[0], "xEnd": sel[0] + d.bin - 1, "yStart": sel[1], "yEnd": sel[1] + d.bin - 1}
-	}
-	if len(d.count) > 0 {
-		v := s.cmap.View()
-		xEnd, yEnd := v.XEnd+d.bin-1, v.YEnd+d.bin-1
-		if d.lengthX > 0 {
-			xEnd = min(xEnd, d.lengthX)
-		}
-		if d.lengthY > 0 {
-			yEnd = min(yEnd, d.lengthY)
-		}
-		view = map[string]any{
-			"stage": "overview", "coordinates": "xStart-yEnd: 1-based positions within each RNA; firstBin*/lastBin*: untrimmed bin edges",
-			"xStart": max(1, v.XStart), "xEnd": xEnd, "yStart": max(1, v.YStart), "yEnd": yEnd,
-			"firstBinXStart": v.XStart, "lastBinXEnd": v.XEnd + d.bin - 1, "firstBinYStart": v.YStart, "lastBinYEnd": v.YEnd + d.bin - 1,
-			"rnaXLength": optInt(d.lengthX), "rnaYLength": optInt(d.lengthY),
-		}
-	}
-	measure := map[string]string{cmRecords: "record-count", cmSupport: "cluster-support", cmReads: "read-count"}[d.measure]
-	requested := d.requested
-	if requested <= 0 {
-		requested = d.bin // not adjusted
-	}
-	scale := "linear"
-	if s.scale == scaleLog {
-		scale = "log"
-	}
-	parameters := map[string]any{
-		"rnaX": d.gene, "rnaY": d.gene2, "requestedBinSize": requested, "binSize": requested, "effectiveBinSize": d.bin,
-		"binSizeAdjusted": d.adjusted, "measure": measure, "colourCap": capCode(s.colorCap), "customCap": customCap,
-		"effectiveColourCap": d.colorCap(s.capChoice(), s.scale), "scale": scale, "palette": s.style().value,
-		"orientation": map[string]string{orientBoth: "normalised", orientOriented: "original"}[d.orientation],
-		"chimeraType": map[bool]string{true: "all", false: d.typ}[d.typ == allTypes], "homodimerSubset": nameOr(homodimerPayload(d.homodimer), "all"),
-		"exportedView": view, "selectedCell": selected,
-	}
-	result := map[string]any{"cells": len(d.count), "recordsInMap": d.recordsTotal, "clusterSupport": d.supportTotal, "maximum": d.max}
-	params := p.exploreParams("contact-map", parameters, result)
-	// the datasets drawn, as the web's "dataset"
-	params["samples"], params["dataset"] = append([]string(nil), d.ids...), p.contactDatasetJSON(d)
-	saveJSON(p.a, "Export the contact-map parameters", p.contactExportName("_parameters.json"), params)
 }
 
 // ---- ④ Compare: the selected test
@@ -1184,38 +979,6 @@ func (p *explorePage) exportViewpointPNG() {
 	saveExport(p.a, "Export the viewpoint", name+".png", func() ([]byte, error) { return data, err })
 }
 
-// exportViewpointParams writes the web's viewpoint-parameters.json.
-func (p *explorePage) exportViewpointParams() {
-	s := &p.vp
-	d := s.data
-	if d == nil {
-		return
-	}
-	var requested int
-	fmt.Sscanf(s.resolution, "%d", &requested)
-	measure := map[string]string{"records": "record-count", "support": "cluster-support", "reads": "read-count"}[measurePayload(d.measure)]
-	partner := ""
-	if s.partner != allPartners {
-		partner = s.partner
-	}
-	typ := nameOr(s.typ, "all")
-	if typ == allTypes {
-		typ = "all"
-	}
-	rangeMode, from, to := "coordinates", s.from, s.to
-	if s.fullReference() {
-		rangeMode, from, to = "reference", 1, d.end
-	}
-	parameters := map[string]any{
-		"rna": d.gene, "partner": optName(partner), "chimeraType": typ, "homodimerSubset": nameOr(homodimerPayload(s.homodimer), "all"),
-		"rangeMode": rangeMode, "requestedStart": optInt(from), "requestedEnd": optInt(to), "effectiveStart": d.start, "effectiveEnd": d.end,
-		"requestedBinSize": requested, "effectiveBinSize": d.bin, "measure": measure,
-	}
-	result := map[string]any{"matchingRecords": d.records, "reads": d.reads, "armContributions": d.arms}
-	saveJSON(p.a, "Export the viewpoint parameters", exportName(".json", selectionName(p.a.Selected.Key), shortName(d.gene), "viewpoint-parameters"),
-		p.exploreParams("viewpoint", parameters, result))
-}
-
 // regionAnchor is the analysis_hybrids anchor filter of the region's
 // hybrids (the rows analysis_region counts).
 func regionAnchor(d *regionData) core.Obj {
@@ -1256,21 +1019,6 @@ func (p *explorePage) exportRegionProfileSVG(d *regionData) {
 	saveExport(p.a, "Export the region profile", p.regionExportName(d, ".svg", "profile"), func() ([]byte, error) {
 		return svgFile(fig.SVG()), nil
 	})
-}
-
-// exportRegionParams writes the web's region-parameters.json.
-func (p *explorePage) exportRegionParams(d *regionData) {
-	overlap := "any"
-	if d.f.overlap == overlapRules[1] {
-		overlap = "contained"
-	}
-	parameters := map[string]any{
-		"rna": d.gene, "start": d.f.start, "end": d.f.end, "partner": optName(d.f.partner),
-		"partnerStart": optInt(d.f.partnerStart), "partnerEnd": optInt(d.f.pEnd), "overlapRule": overlap,
-		"chimeraType": nameOr(d.f.typ, allTypes), "effectiveProfileBinSize": d.bin,
-	}
-	result := map[string]any{"matchingRecords": d.records, "clusterSupport": d.support, "reads": d.reads, "partnerRnas": len(d.partners)}
-	saveJSON(p.a, "Export the region parameters", p.regionExportName(d, ".json", "parameters"), p.exploreParams("region", parameters, result))
 }
 
 func (p *explorePage) regionComments(d *regionData) []string {
@@ -1432,8 +1180,7 @@ func stCTText(gene string, records []structureRecord) string {
 			if pos == r.Cutpoint+1 && r.Cutpoint > 0 {
 				prev = 0
 			}
-			// a CPLcofold record too, as the web (A+B, the & left out); the
-			// RNA positions are in the pairs TSV
+			// a CPLcofold record too, as the web (A+B, the & left out)
 			fmt.Fprintf(&b, "%d\t%c\t%d\t%d\t%d\t%d\n", pos, r.Sequence[pos-1], prev, next, partner[pos], pos)
 		}
 	}
@@ -1485,157 +1232,20 @@ func stHybEvidence(a *structureResult) bool {
 	return false
 }
 
-// stPairsHeader is the web's rna-secondary-structure-pairs.tsv header.
-var stPairsHeader = []string{"left_position", "left_base", "right_position", "right_base", "pair_type", "hard_constraint",
-	"rna_cofold_evidence", "mfe_kcal_per_mol", "evidence_kind", "evidence_support", "pair_layer",
-	"selected_energy_kcal_per_mol", "engine"}
-
-// stPairsTwoStrandHeader are the columns a two-strand (CPLcofold) result
-// adds: the web's cutpoint and each end's strand and position on it, then
-// (desktop only) each end's RNA and position on that RNA.
-var stPairsTwoStrandHeader = []string{"cutpoint", "left_strand", "left_strand_position", "right_strand", "right_strand_position",
-	"left_rna", "left_rna_position", "right_rna", "right_rna_position"}
-
-// stPairsTable is the header and rows of the pairs TSV.
-func stPairsTable(records []structureRecord, engine string, hard map[[2]int]bool, hybEvidence bool) [][]string {
-	header := stPairsHeader
-	for _, r := range records {
-		if r.Cutpoint > 0 {
-			header = append(append([]string{}, stPairsHeader...), stPairsTwoStrandHeader...)
-			break
-		}
-	}
-	if stScoredEstimator(records) != "" {
-		header = append(slices.Clone(header), "support_kernel", "raw_pair_count")
-	}
-	return append([][]string{header}, stPairsRows(records, engine, hard, hybEvidence)...)
-}
-
-// stStrandCells are a two-strand pair's stPairsTwoStrandHeader cells, i and
-// j its A+B positions.
-func stStrandCells(r structureRecord, i, j int) []string {
-	cut := r.Cutpoint
-	strand := func(k int) (string, int) {
-		if k <= cut {
-			return "A", k
-		}
-		return "B", k - cut
-	}
-	rna := func(k int) string {
-		if len(r.Segments) == 2 {
-			if k <= cut {
-				return r.Segments[0].GeneID
-			}
-			return r.Segments[1].GeneID
-		}
-		return ""
-	}
-	si, pi := strand(i)
-	sj, pj := strand(j)
-	return []string{strconv.Itoa(cut), si, strconv.Itoa(pi), sj, strconv.Itoa(pj),
-		rna(i), strconv.Itoa(r.rnaPosition(i)), rna(j), strconv.Itoa(r.rnaPosition(j))}
-}
-
-// stPairsRows are the web's rna-secondary-structure-pairs.tsv rows, in
-// gene positions (a two-strand record: the web's A+B positions, with
-// stStrandCells), sorted by the left position. evidence_kind is the
-// result's: log1p_hyb_bonus for CPLfold with HYB evidence,
-// rna_cofold_observations for COMRADES(ViennaRNA), none otherwise (support
-// 0); the ViennaRNA columns rna_cofold_evidence and mfe_kcal_per_mol are
-// empty for CPLfold; pair_layer is "nested" and engine "ViennaRNA" for the
-// ViennaRNA engines.
-func stPairsRows(records []structureRecord, engine string, hard map[[2]int]bool, hybEvidence bool) [][]string {
-	scored := stScoredEstimator(records) != ""
-	cplfold := engine == "CPLfold" || engine == "CPLcofold"
-	kind := "none"
-	switch {
-	case cplfold && hybEvidence:
-		kind = "log1p_hyb_bonus"
-	case stIsComrades(engine):
-		// the web folds COMRADES with its ViennaRNA engine and names that
-		kind, engine = "rna_cofold_observations", "ViennaRNA"
-	}
-	type row struct {
-		left  int
-		cells []string
-	}
-	var rows []row
-	for _, r := range records {
-		rowKind, bonuses := kind, stWeights([]structureRecord{r})
-		cand, counts := r.scoredCandidate(), r.rawPairCounts()
-		if cand != nil {
-			rowKind = "saturating_hyb_bonus"
-		}
-		base := func(pos int) string {
-			if k := r.localOf(pos); k >= 1 {
-				return string(r.Sequence[k-1])
-			}
-			return ""
-		}
-		energy := stEnergyText(r.Energy, "")
-		for _, pr := range stRecordPairs(r) {
-			support := "0"
-			if w, ok := bonuses[[2]int{pr.I, pr.J}]; ok && rowKind != "none" && !math.IsNaN(w) {
-				support = jsNumber(w)
-			}
-			cofold, mfe, layer := support, energy, "nested"
-			if cplfold {
-				cofold, mfe, layer = "", "", stLayerName(pr.Layer)
-			}
-			left, right := base(pr.I), base(pr.J)
-			fixed := "no"
-			if hard[[2]int{pr.I, pr.J}] {
-				fixed = "yes"
-			}
-			i, j := pr.I, pr.J
-			if r.Cutpoint > 0 {
-				// the web's prepared (A+B) positions, strand A's end first
-				// when region 2 lies before region 1 on the RNA
-				var swapped bool
-				if i, j, swapped = r.localPair(pr); swapped {
-					left, right = right, left
-				}
-			}
-			cells := []string{strconv.Itoa(i), left, strconv.Itoa(j), right, left + "–" + right, fixed,
-				cofold, mfe, rowKind, support, layer, energy, engine}
-			if r.Cutpoint > 0 {
-				cells = append(cells, stStrandCells(r, i, j)...)
-			}
-			if scored {
-				kernel, count := "", ""
-				if n := counts[[2]int{pr.I, pr.J}]; cand != nil && n != nil {
-					kernel, count = cand.SupportKernel, strconv.Itoa(*n)
-				}
-				cells = append(cells, kernel, count)
-			}
-			rows = append(rows, row{i, cells})
-		}
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].left < rows[j].left })
-	out := make([][]string, len(rows))
-	for i, r := range rows {
-		out[i] = r.cells
-	}
-	return out
-}
-
 // stExportFiles are the Structure downloads' file names, the web's fixed
-// names (structure-ui.js); .bpseq, the VARNA script and the candidates
-// JSON, which the web's result has not, are named alike.
+// names (structure-ui.js).
 var stExportFiles = map[string]string{
-	"dbn": "rna-secondary-structure.dbn", "ct": "rna-secondary-structure.ct", "bpseq": "rna-secondary-structure.bpseq",
-	"varna": "rna-secondary-structure-varna.sh", "pairs": "rna-secondary-structure-pairs.tsv",
-	"report": "rna-secondary-structure-report.json", "evidence": "rna-cofold-evidence.tsv",
+	"dbn": "rna-secondary-structure.dbn", "ct": "rna-secondary-structure.ct",
+	"evidence":        "rna-cofold-evidence.tsv",
 	"scored_evidence": "rna-cofold-scored-evidence.tsv",
 	"constraints":     "hyb-guided-folding-constraints.tsv", "ensemble": "hyb-guided-structure-ensemble.tsv",
-	"bonus": "cplfold-bonus-matrix.tsv", "candidates": "cplfold-candidates.tsv", "candidates_json": "cplfold-candidates.json",
+	"bonus": "cplfold-bonus-matrix.tsv", "candidates": "cplfold-candidates.tsv",
 	"cij":  "cplfold-cij.tsv",
 	"iris": "iris-ensemble.tsv",
 }
 
 // stViewFile is the web's file name of a view's SVG or PNG (ext ".svg" or
-// ".png"): rna-secondary-structure-arcs.svg, -folded, -radial, -circular,
-// -matrix.
+// ".png"): rna-secondary-structure-arcs.svg, -folded, -matrix.
 func stViewFile(view, ext string) string {
 	stem := strings.ToLower(view)
 	if stem == "arc" {
@@ -1648,139 +1258,5 @@ func (p *structurePage) exportCT(a *structureResult) {
 	gene, records := nameOr(a.Meta.GeneID, a.Structure.GeneID), stPickRecords(a.Records, p.record)
 	saveExport(p.a, "Save the CT file", stExportFiles["ct"], func() ([]byte, error) {
 		return []byte(stCTText(gene, records)), nil
-	})
-}
-
-// stBPSEQText is one BPSEQ block per record (window), as the web's .bpseq:
-// a comment line, then local position, base and partner (0 for none).
-// BPSEQ has no strand break, so a CPLcofold record names its strands in
-// the comment.
-func stBPSEQText(gene string, records []structureRecord) string {
-	gene = nameOr(gene, "RNA")
-	var b strings.Builder
-	for _, r := range records {
-		start, _ := r.span()
-		n := len(r.Sequence)
-		partner := make([]int, n+1)
-		for _, pr := range stRecordPairs(r) {
-			if i, j := r.localOf(pr.I), r.localOf(pr.J); i >= 1 && j >= 1 {
-				partner[i], partner[j] = j, i
-			}
-		}
-		label := fmt.Sprintf("%s:%d-%d", gene, start, start+n-1)
-		if r.Cutpoint > 0 {
-			label = fmt.Sprintf("%s; two strands: A is 1-%d, B %d-%d", stRegionsLabel(r.Segments), r.Cutpoint, r.Cutpoint+1, n)
-		}
-		fmt.Fprintf(&b, "# %s; energy %s\n", label, stEnergyText(r.Energy, "NA"))
-		for pos := 1; pos <= n; pos++ {
-			fmt.Fprintf(&b, "%d %c %d\n", pos, r.Sequence[pos-1], partner[pos])
-		}
-	}
-	return b.String()
-}
-
-// stShellQuote is a single-quoted shell word.
-func stShellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// stVARNAText is the web's VARNA command (plotVarna in
-// web/structure-editor.js) for each record: the original hyb2's
-// plot_VARNA, which writes the record's CT and log2 colour scores
-// (varnaColorMap) and runs VARNAcmd on them, as "Open in VARNA" does, with
-// -o hyb2-structure.svg, or hyb2-structure-1.svg and on for several records.
-func stVARNAText(a *structureResult, records []structureRecord) string {
-	gene := stGene(a)
-	var body strings.Builder
-	coloured := false
-	for k, r := range records {
-		stem := "hyb2-structure"
-		if len(records) > 1 {
-			stem = fmt.Sprintf("hyb2-structure-%d", k+1)
-		}
-		var scores []string
-		var top, style string
-		if src, err := stDrawingSource(a, r); err == nil {
-			scores, top, style = varnaColorMap(src)
-		}
-		fmt.Fprintf(&body, "cat >%s.ct <<'EOF'\n%sEOF\n", stem, stCTText(gene, []structureRecord{r}))
-		if scores != nil {
-			coloured = true
-			fmt.Fprintf(&body, "cat >%s.log2scores.txt <<'EOF'\n%s\nEOF\n", stem, strings.Join(scores, "\n"))
-		}
-		fmt.Fprintf(&body, "java -cp \"${VARNA_JAR:-VARNA.jar}\" fr.orsay.lri.varna.applications.VARNAcmd -i %s.ct -bpStyle simple \\\n", stem)
-		if scores != nil {
-			fmt.Fprintf(&body, "  -colorMap %s.log2scores.txt -colorMapMin 0 -colorMapMax %s \\\n  -colorMapStyle %s \\\n", stem, top, stShellQuote(style))
-		}
-		fmt.Fprintf(&body, "  -title %s -spaceBetweenBases 0.6 -o %s.svg\n", stShellQuote(stRecordLabel(gene, r)), stem)
-	}
-	b := "#!/bin/sh\n" +
-		"# VARNA command from HYB2: the original hyb2's plot_VARNA. Run it in a folder with VARNA.jar\n" +
-		"# (VARNA 3.9, GPL: github.com/yannponty/VARNA) or with VARNA_JAR set to its path; it needs Java 8\n" +
-		"# or later. Each java line writes the SVG named by -o; without -o, VARNA opens its window instead.\n"
-	if coloured {
-		b += "# Bases are coloured by log2(C_ij + 1), C_ij the chimeras supporting the pair each forms.\n"
-	}
-	return b + "set -e\n" + body.String()
-}
-
-func (p *structurePage) exportBPSEQ(a *structureResult) {
-	gene, records := nameOr(a.Meta.GeneID, a.Structure.GeneID), stPickRecords(a.Records, p.record)
-	saveExport(p.a, "Save the BPSEQ file", stExportFiles["bpseq"], func() ([]byte, error) {
-		return []byte(stBPSEQText(gene, records)), nil
-	})
-}
-
-func (p *structurePage) exportVARNA(a *structureResult) {
-	text := stVARNAText(a, stPickRecords(a.Records, p.record))
-	saveExport(p.a, "Save the VARNA command", stExportFiles["varna"], func() ([]byte, error) {
-		return []byte(text), nil
-	})
-}
-
-func (p *structurePage) exportPairsTSV(a *structureResult) {
-	records, engine, hard := stPickRecords(a.Records, p.record), nameOr(a.Meta.Engine, "CPLfold"), stHardPairs(a)
-	evidence := stHybEvidence(a)
-	saveExport(p.a, "Save the base pairs", stExportFiles["pairs"], func() ([]byte, error) {
-		return webTSV(stPairsTable(records, engine, hard, evidence)), nil
-	})
-}
-
-// exportReport writes the result as the web's structure report JSON:
-// what was folded, how, and each window's structure.
-func (p *structurePage) exportReport(a *structureResult) {
-	var windows []map[string]any
-	for i, r := range a.Records {
-		start, end := r.span()
-		pairs, knotted := 0, 0
-		for _, pr := range stRecordPairs(r) {
-			pairs++
-			if pr.Layer > 0 {
-				knotted++
-			}
-		}
-		window := map[string]any{"start": start, "end": end, "sequence": r.Sequence, "dot_bracket": r.DBN,
-			"energy_kcal_per_mol": r.Energy, "base_pairs": pairs, "pseudoknotted_pairs": knotted}
-		if r.Cutpoint > 0 {
-			// CPLcofold: strand A is the first cutpoint nucleotides
-			window["cutpoint"], window["regions"] = r.Cutpoint, r.Segments
-		}
-		a.addComradesExport(window, i)
-		windows = append(windows, window)
-	}
-	payload := map[string]any{
-		"application": "HYB2 Desktop", "version": nameOr(reportAppVersion(), "development build"), "analysis": "rna-secondary-structure",
-		"structure_id": p.viewA, "engine": nameOr(a.Meta.Engine, "CPLfold"), "rna": nameOr(a.Meta.GeneID, a.Structure.GeneID),
-		"mode": nameOr(a.Meta.Mode, a.Structure.Mode), "parameters": a.Meta.Parameters, "evidence_samples": a.Structure.Samples,
-		"created_at": a.Structure.CreatedAt, "total_seconds": a.Meta.Timings.TotalS, "summary": a.Structure.Summary, "windows": windows,
-	}
-	if iris := p.irisReport(a); iris != nil {
-		payload["iris"] = iris
-	}
-	p.stReportWeb(a, payload) // the web's sections (structure_report.go)
-	saveExport(p.a, "Save the structure report", stExportFiles["report"], func() ([]byte, error) {
-		payload["sourceHyb"], payload["sourceFasta"] = stReportInputs(a)
-		out, err := json.MarshalIndent(payload, "", "  ")
-		return append(out, '\n'), err
 	})
 }

@@ -1,26 +1,24 @@
 package core
 
-// External evidence (desktop/spec/EVIDENCE.md): the EvidenceService owns a
-// separate Python worker (`python -m desktop.runtime.evidence.worker
-// --serve`, contract C1 framing) that speaks MCP to a fixed RNAcentral
-// server child. Go decides everything that concerns the user's data: the
-// external_lookup preference gate, identifier validation, identity
-// confirmation, timeouts and cancellation (killing the worker's process
-// group; the MCP child, in its own session, ends on its stdin's EOF), and
-// the cards saved in
-// <project>/evidence/. Only the public query fields (identifier, taxon)
-// reach the worker; project paths, ids and structures never do.
+// External evidence (desktop/spec/EVIDENCE.md): the EvidenceService asks
+// RNAcentral's REST API itself (evidence_rnacentral.go) and keeps the cards
+// saved in <project>/evidence/. It decides everything that concerns the
+// user's data: the external_lookup preference gate, identifier validation,
+// identity confirmation, timeouts and cancellation. Only the public query
+// fields leave the computer (the identifier; the taxon too when checking
+// an identifier); project paths, ids and structures never do.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	goruntime "runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -30,23 +28,24 @@ import (
 	"hyb2desktop/model"
 )
 
-// EvidenceTimeout bounds one worker call; the worker is killed after it.
+// EvidenceTimeout bounds one lookup, all its requests included.
 const EvidenceTimeout = 45 * time.Second
 
-// Evidence tools allowed in v1 (EVIDENCE.md).
+// A card's source_tool: what the lookup asks, named after the RNAcentral
+// MCP tools that answered before 2.0 so saved cards keep their meaning.
 const (
 	ToolDescribe = "get_rna_description"
 	ToolMap      = "map_rna_id"
 )
 
-// EvidenceTools are the only upstream tools the UI may reach.
+// EvidenceTools are the only lookups a card may come from.
 var EvidenceTools = []string{ToolDescribe, ToolMap}
 
-// evidenceAdapter names Go's own cards (identity_unconfirmed, local
-// timeouts) whose worker never answered.
-const evidenceAdapter = "hyb2-evidence 1.0"
+// evidenceAdapter is the version of the code that makes the cards (1.0
+// was the MCP worker).
+const evidenceAdapter = "hyb2-evidence 2.0"
 
-// ErrExternalLookupOff is returned by every worker call while the
+// ErrExternalLookupOff is returned by every lookup while the
 // external_lookup preference is off.
 var ErrExternalLookupOff = errors.New("External public-data lookups are off. Turn them on in Preferences to look up RNAcentral.")
 
@@ -83,6 +82,10 @@ func ValidateTaxon(taxon string) error {
 	return nil
 }
 
+// IsTaxonID reports whether taxon is an NCBI taxonomy id, which checking
+// an identifier needs (a name is only checked against a miRBase name).
+func IsTaxonID(taxon string) bool { return taxonIDPattern.MatchString(taxon) }
+
 // ValidateEvidenceID checks a card id (ev-<hex>).
 func ValidateEvidenceID(id string) error {
 	if !evidenceIDRe.MatchString(id) {
@@ -91,143 +94,102 @@ func ValidateEvidenceID(id string) error {
 	return nil
 }
 
-// EvidenceSpec is the worker's sidecar: the runtime's Python in the bridge
-// root, the contract's environment allowlist only, its own process group.
-func EvidenceSpec(b Bridge, cacheDir, logDir string) SidecarSpec {
-	env := []string{
-		"PYTHONDONTWRITEBYTECODE=1",
-		"PYTHONUNBUFFERED=1",
-		"PYTHONIOENCODING=utf-8",
-		"HYB2_EVIDENCE_CACHE=" + cacheDir,
-		"HYB2_EVIDENCE_LOG=" + logDir,
-	}
-	if goruntime.GOOS == "windows" {
-		// Python cannot initialise sockets or randomness on Windows without it.
-		if root := os.Getenv("SYSTEMROOT"); root != "" {
-			env = append(env, "SYSTEMROOT="+root)
-		}
-	}
-	return SidecarSpec{
-		Name: "evidence", Program: b.Python, Dir: b.Root, Env: env, Timeout: EvidenceTimeout,
-		Args: []string{"-m", "desktop.runtime.evidence.worker", "--serve"}, CleanEnv: true, Group: true,
-	}
+// summaryEntry is a summary answer kept in memory and when it arrived.
+type summaryEntry struct {
+	answer rnacAnswer
+	at     time.Time
 }
 
-// EvidenceService runs the evidence worker lazily and keeps the project
-// cards. It is safe for concurrent use; worker calls are serialized.
+// EvidenceService asks RNAcentral and keeps the project cards. It is safe
+// for concurrent use; lookups run one at a time.
 type EvidenceService struct {
 	mu sync.Mutex
-	// callMu serializes calls, so a call waiting for the worker checks the
-	// external_lookup preference only once it is its turn: turning lookups
-	// off then stops calls that were already waiting, not only the running one.
-	callMu  sync.Mutex
-	sidecar *Sidecar
-	closed  bool
-	// spec builds the worker's sidecar (tests replace it).
-	spec func() (SidecarSpec, error)
+	// callMu serializes lookups, so a lookup waiting for its turn checks
+	// the external_lookup preference only then: turning lookups off stops
+	// lookups that were already waiting, not only the running one.
+	callMu sync.Mutex
+	closed bool
+	// cancel ends the running lookup (nil when none runs).
+	cancel context.CancelFunc
 	// enabled reads the external_lookup preference.
-	enabled  func() bool
-	cacheDir string
+	enabled func() bool
+	client  *http.Client
+	// base is RNAcentral's API root (tests use a local server).
+	base    string
+	timeout time.Duration
+	// gap and last pace the requests (callMu).
+	gap  time.Duration
+	last time.Time
+	// cache keeps summary answers by identifier, in memory only (mu).
+	cache map[string]summaryEntry
 	// sealKeyPath is this computer's card seal key ("" seals nothing).
 	sealKeyPath string
 	now         func() time.Time
 }
 
-func newEvidenceService(spec func() (SidecarSpec, error), enabled func() bool, cacheDir string) *EvidenceService {
-	return &EvidenceService{spec: spec, enabled: enabled, cacheDir: cacheDir, now: func() time.Time { return time.Now().UTC() }}
+func newEvidenceService(enabled func() bool) *EvidenceService {
+	return &EvidenceService{enabled: enabled, client: newRNAcentralClient(rnacentralAPI), base: rnacentralAPI,
+		timeout: EvidenceTimeout, gap: evidenceRequestGap, cache: map[string]summaryEntry{},
+		now: func() time.Time { return time.Now().UTC() }}
 }
 
-func (e *EvidenceService) worker() (*Sidecar, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.closed {
-		return nil, errors.New("desktop runtime is shutting down")
-	}
-	if e.sidecar == nil {
-		spec, err := e.spec()
-		if err != nil {
-			return nil, err
-		}
-		e.sidecar = NewSidecar(spec)
-	}
-	return e.sidecar, nil
-}
-
-// call sends one request; the response must be an object with ok=true.
-func (e *EvidenceService) call(request Obj) (map[string]json.RawMessage, error) {
+// begin waits for the lookup's turn and gives it a context that the
+// timeout, Cancel and Shutdown end; end must be called when it is done.
+func (e *EvidenceService) begin() (ctx context.Context, end func(), err error) {
 	e.callMu.Lock()
-	defer e.callMu.Unlock()
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		e.callMu.Unlock()
+		return nil, nil, errors.New("desktop runtime is shutting down")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
+	e.cancel = cancel
+	e.mu.Unlock()
+	end = func() {
+		e.mu.Lock()
+		e.cancel = nil
+		e.mu.Unlock()
+		cancel()
+		e.callMu.Unlock()
+	}
+	// Checked once Cancel can reach the lookup: SetPreferences stores the
+	// preference and then cancels, so a lookup turned off meanwhile stops
+	// here or is cancelled in flight.
 	if !e.enabled() {
-		return nil, ErrExternalLookupOff
+		end()
+		return nil, nil, ErrExternalLookupOff
 	}
-	sidecar, err := e.worker()
-	if err != nil {
-		return nil, err
-	}
-	// Lookups turned off after the check above: SetPreferences stores the
-	// preference and then cancels, so the request is either not sent or
-	// cancelled in flight.
-	stillOn := true
-	raw, err := sidecar.RequestIf(request, func() bool { stillOn = e.enabled(); return stillOn })
-	if !stillOn {
-		return nil, ErrExternalLookupOff
-	}
-	if err != nil {
-		// Turned off once the request was sent: SetPreferences cancelled
-		// it, which is the preference, not the user's Cancel.
-		if errors.Is(err, ErrSidecarCancelled) && !e.enabled() {
-			return nil, ErrExternalLookupOff
-		}
-		return nil, err
-	}
-	var response map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &response); err != nil {
-		return nil, fmt.Errorf("evidence worker answer is not an object: %w", err)
-	}
-	var ok bool
-	_ = json.Unmarshal(response["ok"], &ok)
-	if !ok {
-		var message string
-		_ = json.Unmarshal(response["error"], &message)
-		if message == "" {
-			message = "evidence worker operation failed"
-		}
-		return nil, errors.New(message)
-	}
-	return response, nil
+	return ctx, end, nil
 }
 
-// Cancel ends the running worker call (killing the worker and its MCP
-// child); the next call starts a new worker.
+// turnedOff reports whether a lookup was cancelled because lookups were
+// turned off (SetPreferences), which is not the user's Cancel.
+func (e *EvidenceService) turnedOff(status string) bool {
+	return status == model.EvidenceCancelled && !e.enabled()
+}
+
+// Cancel ends the running lookup; the next one starts afresh.
 func (e *EvidenceService) Cancel() {
 	e.mu.Lock()
-	sidecar := e.sidecar
+	cancel := e.cancel
 	e.mu.Unlock()
-	if sidecar != nil {
-		sidecar.Cancel()
+	if cancel != nil {
+		cancel()
 	}
 }
 
-// Shutdown cancels the running call and stops the worker (application exit).
+// Shutdown cancels the running lookup and refuses later ones
+// (application exit).
 func (e *EvidenceService) Shutdown() {
 	e.mu.Lock()
 	e.closed = true
-	sidecar := e.sidecar
+	cancel := e.cancel
 	e.mu.Unlock()
-	if sidecar != nil {
-		sidecar.Cancel()
-		sidecar.Shutdown()
+	if cancel != nil {
+		cancel()
 	}
-}
-
-// pid is for tests.
-func (e *EvidenceService) pid() int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.sidecar == nil {
-		return 0
-	}
-	return e.sidecar.pid()
+	e.client.CloseIdleConnections()
 }
 
 func newEvidenceID() string {
@@ -238,13 +200,12 @@ func newEvidenceID() string {
 
 func strPtr(s string) *string { return &s }
 
-// localCard is a card Go makes itself when the worker did not answer
-// (identity not confirmed, timeout, cancelled).
+// localCard is a card without an answer from RNAcentral (identity not
+// confirmed, timeout, cancelled), which answer adds to.
 func (e *EvidenceService) localCard(tool, identifier, taxon, status, detail string, requested time.Time) model.EvidenceCard {
 	card := model.EvidenceCard{
 		SchemaVersion: "1.0", EvidenceID: newEvidenceID(), SourceProvider: "RNAcentral", SourceTool: tool,
-		AdapterVersion: evidenceAdapter, ServerPackageVersion: "unknown", SDKVersion: "unknown",
-		QueryIdentifier: identifier, IdentityConfirmation: "unconfirmed",
+		AdapterVersion: evidenceAdapter, QueryIdentifier: identifier, IdentityConfirmation: "unconfirmed",
 		RequestedAt: requested.Format(time.RFC3339), Status: status, ContentKind: "external_ai_summary",
 		SourceIdentifiers: []string{}, CitationVerification: "not_checked", RelationToStructure: "background_only",
 		Review: model.EvidenceReview{State: model.ReviewUnreviewed},
@@ -269,107 +230,67 @@ func sourceURL(u *string) *string {
 	return u
 }
 
-// sanitizeCard checks a card against the request that produced it and
-// resets every field only the user or Go may set. A card that does not
-// fit is replaced by an unexpected_response card.
-func (e *EvidenceService) sanitizeCard(card model.EvidenceCard, tool, identifier, taxon string, requested time.Time) model.EvidenceCard {
-	bad := func(detail string) model.EvidenceCard {
-		return e.localCard(tool, identifier, taxon, model.EvidenceUnexpectedResponse, detail, requested)
+// answer is the card of a lookup's outcome: RNAcentral's raw answer is
+// kept for the raw file (RawText) and its digest.
+func (e *EvidenceService) answer(tool, identifier, taxon string, requested time.Time, a rnacAnswer) model.EvidenceCard {
+	card := e.localCard(tool, identifier, taxon, a.status, a.detail, requested)
+	if a.retrieved != "" {
+		card.RetrievedAt = strPtr(a.retrieved)
+		card.RawResponseDigest = model.EvidenceDigest(a.raw)
+		card.RawText = a.raw
 	}
-	if !slices.Contains(model.EvidenceStatuses, card.Status) {
-		return bad("unknown status from the evidence worker")
+	if a.status == model.EvidenceSuccess {
+		card.DisplayText = strPtr(a.text)
+		card.SourceIdentifiers = sourceIdentifiers(a.text)
 	}
-	if card.SourceTool != tool || card.QueryIdentifier != identifier {
-		return bad("the evidence worker answered another query")
-	}
-	if card.TaxonText() != taxon {
-		return bad("the evidence worker answered for another species")
-	}
-	if ValidateEvidenceID(card.EvidenceID) != nil {
-		card.EvidenceID = newEvidenceID()
-	}
-	card.SourceURL = sourceURL(card.SourceURL)
-	card.Binding = nil
-	card.RawResponseLocalRef = nil
-	card.CitationVerification = "not_checked"
-	card.RelationToStructure = "background_only"
-	card.Review = model.EvidenceReview{State: model.ReviewUnreviewed}
-	if card.SourceIdentifiers == nil {
-		card.SourceIdentifiers = []string{}
-	}
-	if tool == ToolDescribe {
-		card.ContentKind = "external_ai_summary"
-		card.IdentityConfirmation = "user_confirmed"
-		if card.Status != model.EvidenceSuccess {
-			card.DisplayText = nil
-		}
-	} else {
-		card.ContentKind = "database_metadata"
-		card.IdentityConfirmation = "unconfirmed"
-	}
-	if card.DisplayText != nil && len(*card.DisplayText) > maxDisplayText {
-		card.DisplayText = strPtr((*card.DisplayText)[:maxDisplayText])
-	}
-	if card.Status == model.EvidenceSuccess && strings.TrimSpace(card.Text()) == "" {
-		return bad("empty summary")
-	}
-	if card.RequestedAt == "" {
-		card.RequestedAt = requested.Format(time.RFC3339)
-	}
+	card.SourceURL = sourceURL(&a.url)
 	return card
 }
 
-// lookup runs a describe or map_id request and turns local failures into
-// cards (timeout, cancelled).
-func (e *EvidenceService) lookup(request Obj, tool, identifier, taxon string) (model.EvidenceCard, error) {
-	requested := e.now()
-	response, err := e.call(request)
-	switch {
-	case errors.Is(err, ErrSidecarTimeout):
-		return e.localCard(tool, identifier, taxon, model.EvidenceTimeout,
-			fmt.Sprintf("no answer within %d s", int(EvidenceTimeout.Seconds())), requested), nil
-	case errors.Is(err, ErrSidecarCancelled):
-		return e.localCard(tool, identifier, taxon, model.EvidenceCancelled, "cancelled by the user", requested), nil
-	case err != nil:
-		return model.EvidenceCard{}, err
-	}
-	var card model.EvidenceCard
-	if raw, ok := response["card"]; !ok || json.Unmarshal(raw, &card) != nil {
-		return e.localCard(tool, identifier, taxon, model.EvidenceUnexpectedResponse, "the evidence worker sent no card", requested), nil
-	}
-	card = e.sanitizeCard(card, tool, identifier, taxon, requested)
-	var rawText string
-	if json.Unmarshal(response["raw_text"], &rawText) == nil && rawText != "" && len(rawText) <= maxRawText &&
-		model.EvidenceDigest(rawText) == card.RawResponseDigest {
-		card.RawText = rawText
-	}
-	return card, nil
-}
-
-// Status asks the worker for its versions; connect starts the MCP server
-// and lists its tools (the connection test).
+// Status is whether lookups are on and, with connect, whether RNAcentral's
+// API answers: a request for its index, which carries no identifier.
 func (e *EvidenceService) Status(connect bool) (model.EvidenceStatus, error) {
-	response, err := e.call(Obj{"operation": "status", "connect": connect})
+	if !connect {
+		if !e.enabled() {
+			return model.EvidenceStatus{}, ErrExternalLookupOff
+		}
+		return model.EvidenceStatus{Enabled: true, AdapterVersion: evidenceAdapter}, nil
+	}
+	ctx, end, err := e.begin()
 	if err != nil {
 		return model.EvidenceStatus{}, err
 	}
-	var status model.EvidenceStatus
-	data, _ := json.Marshal(response)
-	if err := json.Unmarshal(data, &status); err != nil {
-		return model.EvidenceStatus{}, fmt.Errorf("unexpected status from the evidence worker: %w", err)
-	}
-	status.Enabled = true
-	var tools []string
-	for _, tool := range status.Tools {
-		if slices.Contains(EvidenceTools, tool) {
-			tools = append(tools, tool)
+	code, _, err := e.get(ctx, e.base)
+	if err != nil {
+		status, detail := e.failure(ctx, err)
+		end()
+		if e.turnedOff(status) {
+			return model.EvidenceStatus{}, ErrExternalLookupOff
 		}
+		return model.EvidenceStatus{}, errors.New(detail)
 	}
-	status.Tools = tools
-	return status, nil
+	end()
+	if code != http.StatusOK {
+		return model.EvidenceStatus{}, errors.New("RNAcentral answered " + httpStatusText(code))
+	}
+	return model.EvidenceStatus{Enabled: true, Connected: true, AdapterVersion: evidenceAdapter, Detail: httpStatusText(code)}, nil
 }
 
-// Describe is get_rna_description for a confirmed identifier.
+// cachedSummary is the summary answer kept for rnaID, if it is younger
+// than summaryCacheTTL.
+func (e *EvidenceService) cachedSummary(rnaID string) (rnacAnswer, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	entry, ok := e.cache[rnaID]
+	if !ok || e.now().Sub(entry.at) >= summaryCacheTTL {
+		return rnacAnswer{}, false
+	}
+	return entry.answer, true
+}
+
+// Describe is RNAcentral's literature summary for a confirmed identifier
+// (litsumm/<rnaID>; the taxon is checked by the name, never sent). An
+// answer is kept in memory and reused unless force.
 func (e *EvidenceService) Describe(rnaID, taxon string, confirmed, force bool) (model.EvidenceCard, error) {
 	rnaID, taxon = strings.TrimSpace(rnaID), strings.TrimSpace(taxon)
 	if err := ValidateRNAID(rnaID); err != nil {
@@ -387,22 +308,36 @@ func (e *EvidenceService) Describe(rnaID, taxon string, confirmed, force bool) (
 	if err != nil {
 		return model.EvidenceCard{}, err
 	}
+	requested := e.now()
 	if !confirmed {
 		return e.localCard(ToolDescribe, rnaID, taxon, model.EvidenceIdentityUnconfirmed,
-			"confirm that the identifier and species refer to the RNA you study", e.now()), nil
+			"confirm that the identifier and species refer to the RNA you study", requested), nil
 	}
-	request := Obj{"operation": "describe", "rna_id": rnaID, "taxon": nil, "force": force, "identity_confirmation": "user_confirmed"}
-	if taxon != "" {
-		request["taxon"] = taxon
+	a, ok := e.cachedSummary(rnaID)
+	if force || !ok {
+		ctx, end, err := e.begin()
+		if err != nil {
+			return model.EvidenceCard{}, err
+		}
+		a = e.fetchSummary(ctx, rnaID)
+		end()
+		if e.turnedOff(a.status) {
+			return model.EvidenceCard{}, ErrExternalLookupOff
+		}
+		switch a.status {
+		case model.EvidenceSuccess, model.EvidenceSummaryUnavailable, model.EvidenceNotFoundOrNoSummary:
+			e.mu.Lock()
+			e.cache[rnaID] = summaryEntry{answer: a, at: e.now()}
+			e.mu.Unlock()
+		}
 	}
-	card, err := e.lookup(request, ToolDescribe, rnaID, taxon)
-	if err == nil {
-		card.TaxonCheck = check
-	}
-	return card, err
+	card := e.answer(ToolDescribe, rnaID, taxon, requested, a)
+	card.IdentityConfirmation, card.TaxonCheck = "user_confirmed", check
+	return card, nil
 }
 
-// Map is map_rna_id: advisory mapping of an external id within a taxon.
+// Map asks how RNAcentral maps an identifier within a taxon, an NCBI
+// taxonomy id (advisory: it never decides identity).
 func (e *EvidenceService) Map(identifier, taxon string) (model.EvidenceCard, error) {
 	identifier, taxon = strings.TrimSpace(identifier), strings.TrimSpace(taxon)
 	if err := ValidateRNAID(identifier); err != nil {
@@ -411,30 +346,27 @@ func (e *EvidenceService) Map(identifier, taxon string) (model.EvidenceCard, err
 	if taxon == "" {
 		return model.EvidenceCard{}, errors.New("Checking an identifier needs the species (taxon).")
 	}
-	if err := ValidateTaxon(taxon); err != nil {
+	if !IsTaxonID(taxon) {
+		return model.EvidenceCard{}, errors.New("Checking an identifier needs the species as an NCBI taxonomy id such as 9606.")
+	}
+	requested := e.now()
+	ctx, end, err := e.begin()
+	if err != nil {
 		return model.EvidenceCard{}, err
 	}
-	return e.lookup(Obj{"operation": "map_id", "identifier": identifier, "taxon": taxon}, ToolMap, identifier, taxon)
+	a := e.fetchMapping(ctx, identifier, taxon)
+	end()
+	if e.turnedOff(a.status) {
+		return model.EvidenceCard{}, ErrExternalLookupOff
+	}
+	return e.answer(ToolMap, identifier, taxon, requested, a), nil
 }
 
-// ClearCache empties the worker's response cache.
+// ClearCache forgets the summary answers kept in memory.
 func (e *EvidenceService) ClearCache() error {
-	dir := e.cacheDir
-	if dir == "" || filepath.Base(dir) != "evidence" {
-		return errors.New("the evidence cache directory is not set")
-	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
-			return fmt.Errorf("could not clear the evidence cache: %w", err)
-		}
-	}
+	e.mu.Lock()
+	e.cache = map[string]summaryEntry{}
+	e.mu.Unlock()
 	return nil
 }
 

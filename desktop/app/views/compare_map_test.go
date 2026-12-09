@@ -1,7 +1,6 @@
 package views
 
 import (
-	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -188,27 +187,6 @@ func TestResultSignificantCells(t *testing.T) {
 	cells := rpSignificantCells(rows)
 	if len(cells) != 2 || cells[0].X != 30 || cells[0].Alpha != 1 || !cells[0].Up || cells[1].X != 10 || cells[1].Up {
 		t.Fatalf("cells %+v", cells)
-	}
-}
-
-// The parameters JSON's summary has the web's camelCase keys.
-func TestCompareSummaryCamel(t *testing.T) {
-	f := func(v float64) *float64 { return &v }
-	e := comparisonEntry{SamplesOne: []string{"a"}, SamplesTwo: []string{"b", "c"}, Parameters: comparisonParams{MinCount: f(2), Range: f(100), PadjCutoff: f(0.05)}}
-	s := comparisonSummary{CellsTested: 5, CellsTotal: 9, SignificantUp: 1, InteractionsDown: 2, SizeFactors: []float64{1, 2, 3}}
-	s.Timings.TotalS = f(23.3)
-	raw, err := json.Marshal(cmpSummaryCamel(&e, s, strings.ToUpper))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"samples":[{"name":"A","condition":"one"},{"name":"B","condition":"two"}`, `"parameters":{"minCount":2,"range":100,"alpha":0.01,"padjCutoff":0.05,"binSize":10}`,
-		`"cellsTotal":9,"cellsTested":5`, `"significantUp":1`, `"interactionsDown":2`, `"sizeFactors":[1,2,3]`, `"timings":{"totalMs":23300}`} {
-		if !strings.Contains(string(raw), want) {
-			t.Fatalf("lacks %s: %s", want, raw)
-		}
-	}
-	if strings.Contains(string(raw), "_") {
-		t.Fatalf("snake_case key: %s", raw)
 	}
 }
 

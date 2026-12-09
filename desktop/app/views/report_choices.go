@@ -2,8 +2,8 @@ package views
 
 // ⑥ Report, the researcher's choices (as web/report-page.js): the purpose
 // of the analysis, which steps a selected-results report keeps, and which
-// files each result package leaves out; plus "Save PDF…" (the exported
-// HTML printed by a hidden web page) and "Copy AI summary" (report.md).
+// files the result package leaves out; plus "Save PDF…" (the exported
+// HTML printed by a hidden web page).
 
 import (
 	"errors"
@@ -28,35 +28,28 @@ type reportPackageFile struct {
 
 // reportChoiceState is the page's choices; the pointers back its checkboxes.
 type reportChoiceState struct {
-	purpose  string
-	keep     map[string]*bool            // step key -> in the report
-	include  map[string]map[string]*bool // audience -> path -> in the package
-	audience int                         // 0 = For AI, 1 = For analysis
-	// the package list of the audience and choices of key
+	purpose string
+	keep    map[string]*bool // step key -> in the report
+	include map[string]*bool // path -> in the package
+	// the package list for the choices of key
 	files     []reportPackageFile
 	filesKey  string
 	filesBusy bool
-	filesErr  string
 }
-
-var reportAudiences = []string{"ai", "analysis"}
 
 func (s *reportChoiceState) reset() { *s = reportChoiceState{} }
 
 // choices copies the current choices (safe to use off the main thread).
 func (s *reportChoiceState) choices() reportChoices {
-	ch := reportChoices{Purpose: s.purpose, Omit: map[string]bool{}, Exclude: map[string]map[string]bool{}}
+	ch := reportChoices{Purpose: s.purpose, Omit: map[string]bool{}, Exclude: map[string]bool{}}
 	for key, kept := range s.keep {
 		if !*kept {
 			ch.Omit[key] = true
 		}
 	}
-	for audience, paths := range s.include {
-		ch.Exclude[audience] = map[string]bool{}
-		for path, kept := range paths {
-			if !*kept {
-				ch.Exclude[audience][path] = true
-			}
+	for path, kept := range s.include {
+		if !*kept {
+			ch.Exclude[path] = true
 		}
 	}
 	return ch
@@ -73,18 +66,15 @@ func (s *reportChoiceState) keepBox(key string) *bool {
 	return s.keep[key]
 }
 
-func (s *reportChoiceState) includeBox(audience, path string) *bool {
+func (s *reportChoiceState) includeBox(path string) *bool {
 	if s.include == nil {
-		s.include = map[string]map[string]*bool{}
+		s.include = map[string]*bool{}
 	}
-	if s.include[audience] == nil {
-		s.include[audience] = map[string]*bool{}
-	}
-	if s.include[audience][path] == nil {
+	if s.include[path] == nil {
 		kept := true
-		s.include[audience][path] = &kept
+		s.include[path] = &kept
 	}
-	return s.include[audience][path]
+	return s.include[path]
 }
 
 // reportStepRows lists the steps of the whole project's record.
@@ -108,8 +98,8 @@ func (p *reportPage) choicesView(c *ui.Context) {
 	if n := len([]rune(s.purpose)); n > rpPurposeMax {
 		ui.Text(c, fmt.Sprintf("%d characters: the exports keep the first %d.", n, rpPurposeMax)).FontSize(FontSmall).TextColor(t.Warning)
 	}
-	ui.Text(c, "Each step has a fixed id (S01 to S13) shared with the result packages. A step that did not run shows “not_run”; its results show —, never 0. "+
-		"Untick a step to make a selected-results report: the page, the HTML and PDF report and both packages then leave it out and say so.").
+	ui.Text(c, "Each step has a fixed id (S01 to S13) shared with the result package. A step that did not run shows “not_run”; its results show —, never 0. "+
+		"Untick a step to make a selected-results report: the page, the HTML and PDF report and the package then leave it out and say so.").
 		FontSize(12).TextColor(t.TextMuted)
 	ch := s.choices()
 	if len(ch.Omit) > 0 {
@@ -143,21 +133,20 @@ func (p *reportPage) choicesView(c *ui.Context) {
 	})
 }
 
-// packageView is the result packages' card: the files of the chosen
-// audience, each of which can be left out, Save ZIP and Copy AI summary.
+// packageView is the result package's card: its files, each of which can
+// be left out, and Save ZIP.
 func (p *reportPage) packageView(c *ui.Context, d *reportData) {
 	t := c.Theme()
 	s := &p.choice
-	audience := reportAudiences[s.audience]
 	ch := s.choices()
-	key := fmt.Sprintf("%p|%s|%s|%v", d, audience, ch.purposeText(), sortedKeys(ch.Omit))
+	key := fmt.Sprintf("%p|%s|%v", d, ch.purposeText(), sortedKeys(ch.Omit))
 	if key != s.filesKey && !s.filesBusy {
 		s.filesBusy = true
 		a := p.a
 		a.Go(func() func() {
 			r := recordFor(d, ch, time.Now())
 			var files []reportPackageFile
-			for _, f := range r.files(audience) {
+			for _, f := range r.files() {
 				files = append(files, reportPackageFile{Path: f.Path, Description: f.Description, Bytes: len(f.Text)})
 			}
 			files = append(files, reportPackageFile{Path: "manifest.json", Description: "File list with sizes and SHA-256."})
@@ -165,43 +154,23 @@ func (p *reportPage) packageView(c *ui.Context, d *reportData) {
 		})
 	}
 	ui.Row(c).Gap(Space3).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Segmented(c.Key("pkg-audience"), &s.audience, "For AI", "For further analysis").Label("Package")
-		ui.Spacer(c)
-		if s.audience == 0 && ui.Button(c, "Copy AI summary (report.md)").Tooltip("The template report.md, with your purpose and step selection").Clicked() {
-			// recordFor reads the tests' significant.tsv: off the main
-			// thread, and the clipboard is written in the next frame.
-			a, project := p.a, p.project
-			read := p.exportReader()
-			a.Go(func() func() {
-				text := recordFor(read(), ch, time.Now()).reportMarkdown()
-				return func() {
-					if p.project != project {
-						return
-					}
-					a.copyText(text)
-					a.Toast("AI summary copied")
-				}
-			})
-		}
+		ui.Text(c, "One ZIP for scripts and other tools: README, a template report.md, summary.json with every result id, status and unit, data dictionary, provenance, evidence, the full tables, structures as dot-bracket and JSON, and the figure SVGs.").
+			FontSize(FontSmall).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 		if ui.PrimaryButton(c, "Save ZIP…").Clicked() {
-			p.exportPackage(audience)
+			p.exportPackage()
 		}
 	})
-	ui.Text(c, map[string]string{
-		"ai":       "A layered context package for an AI assistant: README, a template report.md (no language model), summary.json with every result id, status and unit, data dictionary, provenance, evidence and bounded tables.",
-		"analysis": "Tables with a data dictionary for scripts and other tools: full tables, structures as dot-bracket and JSON, and the figure SVGs.",
-	}[audience]).FontSize(FontSmall).TextColor(t.TextMuted)
 	if s.filesKey != key {
 		ui.Text(c, "Listing the files…").FontSize(FontSmall).TextColor(t.TextMuted)
 	}
 	left := 0
 	ui.Column(c).Gap(2).Children(func() {
 		for _, f := range s.files {
-			box := s.includeBox(audience, f.Path)
+			box := s.includeBox(f.Path)
 			if !*box && !rpRequiredFiles[f.Path] {
 				left++
 			}
-			ui.Row(c.Key(audience+"/"+f.Path)).Gap(Space3).AlignItems(ui.Center).Padding(2, 0).Children(func() {
+			ui.Row(c.Key(f.Path)).Gap(Space3).AlignItems(ui.Center).Padding(2, 0).Children(func() {
 				ui.Checkbox(c.Key("include"), box, f.Path).Disabled(rpRequiredFiles[f.Path]).Label("Include " + f.Path)
 				if f.Bytes > 0 {
 					ui.Text(c, dataFormatBytes(int64(f.Bytes))).FontSize(FontSmall).TextColor(t.TextMuted)

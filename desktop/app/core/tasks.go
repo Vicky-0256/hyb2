@@ -30,13 +30,12 @@ import (
 	"unicode"
 )
 
-// TaskKinds are the task kinds the UI may start.
+// TaskKinds are the task kinds the scheduler accepts: those the UI starts,
+// and validate_project, which the UI never starts but the scheduler tests
+// use as their cheap task.
 var TaskKinds = []string{
 	"validate_project",
-	"cplfold",
-	"pipeline",
 	"sample_pipeline",
-	"analysis_index",
 	"structure",
 	"compare",
 	"energy",
@@ -168,13 +167,6 @@ func (s *Scheduler) SetBudget(b Budget) {
 	s.budget = &b
 	s.mu.Unlock()
 	s.schedule()
-}
-
-// resetBudget restores the system default (tests).
-func (s *Scheduler) resetBudget() {
-	s.mu.Lock()
-	s.budget = nil
-	s.mu.Unlock()
 }
 
 var taskCounter atomic.Uint64
@@ -420,7 +412,7 @@ func readResult(runDir string) any {
 	return nil
 }
 
-// outputField is the result's string `output` path (cplfold), else nil.
+// outputField is the result's string `output` path, else nil.
 func outputField(result any) any {
 	if object, ok := result.(map[string]any); ok {
 		if output, ok := object["output"].(string); ok {
@@ -436,12 +428,8 @@ func outputField(result any) any {
 func DefaultClaim(kind string, budget Budget) Budget {
 	var claim Budget
 	switch kind {
-	case "sample_pipeline", "pipeline", "structure":
+	case "sample_pipeline", "structure":
 		claim = Budget{budget.CPU, 4096}
-	case "cplfold":
-		claim = Budget{1, 2048}
-	case "analysis_index":
-		claim = Budget{1, 1024}
 	case "compare":
 		claim = Budget{budget.CPU, 3072}
 	case "energy":
@@ -496,14 +484,8 @@ type Prepared struct {
 
 func idPrefix(kind string) string {
 	switch kind {
-	case "cplfold":
-		return "cplfold-"
-	case "pipeline":
-		return "pipeline-"
 	case "sample_pipeline":
 		return "sample-"
-	case "analysis_index":
-		return "index-"
 	case "structure":
 		return "structure-"
 	case "compare":
@@ -1475,13 +1457,6 @@ func objectParameters(request TaskStartRequest) (any, error) {
 	return nil, errors.New("task parameters must be an object")
 }
 
-func parametersOrEmpty(request TaskStartRequest) any {
-	if request.Parameters == nil {
-		return Obj{}
-	}
-	return request.Parameters
-}
-
 func validateGeneID(gene string) error {
 	if strings.TrimSpace(gene) == "" || len(gene) > 256 || strings.IndexFunc(gene, unicode.IsControl) >= 0 {
 		return errors.New("structure gene_id must be a non-empty name of at most 256 characters")
@@ -1721,40 +1696,15 @@ func TaskPayload(request TaskStartRequest, project, id, runDir string, claim Bud
 	switch request.Kind {
 	case "validate_project":
 		return Obj{"operation": "validate_project", "path": project, "check_files": true, "task_id": id, "run_dir": runDir}, nil
-	case "cplfold":
-		sequence, err := required(request.Sequence, "cplfold sequence is required")
-		if err != nil {
-			return nil, err
-		}
-		return Obj{"operation": "cplfold_run", "project_path": project, "sequence": sequence,
-			"bonus_matrix": request.BonusMatrix, "parameters": parametersOrEmpty(request),
-			"task_id": id, "run_dir": runDir}, nil
-	case "pipeline":
-		// Paths stay project-relative; the bridge rejects anything outside the project.
-		input, err := required(request.Input, "pipeline input is required")
-		if err != nil {
-			return nil, err
-		}
-		reference, err := required(request.Reference, "pipeline reference is required")
-		if err != nil {
-			return nil, err
-		}
-		return Obj{"operation": "pipeline_run", "project_path": project, "input": input,
-			"reference": reference, "parameters": parametersOrEmpty(request),
-			"task_id": id, "run_dir": runDir}, nil
-	case "sample_pipeline", "analysis_index":
-		sample, err := required(request.SampleID, request.Kind+" sample_id is required")
+	case "sample_pipeline":
+		sample, err := required(request.SampleID, "sample_pipeline sample_id is required")
 		if err != nil {
 			return nil, err
 		}
 		if err := validateSampleID(sample); err != nil {
 			return nil, err
 		}
-		operation := "analysis_index_build"
-		if request.Kind == "sample_pipeline" {
-			operation = "sample_pipeline_run"
-		}
-		return Obj{"operation": operation, "project_path": project, "sample_id": sample, "task_id": id, "run_dir": runDir}, nil
+		return Obj{"operation": "sample_pipeline_run", "project_path": project, "sample_id": sample, "task_id": id, "run_dir": runDir}, nil
 	case "structure":
 		return structurePayload(request, project, id, runDir, claim)
 	case "compare":

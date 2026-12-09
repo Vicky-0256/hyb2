@@ -61,7 +61,7 @@ func TestBudgetChangeAppliesBeforeTheNextIsSaved(t *testing.T) {
 	if saved.CPU != 1 {
 		t.Fatalf("second change saved before the first applied: %v", saved)
 	}
-	if got := s.Scheduler().Budget(); got != (Budget{2, 512}) || got != LoadBudget(s.prefsPath) {
+	if got := s.tasks.Budget(); got != (Budget{2, 512}) || got != LoadBudget(s.prefsPath) {
 		t.Fatalf("scheduler %v, saved %v", got, LoadBudget(s.prefsPath))
 	}
 }

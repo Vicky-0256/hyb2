@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import json
 import math
 import os
 import sys
 import tempfile
 import zlib
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -91,20 +92,6 @@ def _hyb_lines(hyb: Path) -> Iterator[bytes]:
         raise ValueError(f"{hyb}: {error}") from error
 
 
-def _records(hyb: Path, skipped: Dict[str, int]) -> Iterator[hybfile.Record]:
-    """The records of a .hyb.  Lines ``hybfile.parse`` (the web parser's
-    rules) rejects are left out, as ``index.build`` and the web's differential
-    test leave them out, and counted in ``skipped["invalid"]``."""
-    for line in _hyb_lines(hyb):
-        try:
-            record = hybfile.parse(line)
-        except ValueError:
-            skipped["invalid"] = skipped.get("invalid", 0) + 1
-            continue
-        if record is not None:
-            yield record
-
-
 def _warn_skipped(hyb: Path, skipped: Dict[str, int]) -> None:
     if skipped.get("invalid"):
         print(f"warning: {hyb}: skipped {skipped['invalid']} lines that are not .hyb records", file=sys.stderr)
@@ -125,15 +112,15 @@ def _materialize_plain_hyb(hyb: Path, tmp_dir: Path) -> Path:
     return plain
 
 
-def _parse_condition(value: str, lineno: int, table_path: Path) -> bool:
+def _parse_condition(value: str, lineno: int, table_path: Path) -> str:
     norm = value.strip().lower()
     if norm in ("condition_one", "one", "1"):
-        return True
+        return "condition_one"
     if norm in ("condition_two", "two", "2"):
-        return False
-    raise ValueError(
-        f"{table_path}:{lineno}: invalid condition {value!r}; expected condition_one or condition_two"
-    )
+        return "condition_two"
+    if norm in ("", "-"):
+        raise ValueError(f"{table_path}:{lineno}: condition label must not be empty")
+    return value.strip()
 
 
 def _resolve_table_path(raw: str, table_dir: Path) -> Path:
@@ -145,24 +132,31 @@ def _resolve_table_path(raw: str, table_dir: Path) -> Path:
     return path
 
 
-Entry = Tuple[Optional[Path], Optional[Path], bool, Optional[str]]  # hyb, contact, condition one, gene
+class Entry(NamedTuple):
+    hyb: Optional[Path]
+    contact: Optional[Path]
+    condition: str
+    gene: Optional[str]
+    library_size: Optional[float]
 
 
 def _parse_sample_table(table_path: Path) -> List[Entry]:
-    """The rows of a sample table: ``[(hyb, contact, is_condition_one, gene), ...]``.
+    """Read paths, condition labels and optional genes or read coverage.
 
     Columns are TAB-separated, or whitespace-separated in a line without a
     TAB: ``<hyb or contact.txt> <condition>``, hyb2_compare's
-    ``<hyb> <contact.txt> <condition>`` (``-`` for no contact.txt), or that
-    and the gene the row's map is of, as each desktop sample has a target
-    gene (``-a`` overrides it).  ``#`` lines and a header row are skipped;
-    a relative path is found from the working directory, else from the
-    table's directory.  :func:`run_compare` says which file a row's map
-    comes from.
+    ``<hyb> <contact.txt> <condition>`` (``-`` for no contact.txt), or those
+    three columns plus focal-RNA read coverage. Numeric fourth-column values
+    select coverage for the whole table; every sample must then supply a
+    finite positive value. Text fourth columns retain the legacy gene IDs
+    (``-a`` overrides them). A ``coverage`` or ``gene`` header disambiguates.
+    ``#`` lines and a header row are skipped; relative paths are found from
+    the working directory, else from the table's directory.
     """
     if not table_path.is_file():
         raise ValueError(f"sample table not found: {table_path}")
-    entries: List[Entry] = []
+    rows = []
+    fourth_column = ""
     table_dir = table_path.parent
     lines = table_path.read_text(encoding="utf-8").splitlines()
     for lineno, raw_line in enumerate(lines, start=1):
@@ -173,10 +167,33 @@ def _parse_sample_table(table_path: Path) -> List[Entry]:
         if len(cols) not in (2, 3, 4):
             raise ValueError(f"{table_path}:{lineno}: expected 2, 3 or 4 columns, got {len(cols)}")
         condition = cols[1] if len(cols) == 2 else cols[2]
-        if not entries and condition.lower() in ("condition", "group", "cond"):
+        # A real condition can itself be named "group" or "condition".
+        if (not rows and condition.lower() in ("condition", "group", "cond")
+                and cols[0].lower() in ("hyb", "contact", "file", "sample", "hyb_file", "contact_file")):
+            fourth_column = cols[3].lower() if len(cols) == 4 else ""
             continue
-        is_one = _parse_condition(condition, lineno, table_path)
-        gene = cols[3] if len(cols) == 4 and cols[3] not in ("", "-") else None
+        try:
+            library_size = float(cols[3]) if len(cols) == 4 else None
+        except ValueError:
+            library_size = None
+        rows.append((lineno, cols, library_size))
+    if not rows:
+        raise ValueError(f"sample table is empty: {table_path}")
+
+    coverage_column = fourth_column in ("coverage", "library_size", "reads") or (
+        fourth_column not in ("gene", "gene_id") and any(size is not None for _, _, size in rows)
+    )
+    entries: List[Entry] = []
+    for lineno, cols, library_size in rows:
+        condition = _parse_condition(cols[1] if len(cols) == 2 else cols[2], lineno, table_path)
+        if coverage_column:
+            if library_size is None or not math.isfinite(library_size) or library_size <= 0:
+                raise ValueError(f"{table_path}:{lineno}: fourth-column read coverage must be finite and positive "
+                                 "for every sample; do not mix coverage and gene columns")
+            gene = None
+        else:
+            library_size = None
+            gene = cols[3] if len(cols) == 4 and cols[3] not in ("", "-") else None
         if len(cols) >= 3:
             hyb_raw, contact_raw = cols[0], cols[1]
             hyb = None if hyb_raw in ("", "-") else _resolve_table_path(hyb_raw, table_dir)
@@ -189,9 +206,7 @@ def _parse_sample_table(table_path: Path) -> List[Entry]:
                 hyb, contact = None, item
             else:
                 hyb, contact = item, None
-        entries.append((hyb, contact, is_one, gene))
-    if not entries:
-        raise ValueError(f"sample table is empty: {table_path}")
+        entries.append(Entry(hyb, contact, condition, gene, library_size))
     return entries
 
 
@@ -216,7 +231,7 @@ def _iter_hyb_pair_arms(
     gx = gene_x.encode("utf-8")
     gy = gene_y.encode("utf-8")
     same = gx == gy
-    for rec in _records(hyb, skipped):
+    for rec in hybfile.records(hyb, skipped):
         if rec.gene1 == gx and rec.gene2 == gy:
             s1, e1, s2, e2 = rec.start1, rec.end1, rec.start2, rec.end2
         elif not same and rec.gene1 == gy and rec.gene2 == gx:
@@ -353,7 +368,7 @@ def _hyb_viewpoint(
     # the default end: the gene's last arm end in any record, as the index's genes.max_end
     obs_max: Optional[int] = None
 
-    for number, rec in enumerate(_records(hyb, {} if skipped is None else skipped)):
+    for number, rec in enumerate(hybfile.records(hyb, {} if skipped is None else skipped)):
         for name, end_ in ((rec.gene1, rec.end1), (rec.gene2, rec.end2)):
             if name == target and (obs_max is None or end_ > obs_max):
                 obs_max = end_
@@ -460,6 +475,275 @@ def _lerp_color(c0: Tuple[int, int, int], c1: Tuple[int, int, int], t: float) ->
     g = int(round(c0[1] + (c1[1] - c0[1]) * t))
     b = int(round(c0[2] + (c1[2] - c0[2]) * t))
     return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _differential_colors(scores: Sequence[float]) -> List[str]:
+    """The paper's blue/white/red scale, interpolated in CIELAB as in ggplot2."""
+    t = np.clip(np.asarray(scores, dtype=float) / 2.0, -1.0, 1.0)[:, None]
+    # sRGB anchors in CIELAB, D65 white point.
+    white = np.array([100.0, 0.0, 0.0])
+    red = np.array([53.240794, 80.092460, 67.203197])
+    blue = np.array([32.297011, 79.187520, -107.860162])
+    lab = white + np.abs(t) * (np.where(t >= 0, red, blue) - white)
+    fy = (lab[:, 0] + 16.0) / 116.0
+    f = np.column_stack((fy + lab[:, 1] / 500.0, fy, fy - lab[:, 2] / 200.0))
+    xyz = np.where(f > 6 / 29, f ** 3, 3 * (6 / 29) ** 2 * (f - 4 / 29))
+    xyz *= [0.95047, 1.0, 1.08883]
+    linear = np.clip(xyz @ np.array([
+        [3.2404542, -0.9692660, 0.0556434],
+        [-1.5371385, 1.8760108, -0.2040259],
+        [-0.4985314, 0.0415560, 1.0572252],
+    ]), 0.0, 1.0)
+    rgb = np.where(linear <= 0.0031308, 12.92 * linear, 1.055 * linear ** (1 / 2.4) - 0.055)
+    return [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in np.rint(255 * rgb).astype(np.uint8)]
+
+
+def _render_differential_svg(
+    out_path: Path,
+    *,
+    results: Dict[str, List[Any]],
+    label_one: str,
+    label_two: str,
+    description: str,
+) -> Path:
+    """Paper-style differential map; retain every finite-padj 10-nt cell."""
+    lfc = np.asarray(results["log2FoldChange"], dtype=float)
+    padj = np.asarray(results["padj"], dtype=float)
+    keep = np.isfinite(lfc) & np.isfinite(padj)
+    xs = np.asarray(results["x"], dtype=float)[keep]
+    ys = np.asarray(results["y"], dtype=float)[keep]
+    scores = -np.log10(np.maximum(padj[keep], 1e-300)) * np.where(lfc[keep] > 0, 1.0, -1.0)
+    limit = max(float(xs.max()), float(ys.max())) + BIN_SIZE if len(xs) else float(BIN_SIZE)
+
+    width, height = 720, 680  # 18 x 17 cm, as in the paper's plotting script.
+    left, top, size = 40, 46, 596
+    bar_x, bar_y, bar_w, bar_h = 680, 244, 10, 204
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8"?>\n',
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="18cm" height="17cm" '
+        f'data-view-box="0 0 {width} {height}" data-limit="{limit:.0f}" data-bin-size="{BIN_SIZE}" tabindex="0">\n',
+        f'<title>Differential Contact Map ({escape(label_one)} vs {escape(label_two)})</title>\n',
+        f'<desc>{escape(description)} All finite adjusted p-values; red is positive log2 fold change, '
+        'blue is negative. Color magnitude is -log10(adjusted p), capped at 2. '
+        'In a browser, scroll over the panel to zoom, drag to pan, and double-click or press Home to reset. '
+        'The + and - keys zoom around the panel center.</desc>\n',
+        '<style>text{font-family:Arial,Helvetica,sans-serif;font-size:13.5px;fill:#000}'
+        '.one{fill:#f00}.two{fill:#00f}.tick{font-size:12.5px;fill:#4d4d4d}</style>\n',
+        f'<rect width="{width}" height="{height}" fill="#fff"/>\n',
+        f'<text x="{left}" y="17" class="one">red: enriched in {escape(label_one)}</text>\n',
+        f'<text x="{left}" y="37" class="two">blue: enriched in {escape(label_two)}</text>\n',
+        '<defs>\n<clipPath id="panel">',
+        f'<rect x="{left}" y="{top}" width="{size}" height="{size}"/>',
+        '</clipPath>\n<linearGradient id="significance" x1="0" y1="0" x2="0" y2="1">\n',
+    ]
+    for offset, color in zip(np.linspace(0, 100, 257), _differential_colors(np.linspace(2, -2, 257))):
+        parts.append(f'<stop offset="{offset:g}%" stop-color="{color}"/>\n')
+    parts.append('</linearGradient>\n</defs>\n<g id="grid">\n')
+
+    for tick in _nice_ticks(0, limit):
+        px = left + tick / limit * size
+        py = top + size - tick / limit * size
+        parts.extend([
+            f'<line x1="{px:.4f}" y1="{top}" x2="{px:.4f}" y2="{top + size}" stroke="#ebebeb"/>\n',
+            f'<line x1="{left}" y1="{py:.4f}" x2="{left + size}" y2="{py:.4f}" stroke="#ebebeb"/>\n',
+            f'<line x1="{px:.4f}" y1="{top + size}" x2="{px:.4f}" y2="{top + size + 4}" stroke="#333"/>\n',
+            f'<line x1="{left - 4}" y1="{py:.4f}" x2="{left}" y2="{py:.4f}" stroke="#333"/>\n',
+            f'<text x="{px:.4f}" y="{top + size + 18}" text-anchor="middle" class="tick">{_fmt_tick(tick)}</text>\n',
+            f'<text transform="translate({left - 8} {py:.4f}) rotate(-90)" text-anchor="middle" '
+            f'class="tick">{_fmt_tick(tick)}</text>\n',
+        ])
+    parts.append('</g>\n')
+
+    # Unlike coverage/similarity previews, do not merge or widen these cells:
+    # each color represents one statistical test. geom_tile centers on x/y.
+    cell_width = BIN_SIZE / limit * size
+    parts.append('<g id="contacts" clip-path="url(#panel)">\n')
+    for x, y, color in zip(xs, ys, _differential_colors(scores)):
+        px = left + (x - BIN_SIZE / 2) / limit * size
+        py = top + size - (y + BIN_SIZE / 2) / limit * size
+        parts.append(f'<rect x="{px:.15g}" y="{py:.15g}" width="{cell_width:.15g}" '
+                     f'height="{cell_width:.15g}" fill="{color}" data-x="{x:.0f}" data-y="{y:.0f}"/>\n')
+    parts.append('</g>\n')
+    if not len(xs):
+        parts.append(f'<text x="{left + size / 2}" y="{top + size / 2}" text-anchor="middle" '
+                     'class="tick">No cells with finite adjusted p-values</text>\n')
+    parts.extend([
+        f'<rect x="{left}" y="{top}" width="{size}" height="{size}" fill="none" stroke="#333" stroke-width="0.7"/>\n',
+        f'<text x="{left + size / 2}" y="{height - 4}" text-anchor="middle">Arm 1 (nt)</text>\n',
+        f'<text transform="translate(16 {top + size / 2}) rotate(-90)" text-anchor="middle">Arm 2 (nt)</text>\n',
+        f'<rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="{bar_h}" fill="url(#significance)"/>\n',
+        f'<text transform="translate({bar_x + 24} {bar_y + bar_h / 2}) rotate(90)" '
+        'text-anchor="middle">-log10 adjusted p</text>\n',
+    ])
+    for y, label in ((bar_y, "2"), (bar_y + bar_h / 2, "0"), (bar_y + bar_h, "2")):
+        parts.extend([
+            f'<line x1="{bar_x}" y1="{y}" x2="{bar_x + 4}" y2="{y}" stroke="#000" stroke-width="0.5"/>\n',
+            f'<line x1="{bar_x + bar_w - 4}" y1="{y}" x2="{bar_x + bar_w}" y2="{y}" stroke="#000" stroke-width="0.5"/>\n',
+            f'<text transform="translate({bar_x - 14} {y}) rotate(90)" text-anchor="middle">{label}</text>\n',
+        ])
+    # Browser SVG geometry is single precision. Reproject from integer nt
+    # coordinates when zooming, instead of magnifying tiny absolute rectangles.
+    # Inline code keeps the export standalone and needs no package assets/CDN.
+    parts.append(r'''<script><![CDATA[
+(() => {
+  const svg = document.currentScript.ownerSVGElement;
+  const cells = [...svg.querySelectorAll('#contacts rect')].map(node => ({
+    node, x: Number(node.dataset.x), y: Number(node.dataset.y), shown: true,
+  }));
+  if (!cells.length) return;
+  const panel = svg.querySelector('#panel rect');
+  const left = Number(panel.getAttribute('x'));
+  const top = Number(panel.getAttribute('y'));
+  const size = Number(panel.getAttribute('width'));
+  const limit = Number(svg.dataset.limit);
+  const bin = Number(svg.dataset.binSize);
+  const home = svg.dataset.viewBox;
+  const grid = svg.querySelector('#grid');
+  let view = { x: 0, y: 0, span: limit };
+  let pending = false;
+  let drag = null;
+
+  function ticks(start, end) {
+    const raw = (end - start) / 5;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const norm = raw / mag;
+    const step = (norm <= 1.5 ? 1 : norm <= 3 ? 2 : norm <= 7 ? 5 : 10) * mag;
+    const values = [];
+    for (let t = Math.ceil(start / step - 1e-9) * step; t <= end + step * 1e-9; t += step) values.push(t);
+    return values;
+  }
+
+  function render() {
+    pending = false;
+    const half = bin / 2;
+    const width = bin / view.span * size;
+    for (const cell of cells) {
+      const visible = cell.x + half > view.x && cell.x - half < view.x + view.span
+        && cell.y + half > view.y && cell.y - half < view.y + view.span;
+      if (visible !== cell.shown) {
+        cell.node.style.display = visible ? '' : 'none';
+        cell.shown = visible;
+      }
+      if (!visible) continue;
+      cell.node.setAttribute('x', left + (cell.x - view.x - half) / view.span * size);
+      cell.node.setAttribute('y', top + size - (cell.y - view.y + half) / view.span * size);
+      cell.node.setAttribute('width', width);
+      cell.node.setAttribute('height', width);
+    }
+    grid.innerHTML = ticks(view.x, view.x + view.span).map(t => {
+      const x = left + (t - view.x) / view.span * size;
+      return `<line x1="${x}" y1="${top}" x2="${x}" y2="${top + size}" stroke="#ebebeb"/>
+        <line x1="${x}" y1="${top + size}" x2="${x}" y2="${top + size + 4}" stroke="#333"/>
+        <text x="${x}" y="${top + size + 18}" text-anchor="middle" class="tick">${t}</text>`;
+    }).join('') + ticks(view.y, view.y + view.span).map(t => {
+      const y = top + size - (t - view.y) / view.span * size;
+      return `<line x1="${left}" y1="${y}" x2="${left + size}" y2="${y}" stroke="#ebebeb"/>
+        <line x1="${left - 4}" y1="${y}" x2="${left}" y2="${y}" stroke="#333"/>
+        <text transform="translate(${left - 8} ${y}) rotate(-90)" text-anchor="middle" class="tick">${t}</text>`;
+    }).join('');
+  }
+
+  function setView(x, y, span) {
+    span = Math.max(bin, Math.min(limit, span));
+    view = { x: Math.max(0, Math.min(limit - span, x)), y: Math.max(0, Math.min(limit - span, y)), span };
+    if (!pending) {
+      pending = true;
+      requestAnimationFrame(render);
+    }
+  }
+
+  function point(event) {
+    return new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  }
+
+  function inside(p) {
+    return p.x >= left && p.x <= left + size && p.y >= top && p.y <= top + size;
+  }
+
+  function zoom(p, factor) {
+    const span = Math.max(bin, Math.min(limit, view.span * factor));
+    setView(view.x + (p.x - left) / size * (view.span - span),
+      view.y + (top + size - p.y) / size * (view.span - span), span);
+  }
+
+  svg.addEventListener('wheel', event => {
+    const p = point(event);
+    if (event.ctrlKey || drag || event.deltaY === 0 || !inside(p)) return;
+    event.preventDefault();
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1);
+    zoom(p, Math.exp(pixels * 0.002));
+  }, { passive: false });
+  svg.addEventListener('pointerdown', event => {
+    const p = point(event);
+    if (event.button !== 0 || drag || !inside(p)) return;
+    event.preventDefault();
+    svg.focus({ preventScroll: true });
+    drag = { id: event.pointerId, point: p, view };
+    svg.setPointerCapture(event.pointerId);
+    svg.style.cursor = 'grabbing';
+  });
+  svg.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const p = point(event);
+    setView(drag.view.x - (p.x - drag.point.x) / size * drag.view.span,
+      drag.view.y + (p.y - drag.point.y) / size * drag.view.span, drag.view.span);
+  });
+  function stopPan(event) {
+    if (drag && (!event || event.pointerId === drag.id)) {
+      const id = drag.id;
+      drag = null;
+      svg.style.cursor = '';
+      if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
+    }
+  }
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) svg.addEventListener(name, stopPan);
+  svg.addEventListener('dblclick', event => {
+    if (inside(point(event))) {
+      stopPan();
+      setView(0, 0, limit);
+    }
+  });
+  svg.addEventListener('keydown', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!['Home', '0', '+', '=', '-'].includes(event.key)) return;
+    stopPan();
+    if (event.key === 'Home' || event.key === '0') setView(0, 0, limit);
+    else zoom({ x: left + size / 2, y: top + size / 2 }, event.key === '-' ? 1.25 : 0.8);
+    event.preventDefault();
+  });
+
+  // Also rebase viewBox zooms requested by an embedding SVG viewer. Keep the
+  // actual browser viewport small: a tiny viewBox near x=600 loses precision.
+  function readViewBox() {
+    const value = svg.getAttribute('viewBox');
+    if (value === home) {
+      stopPan();
+      setView(0, 0, limit);
+      return;
+    }
+    const box = (value || '').trim().split(/[\s,]+/).map(Number);
+    if (box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0) {
+      stopPan();
+      // Absolute requests use the original export, not the current window.
+      const span = Math.max(box[2], box[3]) / size * limit;
+      const x = (box[0] + box[2] / 2 - left) / size * limit;
+      const y = (top + size - box[1] - box[3] / 2) / size * limit;
+      setView(x - span / 2, y - span / 2, span);
+    }
+    svg.setAttribute('viewBox', home);
+    // Ignore only our own normalization, not a later external reset to home.
+    observer.takeRecords();
+  }
+  const observer = new MutationObserver(readViewBox);
+  observer.observe(svg, { attributes: true, attributeFilter: ['viewBox'] });
+  if (svg.getAttribute('viewBox') !== home) readViewBox();
+})();
+]]></script>
+</svg>
+''')
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("".join(parts), encoding="utf-8")
+    return out_path
 
 
 def _downsample_heatmap(
@@ -747,8 +1031,9 @@ def run_compare(args: argparse.Namespace) -> int:
     else:
         if not args.one or not args.two:
             raise ValueError("pass -i/--input sample table OR both --one and --two")
-        entries = [(None, path, one, None) if _is_contact_path(path) else (path, None, one, None)
-                   for one, paths in ((True, args.one), (False, args.two)) for path in paths]
+        entries = [Entry(None, path, condition, None, None) if _is_contact_path(path)
+                   else Entry(path, None, condition, None, None)
+                   for condition, paths in (("condition_one", args.one), ("condition_two", args.two)) for path in paths]
 
     # differential.compare's checks, made before anything is written
     if args.min_count < 0:
@@ -764,16 +1049,22 @@ def run_compare(args: argparse.Namespace) -> int:
     if not 0 < args.quantile <= 1:
         raise ValueError("-q/--quantile must be in (0, 1]")
 
-    names = _unique_names([hyb if hyb is not None else contact for hyb, contact, _, _ in entries])
-    condition_one = [one for _, _, one, _ in entries]
-    if all(condition_one) or not any(condition_one) or len(condition_one) < 3:
-        raise ValueError("a comparison needs both conditions and at least three samples")
+    names = _unique_names([entry.hyb if entry.hyb is not None else entry.contact for entry in entries])
+    conditions = list(dict.fromkeys(entry.condition for entry in entries))
+    if len(conditions) != 2 or len(entries) < 3:
+        raise ValueError("a comparison needs exactly two conditions and at least three samples")
+    # Named conditions use first appearance for the contrast. Legacy aliases
+    # keep one/two semantics even when the condition-two rows come first.
+    if set(conditions) == {"condition_one", "condition_two"}:
+        conditions = ["condition_one", "condition_two"]
+    condition_one = [entry.condition == conditions[0] for entry in entries]
+    library_sizes = [entry.library_size for entry in entries] if entries[0].library_size is not None else None
     # As the desktop's comparisons (desktop/runtime/compare.py): a sample's map
     # is of its own gene (-a overrides the table's gene column) and, with -b,
     # of that gene x -b. Always rebuild from a supplied HYB: cached contacts
     # may contain counts from older parsers. Contact-only inputs stay usable.
     plan = []
-    for name, (hyb, contact, _, row_gene) in zip(names, entries):
+    for name, (hyb, contact, _, row_gene, _) in zip(names, entries):
         gene = args.gene or row_gene
         partner = args.gene2 or gene
         if hyb is None:
@@ -781,12 +1072,20 @@ def run_compare(args: argparse.Namespace) -> int:
                 raise ValueError(f"contact file not found: {contact}")
             plan.append((name, None, contact, gene, partner))
         elif not gene:
-            raise ValueError(f"{name}: give the gene of its contact map (-a/--gene, or the fourth column "
-                             "of the -i table) to make the map from the .hyb")
+            raise ValueError(f"{name}: give the gene of its contact map (-a/--gene, or a gene column in the "
+                             "-i table) to make the map from the .hyb; coverage tables require -a/--gene")
         elif not hyb.is_file():
             raise ValueError(f"HYB file not found: {hyb}")
         else:
             plan.append((name, hyb, None, gene, partner))
+
+    normalization = None  # differential.compare's "supplied-target-rna" for a coverage column
+    if library_sizes is None:
+        library_sizes, normalization = differential.rna_library_sizes(
+            [hyb for _, hyb, _, _, _ in plan], [gene for _, _, _, gene, _ in plan])
+        if library_sizes is None:
+            print("warning: contact-only inputs have no target-RNA library sizes, so size factors are "
+                  "median-of-ratios; give HYB files or a coverage column to normalize by RNA reads", file=sys.stderr)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -801,11 +1100,8 @@ def run_compare(args: argparse.Namespace) -> int:
             contacts.append(_build_contact_file(hyb, gene, out_contact))
             continue
         skipped: Dict[str, int] = {}
-        xs, ys, counts, records = _hyb_contact_cells(hyb, gene, partner, skipped)
+        xs, ys, counts, _ = _hyb_contact_cells(hyb, gene, partner, skipped)
         _warn_skipped(hyb, skipped)
-        if not records:
-            raise ValueError(f"{name} has no {gene} x {partner} records: every cell would have a zero count in it, "
-                             "so size factors cannot be computed; leave it out or choose another RNA pair")
         contacts.append(_write_contact_tsv(out_contact, gene, partner, xs.tolist(), ys.tolist(), counts.tolist()))
 
     summary = differential.compare(
@@ -818,48 +1114,28 @@ def run_compare(args: argparse.Namespace) -> int:
         alpha=args.alpha,
         padj_cutoff=args.padj,
         similarity_min=args.similarity_min,
+        library_sizes=library_sizes,
+        normalization=normalization,
     )
-
-    sig = differential.read_significant(out_dir / "significant.tsv")
-    scores = [
-        max(-3.0, min(3.0, -math.log10(max(p, 1e-300)) * (1.0 if (lfc or 0.0) >= 0 else -1.0)))
-        for lfc, p in zip(sig["log2FoldChange"], sig["padj"])
-        if p is not None
-    ]
-    sig_x = [x for x, p in zip(sig["x"], sig["padj"]) if p is not None]
-    sig_y = [y for y, p in zip(sig["y"], sig["padj"]) if p is not None]
 
     genes = sorted({gene for _, _, _, gene, _ in plan if gene})
     partners = sorted({partner for _, _, _, _, partner in plan if partner})
     axis_x = " / ".join(genes) + " (nt)" if genes else "Arm 1 (nt)"
     axis_y = " / ".join(partners) + " (nt)" if partners else "Arm 2 (nt)"
     max_coord = float(summary.get("max_coordinate", 0)) + BIN_SIZE
-    label_one = args.label_one or "Condition 1"
-    label_two = args.label_two or "Condition 2"
+    default_labels = {"condition_one": "Condition 1", "condition_two": "Condition 2"}
+    label_one = args.label_one or default_labels.get(conditions[0], conditions[0])
+    label_two = args.label_two or default_labels.get(conditions[1], conditions[1])
+    summary.update(label_one=label_one, label_two=label_two)
+    differential._atomic_text(out_dir / "summary.json", lambda handle: json.dump(summary, handle, indent=2))
 
-    _render_heatmap_svg(
+    _render_differential_svg(
         out_dir / "differential_map.svg",
-        title=f"Differential Contact Map ({label_one} vs {label_two})",
-        subtitle=(
-            f"padj < {args.padj:g} | significant: {summary['significant']} "
-            f"(+{summary['significant_up']} / -{summary['significant_down']}) | "
-            f"interactions: {summary['interactions']}"
-        ),
-        xlabel=axis_x,
-        ylabel=axis_y,
-        legend_title="signed -log10(padj)",
-        xs=sig_x,
-        ys=sig_y,
-        values=scores,
-        bin_size=BIN_SIZE,
-        max_x=max_coord if max_coord > BIN_SIZE else None,
-        max_y=max_coord if max_coord > BIN_SIZE else None,
-        diverging=True,
-        vmin=-3.0,
-        vmax=3.0,
-        high_color=(220, 38, 38),
-        low_color=(37, 99, 235),
-        empty_message=f"No significant cells (padj < {args.padj:g})",
+        # results.tsv and significant.tsv share the same column-based reader.
+        results=differential.read_significant(out_dir / "results.tsv"),
+        label_one=label_one,
+        label_two=label_two,
+        description=f"Arm 1: {axis_x}; Arm 2: {axis_y}.",
     )
 
     sim = differential.read_similarity(out_dir / "similarity.tsv")
@@ -1100,8 +1376,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp = sub.add_parser("compare", help="Differential interaction analysis and SVG heatmaps")
     p_cmp.add_argument("-i", "--input", type=Path, default=None,
                        help="Sample table: <hyb or contact.txt> <condition>, or <hyb> <contact.txt or -> <condition> "
-                            "[<gene>]; condition is condition_one or condition_two. A supplied HYB always rebuilds "
-                            "the map (-a or the gene column is required); contact.txt is used only without a HYB")
+                            "[<coverage or gene>]. Numeric fourth columns supply positive focal-RNA read coverage "
+                            "for every sample; text columns are legacy gene IDs (headers coverage/gene disambiguate). "
+                            "Use exactly two condition labels: first vs second, or legacy condition_one/condition_two "
+                            "(aliases one/two, 1/2). A supplied HYB always rebuilds the map (-a or a gene column is "
+                            "required); contact.txt is used only without a HYB")
     p_cmp.add_argument("--one", action="extend", nargs="+", type=Path, default=[],
                        help="Condition 1 .hyb or .contact.txt files")
     p_cmp.add_argument("--two", action="extend", nargs="+", type=Path, default=[],

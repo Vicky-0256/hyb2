@@ -1,7 +1,6 @@
 """COMRADES(ViennaRNA) of one region, or of two regions joined by the
-100-nt spacer: the web's COMRADES (web/comrades-analysis.js and the
-comrades-fold path of web/structure.worker.js), shared by the desktop's
-structure task (desktop/runtime/structure.py) and ``bin/comrades``.
+100-nt spacer, shared by the desktop's structure task
+(desktop/runtime/structure.py) and ``bin/comrades``.
 
 Each eligible chimera (both arms inside the region) is hybridised with
 RNAduplex, which pairs its two arms only (the original COMRADES cofolded them
@@ -35,7 +34,7 @@ ORIGINAL_EVIDENCE_LIMIT = 1001
 STEM_TRIM_FRACTION = 0.05
 SCORE_ENDPOINT_CAP = 1_000_000  # Lau bp_score.sh: make_VARNA_scores_2.sh -m
 MAX_EVIDENCE_RECORDS = 50_000
-# The web folds at most 3,000 nt; each accepted stem refolds the region.
+# At most 3,000 nt: each accepted stem refolds the region.
 MAX_COMRADES_NT = 3000
 CANONICAL = vienna.CANONICAL
 # the program the stem constraints are fitted with, and the engine name it gives
@@ -57,7 +56,7 @@ def fold_program_version(params: Dict[str, Any]) -> str:
 
 
 def parameters(raw: Any) -> Dict[str, Any]:
-    """The web's COMRADES(ViennaRNA) settings, checked as structure-controller.js."""
+    """The COMRADES settings, checked, with their defaults filled in."""
     raw = raw if isinstance(raw, dict) else {}
     known = {"temperature", "min_loop", "constraint_limit", "random_folds", "seed", "homodimer_only", "fold_program", "evidence_engine"}
     unknown = set(raw) - known
@@ -203,16 +202,14 @@ def evidence_arms(hyb_paths: Sequence[Path], gene: str, sequence: str, start: in
     return window_arms(hyb_paths, gene, sequence, [(start, end)], homodimer_only)[0]
 
 
-# The web's spacer between two regions (comrades-analysis.js originalLinker):
-# HYB2's original 50 A + 50 T, as RNA.
+# The spacer between two regions: HYB2's original 50 A + 50 T, as RNA.
 LINKER = "A" * 50 + "U" * 50
 
 
 def paired_arms(hyb_paths: Sequence[Path], regions: Sequence[Dict[str, Any]], prepared: str,
                 homodimer_only: bool = False, progress: Optional[Callable[[int], None]] = None
                 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """The web's two-region layout (prepareReferenceAssembly with two regions,
-    not cofold): every record with one arm in each region, in positions of
+    """The two-region layout: every record with one arm in each region, in positions of
     ``prepared`` (region 1 + :data:`LINKER` + region 2). Its arms keep the
     record's order, as hyb2_fold projected them for
     comradesMakeConstraints_2: RNAduplex can pair one&two differently from
@@ -253,7 +250,7 @@ def paired_arms(hyb_paths: Sequence[Path], regions: Sequence[Dict[str, Any]], pr
 
 
 def paired_sequence(regions: Sequence[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
-    """The web's two-region assembly: region 1 + :data:`LINKER` + region 2,
+    """The two-region assembly: region 1 + :data:`LINKER` + region 2,
     and the regions with their ``prepared_start`` for :func:`paired_arms`."""
     one, two = regions[0]["sequence"], regions[1]["sequence"]
     prepared = one + checked_fold_text(LINKER, "COMRADES spacer") + two
@@ -286,7 +283,7 @@ def without_spacer(folded: Dict[str, Any], length_one: int, length_two: int) -> 
 
 
 # ---------------------------------------------------------------------------
-# the analysis core (comrades-analysis.js)
+# the analysis core
 # ---------------------------------------------------------------------------
 
 def duplex(one: str, two: str, temperature: float) -> List[Tuple[int, int]]:
@@ -317,7 +314,7 @@ def aggregate_evidence(mapped: Iterable[Tuple[Any, ...]]) -> List[Dict[str, Any]
     position: chimeras are sequenced in both arm orders, and keeping (i, j)
     apart from (j, i) would split one pair's count. An observation may carry
     its HYB record id as a third item, and each pair keeps the first 20
-    (``recordIds``, the web's aggregateEvidence)."""
+    (``recordIds``)."""
     counts: Dict[Tuple[int, int], int] = {}
     ids: Dict[Tuple[int, int], List[str]] = {}
     for item in mapped:
@@ -435,8 +432,8 @@ _JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u
 
 
 def js_seed(text: str) -> str:
-    """The web's ``String(seed).trim().slice(0, 128)``: 128 UTF-16 code units.
-    A cut through an emoji leaves half of it, as in the web; that lone
+    """The seed as JavaScript's ``String(seed).trim().slice(0, 128)``: 128
+    UTF-16 code units. A cut through an emoji leaves half of it; that lone
     surrogate is hashed (hash_seed) but cannot be written as UTF-8, so
     seed_label shows it."""
     units = text.strip(_JS_SPACE).encode("utf-16-le", "surrogatepass")[:256]
@@ -530,7 +527,7 @@ def _fit(sequence: str, ordered, params: Dict[str, Any], folder: Optional[Callab
 
 def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
          progress: Optional[Callable[[str, int, int], None]] = None) -> Dict[str, Any]:
-    """The web's COMRADES(ViennaRNA) result for one region: a record in the
+    """The COMRADES(ViennaRNA) result for one region: a record in the
     shape of structure.fold_one's, with the evidence and the ensemble.
     ``progress(stage, done, total)`` follows the arm evidence
     ("RNAduplex evidence") then the constrained fits
@@ -546,7 +543,8 @@ def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
         key = (job["one"], job["two"])
         if key not in cache:
             cache[key] = duplex(job["one"], job["two"], params["temperature"])
-        pairs = map_cofold_pairs(job, cache[key])
+        # One observation per row and genomic pair, including overlapping arms.
+        pairs = {(min(one, two), max(one, two)) for one, two in map_cofold_pairs(job, cache[key])}
         if pairs:
             with_pairs += 1
             mapped.extend((one, two, job.get("recordId")) for one, two in pairs)
@@ -599,7 +597,7 @@ def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
         "scoringVersion": "all-pairs-capped-v1",
         "scoredEvidencePairs": [{"one": i, "two": j, "count": n} for (i, j), n in counts.items()],
         "selectedBasePairs": len(selected), "rankedStems": len(stems), "requestedStemConstraints": len(constraints),
-        # the web's evidence table and download (at most ORIGINAL_EVIDENCE_LIMIT pairs, region positions)
+        # the evidence table and download (at most ORIGINAL_EVIDENCE_LIMIT pairs, region positions)
         "selectedEvidencePairs": [{"one": e["one"], "two": e["two"], "count": e["count"],
                                    "recordIds": e.get("recordIds") or []} for e in selected],
         "acceptedStemConstraints": [{k: c[k] for k in ("id", "rank", "left", "right", "length", "support")} for c in best["accepted"]],

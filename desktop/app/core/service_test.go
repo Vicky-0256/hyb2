@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"hyb2desktop/model"
+	"hyb2desktop/seqmap"
 )
 
 func TestProjectOpAllowlist(t *testing.T) {
@@ -82,7 +85,7 @@ func TestAnalysisQueriesAreAllowlisted(t *testing.T) {
 		assertJSON(t, got, `{"project_path":"/p","operation":"`+operation+`","sample_ids":["a"],"bin_size":10}`)
 	}
 	for _, bad := range []any{
-		map[string]any{"project_path": "/p", "operation": "import_input"},
+		map[string]any{"project_path": "/p", "operation": "add_sample"},
 		map[string]any{"project_path": "/p", "operation": "sample_pipeline_run"},
 		map[string]any{"project_path": "/p"},
 		map[string]any{"operation": "analysis_summary"},
@@ -97,7 +100,7 @@ func TestAnalysisQueriesAreAllowlisted(t *testing.T) {
 	if _, err := s.Query("/p", "analysis_summary", Obj{"project_path": "/q"}); err == nil {
 		t.Fatal("payload overrode project_path")
 	}
-	if _, err := s.Query("/p", "import_input", nil); err == nil || !strings.Contains(err.Error(), "unsupported analysis operation") {
+	if _, err := s.Query("/p", "add_sample", nil); err == nil || !strings.Contains(err.Error(), "unsupported analysis operation") {
 		t.Fatal(err)
 	}
 }
@@ -226,9 +229,6 @@ func TestServiceValidateTaskEndToEnd(t *testing.T) {
 		t.Fatalf("detect: %v %v", detect, err)
 	}
 	project := createProject(t, s)
-	if validated, err := s.ValidateProject(project, true); err != nil || validated["ok"] != true {
-		t.Fatalf("validate: %v %v", validated, err)
-	}
 	if _, err := s.ProjectOp(project, "list_samples", nil); err != nil {
 		t.Fatalf("list_samples: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestServiceValidateTaskEndToEnd(t *testing.T) {
 	if err != nil || prefs["custom_budget"] != true || prefs["theme"] != "dark" {
 		t.Fatalf("prefs: %v %v", prefs, err)
 	}
-	if s.Scheduler().Budget() != (Budget{1, 512}) {
+	if s.tasks.Budget() != (Budget{1, 512}) {
 		t.Fatal("budget not applied")
 	}
 	if got, _ := s.Preferences(); got["custom_budget"] != true {
@@ -324,6 +324,30 @@ func TestPipelineEnergyCheckBridge(t *testing.T) {
 	}
 	if env := s.taskEnv([]string{"A=1"}); len(env) != 1 {
 		t.Fatalf("task env %v", env)
+	}
+}
+
+// seqmap_align against the real bridge: its reply decodes into the
+// seqmap.Map the Structure page uses (desktop/runtime/seqmap.py).
+func TestSeqmapAlignBridge(t *testing.T) {
+	s := newTestService(t)
+	project := createProject(t, s)
+	to := strings.Repeat("ACGGUCAUUG", 30)
+	from := to[:100] + to[101:] // to's 101 (an A between G and C) deleted
+	raw, err := s.ProjectOp(project, "seqmap_align", Obj{"source": from, "target": to})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m seqmap.Map
+	if err := model.Decode(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.To) != 299 || m.Pos(100) != 100 || m.Pos(101) != 102 || m.Pos(299) != 300 || m.Same ||
+		m.Matches != 299 || m.Mismatches != 0 || m.Gaps != 1 || m.Identity != 299.0/300 {
+		t.Fatalf("%+v", m)
+	}
+	if _, err := s.ProjectOp(project, "seqmap_align", Obj{"source": "", "target": to}); err == nil || !strings.Contains(err.Error(), "empty sequence") {
+		t.Fatalf("empty source: %v", err)
 	}
 }
 
@@ -440,9 +464,9 @@ func TestSetRuntimeAfterShutdownDoesNotAttachOrStartSidecars(t *testing.T) {
 		t.Fatal("attached runtime sidecars were not shut down on Shutdown")
 	}
 
-	// While Shutdown still stops the evidence worker and the tasks (which
-	// can take seconds), SetRuntime is refused too: main.go then neither
-	// detects nor warms up a runtime that Shutdown is about to stop.
+	// While Shutdown still cancels the evidence lookup and stops the tasks
+	// (which can take seconds), SetRuntime is refused too: main.go then
+	// neither detects nor warms up a runtime that Shutdown is about to stop.
 	rt3, err := NewRuntime(Bridge{Root: root, Python: "python3"}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +485,7 @@ func TestSetRuntimeAfterShutdownDoesNotAttachOrStartSidecars(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			s3.evidence.mu.Unlock()
-			t.Fatal("Shutdown reached the evidence worker without marking the service closed")
+			t.Fatal("Shutdown reached the evidence lookups without marking the service closed")
 		}
 	}
 	attached := s3.SetRuntime(rt3)

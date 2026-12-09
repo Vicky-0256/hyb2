@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - integration/unified-release
     paths:
       - ".gitattributes"
       - "web/**"
@@ -118,9 +117,8 @@ jobs:
           sed -i -E "s#(\./[^\"?]+\.(css|js))\"#\1?build=${GITHUB_SHA}\"#g" web/index.html
           # Module imports do not inherit the worker URL's build query.
           sed -i "s#\./support-kernels.js\"#./support-kernels.js?build=${GITHUB_SHA}\"#" web/cplfold.worker.mjs
-          sed -i -E "s#(\./(support-kernels|folding-energy|iris-core|comrades-analysis)\.js)\"#\1?build=${GITHUB_SHA}\"#g" web/structure.worker.js
+          sed -i "s#\./support-kernels.js\"#./support-kernels.js?build=${GITHUB_SHA}\"#" web/structure.worker.js
           grep -Fq "support-kernels.js?build=${GITHUB_SHA}" web/structure.worker.js
-          grep -Fq "folding-energy.js?build=${GITHUB_SHA}" web/structure.worker.js
           grep -Fq "support-kernels.js?build=${GITHUB_SHA}" web/cplfold.worker.mjs
           grep -Fq "releases.js?build=${releases_hash}" web/index.html
           grep -q "app.js?build=${GITHUB_SHA}" web/index.html

@@ -4,7 +4,7 @@ package views
 // editable copy of a prediction (positions, pairs, colours, labels) that
 // stays apart from the prediction and its exports. The layouts (VARNA-like
 // RADIATE, ViennaRNA's polygon, circular, linear), the validation and the
-// writers (SVG, EPS, drawing JSON, CT, BPSEQ, DBN, VARNA command) follow
+// writers (SVG, EPS, drawing JSON, CT, BPSEQ, DBN) follow
 // the web's, so the files are the same. The editor itself is
 // drawing_editor.go.
 
@@ -501,22 +501,6 @@ func drPairTable(n int, pairs []drawPair) []int {
 		}
 	}
 	return pt
-}
-
-func drawPairsFrom(dbn string) []drawPair {
-	const open, close = "([{<", ")]}>"
-	stacks := [4][]int{}
-	var pairs []drawPair
-	for i, c := range []byte(dbn) {
-		if o := strings.IndexByte(open, c); o >= 0 {
-			stacks[o] = append(stacks[o], i+1)
-		} else if k := strings.IndexByte(close, c); k >= 0 && len(stacks[k]) > 0 {
-			l := stacks[k][len(stacks[k])-1]
-			stacks[k] = stacks[k][:len(stacks[k])-1]
-			pairs = append(pairs, drawPair{Left: l, Right: i + 1})
-		}
-	}
-	return drSortedPairs(pairs)
 }
 
 // drawDotBracket writes the pairs with one bracket kind per crossing level.
@@ -1767,159 +1751,4 @@ func drawingEPS(d *drawing) string {
 	}
 	out = append(out, "showpage", "%%EOF")
 	return strings.Join(out, "\n") + "\n"
-}
-
-func drRanges(list []int) string {
-	sorted := append([]int{}, list...)
-	sort.Ints(sorted)
-	var out [][2]int
-	for _, i := range sorted {
-		if len(out) > 0 && i == out[len(out)-1][1]+1 {
-			out[len(out)-1][1] = i
-		} else {
-			out = append(out, [2]int{i, i})
-		}
-	}
-	parts := make([]string, len(out))
-	for i, r := range out {
-		if r[0] == r[1] {
-			parts[i] = strconv.Itoa(r[0])
-		} else {
-			parts[i] = fmt.Sprintf("%d-%d", r[0], r[1])
-		}
-	}
-	return strings.Join(parts, ",")
-}
-
-// drawingVARNA is a VARNAcmd invocation that redraws this structure in the
-// Java VARNA application with the same colours, highlights and
-// annotations. VARNA computes its own layout, so dragged positions are not
-// carried over.
-func drawingVARNA(d *drawing) (string, error) {
-	q := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
-	clean := func(t string) string { return strings.NewReplacer(":", " ", ";", " ", ",", " ").Replace(t) }
-	dbn, err := drawDotBracket(len(d.Sequence), d.Pairs)
-	if err != nil {
-		return "", err
-	}
-	kind, flat, spacing := "simple", true, 1.0
-	if d.Layout != nil {
-		kind, flat = drOrS(d.Layout.Kind, "simple"), d.Layout.Flat
-		if d.Layout.Spacing != 0 {
-			spacing = d.Layout.Spacing
-		}
-	}
-	bp := "#3C5488"
-	if len(d.Pairs) > 0 {
-		bp = d.Pairs[0].Color
-	}
-	period := d.NumberInterval
-	if d.Numbering != nil && !*d.Numbering {
-		period = 0
-	}
-	args := [][2]string{{"-sequenceDBN", q(d.Sequence)}, {"-structureDBN", q(dbn)},
-		{"-algorithm", map[string]string{"radiate": "radiate", "simple": "radiate", "circular": "circular", "linear": "line"}[kind]},
-		{"-flat", strconv.FormatBool(flat)}, {"-spaceBetweenBases", drNum(spacing)}, {"-title", q(d.Title)},
-		{"-titleColor", q(drOrS(d.TitleColor, "#222222"))}, {"-titleSize", drJsNum(drOrNZ(d.TitleSize, 18))}, {"-bpStyle", drOrS(d.PairStyle, "simple")},
-		{"-background", q(d.Background)}, {"-backbone", q(d.Backbone)}, {"-bp", q(bp)}, {"-periodNum", strconv.Itoa(period)},
-		{"-baseNum", q(drOrS(d.NumberColor, "#444444"))}, {"-resolution", "4.0"}, {"-o", "hyb2-drawing.svg"}}
-	e := d.Evidence
-	mapped := e != nil && !e.Overrides
-	if mapped {
-		lo := drOrF(e.Minimum, 0)
-		values := make([]string, len(e.Values))
-		for i, v := range e.Values {
-			values[i] = drNum(drOrF(v, lo))
-		}
-		stops := drPaletteOr(e.Palette)
-		style := make([]string, len(stops))
-		for i, s := range stops {
-			style[i] = drNum(lo+s.at*(e.Maximum-lo)) + ":" + s.color
-		}
-		args = append(args, [2]string{"-colorMap", q(strings.Join(values, ";"))}, [2]string{"-colorMapMin", drNum(lo)}, [2]string{"-colorMapMax", drNum(e.Maximum)},
-			[2]string{"-colorMapStyle", q(strings.Join(style, ","))}, [2]string{"-colorMapCaption", q(clean(e.Kind))})
-	}
-	keys := make([]int, 0, len(d.Styles))
-	for k := range d.Styles {
-		keys = append(keys, k)
-	}
-	sort.Ints(keys)
-	var order []string
-	groups := map[string][]int{}
-	for _, i := range keys {
-		s := d.Styles[i]
-		if mapped && i-1 < len(e.Values) && e.Values[i-1] != nil && s.Outline == "" {
-			continue
-		}
-		key := "fill=" + s.Fill + ",outline=" + drOrS(s.Outline, "#3C5488") + ",label=" + s.Text + ",number=" + drOrS(d.NumberColor, "#444444")
-		if _, ok := groups[key]; !ok {
-			order = append(order, key)
-		}
-		groups[key] = append(groups[key], i)
-	}
-	for k, key := range order {
-		args = append(args, [2]string{fmt.Sprintf("-basesStyle%d", k+1), q(key)}, [2]string{fmt.Sprintf("-applyBasesStyle%don", k+1), q(drRanges(groups[key]))})
-	}
-	var regions, probes, texts []drawAnnotation
-	for _, a := range d.Annotations {
-		switch {
-		case a.Kind == "region":
-			regions = append(regions, a)
-		case a.Kind == "probe":
-			probes = append(probes, a)
-		case a.Text != "":
-			texts = append(texts, a)
-		}
-	}
-	if len(regions) > 0 {
-		parts := make([]string, len(regions))
-		for i, a := range regions {
-			parts[i] = fmt.Sprintf("%d-%d:radius=%s,fill=%s,outline=%s", a.Base, a.End, drNum(drOrNZ(a.Width, 32)/2), a.Color, a.Color)
-		}
-		args = append(args, [2]string{"-highlightRegion", q(strings.Join(parts, ";"))})
-	}
-	if len(texts) > 0 {
-		parts := make([]string, len(texts))
-		for i, a := range texts {
-			var where string
-			switch {
-			case a.Free != nil && *a.Free:
-				where = "type=P,x=" + drNum(drOrF(a.X, 0)+a.DX) + ",y=" + drNum(drOrF(a.Y, 0)+a.DY)
-			case a.AnchorType == "helix":
-				where = "type=H,anchor=" + strconv.Itoa(a.Base)
-			case a.AnchorType == "loop":
-				where = "type=L,anchor=" + strconv.Itoa(a.Base)
-			default:
-				where = "type=B,anchor=" + strconv.Itoa(a.Base)
-			}
-			parts[i] = clean(a.Text) + ":" + where + ",color=" + a.Color + ",size=" + drJsNum(drOrNZ(a.Size, 14))
-		}
-		args = append(args, [2]string{"-annotations", q(strings.Join(parts, ";"))})
-	}
-	if len(probes) > 0 {
-		parts := make([]string, len(probes))
-		for i, a := range probes {
-			at := min(a.Base, len(d.Sequence)-1)
-			glyph := "arrow"
-			if a.Marker == "triangle" || a.Marker == "dot" {
-				glyph = a.Marker
-			}
-			parts[i] = fmt.Sprintf("%d-%d:glyph=%s,dir=%s,intensity=%s,color=%s", at, at+1, glyph, drOrS(a.Direction, "in"), drNum(drOrNZ(a.Intensity, 1)), a.Color)
-		}
-		args = append(args, [2]string{"-chemProb", q(strings.Join(parts, ";"))})
-	}
-	var b strings.Builder
-	b.WriteString("#!/bin/sh\n# VARNA command generated by HYB2 Web Lite. Requires VARNA (GPL, varna.lri.fr) and Java.\n")
-	b.WriteString("# VARNA computes its own layout: dragged positions and the ViennaRNA polygon layout are not carried over.\n")
-	b.WriteString("# Colour-map stops and option spellings follow VARNA 3.9; check them against your VARNA version.\n")
-	if d.Cutpoint > 0 {
-		fmt.Fprintf(&b, "# Two strands: A is 1-%d, B %d-%d; VARNA draws them as one chain.\n", d.Cutpoint, d.Cutpoint+1, len(d.Sequence))
-	}
-	b.WriteString("java -cp VARNA.jar fr.orsay.lri.varna.applications.VARNAcmd \\\n")
-	lines := make([]string, len(args))
-	for i, a := range args {
-		lines[i] = "  " + a[0] + " " + a[1]
-	}
-	b.WriteString(strings.Join(lines, " \\\n") + "\n")
-	return b.String(), nil
 }

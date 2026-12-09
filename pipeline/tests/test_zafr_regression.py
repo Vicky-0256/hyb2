@@ -5,6 +5,7 @@ directory next to a parent of this checkout), Bowtie2 and, for the ``-e 1``
 run, the ViennaRNA Python package.  Skipped otherwise, or when
 ``HYB2_SKIP_SLOW=1``.  Takes one to two minutes.
 """
+import gzip
 import hashlib
 import json
 import os
@@ -16,12 +17,40 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-sys.path.insert(0, str(HERE.parents[1] / "scripts" / "benchmarks"))
 
 from hyb2pipe import Options, inputs, run  # noqa: E402
-from make_subset import find_zika_files, write_subset  # noqa: E402
 
 GOLDEN = json.loads((HERE / "golden/zafr_rep1_2m.json").read_text())
+
+
+def find_zika_files():
+    """``$HYB2_ZIKA_DIR``, else a ``zika_files`` directory next to any parent of this checkout."""
+    env = os.environ.get("HYB2_ZIKA_DIR")
+    if env:
+        return Path(env) if Path(env).is_dir() else None
+    for parent in HERE.parents:
+        candidate = parent / "zika_files"
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def write_subset(source, reads, target):
+    """Copy the first ``4 * reads`` lines; returns the sha256 of what was written."""
+    digest = hashlib.sha256()
+    opener = gzip.open if str(source).endswith(".gz") else open
+    target.parent.mkdir(parents=True, exist_ok=True)
+    remaining = 4 * reads
+    with opener(source, "rb") as src, open(target, "wb") as out:
+        for line in src:
+            if remaining == 0:
+                break
+            out.write(line)
+            digest.update(line)
+            remaining -= 1
+    return digest.hexdigest()
+
+
 try:
     ZIKA = find_zika_files()
 except OSError:

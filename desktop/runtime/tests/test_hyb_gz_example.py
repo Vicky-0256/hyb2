@@ -94,10 +94,8 @@ class HybGzTest(unittest.TestCase):
         self.assertTrue((self.project / stored["outputs"]["contact"]).is_file())
         self.assertEqual(list((self.project / "samples" / sample["id"]).glob(".gunzip-*")), [])
 
-        # Indexing again uses the decompressed copy.
-        (self.project / "runs" / "index-again").mkdir()
-        again = self.call("analysis_index_build", path=None, project_path=str(self.project), sample_id=sample["id"],
-                          task_id="index-again", run_dir=str(self.project / "runs" / "index-again"))
+        # Running it again decompresses onto the same working copy.
+        again = self.run_sample(sample["id"], "sample-gz-again")
         self.assertTrue(again["ok"], again)
         self.assertEqual(self.manifest()["samples"][0]["outputs"]["hyb"], stored["outputs"]["hyb"])
 
@@ -177,7 +175,7 @@ class HybGzTest(unittest.TestCase):
             with self.subTest(case=name, interface="desktop-index"):
                 run = self.project / "runs" / (name + "-index")
                 run.mkdir(parents=True)
-                self.call("analysis_index_build", project_path=str(self.project), sample_id=sample,
+                self.call("sample_pipeline_run", project_path=str(self.project), sample_id=sample,
                           task_id=name + "-index", run_dir=str(run))
                 result = self.call("analysis_hybrids", project_path=str(self.project), sample_ids=[sample],
                                    limit=100, with_raw=True)["result"]
@@ -239,7 +237,7 @@ class ExampleDataTest(unittest.TestCase):
             self.assertTrue((self.project / sample["reads"]["path"]).is_file())
             self.assertTrue(sample["reads"]["path"].startswith("inputs/"))
         # Nothing is linked from outside the project.
-        self.assertEqual(self.call("list_untrusted_links")["files"], [])
+        self.assertEqual(self.call("list_samples")["untrusted_links"], [])
         again = None
         with self.assertRaisesRegex(ValueError, "without references or samples"):
             again = self.call("add_example_data")

@@ -93,7 +93,7 @@ assert.deepEqual(plain([info.sequence, info.displaySequence, info.cutpoint, info
   assert.match(html, /RNAcofold · Pasted RNA A \+ RNA B · 6 nt · sequence only/, "Setup summary");
   assert.doesNotMatch(html, /data-key="cplfoldEvidence"|data-key="cplfoldEnergyModel"/, "no sequence-only CPLcofold");
   const guided = pages.renderStructure(cplState());
-  assert.match(guided, /data-key="stepAlgorithm"><option value="cplcofold" selected>CPLcofold · Hyb2<\/option><option value="comrades">COMRADES · for comparison<\/option><\/select>/);
+  assert.match(guided, /data-key="stepAlgorithm"><option value="cplcofold" selected>CPLcofold · Hyb2<\/option><\/select>/);
   assert.match(guided, /Predict CPLcofold candidates/);
   assert.doesNotMatch(guided, /value="CC09"|value="RE"/);
 }
@@ -133,10 +133,10 @@ for (const length of [1, 4]) {
   } finally { Object.assign(rules, original); }
 }
 // Two regions for CPLfold is CPLcofold: a model CPLcofold lacks becomes its default.
-const changed = cplState({cplfoldMode: "single", a: 10, cplfoldEnergyModel: "CC09", workflow: "short-intramolecular"});
+const changed = cplState({cplfoldMode: "single", a: 10, cplfoldEnergyModel: "CC09"});
 controls.handleChange(changed, {dataset: {feature: "structure-control", key: "stepRegions"}, value: "two", type: "select-one"}, api);
 assert.deepEqual(steps(changed), {evidence: "guided", regions: "two", algorithm: "cplcofold"});
-assert.equal(changed.structure.cplfoldEnergyModel, "DP09"); assert.equal(changed.structure.workflow, "custom");
+assert.equal(changed.structure.cplfoldEnergyModel, "DP09");
 // RNAcofold sends the two strands to the ViennaRNA worker; CPLcofold sends
 // the same strands, cut from the reference, with their HYB rows.
 current = state(); assert.equal(controller.predict(current, api), true);
@@ -231,18 +231,14 @@ assert.equal(api.downloads.length, downloadCount);
     assertRejectsModel(stale);
   } finally { catalog.cplcofold = original; }
 }
-// A desktop runtime declaring only single-chain support must use browser limits and routing.
-let nativeCalls = 0;
-context.window.Hyb2Desktop = {enabled: true, capabilities: {cplfoldNative: true}, limits: {cplfoldMaxLength: 2000}, predictCplfold() { nativeCalls++; return Promise.resolve({}); }};
+// CPLcofold uses the browser limits and routing.
 const long = cplState({a: 40, b: 40});
 assert.equal(controller.predict(long, api), false); assert.match(api.toasts.at(-1), /80 nt.*75 nt browser baseline/);
 assert.match(pages.renderStructure(long), /CPLcofold · Hyb2 · Browser \(Pyodide\)/);
-assert.doesNotMatch(pages.renderStructure(long), /Using the desktop bundled/);
-assert.equal(controller.predict(cplState(), api), true); assert.equal(nativeCalls, 0);
+assert.equal(controller.predict(cplState(), api), true);
 const probe = cplState(); assert.equal(controller.probeCplfoldCapacity(probe, api), true);
 assert.equal(workers.at(-1).message.cofold, true);
 const doubleProfile = probe.structure.cplfoldCapacity.profileKey; controller.cancel(probe);
-delete context.window.Hyb2Desktop;
 const singleProbe = cplState({cplfoldMode: "single", a: 10}); assert.equal(controller.probeCplfoldCapacity(singleProbe, api), true);
 assert.equal(workers.at(-1).message.cofold, false);
 assert.notEqual(singleProbe.structure.cplfoldCapacity.profileKey, doubleProfile); controller.cancel(singleProbe);
@@ -261,7 +257,7 @@ ref.view = {structureEvidence: {guided: true, rnas: ["A", "B"], records,
   fasta: {mapping: {A: "A", B: "B"}, sequences: [{id: "A", sequence: "AGGGCCCA"}, {id: "B", sequence: "AAGGGCCCAA"}]}}};
 const assembly = pages.getStructureSequence(ref);
 assert.equal(assembly.error, ""); assert.equal(assembly.sequence, "GGGCCCGGGCCC");
-assert.equal(assembly.cutpoint, 6); assert.equal(assembly.assembly.linker, null);
+assert.equal(assembly.cutpoint, 6);
 assert.match(pages.renderStructure(ref), /Region 2 start/);
 assert.deepEqual(plain(assembly.assembly.evidenceArms.map(a => [a.oneStart, a.oneEnd, a.twoStart, a.twoEnd])), [[2, 3, 8, 9], [1, 2, 5, 6], [7, 8, 11, 12]]);
 assert.deepEqual(plain(assembly.sourceSegments.map(s => [s.preparedStart, s.preparedEnd])), [[1, 6], [7, 12]]);
@@ -279,8 +275,7 @@ for (const fields of [{start: "7", end: "2"}, {secondStart: "8", secondEnd: "3"}
     {engine: "cplfold", cplfoldMode: "single", cplfoldEvidence: "hyb-blocks"},
     {engine: "viennarna", constraintMode: "none"},
     {engine: "viennarna", constraintMode: "none", cplfoldMode: "cofold", evidenceLayout: "paired"},
-    {engine: "cplfold", cplfoldMode: "cofold", cplfoldEvidence: "hyb-blocks"},
-    {engine: "viennarna", constraintMode: "hyb-guided", evidenceLayout: "paired"}
+    {engine: "cplfold", cplfoldMode: "cofold", cplfoldEvidence: "hyb-blocks"}
   ];
   // Blank fields can omit a single-window bound; explicit null stays invalid.
   const invalid = coordinateCases.invalid
@@ -290,7 +285,7 @@ for (const fields of [{start: "7", end: "2"}, {secondStart: "8", secondEnd: "3"}
   const singleWindows = coordinateCases.validWindows.filter(({expected}) => expected[0] === 1 && expected[1] === 10);
   for (const mode of modes) {
     const paired = mode.cplfoldMode === "cofold" || mode.evidenceLayout === "paired";
-    const guided = mode.cplfoldEvidence === "hyb-blocks" || mode.constraintMode === "hyb-guided";
+    const guided = mode.cplfoldEvidence === "hyb-blocks";
     const base = {...ref, structure: {...ref.structure, cplfoldMode: "single", ...mode,
       rna: paired ? "A" : "B", start: 1, end: paired ? 8 : 10, secondStart: 1, secondEnd: 10},
       view: {structureEvidence: {...ref.view.structureEvidence, guided}}};
@@ -323,14 +318,11 @@ for (const fields of [{start: "7", end: "2"}, {secondStart: "8", secondEnd: "3"}
   const rules = context.Hyb2FoldText, original = rules.minSequenceNt;
   try {
     rules.minSequenceNt = 7;
-    for (const comrades of [false, true]) {
-      const target = {...ref, structure: {...ref.structure, ...(comrades
-        ? {engine: "viennarna", constraintMode: "hyb-guided", evidenceLayout: "paired"} : {})}};
-      const before = workers.length;
-      assert.match(pages.getStructureSequence(target).error, /at least 7 nt/);
-      assert.equal(controller.predict(target, api), false);
-      assert.equal(workers.length, before);
-    }
+    const target = {...ref, structure: {...ref.structure}};
+    const before = workers.length;
+    assert.match(pages.getStructureSequence(target).error, /at least 7 nt/);
+    assert.equal(controller.predict(target, api), false);
+    assert.equal(workers.length, before);
   } finally { rules.minSequenceNt = original; }
 }
 // A scope change preserves the historical fold, but Setup's local inputs
@@ -477,10 +469,6 @@ assert.match(ui.localCplfoldCommand(signed, true), /^bin\/cplfold .*--beta=-2e-8
 assert.throws(() => ui.localCplfoldCommand({...signed, cplfoldBeta: -Infinity}, true), /--beta.*finite/);
 assert.equal(controller.predict(ref, api), true); assert.equal(workers.at(-1).message.cutpoint, 6);
 assert.equal(workers.at(-1).message.evidenceArms.length, 3); controller.cancel(ref);
-const legacy = context.window.Hyb2Comrades.prepareReferenceAssembly(records, ref.view.structureEvidence.fasta, {
-  regions: [{rna: "A", start: 2, end: 7}, {rna: "B", start: 3, end: 8}]
-});
-assert.equal(legacy.linker.length, 100); assert.equal(legacy.evidenceArms.length, 1);
 assert.equal(controller.downloadCplfoldBonusMatrix(ref, api, assembly, () => {}), true);
 assert.equal(workers.at(-1).message.type, "cplfold-bonus-matrix"); assert.equal(workers.at(-1).message.cutpoint, 6); controller.cancel(ref);
 const pairs = [{left: 1, right: 6, leftBase: "G", rightBase: "C", type: "G–C", layer: "primary"},
@@ -503,20 +491,19 @@ assert.match(pages.renderStructureResult(current.structure.result, null, "folded
 // A fold that no HYB row guided is labelled so under the result title; a HYB-guided one is not.
 assert.match(pages.renderStructureResult(current.structure.result, null, "folded", true), /class="card-note structure-result-evidence">Sequence only: no HYB evidence guided this fold\./);
 assert.doesNotMatch(pages.renderStructureResult({...current.structure.result, evidence: {source: "hyb-block-intervals", bonusEntries: []}}, null, "folded", true), /Sequence only: no HYB evidence/);
-assert.doesNotMatch(pages.renderStructureResult(current.structure.result, null, "folded", true), /data-view-mode="folded"|data-view-mode="circular"|toggle-structure-editor/);
+assert.doesNotMatch(pages.renderStructureResult(current.structure.result, null, "folded", true), /data-view-mode="(?:varna|folded)"|toggle-structure-editor/);
 ui.selectCplfoldCandidate(current.structure.result, 0);
 const report = ui.structureReport(current, current.structure.result);
 assert.equal(report.source.cutpoint, 3); assert.equal(report.source.displaySequence, "GGG&CCC");
 assert.equal(report.prediction.dotBracketWithBreak, "(((&)))"); assert.equal(report.prediction.energyMetadata.energy_kind, "thermodynamic");
 assert.match(ui.cplfoldCandidatesTsv(current.structure.result), /dot_bracket\tcutpoint/);
 assert.match(ui.cplfoldCandidatesTsv(current.structure.result), /\(\(\(&\)\)\)\t3/);
-assert.match(ui.basePairTsv(current.structure.result), /cutpoint\tleft_strand\tleft_strand_position/);
 assert.match(ui.cplfoldEvidenceTsv(current.structure.result), /# cutpoint=3/);
 const historicalResult = {...current.structure.result, evidence: {source: "hyb-block-intervals", supportKernel: "rnacofold",
   transform: "RNAcofold intermolecular pairs; log1p", bonusEntries: [{one: 1, two: 6, value: 1}]}};
 assert.match(pages.renderStructureResult(historicalResult, null, "folded", true), / · RNAcofold pairs<\/small>/);
 assert.match(ui.cplfoldEvidenceTsv(historicalResult), /# transform=RNAcofold intermolecular pairs; log1p\n# support_kernel=rnacofold\n/);
-ui.handleAction("copy-structure-dot-bracket", current, api); assert.equal(api.copies.at(-1), "(((&)))");
+ui.handleAction("copy-structure-output", current, api); assert.match(api.copies.at(-1), /^>[^\n]+  dG -2\.50 kcal\/mol  Cij sum 0  COMRADES score 0\nGGG&CCC\n\(\(\(&\)\)\)\n$/);
 ui.handleAction("download-structure-dot-bracket", current, api); assert.match(api.downloads.at(-1).contents, /GGG&CCC\n\(\(\(&\)\)\)/);
 ui.handleAction("download-structure-ct", current, api);
 const ct = api.downloads.at(-1).contents.trim().split("\n").slice(1).map(line => line.split("\t"));
@@ -546,7 +533,7 @@ assert.equal(diagram.children.find(node => node.attributes["data-chain-break"]).
   const saved = target.structure.result;
   assert.deepEqual(plain([saved.engine, saved.algorithm, saved.cutpoint, saved.sequence, saved.source]), ["ViennaRNA", "RNAcofold", 3, "GGGCCC", "paste"]);
   assert.match(pages.renderStructureResult(saved, null, "folded", true), /<strong>RNAcofold · two RNA molecules<\/strong> · A 3 nt \+ B 3 nt/);
-  ui.handleAction("copy-structure-dot-bracket", target, api); assert.equal(api.copies.at(-1), "(((&)))");
+  assert.equal(ui.handleAction("copy-structure-output", target, api), true); assert.match(api.copies.at(-1), /\nGGG&CCC\n\(\(\(&\)\)\)\n$/);
   ui.handleAction("download-structure-dot-bracket", target, api); assert.match(api.downloads.at(-1).contents, /GGG&CCC\n\(\(\(&\)\)\)/);
   ui.handleAction("download-structure-ct", target, api);
   const rows = api.downloads.at(-1).contents.trim().split("\n").slice(1).map(line => line.split("\t"));
@@ -555,7 +542,6 @@ assert.equal(diagram.children.find(node => node.attributes["data-chain-break"]).
   assert.deepEqual(plain([cofoldReport.source.cutpoint, cofoldReport.source.displaySequence, cofoldReport.prediction.algorithm,
     cofoldReport.prediction.dotBracketWithBreak, cofoldReport.prediction.mfe]), [3, "GGG&CCC", "RNAcofold", "(((&)))", -2.5]);
   assert.match(cofoldReport.methodScope.note, /RNAcofold/);
-  assert.match(ui.basePairTsv(saved), /cutpoint\tleft_strand\tleft_strand_position/);
   assert.match(pages.renderStructure(target), /class="structure-setup-line">RNAcofold · Pasted RNA A \+ RNA B · 6 nt · sequence only/);
   assert.equal(ui.buildStructureDiagram(saved, null, "folded").children.filter(node => node.attributes["data-strand"]).length, 2);
 }
@@ -590,9 +576,9 @@ assert.match(pages.cplfoldLocalCommand(current.structure, false), /^bin\/cplcofo
 context.window.Hyb2StructureUI = savedUi;
 
 
-// Each preset sets the three steps, guided by the HYB chimeras: CPLfold for
-// one region, CPLcofold for two, from any setup. It never changes the
-// selected CPLfold ranking options.
+// The three steps, guided by the HYB chimeras, give CPLfold for one region
+// and CPLcofold for two, from any setup. They never change the selected
+// CPLfold ranking options or the regions.
 function change(target, key, value, handler = "handleChange") {
   const element = {dataset: {feature: "structure-control", key}, value, type: "select-one"};
   assert.equal(controls[handler](target, element, api), true);
@@ -603,48 +589,43 @@ function rankingOptions(target) {
 }
 const regionFields = target => ["rna", "start", "end", "secondRna", "secondStart", "secondEnd"].map(key => target.structure[key]);
 for (const handler of ["handleChange", "handleInput"]) {
-  // guided CPLfold; a form saved as sequence-only CPLfold (ViennaRNA MFE); COMRADES; ViennaRNA MFE from a pasted sequence
+  // guided CPLfold; a form saved as sequence-only CPLfold (ViennaRNA MFE); a form saved with COMRADES; ViennaRNA MFE from a pasted sequence
   for (const from of [{cplfoldEvidence: "hyb-blocks"}, {cplfoldEvidence: "none"}, {engine: "viennarna", constraintMode: "hyb-guided"},
     {engine: "viennarna", constraintMode: "none", source: "paste"}]) {
-    for (const workflow of ["long-intramolecular", "intermolecular", "homodimer", "short-intramolecular"]) {
-      const one = workflow === "short-intramolecular";
+    for (const [regions, secondRna] of [["two", "A"], ["two", "B"], ["one", "B"]]) {
+      const one = regions === "one", algorithm = one ? "cplfold" : "cplcofold";
       const target = state({source: "reference", cplfoldMode: "single", rna: "A", start: "3", end: "8",
-        secondRna: "B", secondStart: "13", secondEnd: "18", cplfoldAlpha: "0.75", cplfoldBeta: "0.3",
+        secondRna, secondStart: "13", secondEnd: "18", cplfoldAlpha: "0.75", cplfoldBeta: "0.3",
         cplfoldAllowPseudoknot: true, ...from});
       target.summary.rnaNames = ["A", "B"];
-      const options = rankingOptions(target), label = JSON.stringify({from, workflow});
-      change(target, "workflow", workflow, handler);
-      assert.deepEqual(steps(target), {evidence: "guided", regions: one ? "one" : "two", algorithm: one ? "cplfold" : "cplcofold"}, label);
+      const options = rankingOptions(target), fields = regionFields(target), label = JSON.stringify({from, regions, secondRna});
+      for (const [key, value] of [["stepEvidence", "guided"], ["stepRegions", regions], ["stepAlgorithm", algorithm]]) change(target, key, value, handler);
+      assert.deepEqual(steps(target), {evidence: "guided", regions, algorithm}, label);
       assert.deepEqual([target.structure.engine, target.structure.cplfoldEvidence], ["cplfold", "hyb-blocks"], label);
       assert.equal(target.structure.cplfoldMode, one ? "single" : "cofold");
       assert.equal(target.structure.evidenceLayout, one ? "single" : "paired");
       assert.equal(target.structure.source, "reference");
       assert.deepEqual(rankingOptions(target), options);
-      assert.deepEqual([target.structure.start, target.structure.end], ["3", "8"]);
-      // Homodimer explicitly means two copies of region 1; other presets retain both coordinate selections.
-      assert.deepEqual([target.structure.secondStart, target.structure.secondEnd], workflow === "homodimer" ? ["3", "8"] : ["13", "18"]);
-      assert.equal(target.structure.secondRna, ["long-intramolecular", "homodimer"].includes(workflow) ? "A" : "B");
-      assert.equal(target.structure.homodimerOnly, workflow === "homodimer");
-      // COMRADES compares on the preset's regions: they, the preset and its filter stay
-      const regions = regionFields(target);
-      change(target, "stepAlgorithm", "comrades", handler);
-      assert.deepEqual(steps(target), {evidence: "guided", regions: one ? "one" : "two", algorithm: "comrades"}, label);
-      assert.deepEqual([target.structure.engine, target.structure.constraintMode, target.structure.evidenceLayout],
-        ["viennarna", "hyb-guided", one ? "single" : "paired"], label);
-      assert.deepEqual(regionFields(target), regions, label);
-      assert.deepEqual([target.structure.workflow, target.structure.homodimerOnly], [workflow, workflow === "homodimer"], label);
-      change(target, "stepAlgorithm", one ? "cplfold" : "cplcofold", handler);
-      assert.deepEqual(regionFields(target), regions, label);
-      change(target, "workflow", "short-intramolecular", handler);
+      assert.deepEqual(regionFields(target), fields, label);
+      // COMRADES and IRIS run in HYB2 Desktop: either name keeps the steps' algorithm and the regions
+      for (const removed of ["comrades", "iris"]) {
+        change(target, "stepAlgorithm", removed, handler);
+        assert.deepEqual(steps(target), {evidence: "guided", regions, algorithm}, label);
+        assert.deepEqual([target.structure.engine, target.structure.constraintMode, target.structure.evidenceLayout],
+          ["cplfold", "none", one ? "single" : "paired"], label);
+        assert.deepEqual(regionFields(target), fields, label);
+      }
+      change(target, "stepAlgorithm", algorithm, handler);
+      assert.deepEqual(regionFields(target), fields, label);
+      change(target, "stepRegions", "one", handler);
       assert.equal(target.structure.cplfoldMode, "single"); assert.deepEqual(rankingOptions(target), options);
-      assert.equal(target.structure.homodimerOnly, false);
     }
   }
 }
-// Leaving COMRADES's two regions for CPLcofold keeps them; a model CPLcofold lacks becomes its default.
+// A form saved with COMRADES on two regions reads as CPLcofold and keeps them; a model CPLcofold lacks becomes its default.
 const fromPairedVienna = state({engine: "viennarna", constraintMode: "hyb-guided", source: "reference", evidenceLayout: "paired", cplfoldMode: "single",
   rna: "A", start: "3", end: "8", secondRna: "A", secondStart: "13", secondEnd: "18", cplfoldEnergyModel: "CC09"});
-assert.deepEqual(steps(fromPairedVienna), {evidence: "guided", regions: "two", algorithm: "comrades"});
+assert.deepEqual(steps(fromPairedVienna), {evidence: "guided", regions: "two", algorithm: "cplcofold"});
 change(fromPairedVienna, "stepAlgorithm", "cplcofold");
 assert.equal(fromPairedVienna.structure.cplfoldMode, "cofold");
 assert.equal(fromPairedVienna.structure.cplfoldEnergyModel, "DP09");
@@ -658,7 +639,7 @@ const localRecords = [
   {id: "local-intra-B", index: 2, rnaOne: "A", rnaOneStart: 13, rnaOneEnd: 14, rnaTwo: "A", rnaTwoStart: 17, rnaTwoEnd: 18}
 ];
 function localState(overrides = {}) {
-  const target = state({source: "reference", workflow: "custom", rna: "A", start: "3", end: overrides.cplfoldMode === "single" ? "12" : "8",
+  const target = state({source: "reference", rna: "A", start: "3", end: overrides.cplfoldMode === "single" ? "12" : "8",
     secondRna: "A", secondStart: "13", secondEnd: "18", cplfoldEvidence: "hyb-blocks", ...overrides});
   target.summary.rnaNames = ["A", "B"];
   target.reference = {mapping: {A: "A", B: "B"}};
@@ -724,7 +705,6 @@ const sameRna = localState();
 const localInfo = pages.getStructureSequence(sameRna);
 assert.equal(localInfo.error, ""); assert.equal(localInfo.sequence, "GGGCCCCCCGGG");
 assert.equal(localInfo.displaySequence, "GGGCCC&CCCGGG"); assert.equal(localInfo.cutpoint, 6);
-assert.equal(localInfo.assembly.linker, null);
 assert.deepEqual(plain(localInfo.sourceSegments.map(segment => [segment.rna, segment.referenceStart, segment.referenceEnd, segment.preparedStart, segment.preparedEnd])),
   [["A", 3, 8, 1, 6], ["A", 13, 18, 7, 12]]);
 const sourcePosition = position => {
@@ -733,40 +713,59 @@ const sourcePosition = position => {
 };
 assert.deepEqual([1, 6, 7, 12].map(sourcePosition), [3, 8, 13, 18]);
 assert.deepEqual(plain(localInfo.assembly.evidenceArms.map(a => [a.oneStart, a.oneEnd, a.twoStart, a.twoEnd])), [[2, 3, 8, 9], [1, 2, 5, 6], [7, 8, 11, 12]]);
-assert.match(pages.renderStructure(sameRna), /data-key="workflow"/);
+assert.doesNotMatch(pages.renderStructure(sameRna), /data-key="workflow"|Folding workflow/);
 assert.match(pages.renderStructure(sameRna), /Region 1 start/);
 assert.match(pages.renderStructure(sameRna), /Region 2 start/);
 assert.match(pages.renderStructure(sameRna), /no reference sequence or spacer between them/);
 assert.equal(controller.predict(sameRna, api), true);
 assert.deepEqual(plain([workers.at(-1).message.sequence, workers.at(-1).message.cutpoint]), ["GGGCCCCCCGGG", 6]);
 controller.cancel(sameRna);
-assert.match(pages.getStructureSequence(localState({workflow: "intermolecular"})).error, /different RNAs/);
-assert.equal(pages.getStructureSequence(localState({workflow: "custom"})).error, "");
-assert.match(pages.getStructureSequence(localState({workflow: "long-intramolecular", secondRna: "B"})).error, /same RNA/);
-assert.match(pages.getStructureSequence(localState({workflow: "homodimer"})).error, /two copies of the same region/);
+// A form saved with a Folding workflow preset folds as its fields say: the
+// preset, and its checks of the regions, are ignored.
+for (const workflow of ["custom", "short-intramolecular", "long-intramolecular", "intermolecular", "homodimer"]) {
+  for (const secondRna of ["A", "B"]) {
+    const saved = localState({workflow, secondRna});
+    assert.equal(pages.getStructureSequence(saved).error, "", workflow + " with region 2 on " + secondRna);
+    assert.doesNotMatch(pages.renderStructure(saved), /data-key="workflow"/);
+  }
+}
 
-const homodimer = localState();
-homodimer.view.structureEvidence.records = [
+// Guided CPLcofold of two regions on one RNA can use only the HYB rows
+// marked as homodimers: a checkbox shown only there.
+const homodimerRecords = [
   {...localRecords[1], id: "homodimer", index: 10, isHomodimer: true},
   {...localRecords[1], id: "ordinary", index: 11, isHomodimer: false}
 ];
-change(homodimer, "workflow", "homodimer");
+const homodimer = localState();
+homodimer.view.structureEvidence.records = homodimerRecords;
+const tickHomodimer = checked => assert.equal(controls.handleChange(homodimer,
+  {dataset: {feature: "structure-control", key: "homodimerOnly"}, type: "checkbox", checked}, api), true);
+assert.match(pages.renderStructure(homodimer), /data-key="homodimerOnly">/);
+tickHomodimer(true);
+assert.equal(homodimer.structure.homodimerOnly, true);
+assert.match(pages.renderStructure(homodimer), /data-key="homodimerOnly" checked>/);
 assert.equal(pages.getStructureSequence(homodimer).assembly.evidenceArms.length, 1);
 assert.equal(pages.getStructureSequence(homodimer).assembly.skipped.homodimerFilter, 1);
 assert.match(pages.renderStructure(homodimer), /Homodimer filter active/);
-change(homodimer, "workflow", "custom");
-assert.equal(homodimer.structure.homodimerOnly, false);
+// Region 2 on another RNA: no checkbox and no filter.
+change(homodimer, "secondRna", "B");
+assert.doesNotMatch(pages.renderStructure(homodimer), /data-key="homodimerOnly"/);
+assert.equal(pages.getStructureSequence(homodimer).assembly.evidenceArms.length, 2);
+change(homodimer, "secondRna", "A");
+tickHomodimer(false);
 assert.equal(pages.getStructureSequence(homodimer).assembly.evidenceArms.length, 2);
 assert.doesNotMatch(pages.renderStructure(homodimer), /Homodimer filter active/);
-// Editing a homodimer copy explicitly leaves the identical-copies preset and filter.
-change(homodimer, "workflow", "homodimer");
-change(homodimer, "secondStart", "4");
-assert.equal(homodimer.structure.workflow, "custom"); assert.equal(homodimer.structure.homodimerOnly, false);
+// Neither one guided region nor two sequence-only regions offer it.
+assert.doesNotMatch(pages.renderStructure(localState({cplfoldMode: "single"})), /data-key="homodimerOnly"/);
+assert.doesNotMatch(pages.renderStructure(localState({cplfoldEvidence: "none"})), /data-key="homodimerOnly"/);
+// A form saved with the homodimer preset keeps its filter.
+const savedHomodimer = localState({workflow: "homodimer", homodimerOnly: true, secondStart: "3", secondEnd: "8"});
+savedHomodimer.view.structureEvidence.records = homodimerRecords;
+assert.equal(pages.getStructureSequence(savedHomodimer).assembly.skipped.homodimerFilter, 1);
 
 function regionHandoff(partner, partnerStart, partnerEnd, overrides = {}) {
   const target = localState({cplfoldMode: "cofold", secondRna: "STALE", secondStart: "1", secondEnd: "2",
     cplfoldAlpha: "0.75", cplfoldBeta: "0.3", cplfoldAllowPseudoknot: true, ...overrides});
-  target.canRequestFold = false;
   const end = partnerStart === "" && partnerEnd === "" ? 12 : 8;
   target.region = {rna: "A", start: "3", end: String(end), partner, partnerStart, partnerEnd};
   target.view.regionReference = {id: "A", start: 3, end, sequence: localSequence.slice(2, end), params: {rna: "A", start: "3", end: String(end)}};
@@ -778,7 +777,7 @@ for (const partner of ["A", "B"]) {
   controls.handleAction(target, {dataset: {featureAction: "region-send-structure"}}, api);
   assert.equal(api.navigations.length, navigations + 1); assert.equal(api.navigations.at(-1), "structure");
   assert.equal(target.structure.engine, "cplfold"); assert.equal(target.structure.cplfoldMode, "cofold");
-  assert.equal(target.structure.evidenceLayout, "paired"); assert.equal(target.structure.workflow, "custom");
+  assert.equal(target.structure.evidenceLayout, "paired");
   assert.deepEqual([target.structure.rna, target.structure.start, target.structure.end, target.structure.secondRna, target.structure.secondStart, target.structure.secondEnd], ["A", 3, 8, partner, 13, 18]);
   assert.deepEqual(rankingOptions(target), options);
   assert.equal(pages.getStructureSequence(target).sequence.length, 12);
@@ -808,10 +807,10 @@ for (const [partner, start, end] of [["A", "13", ""], ["A", "", "18"], ["A", "0"
   assert.match(api.toasts.at(-1), /valid 1-based start\/end coordinates/);
 }
 
-// Empty Region 2 selects a distinct reference for the inter-RNA preset.
-const emptySecondRna = localState({secondRna: ""});
-change(emptySecondRna, "workflow", "intermolecular");
-assert.equal(emptySecondRna.structure.secondRna, "B");
+// Two regions with an empty Region 2 RNA start on region 1's RNA.
+const emptySecondRna = localState({cplfoldMode: "single", secondRna: ""});
+change(emptySecondRna, "stepRegions", "two");
+assert.equal(emptySecondRna.structure.secondRna, "A");
 assert.equal(pages.getStructureSequence(emptySecondRna).error, "");
 // Changing a ranking parameter must not silently repair an invalid energy model.
 const invalidModel = cplState({cplfoldEnergyModel: "CC09"});
@@ -844,7 +843,6 @@ assert.equal(selectedRecord.structure.source, "record");
 assert.equal(selectedRecord.structure.selectedRecordIndex, 2);
 assert.equal(selectedRecord.structure.cplfoldMode, "single");
 assert.equal(selectedRecord.structure.evidenceLayout, "single");
-assert.equal(selectedRecord.structure.workflow, "custom");
 assert.equal(selectedRecord.structure.homodimerOnly, false);
 assert.deepEqual(steps(selectedRecord), {evidence: "sequence", regions: "one", algorithm: "vienna"});
 assert.deepEqual([selectedRecord.structure.engine, selectedRecord.structure.constraintMode], ["viennarna", "none"]);
@@ -861,13 +859,13 @@ assert.equal(pages.syncDefaultStructureEvidence(fallback), false);
 assert.deepEqual(steps(fallback), {evidence: "guided", regions: "one", algorithm: "cplfold"}, "the default-setup fallback leaves a chosen evidence alone");
 
 // The RNAduplex counts that build B also score the result, so no second worker
-// runs. Exercise each transport and strand layout; switching candidates must
-// switch C, never B.
+// runs. Exercise each strand layout; switching candidates must switch C,
+// never B.
 async function verifyPairScoring() {
   vm.runInContext(fs.readFileSync(path.join(root, "web", "structure-editor.js"), "utf8"), context);
   const editor = context.window.Hyb2StructureEditor;
   const kernel = "duplex", model = "RNAduplex";
-  for (const layout of ["single", "cofold"]) for (const native of [false, true]) {
+  for (const layout of ["single", "cofold"]) {
     const target = localState({cplfoldMode: layout, ...(layout === "single" ? {end: "18"} : {})});
     const {sequence, cutpoint} = pages.getStructureSequence(target);
     const end = sequence.lastIndexOf("C") + 1;
@@ -883,19 +881,19 @@ async function verifyPairScoring() {
       parameters: {supportKernel: kernel}, evidence: {source: "hyb-block-intervals", supportKernel: kernel, maximumBonus: 1.8},
       nucleotideSupport: Array(sequence.length).fill(1.8), maximumNucleotideSupport: 1.8};
     let reply = response;
-    if (native) context.window.Hyb2Desktop = {enabled: true, capabilities: {cplfoldNative: true, cplcofoldNative: true},
-      predictCplfold: request => { assert.equal(request.parameters.supportKernel, kernel); return Promise.resolve(reply); }};
     async function run() {
       assert.equal(controller.predict(target, api), true);
       const count = workers.length;
-      if (native) await new Promise(resolve => setImmediate(resolve));
-      else target.structureWorker.onmessage({data: {type: "complete", result: reply}});
+      target.structureWorker.onmessage({data: {type: "complete", result: reply}});
       assert.equal(workers.length, count, "no second arm estimator should start");
     }
     await run();
     assert.equal(target.structure.status, "complete", target.structure.message);
     const selected = target.structure.result;
     assert.match(pages.renderStructureResult(selected), new RegExp("COMRADES score</span><strong>24</strong><small>" + model + " counts · up to 1,000,000 per paired endpoint"));
+    // One strand opens on the VARNA drawing, coloured from these counts; two strands on the arcs.
+    assert.match(pages.renderStructureResult(selected), cutpoint ? /data-view-mode="arc" aria-pressed="true"/ : /data-view-mode="varna" aria-pressed="true"[\s\S]*coloured by log2\(count \+ 1\)/);
+    if (!cutpoint) assert.match(pages.renderStructureResult({...selected, comradesPairCounts: undefined}), /has no chimera counts/);
     const drawing = editor.evidenceFor(selected);
     // the editor colours log2(count + 1): log2 11 = 3.46, log2 3 = 1.58
     assert.equal(drawing.kind, "log2(" + model + " count + 1)");
@@ -919,8 +917,7 @@ async function verifyPairScoring() {
     assert.match(pages.renderStructureResult(selected), /COMRADES score<\/span><strong>4<\/strong>/);
     assert.equal(editor.evidenceFor(selected).values[0], 0);
     assert.equal(ui.structureReport(target, selected).prediction.comradesScore, 4);
-    assert.deepEqual(ui.basePairTsv(selected).trim().split("\n")[1].split("\t").slice(8, 10), ["saturating_hyb_bonus", "0.6"]);
-    assert.equal(ui.basePairTsv(selected).trim().split("\t").at(-1), "2");
+    assert.equal(ui.structurePairCijTsv(selected).trim().split("\t").at(-1), "2");
     const capped = member(pairList.slice(0, 1), [2_000_000], 2_000_000);
     reply = {...response, ...capped, candidates: [capped], evidence: {...response.evidence, pairCounter: "host-supplied evidencePairs", saturatingQ: 2_000_000}};
     await run();
@@ -938,7 +935,6 @@ async function verifyPairScoring() {
       assert.equal(target.structure.result, null);
       assert.match(target.structure.message, /raw COMRADES counts and scores/);
     }
-    delete context.window.Hyb2Desktop;
   }
 }
 verifyPairScoring().then(() => console.log("cplcofold-ui-controller-export-contract: ok")).catch(error => { console.error(error); process.exitCode = 1; });

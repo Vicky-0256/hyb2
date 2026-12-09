@@ -82,7 +82,7 @@ class AnalysisBridgeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call(operation="analysis_summary", sample_ids=["S1"], arm_lengths="yes")
 
-    def test_contact_bins_and_top(self):
+    def test_contact_bins(self):
         single = self.call(operation="analysis_contact_bins", sample_ids=["S1"], gene="18S_rRNA", bin_size=10)["result"]
         merged = self.call(operation="analysis_contact_bins", sample_ids=["S1", "S2"], gene="18S_rRNA", bin_size=10)["result"]
         self.assertEqual(merged["count"], [2 * c for c in single["count"]])
@@ -90,9 +90,6 @@ class AnalysisBridgeTest(unittest.TestCase):
         region = self.call(operation="analysis_contact_bins", sample_ids=["S1"], gene="Zika_virusRNA", bin_size=5,
                            region={"x": [100, 600], "y": [100, 900]}, types=["Type_1"])["result"]
         self.assertTrue(all(100 // 5 * 5 <= x <= 600 for x in region["x"]))
-        top = self.call(operation="analysis_top", sample_ids=["S1", "S2"], gene="Zika_virusRNA", bin_size=50, n=3)["result"]
-        self.assertEqual(len(top["rows"]), 3)
-        self.assertEqual(top["rows"][0]["per_index"][0] * 2, top["rows"][0]["count"])
 
     def test_hybrids_and_explicit_index_paths(self):
         result = self.call(operation="analysis_hybrids", index_paths=[str(self.outside)],
@@ -240,7 +237,7 @@ class AnalysisBridgeTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=request):
                 self.call(**request)
 
-    def test_analysis_index_build_task(self):
+    def test_hyb_sample_task_builds_contact_and_index(self):
         project = Path(self.tmp.name) / "build.hyb2proj"
         new_project(project, "Index build")
         source = Path(self.tmp.name) / "given.hyb"
@@ -253,7 +250,7 @@ class AnalysisBridgeTest(unittest.TestCase):
             sample_id = added["sample"]["id"]
             run_dir = project / "runs" / ("index-" + mode)
             run_dir.mkdir(parents=True)
-            result = handle({"operation": "analysis_index_build", "project_path": str(project), "sample_id": sample_id,
+            result = handle({"operation": "sample_pipeline_run", "project_path": str(project), "sample_id": sample_id,
                              "task_id": "index-" + mode, "run_dir": str(run_dir)}, repo_root=ROOT)
             self.assertTrue(result["ok"], result)
             self.assertEqual(json.loads((run_dir / "result.json").read_text())["status"], "succeeded")
@@ -268,7 +265,7 @@ class AnalysisBridgeTest(unittest.TestCase):
                              repo_root=ROOT)
             self.assertEqual(summary["result"]["merged"]["records"], 10411)
         with self.assertRaises(ValueError):
-            handle({"operation": "analysis_index_build", "project_path": str(project), "sample_id": "nope"}, repo_root=ROOT)
+            handle({"operation": "sample_pipeline_run", "project_path": str(project), "sample_id": "nope"}, repo_root=ROOT)
 
     def test_missing_backend(self):
         with self.assertRaisesRegex(ValueError, "not bundled"):
@@ -434,7 +431,7 @@ class ContactParityTest(unittest.TestCase):
                     project = base / f"numbers-{layout}.hyb2proj"
                     new_project(project, "Optional numbers")
                     sample = add_sample(project, hyb, name="sample", mode="copied", gene_id="A")
-                    imported = handle({"operation": "analysis_index_build", "project_path": str(project),
+                    imported = handle({"operation": "sample_pipeline_run", "project_path": str(project),
                         "sample_id": sample["id"], "task_id": "index"}, repo_root=ROOT)
                     self.assertTrue(imported["ok"], imported)
                     manifest = json.loads((project / "project.json").read_text())
@@ -506,7 +503,7 @@ class ContactParityTest(unittest.TestCase):
             ref.write_text(">A\n" + "A" * 40 + "\n")
             new_project(project, "Sequence ranges")
             sample = add_sample(project, hyb, name="sample", mode="copied", reference=ref, gene_id="A")
-            imported = handle({"operation": "analysis_index_build", "project_path": str(project),
+            imported = handle({"operation": "sample_pipeline_run", "project_path": str(project),
                 "sample_id": sample["id"], "task_id": "index"}, repo_root=ROOT)
             self.assertTrue(imported["ok"], imported)
             manifest = json.loads((project / "project.json").read_text())
@@ -600,7 +597,7 @@ class ContactParityTest(unittest.TestCase):
                 add_reference(project, older, mode="copied")
                 sample = add_sample(project, hyb, name="sample", mode="copied",
                                     reference=ref if length is not None else None, gene_id="A")
-                built = handle({"operation": "analysis_index_build", "project_path": str(project),
+                built = handle({"operation": "sample_pipeline_run", "project_path": str(project),
                                 "sample_id": sample["id"], "task_id": "index"}, repo_root=ROOT)
                 self.assertTrue(built["ok"], built)
                 manifest = json.loads((project / "project.json").read_text())
@@ -794,7 +791,7 @@ class ContactParityTest(unittest.TestCase):
             ref.write_text(">A\n" + "A" * 100_000 + "\n")
             new_project(project, "Viewpoint precision")
             sample = add_sample(project, hyb, name="sample", mode="copied", reference=ref, gene_id="A")
-            self.assertTrue(handle({"operation": "analysis_index_build", "project_path": str(project),
+            self.assertTrue(handle({"operation": "sample_pipeline_run", "project_path": str(project),
                 "sample_id": sample["id"], "task_id": "index"}, repo_root=ROOT)["ok"])
             manifest = json.loads((project / "project.json").read_text())
             idx = project / manifest["samples"][0]["outputs"]["index"]

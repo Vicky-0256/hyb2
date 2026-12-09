@@ -1,8 +1,8 @@
 package model
 
-// External evidence (desktop/spec/EVIDENCE.md): the EvidenceCard the
-// evidence worker produces and Go stores in <project>/evidence/, its local
-// binding to a structure result, and the worker's status answer.
+// External evidence (desktop/spec/EVIDENCE.md): the EvidenceCard a lookup
+// produces and Go stores in <project>/evidence/, its local binding to a
+// structure result, and the connection test's answer.
 
 import (
 	"crypto/sha256"
@@ -16,9 +16,6 @@ const (
 	EvidenceSummaryUnavailable  = "summary_unavailable"
 	EvidenceNotFoundOrNoSummary = "not_found_or_no_summary"
 	EvidenceUpstreamError       = "upstream_error"
-	// EvidenceLocalError: the RNAcentral MCP server (a process on this
-	// computer) failed to start or was lost; RNAcentral was not asked.
-	EvidenceLocalError          = "local_error"
 	EvidenceTimeout             = "timeout"
 	EvidenceCancelled           = "cancelled"
 	EvidenceIdentityUnconfirmed = "identity_unconfirmed"
@@ -27,11 +24,11 @@ const (
 
 // EvidenceStatuses are every status a card may carry.
 var EvidenceStatuses = []string{EvidenceSuccess, EvidenceSummaryUnavailable, EvidenceNotFoundOrNoSummary,
-	EvidenceUpstreamError, EvidenceLocalError, EvidenceTimeout, EvidenceCancelled, EvidenceIdentityUnconfirmed,
+	EvidenceUpstreamError, EvidenceTimeout, EvidenceCancelled, EvidenceIdentityUnconfirmed,
 	EvidenceUnexpectedResponse}
 
-// Review states. Only an explicit user action changes the state; the
-// worker and Go always store "unreviewed".
+// Review states. Only an explicit user action changes the state; a
+// lookup always stores "unreviewed".
 const (
 	ReviewUnreviewed = "unreviewed"
 	ReviewReviewed   = "reviewed"
@@ -54,7 +51,7 @@ type EvidenceReview struct {
 }
 
 // EvidenceBinding ties a saved card to one structure result (local only;
-// never sent to the worker).
+// never sent to RNAcentral).
 type EvidenceBinding struct {
 	ProjectID   string `json:"project_id"`
 	StructureID string `json:"structure_id"`
@@ -135,14 +132,13 @@ func (c *EvidenceCard) Saveable() bool {
 // InReport reports whether a saved card is included in the report.
 func (c *EvidenceCard) InReport() bool { return c.Binding != nil && c.Binding.IncludeInReport }
 
-// EvidenceStatus is the worker's `status` answer plus Go's gate.
+// EvidenceStatus is the external_lookup gate and the connection test:
+// whether RNAcentral's API answered, and how (Detail, e.g. "HTTP 200 OK").
 type EvidenceStatus struct {
-	Enabled              bool     `json:"enabled"`
-	Connected            bool     `json:"connected"`
-	ServerPackageVersion string   `json:"server_package_version"`
-	SDKVersion           string   `json:"sdk_version"`
-	AdapterVersion       string   `json:"adapter_version"`
-	Tools                []string `json:"tools"`
+	Enabled        bool   `json:"enabled"`
+	Connected      bool   `json:"connected"`
+	AdapterVersion string `json:"adapter_version"`
+	Detail         string `json:"detail"`
 }
 
 // EvidenceUpdate changes a saved card: whether the report includes it and,

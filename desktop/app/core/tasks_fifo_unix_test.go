@@ -14,7 +14,7 @@ func plantRun(t *testing.T, status string) (project, runDir string) {
 	project = tempProject(t)
 	runDir = filepath.Join(project, "runs", "x1")
 	os.MkdirAll(runDir, 0o755)
-	os.WriteFile(filepath.Join(runDir, "status.json"), []byte(`{"status":"`+status+`","kind":"cplfold"}`), 0o644)
+	os.WriteFile(filepath.Join(runDir, "status.json"), []byte(`{"status":"`+status+`","kind":"validate_project"}`), 0o644)
 	return
 }
 

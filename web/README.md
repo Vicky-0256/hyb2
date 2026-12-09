@@ -24,7 +24,7 @@ verifies this directory. Public artifact upload and deployment stay disabled
 unless the repository Actions variable `CPLFOLD_DISTRIBUTION_APPROVED` is set
 to `true`. Set it only after the CPLfold combined-distribution boundary below
 has qualified licence review or the required permission. Without it, pushes
-to `CPLcofold` and relevant pushes to `integration/unified-release` or `main`
+to `CPLcofold` and relevant pushes to `main`
 build and check both browser and desktop without publishing. With it, a push to
 `main` that touches the workflow's paths, or a manual run on `main`, also
 deploys the site once both builds pass, unless `main` has moved on or a newer
@@ -66,18 +66,17 @@ and says so. HYB binding energies rewrite the primary file only.
   positions 1 to bin size − 1. `x_end`/`y_end` are start + bin size − 1,
   clamped to the RNA length for the last bin (10800-10807 for a 10,807-nt RNA
   in 20-nt bins). Viewpoint and Region profile bins start at 1 (1-10, 11-20).
-  The contact and comparison parameter JSONs repeat this as `binCoordinates`.
 - Missing values: empty in CSV, `NA` in TSV, `null` in JSON.
 - Numbers: comparison means, effects and similarities have 6 significant
   digits; kcal/mol energies and CPLfold scores have 2 decimals. The
   differential test TSVs keep full precision to match HYB2 Desktop.
 - When several datasets are merged, record exports (Interactions and Region
-  CSV, the package's `interactions.tsv` and `interactions_top.tsv`) add
+  CSV, the package's `interactions.tsv`) add
   `dataset` and `dataset_file` columns; `line` is a line of that file.
 - Every text download ends with a newline; FASTA downloads use RNA letters (U).
 - `buildCommit` is the deployed commit, or `"unknown"` in a local copy.
 
-## Data access and embedding the analysis pages
+## Data access
 
 Analysis pages (Overview, Interactions, Contact Map, Viewpoint, Region
 Explorer, Compare, RNA Structure, Report) read data only through a
@@ -111,33 +110,7 @@ Contact `records`/`support` metadata and their selection totals include rows
 with missing or zero reads, regardless of the chosen measure; zero-valued
 cells are omitted from the map.
 
-`app.js` auto-mounts the website on `#app`. A host can instead mount only the
-analysis pages:
-
-~~~js
-window.HYB2_AUTO_MOUNT = false; // before app.js loads
-await Hyb2Web.ready();
-const view = Hyb2Web.mount(hostElement, {
-  provider,                       // any DataProvider implementation
-  shell: false,                   // no landing page, nav, uploads or help pages
-  selection: { datasetIds: ["sample-1"] },
-  page: "overview",
-  onNavigate: ({ pageId, previousPageId, reason }) => {},
-  onRequestFold: ({ source, region, partnerRegion, arms, selection }) => {}
-});
-view.navigate("contact-map");
-await view.setSelection({ datasetIds: ["s1", "s2"] });
-await view.refresh();   // re-query the provider (e.g. after new results)
-// Cross-page paths: open a page focused on a bin or a region.
-view.focus({ page: "contact-map", contact: { rnaX, rnaY, binSize, selection: { x, y } } });
-view.focus({ page: "region", region: { rna, start, end, partner, partnerStart, partnerEnd } });
-view.destroy();
-~~~
-
-With `onRequestFold`, Contact Map, Region Explorer and Compare offer "Fold this
-region" and hand the region to the host instead of opening the structure page.
-`Hyb2Web.loadProjectFiles()` and `restoreSession()` still work for the current
-desktop build but are deprecated.
+`app.js` auto-mounts the website on `#app`.
 
 ## Privacy model
 
@@ -178,20 +151,20 @@ sources, limitations and warnings. Numbers carry their result ids (for
 example "Cells · R10") and every chart and table names the data file behind
 it.
 
-**Export** offers three packages, all built in the tab without uploading:
+**Print / Save PDF** prints the page. **Export** offers two exports, both
+built in the tab without uploading:
 
-- **For people**: Print / Save PDF, or one offline HTML file with the styles
-  and images inlined.
-- **For AI**: `README.md`, a template `report.md` (no language model),
-  `summary.json`, `data_dictionary.json`, `provenance.json`, `evidence.json`,
-  bounded tables and `manifest.json` (sizes and SHA-256), as a ZIP or file by
-  file, plus **Copy AI summary**.
-- **For further analysis**: the full tables (every filtered record up to one
-  million, every comparison cell, significant cells, regions, folding
-  energies), the structures as dot-bracket and the figure SVGs, with the same
-  dictionary, provenance and manifest.
+- **For people**: one offline HTML file with the styles and images inlined.
+- **Result package**: one ZIP for scripts and other tools
+  (`hyb2-result.zip`, or `hyb2-result-selected.zip` for a selected-results
+  report). It holds
+  `README.md`, a template `report.md` (no language model), `summary.json`,
+  `data_dictionary.json`, `provenance.json`, `evidence.json`, the full tables
+  (every filtered record up to one million, every comparison cell,
+  significant cells, regions, folding energies), the structures, the figure
+  SVGs and `manifest.json` (sizes and SHA-256).
 
-Both packages carry `schema/` with a JSON Schema (2020-12) for each HYB2
+The package carries `schema/` with a JSON Schema (2020-12) for each HYB2
 JSON file (summary, provenance, data dictionary, evidence, structure; each
 file names its own in `$schema`) and, under `results/`, every structure as
 dot-bracket and as JSON with base pairs, coordinates and candidates.
@@ -231,8 +204,7 @@ counts and each condition's totals. When the differential test finishes, an
 arc map that has structures but no interaction table draws its merged
 interactions, so panels A–G of the summary figure need no further file.
 Because the data are a subset the numbers are not the published ones; the
-original pipeline on the same subsets (`scripts/build/make-example-reference.sh`
-with the original HYB2 scripts in `HYB2_BIN`: `plot_hybrids_3.awk`,
+original pipeline on the same subsets (`plot_hybrids_3.awk`,
 `hyb2_compare` with R DESeq2, `plot_similarity_map`,
 `select_regions_cplfold.py`, `folding_energy.py`) gives the reference that
 `scripts/verify/verify-example.cjs` checks the browser code against: 20,958
@@ -243,8 +215,9 @@ interaction is the exactly tied neighbour of R's pick); region A 355↔10265
 (29 pairs in ZAFR, 0 in ZASI), region B 1625↔1905 (27 in ZASI, 0 in ZAFR);
 folding energies n 66 / 153, paired t-test p 2.63e-8 (R on hyb2_compare's
 interactions: 3.21e-8, the tie) / 3.22e-21. With
-`HYB2_EXAMPLE_REFERENCE=<dir>` it also compares the similarity map, the
-significant cells, the interactions and every RNAcofold energy one by one.
+`HYB2_EXAMPLE_REFERENCE=<dir>`, a directory holding that pipeline's output
+files, it also compares the similarity map, the significant cells, the
+interactions and every RNAcofold energy one by one.
 
 FASTA parsing removes layout whitespace only. Unsupported symbols are preserved and reported instead of being deleted, so reference coordinates never shift silently; structure folding rejects a selected region that contains them.
 
@@ -254,14 +227,14 @@ FASTA parsing removes layout whitespace only. Unsupported symbols are preserved 
 - For collapsed HYB2 IDs, the terminal numeric `_<count>` is recovered as the source raw-read count, including IDs with earlier underscores (`sample_read_7` → 7). A nonnumeric final field retains the legacy second-field convention (`read_12_lane7` → 12). The Web's Contact Map and Viewpoint controls count one per row or explicitly selected cluster support. The Contact API also accepts `measure: "reads"` to weight by source reads, as the CLI and Desktop analysis API do.
 - Legacy clustered 16-column files retain `count_total=…` metadata as cluster support. Positive-integer legacy column 16 inputs are marked as ambiguous in Validation because they lack the standard column-17 type field; finite zero, negative, or decimal numeric values are retained as overlap scores from a partial 17-column row. Overflowing numeric annotations such as `1e309` reject the legacy row on all three clients; a missing/non-finite optional overlap in a standard 17/18-column row does not reject that row.
 - The original HYB2 homodimer proxy is exposed separately from chimera type: both arms must name the same RNA and the column-16 overlap score must be at least 5.
-- The Contact Map has eight colour styles: Mint–navy (follows the page theme), White–red (Juicebox style), White–blue, Heat (yellow–red), Viridis, Magma reversed, White and black, and Black and white (inverted); every style but Mint–navy is drawn on its own paper (white, or black for the inverted greys) on screen and in exports. It downloads as SVG (vector), PDF (one page, lossless image), PNG (2×) and print PNG (4×), all in the chosen style and visible extent, plus the contact cells (TSV), the bins × bins matrix of the whole map (CSV) and the parameters (JSON).
+- The Contact Map has eight colour styles: Mint–navy (follows the page theme), White–red (Juicebox style), White–blue, Heat (yellow–red), Viridis, Magma reversed, White and black (the default), and Black and white (inverted); every style but Mint–navy is drawn on its own paper (white, or black for the inverted greys) on screen and in exports. It downloads as SVG (vector) and PNG (2×), both in the chosen style and visible extent, plus the contact cells (TSV) and the bins × bins matrix of the whole map (CSV).
 - The workspace includes interaction filtering by chimera type and homodimer proxy, a single large, zoomable contact map, a per-nucleotide Viewpoint graph, and local multi-file comparison maps. Viewpoint can use selected coordinates or the full mapped reference range after a matching FASTA is loaded.
-- The Compare page provides descriptive library-size-normalised effect sizes and the HYB2 similarity heatmap. The similarity heatmap follows the original HYB2 `plot_similarity_map` and `similarity_heatmap.R` run on one merged contact map per condition: each condition's datasets are summed (as if their .hyb files were concatenated), bins below the chosen similarity minimum are dropped from each map, a bin present in both maps scores the smaller raw count, and the counts are capped at their 95% quantile and drawn with a white-to-`#00A087` gradient matching the summary figure over the data range (white is the smallest plotted count, not zero; teal is the cap; CIELAB interpolation as in ggplot2). As in R, those smallest bins vanish on the white panel; the "Similarity panel" option draws the map on ggplot's grey panel (#EBEBEB) instead, changing only the display. The similarity minimum is a display filter: it equals running `awk '$3 >= MIN'` on each condition's merged contact.txt before `plot_similarity_map` (1 keeps every bin, the HYB2 default). On the ZIKV human (Livefire1-3) vs mosquito (Aag1-2) data with minimum 30 it reproduces all 201,576 bins of that reproduction (one merged, filtered contact.txt per condition passed to `plot_similarity_map -a A -i B`) exactly. This one-map-per-condition definition is the same as `plot_similarity_map` with one file per side and HYB2 Desktop's `differential.py`, and it intentionally differs from the original `hyb2_compare` with several replicates per side: hyb2_compare concatenates the replicate contact.txt files and pairs consecutive occurrences of each bin (A1/A2, A2/B1, B1/B2, ...), so its minima mix within-condition replicate pairs with between-condition ones. The comparison holds up to 1,500,000 distinct cells (4,000,000 dataset cells): a whole ~10.8 kb genome works at 10 nt (the included example covers 838,111 cells). Results above 100,000 cells keep each dataset's values in typed arrays and build a cell's per-dataset values on demand (look cells up with `Hyb2Data.comparisonCellAt(result, x, y)`; `cellMap` is only filled for smaller results), the canvas maps are drawn once into a cached layer, and the effect-map SVG keeps the 100,000 strongest bins. For a homodimer comparison (RNA X = RNA Y) a dataset without that RNA contributes its own RNA with the closest name (another strain's genome, as ZAFR vs ZILM) and is compared bin by bin on its own coordinates, as the original `hyb2_compare` compared each dataset's contact map by position (`Hyb2Data.comparisonRnaPlan`); the page says so, and the differential test card below uses the same choice and lets you change it. It exports `hyb2-web.table.txt` plus the two-column, headerless `hyb2-web_names.table` expected by the original `DESeq_run.R`, and a separate extended metadata TSV for audit or custom R adapters. Counts that cannot survive the legacy R integer conversion are rejected instead of being rounded or silently converted to zero. Adjusted p-values on the Compare page come only from the in-browser differential test below (a port, not R; the pinned WebR package image remains behind its feasibility gate).
-- A recorded manual browser smoke ran the official WebR 0.6.0 release asset and base R 4.6.0 from a local static origin with `PostMessage`. The site does not vendor that runtime and deployment CI does not rerun the smoke. The stable package repository lacks DESeq2; a separate R-universe development probe for DESeq2 1.53.2 resolved 42 of 43 packages and missed `locfit`, but it is explicitly not evidence for the pinned DESeq2 1.52.0 target. Reproducible harness, recorded result, package-index snapshot, and release gate are in `vendor/webr-deseq2/` and `../scripts/verify/webr-smoke/`.
-- The Compare page runs the **HYB2 differential test** in the browser (`deseq.js`, `deseq-card.js`, `deseq.worker.js`): a JavaScript port of HYB2 Desktop's numpy port of the DESeq2 1.46 Wald test (`pipeline/hyb2analysis/deseq.py`, `differential.py`; Cook's outlier counts are replaced and the rows refitted in conditions of seven or more replicates, as `DESeq()`) followed by hyb2_compare's greedy merge of significant cells (padj order, within the merge range in x and y, per direction). Each dataset's arms are binned into 10-nt cells with the HYB2 coverage rule (record counts, identical to `plot_hybrids_3.awk USE_ENTIRE_HYBRIDS=1` contact.txt on the ZIKV files), independently of the descriptive maps; rows with a summed count above the min count are tested. It needs three or more datasets with two replicates in at least one condition; datasets can be left out, and a homodimer map may use another strain's genome in the datasets that lack the selected RNA. The test runs in a worker that spreads the per-row fits over helper workers (bit-identical results). Output: panel A, the differential coverage map (significant cells, red higher in A, blue higher in B, opacity by -log10 padj as Desktop), SVG/PNG, the merged interactions (`interactions.tsv` format) and significant cells as TSV, "Use in arc map", and a section in the printable report and the parameters JSON. Validation (`scripts/verify/verify-deseq.cjs`, real data with `HYB2_DESEQ_REAL`): on ZAFR_REP1/2 vs ZILM_REP2/3 (1,038,539 tested cells) it gives the same 83,023 significant cells as R (20,660 up / 62,363 down), 668 / 1,725 merged interactions at padj < 0.05 and 378 / 1,243 at padj < 0.01 (one interaction is an exactly tied neighbour of R's pick: ties are merged in table order, as the Desktop port does), size factors 1.0299, 1.6076, 0.8491, 0.8093; over every tested cell log2 fold changes agree with the numpy port to 2e-9 and padj to 3e-7 (relative). On the 1-in-10 subsamples of the same files the gap is wider (padj within 0.3%, one cell on either side of 0.05; the merged interactions differ by one tied neighbour), because V8's `Math.log` is not always correctly rounded and the C library's is. A whole genome takes about 20 s single-threaded in Node.
+- The Compare page provides descriptive library-size-normalised effect sizes and the HYB2 similarity heatmap. The similarity heatmap follows the original HYB2 `plot_similarity_map` and `similarity_heatmap.R` run on one merged contact map per condition: each condition's datasets are summed (as if their .hyb files were concatenated), bins below the chosen similarity minimum are dropped from each map, a bin present in both maps scores the smaller raw count, and the counts are capped at their 95% quantile and drawn with a white-to-`#00A087` gradient matching the summary figure over the data range (white is the smallest plotted count, not zero; teal is the cap; CIELAB interpolation as in ggplot2). As in R, those smallest bins vanish on the white panel; the "Similarity panel" option draws the map on ggplot's grey panel (#EBEBEB) instead, changing only the display. The similarity minimum is a display filter: it equals running `awk '$3 >= MIN'` on each condition's merged contact.txt before `plot_similarity_map` (1 keeps every bin, the HYB2 default). On the ZIKV human (Livefire1-3) vs mosquito (Aag1-2) data with minimum 30 it reproduces all 201,576 bins of that reproduction (one merged, filtered contact.txt per condition passed to `plot_similarity_map -a A -i B`) exactly. This one-map-per-condition definition is the same as `plot_similarity_map` with one file per side and HYB2 Desktop's `differential.py`, and it intentionally differs from the original `hyb2_compare` with several replicates per side: hyb2_compare concatenates the replicate contact.txt files and pairs consecutive occurrences of each bin (A1/A2, A2/B1, B1/B2, ...), so its minima mix within-condition replicate pairs with between-condition ones. The comparison holds up to 1,500,000 distinct cells (4,000,000 dataset cells): a whole ~10.8 kb genome works at 10 nt (the included example covers 838,111 cells). Results above 100,000 cells keep each dataset's values in typed arrays and build a cell's per-dataset values on demand (look cells up with `Hyb2Data.comparisonCellAt(result, x, y)`; `cellMap` is only filled for smaller results), the canvas maps are drawn once into a cached layer, and the effect-map SVG keeps the 100,000 strongest bins. For a homodimer comparison (RNA X = RNA Y) a dataset without that RNA contributes its own RNA with the closest name (another strain's genome, as ZAFR vs ZILM) and is compared bin by bin on its own coordinates, as the original `hyb2_compare` compared each dataset's contact map by position (`Hyb2Data.comparisonRnaPlan`); the page says so, and the differential test card below uses the same choice and lets you change it. It exports `hyb2-web.table.txt` plus the two-column, headerless `hyb2-web_names.table` expected by the original `DESeq_run.R`. Counts that cannot survive the legacy R integer conversion are rejected instead of being rounded or silently converted to zero. Adjusted p-values on the Compare page come only from the in-browser differential test below (a port, not R).
+- Running R's DESeq2 in the browser through WebR was evaluated in September 2026 and not adopted. WebR 0.6.0 ran base R 4.6.0 from a static origin, but its stable package repository has no DESeq2, and an R-universe development build (DESeq2 1.53.2) resolved 42 of its 43 dependencies, missing `locfit`. The JavaScript port below is used instead.
+- The Compare page runs the **HYB2 differential test** in the browser (`deseq.js`, `deseq-card.js`, `deseq.worker.js`): a JavaScript port of HYB2 Desktop's numpy port of the DESeq2 1.46 Wald test (`pipeline/hyb2analysis/deseq.py`, `differential.py`; Cook's outlier counts are replaced and the rows refitted in conditions of seven or more replicates, as `DESeq()`; size factors come from each dataset's target-RNA library size, its records with either arm on RNA X, as the desktop's) followed by hyb2_compare's greedy merge of significant cells (padj order, within the merge range in x and y, per direction). Each dataset's arms are binned into 10-nt cells with the HYB2 coverage rule (record counts, identical to `plot_hybrids_3.awk USE_ENTIRE_HYBRIDS=1` contact.txt on the ZIKV files), independently of the descriptive maps; rows with a summed count above the min count are tested. It needs three or more datasets with two replicates in at least one condition; datasets can be left out, and a homodimer map may use another strain's genome in the datasets that lack the selected RNA. The test runs in a worker that spreads the per-row fits over helper workers (bit-identical results). Output: panel A, the differential coverage map (significant cells, red higher in A, blue higher in B, opacity by -log10 padj as Desktop), SVG/PNG, the merged interactions (`interactions.tsv` format) and significant cells as TSV, "Use in arc map", and a section in the printable report. Validation with median-of-ratios size factors, as R's `DESeq()` estimates them (`scripts/verify/verify-deseq.cjs`, real data with `HYB2_DESEQ_REAL`): on ZAFR_REP1/2 vs ZILM_REP2/3 (1,038,539 tested cells) it gives the same 83,023 significant cells as R (20,660 up / 62,363 down), 668 / 1,725 merged interactions at padj < 0.05 and 378 / 1,243 at padj < 0.01 (one interaction is an exactly tied neighbour of R's pick: ties are merged in table order, as the Desktop port does), size factors 1.0299, 1.6076, 0.8491, 0.8093; over every tested cell log2 fold changes agree with the numpy port to 2e-9 and padj to 3e-7 (relative). On the 1-in-10 subsamples of the same files the gap is wider (padj within 0.3%, one cell on either side of 0.05; the merged interactions differ by one tied neighbour), because V8's `Math.log` is not always correctly rounded and the C library's is. A whole genome takes about 20 s single-threaded in Node.
 - The Compare page also holds an **Arc map**: one or two structures (.dbn, windows placed by `name:start-end` headers, or .ct), the merged differential interactions of a comparison (HYB2 Desktop `interactions.tsv` or hyb2_compare `*_enrichment.txt`; padj cutoff, higher in condition one above, two below) and a gene track (GenBank, GFF3/GTF, BED or TSV), drawn as a PARIS-style SVG. Structure B, the cells of either condition and a GenBank annotation may sit on another reference (another strain): they are moved onto A's coordinates by a banded global alignment of the sequences (`arc-map.js`, the same algorithm as HYB2 Desktop's `seqmap`), and shared pairs are counted on A's coordinates. On the ZIKV ZAFR and ZILM genome folds it maps ZILM i to ZAFR i-1 after the indel at 72 and draws the 378 / 1,243 interactions with padj < 0.01 of the AFR vs ILM virion test; NC_035889's mature peptides land on ZAFR one nucleotide earlier.
 - Below the arc map, two cards use the same files. **Region structures (D, E)** (`region-panels.js`) picks, for each direction, the most significant interaction (padj cutoff, sorted by padj) that the enriched lineage's own structure forms (a pair within ±reach nt of both arms, B's pairs moved onto A by alignment), cuts windows (extent of those pairs ± flank) from both structures and draws them joined by a 3-nt linker (ViennaRNA's simple polygon layout), with inter-window pairs in the lineage colour and bases paired outside hollow; a dropdown overrides the interaction. It reproduces `select_regions_cplfold.py` / `window_from_structure.py` exactly on the ZIKV folds. **Folding energy (F, G)** (`folding-energy.js`, `folding-energy.worker.js`) hybridises 2 × L-nt fragments of every significant interaction with RNAduplex (ViennaRNA WebAssembly, 37 °C) in both lineages and draws violins with a paired t-test (Student t via the regularised incomplete beta). If either lineage forms no duplex, the row retains `NA` and is excluded from both lineages' plots and tests. The cache key and results record the engine; old results without that field remain labelled RNAcofold. Historical explicit-RNAcofold verification on AFR vs ILM matched all 1,616 × 2 CLI energies and R's p-values; this is not an RNAduplex equivalence claim. FASTA references can be loaded when a structure file has no sequence. Checks: `scripts/verify/verify-region-panels.cjs`, `scripts/verify/verify-folding-energy.cjs` (`HYB2_PANELS_REAL=<dir>` for the historical control).
-- Standard ViennaRNA MFE, RNAcofold and RNAduplex share a static WebAssembly asset. HYB2's COMRADES variant takes its evidence from RNAduplex (the original method used RNAcofold). It aggregates base-pair frequencies (a pair is counted once per eligible HYB row, whichever arm was sequenced first), merges touching pairs into ranked stems, trims pairs with less than 5% of a stem's best pair's count from the stem's ends, fits compatible hard constraints iteratively with RNAfold, optionally evaluates up to 1,000 seeded random orders, scores every result by COMRADES support, and colours the selected structure by the recorded evidence model.
+- Standard ViennaRNA MFE, RNAcofold and RNAduplex share a static WebAssembly asset. The COMRADES and IRIS folding methods run in HYB2 Desktop and on the command line (`bin/comrades`, `bin/iris`), not in the browser.
 - Pure-Python CPLfold, Hyb2's own algorithm, predicts nested and pseudoknotted candidates guided by the HYB chimeras (a fold of the sequence alone is ViennaRNA's). **Read support** is fixed, not a setting: RNAduplex predicts pairs between the two arms of each read, without arm-internal pairing. These raw C_ij counts give the saturating bonus (`duplex`). Historical results keep their recorded support model. See the [kernel definitions](../docs/cplfold-python.md). Each eligible HYB row contributes once; overlap score and collapsed source-read count are not weights. The result includes a bonus-matrix view, switchable ranked candidates, pseudoknot-aware arc layers, CT/DBN/SVG/PNG output, base-pair TSV, bonus TSV, candidate TSV, and a provenance report.
 
 ## Local structure prediction
@@ -270,16 +243,14 @@ The setup has three steps. **Evidence** is *Guided by HYB chimeras* or *Sequence
 
 | Evidence | One region | Two regions |
 | --- | --- | --- |
-| Guided by HYB chimeras | **CPLfold · Hyb2** (default), COMRADES and IRIS for comparison | **CPLcofold · Hyb2** (default), COMRADES for comparison (its 100-nt spacer layout) |
+| Guided by HYB chimeras | **CPLfold · Hyb2** | **CPLcofold · Hyb2** |
 | Sequence only | ViennaRNA MFE (RNAfold; optional manual hard base pairs) | RNAcofold (`RNAcofold --noconv --noPS`) |
 
-A guided fold reads reference regions. A sequence-only fold also accepts a HYB record (one region; a record is one strand) or pasted sequences: for two regions, RNA A and RNA B in two boxes, or `A&B` in the first box. The **Folding workflow** presets set the three steps: short-range intramolecular (guided, one region, CPLfold), long-range intramolecular (two regions of one RNA, CPLcofold), intermolecular (two RNAs, CPLcofold) and homodimer (the same region twice, CPLcofold with the overlap-score ≥ 5 filter). The Algorithm can then be changed to COMRADES on the same regions. When the default region holds no HYB row, the default setup switches Evidence to Sequence only (ViennaRNA MFE) and says so, with a button that switches back. Results keep their engine names: CPLfold, CPLcofold, COMRADES(ViennaRNA) and IRIS, and ViennaRNA for ViennaRNA MFE and RNAcofold (whose results name the RNAcofold algorithm). COMRADES(mfold) runs in HYB2 Desktop.
+A guided fold reads reference regions. A sequence-only fold also accepts a HYB record (one region; a record is one strand) or pasted sequences: for two regions, RNA A and RNA B in two boxes, or `A&B` in the first box. Two guided regions on one RNA (CPLcofold) can use only the HYB rows of the original homodimer proxy (overlap score ≥ 5). When the default region holds no HYB row, the default setup switches Evidence to Sequence only (ViennaRNA MFE) and says so, with a button that switches back. Results keep their engine names: CPLfold, CPLcofold, and ViennaRNA for ViennaRNA MFE and RNAcofold (whose results name the RNAcofold algorithm). COMRADES (ViennaRNA and mfold) and IRIS run in HYB2 Desktop and on the command line; saved settings or links that name them open with the default algorithm for their Evidence and Regions.
 
-The structure workspace loads a pinned ViennaRNA 2.7.2 RNAlib build in a dedicated Web Worker. It reports a global MFE in kcal/mol, dot-bracket notation, CT and base-pair exports, and interactive SVG views for arc, radial, circular-contact, and symmetric base-pair matrix layouts. Arc remains the default; all views share nucleotide inspection, HYB arm-evidence colouring labelled by the recorded model, CPLfold layer styling, and SVG/PNG export. For ViennaRNA (ViennaRNA MFE, RNAcofold with both strands together, and COMRADES), the normal UI accepts up to 2,000 nt; users may explicitly continue up to 3,000 nt after a browser-memory warning. CPLfold is the default algorithm and starts in pseudoknot-free mode; the **web** path has a separate 500-nt hard safety ceiling and a session-specific capacity recommendation measured in the browser. The desktop app can advertise a validated bundled Python/NumPy/CPLfold runtime, optionally with Numba JIT acceleration; when that capability is present, the app skips browser capacity measurement and delegates resource limits to its native task runner. Users may enable CPLfold pseudoknot search explicitly. With ViennaRNA MFE, an expert may set **Folding mode → Manual hard base pairs** and enter one 1-based `i-j` pair per line, relative to the prepared sequence.
+The structure workspace loads a pinned ViennaRNA 2.7.2 RNAlib build in a dedicated Web Worker. It reports a global MFE in kcal/mol, dot-bracket notation, CT and pair-list exports, and interactive SVG views for arc and symmetric base-pair matrix layouts. Arc remains the default; all views share nucleotide inspection, HYB arm-evidence colouring labelled by the recorded model, CPLfold layer styling, and SVG/PNG export. For ViennaRNA (ViennaRNA MFE, and RNAcofold with both strands together), the normal UI accepts up to 2,000 nt; users may explicitly continue up to 3,000 nt after a browser-memory warning. CPLfold is the default algorithm and starts in pseudoknot-free mode; the **web** path has a separate 500-nt hard safety ceiling and a session-specific capacity recommendation measured in the browser. Users may enable CPLfold pseudoknot search explicitly. With ViennaRNA MFE, an expert may set **Folding mode → Manual hard base pairs** and enter one 1-based `i-j` pair per line, relative to the prepared sequence.
 
-Manual pairs must be in range, non-crossing canonical or G–U pairs, satisfy the selected minimum-loop size, and never reuse a nucleotide. The controller validates them before starting the worker; ViennaRNA enforces them, and the result is checked and labelled in the diagram and base-pair export. Report JSON records `constraintSource: "manual-user-input"` and explicitly marks automatic HYB/RNAcofold evidence generation as false for that mode.
-
-**COMRADES** (for comparison; its results are named COMRADES(ViennaRNA)) requires a loaded HYB file and mapped reference FASTA. With one region it covers short-range intramolecular interactions. With two regions it reproduces the original two-fragment assembly with the 100-nt `50 A + 50 U` RNA spacer and supports long-range, intermolecular, and overlap-score-defined homodimer subsets. Every eligible HYB row contributes one observation, independent of overlap score or collapsed-read provenance. The browser preserves the original 1,001-row evidence-selection nuance and 75-stem default. General pseudoknots remain outside the ViennaRNA dot-bracket result.
+Manual pairs must be in range, non-crossing canonical or G–U pairs, satisfy the selected minimum-loop size, and never reuse a nucleotide. The controller validates them before starting the worker; ViennaRNA enforces them, and the result is checked and labelled in the diagram. The structure report (`results/structure_prediction_method.json` in the Result package) records `constraintSource: "manual-user-input"` and explicitly marks automatic RNAcofold/RNAduplex evidence selection as false for that mode.
 
 **Optional CPLfold pseudoknot search** runs the vendored pure-Python two-phase
 algorithm in Pyodide 0.29.4 with NumPy 2.2.5. Pyodide does not ship Numba, so
@@ -291,8 +262,8 @@ quadratic sequence-state arrays. CPLfold uses its bundled 37 °C energy tables;
 the separate ViennaRNA temperature control does not apply. Choose **Evidence →
 Guided by HYB chimeras**, **Regions → Two regions** and **Algorithm → CPLcofold
 · Hyb2**, and enter each region's RNA name and inclusive start/end coordinates.
-The regions may come from the same RNA or different RNAs; the two-region
-workflow presets select CPLcofold and preserve reads/alpha/beta/pseudoknot
+The regions may come from the same RNA or different RNAs; switching to two
+regions selects CPLcofold and preserves reads/alpha/beta/pseudoknot
 settings. The two extracted fragments are folded as separate strands,
 excluding the intervening reference sequence. Unknown symbols outside the
 selected windows do not prevent folding. Two pasted sequences fold from the
@@ -320,11 +291,18 @@ tests distinguish single- and two-strand modes and count total nucleotides.
 Longer or Numba-accelerated jobs use `bin/cplfold` for one RNA or
 `bin/cplcofold --mode standard|pseudoknot` for two RNAs. This cofold predictor
 is distinct from the ViennaRNA RNAcofold sequence-only control. HYB arm
-evidence uses RNAduplex, including the COMRADES variant.
+evidence uses RNAduplex.
 
 The vendored CPLfold snapshot has an unresolved combined-distribution licence
 boundary. Review `third_party/cplfold/THIRD_PARTY_NOTICES.md` and obtain the
 necessary permission or exception before publishing this branch publicly.
+
+A structure result opens on the VARNA view: the drawing editor's radiate
+drawing without its tools, each paired base coloured by log2(count + 1) on
+Lau's VARNA scale when the result has chimera counts. The page shows that
+colour scale above the drawing at text size; exported images keep it inside
+the drawing, as the editor draws it. Folded, Arc and Matrix are the other
+views; a two-strand result opens on Arc.
 
 The molecule-like RNA secondary-structure view uses the locally vendored
 `fornac` 1.2.0 renderer from ViennaRNA (Apache-2.0) with D3 3.5.17. The pinned
@@ -352,16 +330,6 @@ the browser runtime, verifies downloaded hashes, packages the Python bridge
 under a content-addressed filename, and verifies that archive again inside
 the browser worker.
 
-### IRIS ensemble prediction
-
-The Structure page offers IRIS, for comparison, for one guided region of up to 300 nt. It uses prepared HYB arms
-and the existing local ViennaRNA WebAssembly runtime to return weighted
-ensemble members. No added server, Python runtime download, or paid service
-is needed. See `../docs/iris-browser.md` for original-source attribution,
-browser limits, numerical parity tests and the differences from Python IRIS.
-The browser adaptation source is `iris-core.js`; the upstream licence is
-available at `vendor/iris/LICENSE`.
-
 ## Batch exports and drawing editor
 
 - **Interactions → HYB binding energies** calculates column 3 for the valid
@@ -384,8 +352,7 @@ available at `vendor/iris/LICENSE`.
   references, reversed intervals, ambiguous bases and combined arms over 2,000
   nt keep their previous column 3 and receive an audit reason. Runtime failures
   and cancellation never publish a partial result. On completion, the table
-  uses the updated working copy; the original file stays unchanged. Embedded
-  hosts must load the downloaded HYB themselves to update their dataset.
+  uses the updated working copy; the original file stays unchanged.
   The same folds also supply **Cij pair support**, shown below the energy
   controls: raw cross-arm pair observations in 1-based mapped FASTA coordinates,
   counted once per predicted pair per HYB row, without read-count weighting.
@@ -433,10 +400,9 @@ available at `vendor/iris/LICENSE`.
   available, each base takes the raw HYB count of its pair in the displayed
   candidate (zero when unpaired or unsupported). For `comrades` and `duplex`
   this is the raw count used to build the fold's bonus matrix, before saturation;
-  there is no second arm fold. Standalone COMRADES(ViennaRNA) and the separate
-  post-fold scoring of IRIS use RNAduplex evidence for new results, without
-  changing IRIS predictions or weights. Historical results retain their
-  recorded model (RNAcofold when the model field predates this switch).
+  there is no second arm fold. New results use RNAduplex evidence. Historical
+  results retain their recorded model (RNAcofold when the model field predates
+  this switch).
   A structure that shares no exact pair with the
   evidence stays uncoloured, and the editor says so. Colours use Lau's
   `plot_VARNA` RGB stops/interpolation over 0 to the structure's maximum

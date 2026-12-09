@@ -27,13 +27,13 @@ verify on the same runner:
 ```bash
 /tmp/cpython-runtime/bin/python3 -m pip install --no-index --only-binary=:all: --require-hashes \
   --find-links "$WHEELHOUSE" -r desktop/runtime/requirements-native.txt
-/tmp/cpython-runtime/bin/python3 -m pip install --only-binary=:all: --require-hashes \
-  -r desktop/runtime/requirements-evidence.txt
 python3 desktop/scripts/acquire-bowtie2.py --platform linux-x86_64 --output /tmp/bowtie2
+python3 desktop/scripts/acquire-java.py --platform linux-x86_64 --output /tmp/java
 python3 desktop/scripts/stage-native.py \
   --standalone-python /tmp/cpython-runtime \
   --source-id "$CPYTHON_URL; sha256=$CPYTHON_SHA256" \
   --bowtie2 /tmp/bowtie2 \
+  --java /tmp/java \
   --output desktop/resources/native
 python3 desktop/scripts/verify-native-release.py
 ```
@@ -70,7 +70,6 @@ uses the same directory and cache exclusions and is always labeled `local`.
 |---|---|---|
 | Windows 11 x64 | `windows-2022` | `windows-x86_64` |
 | Ubuntu x64 | `ubuntu-22.04` | `linux-x86_64` |
-| macOS Intel (tooling checks) | `macos-15-intel` | `macos-x86_64` |
 | macOS Apple Silicon | `macos-15` | `macos-aarch64` |
 
 Windows x64, Linux x64 and macOS Apple Silicon build and unpack the desktop
@@ -102,6 +101,24 @@ requires Bowtie2 and repeats that check.
 Bowtie2 publishes no macOS x86_64 build. An Intel Mac release needs a
 self-built binary, or that target ships without FASTQ mapping (SAM input
 still works).
+
+## Java (VARNA)
+
+The Structure page shows VARNA's drawing of a window, as the original
+`plot_VARNA` drew it, and **Open in VARNA** opens VARNA's own window, so the
+runtime ships the Java that runs `VARNA.jar`. `acquire-java.py` downloads the
+pinned Temurin 21.0.13.1+2 JDK for the target (`--archive` for an air-gapped
+build), checks the SHA-256 that Adoptium publishes for it, and links with
+jlink a runtime of `java.desktop` and the modules it needs; `jdeps` on
+`VARNA.jar` lists no others. On Windows x64 it is 74 MiB unpacked and adds
+about 25 MiB to `native.tar.gz`. OpenJDK is GPL-2.0 with the Classpath
+Exception, and jlink copies each module's notices to `legal/`.
+
+`stage-native.py --java DIR` copies it to `java/` and checks it by drawing a
+probe structure with VARNA as SVG and PNG, headless. `verify-native-release.py`
+requires `java/legal/java.base/LICENSE` and that recorded check. Without the
+runtime's Java, as in development, the app runs VARNA with a Java installed
+on the computer.
 
 ## ViennaRNA
 
@@ -140,34 +157,3 @@ pinned CPython's `vcruntime140.dll` and is the last `msvc-runtime` release
 with a CPython 3.11 wheel. On Windows, `stage-native.py` and
 `verify-native-release.py` fail when `python/msvcp140.dll` or
 `python/vcomp140.dll` is missing.
-
-## Evidence worker (RNAcentral MCP)
-
-`requirements-evidence.txt` locks the evidence worker's stack
-(`desktop/runtime/evidence/`, contract `desktop/spec/EVIDENCE.md`): the MCP
-Python SDK v1 (`mcp[cli]==1.30.0`), `rnacentral-mcp-server==0.1.1` and every
-transitive dependency, 46 exact pins (`colorama` and `pywin32` only on
-Windows). Each line carries the SHA-256 of every wheel pip selects for
-CPython 3.11 on macOS arm64 (macOS 11 to 26 tags), Windows amd64 and Linux
-x86_64 (manylinux 2.17 to 2.35), so `--require-hashes` installs succeed on all
-three targets. pip and setuptools are not part of the lock. On Linux, pip on
-`ubuntu-22.04` picks the `manylinux_2_34` cryptography wheel, so the shipped
-runtime then needs glibc 2.34 or newer.
-
-`stage-native.py` checks every applicable pin with `importlib.metadata`,
-confirms the modules come from the staged tree, and runs the worker once
-(`status` with `connect: true`, then `shutdown`): this starts the fixed
-RNAcentral server and lists its tools, without a network request.
-`verify-native-release.py` fails when the packages are missing or off-pin.
-
-To change a pin: resolve the new set in a scratch venv made from the bundled
-CPython, then for each target run
-`pip download --only-binary=:all: --platform <tag> --python-version 3.11
---implementation cp --abi cp311 --abi abi3 --abi none -r <pins> -d <dir>`
-(macOS `macosx_11_0_arm64`, `macosx_14_0_arm64` and `macosx_26_0_arm64`;
-`win_amd64`; Linux `manylinux_2_17_x86_64` plus `manylinux2014_x86_64`, and
-again with every `manylinux_2_NN_x86_64` from 2_35 down). Add the
-Windows-only dependencies with `--no-deps`, because pip evaluates environment
-markers against the host. Write each wheel's SHA-256 into the file, then
-check it with `pip download --require-hashes` for each tag set and
-`pip install --require-hashes --target <scratch>` on the host.

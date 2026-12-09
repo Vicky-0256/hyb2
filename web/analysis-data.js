@@ -210,7 +210,7 @@
       datasetId: "",
       binSize: 10,
       measure: "records",
-      palette: "colour",
+      palette: "monochrome",
       colourCap: "95",
       customCap: "",
       scale: "linear",
@@ -334,12 +334,9 @@
 
   function defaultStructureState() {
     const defaults = globalThis.Hyb2EngineParameters.cplfold.defaults;
-    const iris = globalThis.Hyb2EngineParameters.iris.defaults;
     const vienna = globalThis.Hyb2EngineParameters.vienna.defaults;
-    const comrades = globalThis.Hyb2EngineParameters.comrades.defaults;
     return {
       engine: "cplfold",
-      workflow: "custom",
       source: "reference",
       rna: "",
       start: "",
@@ -355,13 +352,6 @@
       secondStart: "",
       secondEnd: "",
       homodimerOnly: false,
-      constraintLimit: String(comrades.constraintLimit),
-      // the program that fits the COMRADES stems: "viennarna" (in this
-      // browser) or "mfold" (mfold 3.6, HYB2 Desktop)
-      foldProgram: "viennarna",
-      randomFoldCount: String(comrades.randomFoldCount),
-      randomSeed: "HYB2-Web",
-      allowLargeEnsemble: false,
       allowLarge: false,
       cplfoldMode: "single",
       cplfoldSequenceTwo: "",
@@ -373,10 +363,6 @@
       cplfoldMaxPhase1: String(defaults.maxPhase1),
       cplfoldEnergyDelta: String(defaults.energyDelta),
       cplfoldEnergyModel: globalThis.Hyb2EngineParameters.cplfold.defaultModel,
-      irisK: String(iris.K),
-      irisC: String(iris.C),
-      irisFraction: String(iris.fraction),
-      irisKRange: iris.kRange,
       cplfoldAlpha: String(defaults.alpha),
       cplfoldBeta: String(defaults.beta),
       cplfoldAllowPseudoknot: defaults.allowPseudoknot,
@@ -396,7 +382,7 @@
         parameters: null,
         message: ""
       },
-      viewMode: "folded",
+      viewMode: "varna",
       selectedNucleotide: null,
       operation: null,
       status: "idle",
@@ -415,14 +401,13 @@
   // fields, which the workers, results and exports keep using:
   //   cplfold    engine "cplfold", cplfoldMode "single", cplfoldEvidence "hyb-blocks"
   //   cplcofold  engine "cplfold", cplfoldMode "cofold", cplfoldEvidence "hyb-blocks"
-  //   comrades   engine "viennarna", constraintMode "hyb-guided" (two regions: the 100-nt spacer layout)
-  //   iris       engine "iris" (one reference region)
   //   vienna     engine "viennarna", constraintMode "none" or "manual-hard-base-pairs" (ViennaRNA MFE)
   //   rnacofold  engine "viennarna", constraintMode "none", two regions as two strands
   // Two regions are evidenceLayout "paired" and cplfoldMode "cofold" for
   // every algorithm, so the regions carry over when the algorithm changes.
+  // COMRADES and IRIS run in HYB2 Desktop and on the command line only.
   const STRUCTURE_ALGORITHMS = Object.freeze({
-    guided: Object.freeze({ one: Object.freeze(["cplfold", "comrades", "iris"]), two: Object.freeze(["cplcofold", "comrades"]) }),
+    guided: Object.freeze({ one: Object.freeze(["cplfold"]), two: Object.freeze(["cplcofold"]) }),
     sequence: Object.freeze({ one: Object.freeze(["vienna"]), two: Object.freeze(["rnacofold"]) })
   });
 
@@ -432,24 +417,26 @@
 
   // The steps of a form. A form saved before the steps may hold
   // sequence-only CPLfold or CPLcofold, which are no longer offered: it
-  // reads as ViennaRNA MFE or RNAcofold. A HYB record is one strand and
+  // reads as ViennaRNA MFE or RNAcofold. A form saved while the browser
+  // offered COMRADES (constraintMode "hyb-guided", or engine "comrades" as
+  // the desktop names it; two regions were its evidenceLayout "paired") or
+  // IRIS (engine "iris", one region) keeps its steps and reads as their
+  // default algorithm, CPLfold or CPLcofold. A HYB record is one strand and
   // manual hard pairs are a ViennaRNA MFE option, so both fold one region.
   function structureSteps(structure) {
     const form = structure || {};
     if (form.engine === "iris") {
-      return { evidence: "guided", regions: "one", algorithm: "iris" };
+      return { evidence: "guided", regions: "one", algorithm: "cplfold" };
     }
     const cplfold = form.engine === "cplfold";
+    const comrades = !cplfold && (form.engine === "comrades" || form.constraintMode === "hyb-guided");
     // A plain ViennaRNA form folded region 1 alone before RNAcofold, whatever
     // evidenceLayout a COMRADES layout left: two strands need both fields.
     const two = cplfold ? form.cplfoldMode === "cofold"
-      : form.constraintMode === "hyb-guided" ? form.evidenceLayout === "paired"
+      : comrades ? form.evidenceLayout === "paired"
       : form.evidenceLayout === "paired" && form.cplfoldMode === "cofold";
-    if (cplfold && form.cplfoldEvidence !== "none") {
+    if ((cplfold && form.cplfoldEvidence !== "none") || comrades) {
       return { evidence: "guided", regions: two ? "two" : "one", algorithm: two ? "cplcofold" : "cplfold" };
-    }
-    if (!cplfold && form.constraintMode === "hyb-guided") {
-      return { evidence: "guided", regions: two ? "two" : "one", algorithm: "comrades" };
     }
     const one = !two || form.source === "record" || (!cplfold && form.constraintMode === "manual-hard-base-pairs");
     return { evidence: "sequence", regions: one ? "one" : "two", algorithm: one ? "vienna" : "rnacofold" };
@@ -461,14 +448,13 @@
     const two = steps.regions === "two";
     // ViennaRNA MFE keeps manual hard pairs set on a ViennaRNA form
     const manual = steps.algorithm === "vienna" && structure.constraintMode === "manual-hard-base-pairs" &&
-      structure.engine !== "cplfold" && structure.engine !== "iris";
+      structure.engine !== "cplfold";
     structure.evidenceLayout = two ? "paired" : "single";
     structure.cplfoldMode = two ? "cofold" : "single";
     // CPLfold and CPLcofold are always guided by the HYB chimeras
     structure.cplfoldEvidence = "hyb-blocks";
-    structure.engine = steps.algorithm === "cplfold" || steps.algorithm === "cplcofold" ? "cplfold"
-      : steps.algorithm === "iris" ? "iris" : "viennarna";
-    structure.constraintMode = steps.algorithm === "comrades" ? "hyb-guided" : manual ? "manual-hard-base-pairs" : "none";
+    structure.engine = steps.algorithm === "cplfold" || steps.algorithm === "cplcofold" ? "cplfold" : "viennarna";
+    structure.constraintMode = manual ? "manual-hard-base-pairs" : "none";
     if (steps.evidence === "guided") {
       structure.source = "reference";
     } else if (two && structure.source === "record") {
@@ -708,11 +694,10 @@
   // that hold the most HYB rows with one arm in each: CPLcofold's default
   // when the browser can fold only a short combined length. Only rows whose
   // two arms fit in `limit` together can lie inside such regions, so the
-  // windows are built and scored from those rows alone. partner: "same",
-  // "other" or "any" RNA for region 2. Returns { first, second, records }
-  // with { rna, start, end } regions (region 1 the 5′ one on a shared RNA),
-  // or null when no row fits.
-  function cofoldWindows(records, rna, limit, partner) {
+  // windows are built and scored from those rows alone. Region 2 may be on
+  // any RNA. Returns { first, second, records } with { rna, start, end }
+  // regions (region 1 the 5′ one on a shared RNA), or null when no row fits.
+  function cofoldWindows(records, rna, limit) {
     const size = Math.floor(Number(limit));
     if (!rna || !(size >= 2)) return null;
     const rows = [];
@@ -726,7 +711,6 @@
       if (one.rna !== rna && two.rna !== rna) return;
       if (![one.start, one.end, two.start, two.end].every(Number.isFinite)) return;
       const same = one.rna === two.rna;
-      if ((partner === "same" && !same) || (partner === "other" && same)) return;
       if (same && one.start <= two.end && two.start <= one.end) return;
       let first = one.rna === rna ? one : two;
       let second = first === one ? two : one;
@@ -772,9 +756,9 @@
     return best;
   }
 
-  function structureCofoldWindows(state, limit, partner) {
+  function structureCofoldWindows(state, limit) {
     const structure = state && state.structure;
-    return structure ? cofoldWindows(state.records, structure.rna, limit, partner) : null;
+    return structure ? cofoldWindows(state.records, structure.rna, limit) : null;
   }
 
   function getRnaExtent(records, rna, summary) {
@@ -1373,8 +1357,9 @@
     return matrix;
   }
 
-  // Same result as resolveColourCap(sorted values), without sorting: the
-  // cap needs at most two order statistics, found by selection in O(n).
+  // The colour cap (maximum, custom value or the quantile() of the sorted
+  // values) without sorting: the cap needs at most two order statistics,
+  // found by selection in O(n).
   function resolveContactCap(values, max, contact) {
     if (!values.length) {
       return 0;
@@ -1436,23 +1421,6 @@
       }
     }
     return values[k];
-  }
-
-  function resolveColourCap(values, contact) {
-    if (!values.length) {
-      return 0;
-    }
-
-    if (contact.colourCap === "max") {
-      return values[values.length - 1];
-    }
-
-    if (contact.colourCap === "custom") {
-      const custom = numberOrNull(contact.customCap);
-      return custom !== null && custom > 0 ? custom : values[values.length - 1];
-    }
-
-    return quantile(values, (Number(contact.colourCap) || 95) / 100);
   }
 
   function quantile(sortedValues, fraction) {
@@ -2701,19 +2669,6 @@
     }));
   }
 
-  function comparisonSampleMetadataToTsv(comparison) {
-    const rows = [["sample_id", "condition", "condition_label", "file_name"]];
-    (comparison && comparison.datasets || []).forEach(function (dataset) {
-      rows.push([
-        dataset.id,
-        dataset.condition === "A" ? "condition_one" : "condition_two",
-        dataset.condition === "A" ? comparison.conditionALabel : comparison.conditionBLabel,
-        dataset.fileName || dataset.summary && dataset.summary.fileName || ""
-      ]);
-    });
-    return textLines(rows.map(function (row) { return row.map(tsvCell).join("\t"); }));
-  }
-
   function tsvCell(value) {
     return String(value == null ? "" : value).replace(/[\t\r\n]+/g, " ");
   }
@@ -3305,7 +3260,6 @@
     comparisonSelectedToTsv: comparisonSelectedToTsv,
     comparisonCountMatrixToTsv: comparisonCountMatrixToTsv,
     comparisonLegacyNamesToTsv: comparisonLegacyNamesToTsv,
-    comparisonSampleMetadataToTsv: comparisonSampleMetadataToTsv,
     parseFasta: parseFasta,
     buildFastaMapping: buildFastaMapping,
     findFastaEntry: findFastaEntry,

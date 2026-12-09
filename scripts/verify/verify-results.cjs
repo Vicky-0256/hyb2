@@ -4,8 +4,10 @@
 //   - a step that did not run is not_run and its results are null, never 0;
 //   - the Report page's status chips and "Results at a glance" values, the
 //     Markdown report, summary.json and the TSV tables agree with the record;
-//   - the AI package leaves out the analysis-only tables; the manifest's
-//     sizes and SHA-256 match the files; the ZIP reads back byte for byte.
+//   - the one result package has report.md, evidence.json, every table
+//     (all filtered records, no bounded interactions_top.tsv), structure and
+//     figure SVG; the manifest's sizes and SHA-256 match the files; the ZIP
+//     reads back byte for byte.
 // The same checks on the real ZAFR vs ZASI example run in verify-example.cjs.
 "use strict";
 
@@ -92,7 +94,7 @@ const loading = R.build(loadingState, {});
 ["interactions", "viewpoint", "region"].forEach(function (key) { assert.equal(status(loading, key), "pending", key + " while its data loads"); });
 assert.equal(result(loading, "R09").value, null);
 assert.equal(result(loading, "R09").status, "pending");
-const waitingHtml = report.render(Object.assign({}, loadingState, { reportExport: { audience: "ai", status: "ready", list: [] } }));
+const waitingHtml = report.render(Object.assign({}, loadingState, { reportExport: { audience: "package", status: "ready", list: [] } }));
 assert.match(waitingHtml, /data-export-waiting>Still being prepared: S03 /, "the export panel names the steps still being prepared");
 // fixed ids: the same key has the same id in every record
 assert.equal(result(bare, "R23").key, "significant_cells");
@@ -215,15 +217,21 @@ record.results.forEach(function (r) {
   assert.equal(shown[r.id], R.formatValue(r), r.id + " on the Report page = record");
 });
 assert.match(html, /Results at a glance/);
-assert.match(html, /data-audience="ai"/);
+// Export: For people and one Result package; the page names each table's file
+// in the package and offers no download of its own
+assert.deepEqual(Array.from(html.matchAll(/data-action="report-export" data-audience="(\w+)">([^<]*)</g), function (m) { return m[1] + " " + m[2]; }), ["people For people", "package Result package"]);
+assert.doesNotMatch(html, /For AI|For further analysis|data-audience="(?:ai|analysis)"/);
+assert.ok(html.indexOf("<code>tables/top_rnas.tsv</code>") > 0, "a table names its file");
+assert.doesNotMatch(html, /report-export-file|>Download</);
 assert.match(html, /Version<\/strong> <code>HYB2 Web Lite 0\.5\.0 · 0123456789ab/);
 assert.match(html, /<strong>Scope<\/strong> Session report/);
 
-// Markdown, summary.json and tables from the same record
-const ai = R.files(record, "ai");
-const analysis = R.files(record, "analysis");
+// Markdown, summary.json and tables from the same record, in one package;
+// files(record) with no options is the whole package (HYB2 Desktop's Go
+// tests call it so)
+const pkg = R.files(record);
 const byPath = function (list, p) { return list.find(function (f) { return f.path === p; }); };
-const md = byPath(ai, "report.md").text;
+const md = byPath(pkg, "report.md").text;
 record.results.forEach(function (r) {
   const row = "| " + r.id + " | " + r.step + " | " + r.label.replace(/\|/g, "\\|") + " | " + R.formatValue(r) + " | ";
   assert.ok(md.indexOf(row) >= 0, r.id + " in report.md: " + row);
@@ -240,20 +248,20 @@ const schemaFor = function (list, fileText) {
   assert.ok(file, "the package carries " + named);
   return JSON.parse(file.text);
 };
-[["ai", record], ["analysis", record], ["ai", bare], ["ai", loading]].forEach(function (pair) {
-  const list = R.files(pair[1], pair[0]);
+[["record", record], ["bare", bare], ["loading", loading]].forEach(function (pair) {
+  const list = R.files(pair[1]);
   list.filter(function (f) { return /\.json$/.test(f.path) && !/^schema\//.test(f.path) && f.path !== "results/structure_prediction_method.json"; }).forEach(function (f) {
     const problems = schemaCheck.validate(schemaFor(list, f.text), JSON.parse(f.text));
     assert.deepEqual(problems, [], pair[0] + " " + f.path + ": " + problems.slice(0, 3).join("; "));
   });
 });
-assert.ok(R.files(record, "ai").some(function (f) { return f.path === "results/structure_prediction_method.json"; }), "the method's own record is kept, unchecked");
+assert.ok(byPath(pkg, "results/structure_prediction_method.json"), "the method's own record is kept, unchecked");
 // fields per file, for the export preview
-assert.deepEqual(Array.from(byPath(ai, "tables/top_rnas.tsv").fields), ["name", "records", "support"]);
+assert.deepEqual(Array.from(byPath(pkg, "tables/top_rnas.tsv").fields), ["name", "records", "support"]);
 // top_rnas.tsv holds the parser's per-arm tallies (a record with both arms on
 // one RNA counts twice, so a value can exceed R01): its scope and columns say
 // so, and the per-pair table keeps the plain per-record wording
-const dictionaryTable = function (file) { return JSON.parse(byPath(ai, "data_dictionary.json").text).tables.find(function (t) { return t.file === file; }); };
+const dictionaryTable = function (file) { return JSON.parse(byPath(pkg, "data_dictionary.json").text).tables.find(function (t) { return t.file === file; }); };
 const describes = function (file, column) { return dictionaryTable(file).columns.find(function (c) { return c.name === column; }).description; };
 assert.match(dictionaryTable("tables/top_rnas.tsv").scope, /each record counts once per arm/);
 // table scopes (Report data notes, manifest.json, data_dictionary.json): a
@@ -271,10 +279,10 @@ assert.match(describes("tables/top_rnas.tsv", "records"), /once per arm.*both ar
 assert.match(describes("tables/top_rnas.tsv", "support"), /once per arm.*both arms on this RNA adds its support twice/);
 assert.equal(describes("tables/top_rna_pairs.tsv", "records"), "Number of records.");
 assert.match(report.render(empty), /Records <span class="unit">per arm<\/span>/, "the Report's top RNA table says per arm");
-assert.ok(byPath(ai, "summary.json").fields.indexOf("results") >= 0);
-assert.ok(byPath(ai, "report.md").fields.indexOf("Results") >= 0);
+assert.ok(byPath(pkg, "summary.json").fields.indexOf("results") >= 0);
+assert.ok(byPath(pkg, "report.md").fields.indexOf("Results") >= 0);
 // leaving files out: README and manifest stay, and both say what was left out
-const trimmed = R.files(record, "ai", { exclude: { "tables/top_rnas.tsv": true, "evidence.json": true, "README.md": true } });
+const trimmed = R.files(record, { exclude: { "tables/top_rnas.tsv": true, "evidence.json": true, "README.md": true } });
 assert.ok(!byPath(trimmed, "tables/top_rnas.tsv") && !byPath(trimmed, "evidence.json") && byPath(trimmed, "README.md"), "left out files go; README stays");
 assert.deepEqual(Array.from(trimmed.omitted).sort(), ["evidence.json", "tables/top_rnas.tsv"]);
 assert.ok(!JSON.parse(byPath(trimmed, "data_dictionary.json").text).tables.some(function (t) { return t.file === "tables/top_rnas.tsv"; }), "the dictionary describes only tables that stay");
@@ -291,7 +299,7 @@ assert.equal(result(selected, "R10").id, "R10", "ids are not renumbered");
 assert.equal(selected.run.id, record.run.id, "a selection is a view of the same run");
 assert.ok(selected.scope.omittedSteps.indexOf("S12") >= 0);
 assert.match(R.reportMarkdown(selected), /Scope: \*\*Selected results report\*\*\. Only the steps the researcher chose/);
-const selectedFiles = R.files(selected, "ai");
+const selectedFiles = R.files(selected);
 assert.match(byPath(selectedFiles, "README.md").text, /\*\*This is a selected-results package, not the whole session\.\*\*/);
 assert.ok(!byPath(selectedFiles, "results/structure_prediction.json"), "a left-out step's structure is not exported");
 assert.deepEqual(schemaCheck.validate(schemaFor(selectedFiles, byPath(selectedFiles, "summary.json").text), JSON.parse(byPath(selectedFiles, "summary.json").text)), []);
@@ -302,15 +310,15 @@ assert.equal((selectedHtml.match(/data-action="report-select" data-step=/g) || [
 assert.match(selectedHtml, /data-step="viewpoint"(?! checked)[^>]*>/);
 assert.match(selectedHtml, /left out<\/em>/);
 
-// summary.json against its JSON Schema (shipped in both packages)
-const schemaFile = byPath(ai, "schema/summary.schema.json");
-assert.ok(schemaFile && byPath(analysis, "schema/summary.schema.json"), "the schema is in both packages");
+// summary.json against its JSON Schema (shipped in the package)
+const schemaFile = byPath(pkg, "schema/summary.schema.json");
+assert.ok(schemaFile, "the schema is in the package");
 const schema = JSON.parse(schemaFile.text);
 [record, bare, loading].forEach(function (rec, index) {
-  const problems = schemaCheck.validate(schema, JSON.parse(R.files(rec, "ai").find(function (f) { return f.path === "summary.json"; }).text));
+  const problems = schemaCheck.validate(schema, JSON.parse(R.files(rec).find(function (f) { return f.path === "summary.json"; }).text));
   assert.deepEqual(problems, [], "summary.json " + index + " is valid: " + problems.slice(0, 3).join("; "));
 });
-const broken = JSON.parse(byPath(ai, "summary.json").text);
+const broken = JSON.parse(byPath(pkg, "summary.json").text);
 broken.results[0].status = "done";
 broken.results[1].value = 0.5;
 broken.results[1].type = "boolean";
@@ -318,14 +326,14 @@ broken.steps[0].extra = 1;
 const brokenProblems = schemaCheck.validate(schema, broken);
 assert.deepEqual(brokenProblems, ["$.steps[0]: unexpected property extra", '$.results[0].status: "done" not in enum', '$.results[1].type: "boolean" not in enum'], brokenProblems.join("; "));
 assert.equal(brokenProblems.length, 3, "the schema catches a wrong status, type and an extra field");
-// structures: dot-bracket and base pairs with coordinates and candidates, in both packages
-const structureJson = JSON.parse(byPath(ai, "results/structure_prediction.json").text);
+// structures: dot-bracket and base pairs with coordinates and candidates
+const structureJson = JSON.parse(byPath(pkg, "results/structure_prediction.json").text);
 assert.deepEqual(structureJson.pairs, [[1, 8], [2, 7], [3, 6]]);
 assert.equal(structureJson.positionOffset, 10, "a reference window starting at 11 adds 10");
 assert.match(structureJson.coordinates, /add 10 for the position on RNA_A/);
 assert.equal(structureJson.selectedCandidate, 2, "candidate numbers are 1-based");
 assert.deepEqual(structureJson.candidates.map(function (c) { return [c.rank, c.pairs, c.energy]; }), [[1, 1, -1], [2, 3, -1.2]]);
-assert.ok(byPath(ai, "results/structure_prediction.dbn") && byPath(analysis, "results/structure_prediction.json"));
+assert.ok(byPath(pkg, "results/structure_prediction.dbn") && byPath(pkg, "results/structure_prediction.json"));
 const dualState = JSON.parse(JSON.stringify(full));
 Object.assign(dualState.structure, { engine: "cplfold", cplfoldMode: "cofold" });
 Object.assign(dualState.structure.result, {
@@ -336,7 +344,7 @@ Object.assign(dualState.structure.result, {
   energyMetadata: { energy_kind: "heuristic" }
 });
 const dualRecord = R.build(dualState, { interactionRows:records, interactionTotal:3 });
-const dualFiles = R.files(dualRecord, "ai");
+const dualFiles = R.files(dualRecord);
 // A two-region fold names both regions: S12 scope, report.md parameters,
 // provenance.json and the structure name. Region 2 used to be left out.
 const dualMd = byPath(dualFiles, "report.md").text;
@@ -347,7 +355,7 @@ assert.deepEqual([dualParameters.rna, dualParameters.start, dualParameters.end, 
 assert.equal(JSON.parse(byPath(dualFiles, "results/structure_prediction.json").text).source, "RNA_A:11-14 + RNA_B:21-24");
 assert.deepEqual(JSON.parse(JSON.stringify(R.structureRegions(dualState.structure.result))), [{ rna: "RNA_A", start: 11, end: 14 }, { rna: "RNA_B", start: 21, end: 24 }]);
 assert.equal(R.structureRegions(full.structure.result), null, "a one-region fold has no region list");
-assert.ok(!("secondRna" in JSON.parse(byPath(ai, "provenance.json").text).steps.find(function (s) { return s.id === "S12"; }).parameters), "a one-region fold keeps rna/start/end only");
+assert.ok(!("secondRna" in JSON.parse(byPath(pkg, "provenance.json").text).steps.find(function (s) { return s.id === "S12"; }).parameters), "a one-region fold keeps rna/start/end only");
 const dualJson = JSON.parse(byPath(dualFiles, "results/structure_prediction.json").text);
 assert.equal(dualJson.cutpoint, 4);
 assert.equal(dualJson.positionOffset, 0, "a dual-reference result has no single global reference offset");
@@ -365,7 +373,7 @@ assert.equal(dualRecord.structures.find(item => item.file === dualDbn.path).leng
   delete pastedState.structure.result.sourceRna;
   delete pastedState.structure.result.sourceStart;
   delete pastedState.structure.result.sourceEnd;
-  const pastedFiles = R.files(R.build(pastedState, { interactionRows:records, interactionTotal:3 }), "ai");
+  const pastedFiles = R.files(R.build(pastedState, { interactionRows:records, interactionTotal:3 }));
   assert.match(byPath(pastedFiles, "report.md").text, /\| S12 \| RNA structure prediction \| `ok` \| pasted sequence, 8 nt; sequence only, no HYB evidence \|/, "report.md S12 scope names a pasted sequence");
   const pastedParameters = JSON.parse(byPath(pastedFiles, "provenance.json").text).steps.find(function (s) { return s.id === "S12"; }).parameters;
   assert.deepEqual([pastedParameters.source, pastedParameters.rna, pastedParameters.start, pastedParameters.end], ["paste", null, null, null]);
@@ -378,7 +386,7 @@ assert.equal(dualRecord.structures.find(item => item.file === dualDbn.path).leng
   const pairedState = JSON.parse(JSON.stringify(dualState));
   Object.assign(pairedState.structure, { engine: "viennarna" });
   Object.assign(pairedState.structure.result, { engine: "ViennaRNA", cutpoint: null });
-  const pairedJson = JSON.parse(byPath(R.files(R.build(pairedState, { interactionRows:records, interactionTotal:3 }), "ai"), "results/structure_prediction.json").text);
+  const pairedJson = JSON.parse(byPath(R.files(R.build(pairedState, { interactionRows:records, interactionTotal:3 })), "results/structure_prediction.json").text);
   assert.equal(pairedJson.positionOffset, 0); assert.equal(pairedJson.sourceSegments.length, 2);
   assert.match(pairedJson.coordinates, /use sourceSegments for reference mapping/);
 }
@@ -390,13 +398,11 @@ assert.match(md, /\*\*S12\*\* [^\n]*hybEvidence = None \(sequence only\)/, "repo
 const structureParameters = function (list) {
   return JSON.parse(byPath(list, "provenance.json").text).steps.find(function (s) { return s.id === "S12"; }).parameters;
 };
-assert.equal(structureParameters(ai).hybEvidence, "None (sequence only)");
-[[{ evidence: { source: "hyb-block-intervals" } }, "HYB block bonus matrix"],
-  [{ constraintMode: "hyb-guided" }, "COMRADES constraints (ViennaRNA)"],
-  [{ engine: "IRIS" }, "IRIS weighted ensemble"]].forEach(function (guidedCase) {
+assert.equal(structureParameters(pkg).hybEvidence, "None (sequence only)");
+[[{ evidence: { source: "hyb-block-intervals" } }, "HYB block bonus matrix"]].forEach(function (guidedCase) {
   const guidedState = JSON.parse(JSON.stringify(full));
   Object.assign(guidedState.structure.result, guidedCase[0]);
-  const guidedFiles = R.files(R.build(guidedState, { interactionRows: records, interactionTotal: 3 }), "ai");
+  const guidedFiles = R.files(R.build(guidedState, { interactionRows: records, interactionTotal: 3 }));
   const guidedMd = byPath(guidedFiles, "report.md").text;
   assert.ok(guidedMd.indexOf("8 nt; guided by HYB evidence (" + guidedCase[1] + ") |") > 0, guidedCase[1] + " in the report.md scope");
   assert.ok(guidedMd.indexOf("hybEvidence = " + guidedCase[1]) > 0 && guidedMd.indexOf("sequence only") < 0, guidedCase[1] + " is not called sequence only");
@@ -405,28 +411,39 @@ assert.equal(structureParameters(ai).hybEvidence, "None (sequence only)");
 assert.equal(R.structureGuidedByReads(null), false);
 // CPLfold reads that gave no supported pair added no bonus
 assert.equal(R.structureGuidedByReads({ evidence: { source: "hyb-block-intervals" }, evidenceSource: "none" }), false);
-const summaryJson = JSON.parse(byPath(ai, "summary.json").text);
+const summaryJson = JSON.parse(byPath(pkg, "summary.json").text);
 assert.deepEqual(summaryJson.results, JSON.parse(JSON.stringify(record.results)), "summary.json results = record");
 assert.deepEqual(summaryJson.steps.map(function (s) { return s.status; }), JSON.parse(JSON.stringify(record.steps.map(function (s) { return s.status; }))));
 assert.equal(summaryJson.literature_search.hit_count, null);
+// every table of the record is in the package, whatever its size
 record.tables.forEach(function (t) {
-  const inAi = !!byPath(ai, t.file);
-  const inAnalysis = !!byPath(analysis, t.file);
-  assert.equal(inAi, t.audience.indexOf("ai") >= 0, t.file + " in the AI package only when meant for it");
-  assert.equal(inAnalysis, t.audience.indexOf("analysis") >= 0, t.file + " in the analysis package only when meant for it");
-  const text = (byPath(ai, t.file) || byPath(analysis, t.file)).text;
-  const lines = text.trim().split("\n");
+  assert.ok(!("audience" in t), t.file + " has no audience");
+  const file = byPath(pkg, t.file);
+  assert.ok(file, t.file + " is in the package");
+  const lines = file.text.trim().split("\n");
   assert.equal(lines.length - 1, t.rowCount, t.file + " rows = rowCount");
   lines.forEach(function (line) { assert.equal(line.split("\t").length, t.columns.length, t.file + " columns per row"); });
 });
-assert.ok(!byPath(ai, "tables/interactions.tsv") && byPath(analysis, "tables/interactions.tsv"), "all filtered records only in the analysis package");
-const interactions = byPath(analysis, "tables/interactions.tsv").text.split("\n");
+record.structures.forEach(function (st) { assert.ok(byPath(pkg, st.file), st.file + " is in the package"); });
+// the old AI-only files (report.md, evidence.json, every schema) and the old
+// analysis-only ones (all filtered records, every comparison cell) together;
+// the bounded table is gone
+["report.md", "evidence.json", "tables/interactions.tsv", "tables/compare_cells.tsv"].concat(Object.keys(R.SCHEMAS)).forEach(function (p) {
+  assert.ok(byPath(pkg, p), p + " is in the result package");
+});
+assert.ok(!pkg.some(function (f) { return /interactions_top/.test(f.path); }) && !("AI_INTERACTION_ROWS" in R), "no bounded interactions_top.tsv");
+const readme = byPath(pkg, "README.md").text;
+assert.ok(readme.indexOf("# HYB2 result package\n\nResult package from HYB2 Web Lite 0.5.0, generated 2026-10-16T00:00:00.000Z.\n") === 0, readme.slice(0, 120));
+assert.match(readme, /## Reading order\n\n1\. `report\.md`: purpose, [^\n]*\n2\. `summary\.json`: [^\n]*\n3\. `data_dictionary\.json` before reading a table; `provenance\.json` for methods and parameters; `evidence\.json` for external sources\.\n4\. Tables under `tables\/` [^\n]*; figures under `figures\/`\.\n5\. `schema\/` /);
+assert.match(readme, /## Not included\n\n- The input HYB, [^\n]*\n- Local file paths, [^\n]*\n\n## Files\n/, "no audience-specific bullet under Not included");
+assert.doesNotMatch(readme + md, /analysis package|AI package|Context package|Data package/);
+const interactions = byPath(pkg, "tables/interactions.tsv").text.split("\n");
 assert.equal(interactions[3].split("\t")[0], "r3,odd", "a quoted CSV field becomes one TSV cell");
 assert.equal(interactions[2].split("\t")[8], "NA", "a missing dG is NA");
-const dictionary = JSON.parse(byPath(ai, "data_dictionary.json").text);
+const dictionary = JSON.parse(byPath(pkg, "data_dictionary.json").text);
 assert.equal(dictionary.conventions.missing.tsv, "NA");
 dictionary.tables.forEach(function (t) { t.columns.forEach(function (c) { assert.ok(c.description, t.file + " column " + c.name + " is described"); }); });
-const provenance = JSON.parse(byPath(ai, "provenance.json").text);
+const provenance = JSON.parse(byPath(pkg, "provenance.json").text);
 assert.equal(provenance.inputs[1].sha256, "ab".repeat(32));
 assert.equal(provenance.inputs[0].sha256Status, "pending", "a digest not yet computed is pending, not empty");
 assert.ok(!("files" in provenance.inputs[0]), "a single-file scope lists no merged files");
@@ -440,7 +457,7 @@ mergedState.datasets = [{ id: "primary", primary: true, fileName: "sample.hyb", 
   { id: "d2", fileName: "other.hyb", fileSize: 20, validRecords: 80, sha256: "22".repeat(32) },
   { id: "d3", fileName: "unused.hyb", fileSize: 30, validRecords: 5, sha256: "33".repeat(32) }];
 mergedState.comparison.datasets[1].sha256 = "22".repeat(32);
-const mergedFiles = R.files(R.build(mergedState, { interactionRows: records, interactionTotal: 3 }), "ai");
+const mergedFiles = R.files(R.build(mergedState, { interactionRows: records, interactionTotal: 3 }));
 const mergedInputs = JSON.parse(byPath(mergedFiles, "provenance.json").text).inputs;
 assert.equal(mergedInputs[0].sha256Status, "not_computed");
 assert.deepEqual(mergedInputs[0].files, [
@@ -451,24 +468,24 @@ assert.deepEqual([mergedCompare.sha256, mergedCompare.sha256Status], ["22".repea
 const mergedMd = byPath(mergedFiles, "report.md").text;
 assert.match(mergedMd, /\*\*I01\*\* primary_hyb: [^\n]*SHA-256 not_computed for the merged set; one digest per file:\n  - `sample\.hyb`, 120 valid records, SHA-256 `(11){32}`\n  - `other\.hyb`, 80 valid records, SHA-256 `(22){32}`\n/);
 assert.doesNotMatch(mergedMd, /SHA-256 pending/);
-// merged records: interactions(.tsv/_top.tsv) get the Interactions CSV's dataset columns
+// merged records: interactions.tsv gets the Interactions CSV's dataset columns
 {
   const H = context.window.Hyb2Data;
   const seen = [];
   const saved = { recordsToCsv: H.recordsToCsv, scopeDatasets: H.scopeDatasets };
   H.scopeDatasets = function (s) { return s.selection && s.selection.datasetIds.length > 1 ? { primary: { label: "S", fileName: "sample.hyb" } } : null; };
   H.recordsToCsv = function (records, datasets) { seen.push(datasets); return "sequence_id" + (datasets ? ",dataset,dataset_file" : "") + ",line\n"; };
-  const mergedAi = R.files(R.build(mergedState, { interactionRows: records, interactionTotal: 3 }), "ai");
-  assert.match(byPath(mergedAi, "tables/interactions_top.tsv").text, /^sequence_id\tdataset\tdataset_file\tline\n/);
+  const mergedPkg = R.files(R.build(mergedState, { interactionRows: records, interactionTotal: 3 }));
+  assert.match(byPath(mergedPkg, "tables/interactions.tsv").text, /^sequence_id\tdataset\tdataset_file\tline\n/);
   assert.ok(seen.length && seen.every(function (d) { return d && d.primary.fileName === "sample.hyb"; }), "the merged scope's datasets reach recordsToCsv");
   Object.assign(H, saved);
   if (!saved.scopeDatasets) delete H.scopeDatasets;
 }
-assert.equal(JSON.parse(byPath(ai, "summary.json").text).application.buildCommit, "0123456789abcdef0123");
+assert.equal(JSON.parse(byPath(pkg, "summary.json").text).application.buildCommit, "0123456789abcdef0123");
 {
   const commit = context.window.HYB2_BUILD;
   context.window.HYB2_BUILD = { commit: null };
-  const local = R.files(R.build(full, { interactionRows: records, interactionTotal: 3 }), "ai");
+  const local = R.files(R.build(full, { interactionRows: records, interactionTotal: 3 }));
   assert.equal(JSON.parse(byPath(local, "summary.json").text).application.buildCommit, "unknown", "a local copy writes buildCommit unknown");
   assert.doesNotMatch(byPath(local, "report.md").text, /build unknown/);
   context.window.HYB2_BUILD = commit;
@@ -482,13 +499,18 @@ caveatState.comparison.deseq = { status: "done", minCount: "2", radius: "100", p
   result: { summary: { cellsTested: 5, significant: 0, significantUp: 0, significantDown: 0, interactionsUp: 0, interactionsDown: 0 }, interactions: [],
     labels: { A: "Control", B: "Treated" }, datasets: [{ id: "primary", condition: "A" }, { id: "d2", condition: "B" }, { id: "d3", condition: "B" }] } };
 context.window.Hyb2DeseqCard = { parameters: function () { return { result: { current: true } }; },
-  resultCaveat: function (result) { return result.datasets.length === 3 ? "Control has one replicate (1 + 2). Treat this result as exploratory." : ""; } };
+  resultCaveat: function (result) { return result.datasets.length === 3 ? "Control has one replicate (1 + 2). Treat this result as exploratory." : ""; },
+  panelSvg: function () { return { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>' }; } };
 const caveatRecord = R.build(caveatState, { interactionRows: records, interactionTotal: 3 });
+const caveatFiles = R.files(caveatRecord); // draws panel A's SVG while the card is loaded
 delete context.window.Hyb2DeseqCard;
 const caveatWarning = caveatRecord.warnings.find(function (w) { return /one replicate/.test(w.text); });
 assert.ok(caveatWarning && caveatWarning.step === "S08", "the single-replicate caveat is a warning of the differential test");
-assert.ok(byPath(R.files(caveatRecord, "ai"), "report.md").text.indexOf("Control has one replicate (1 + 2). Treat this result as exploratory.") > 0, "the caveat is in report.md");
-assert.ok(JSON.parse(byPath(R.files(caveatRecord, "ai"), "summary.json").text).warnings.some(function (w) { return w.id === caveatWarning.id; }), "and in summary.json");
+assert.ok(byPath(caveatFiles, "report.md").text.indexOf("Control has one replicate (1 + 2). Treat this result as exploratory.") > 0, "the caveat is in report.md");
+assert.ok(JSON.parse(byPath(caveatFiles, "summary.json").text).warnings.some(function (w) { return w.id === caveatWarning.id; }), "and in summary.json");
+// the figure SVG is in the same package as report.md, which lists it without a package note
+assert.equal(byPath(caveatFiles, "figures/A_differential_map.svg").text, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>\n');
+assert.ok(byPath(caveatFiles, "report.md").text.indexOf("- **F01** (S08) `figures/A_differential_map.svg`: A · Differential coverage map.\n") > 0, "report.md lists the figure");
 assert.ok(!record.warnings.some(function (w) { return /one replicate/.test(w.text); }));
 // A Region Explorer range that was not queried (page-data.js marks it
 // invalid) is not_run with the reason, never a 0-record result.
@@ -496,13 +518,13 @@ const invalidRegion = JSON.parse(JSON.stringify(full));
 invalidRegion.region = { rna: "RNA_A", start: "300", end: "200", results: { records: [], support: 0, partners: [], profile: [], invalid: true, reason: "Start 300 is after End 200. The start must not be after the end." } };
 const invalidRegionStep = R.build(invalidRegion, { interactionRows: records, interactionTotal: 3 }).steps.find(function (s) { return s.key === "region"; });
 assert.deepEqual([invalidRegionStep.status, invalidRegionStep.detail], ["not_run", "Start 300 is after End 200. The start must not be after the end."]);
-assert.ok(byPath(analysis, "results/structure_prediction.dbn").text.indexOf("(((..)))") > 0);
-assert.ok(byPath(ai, "README.md").text.indexOf("never 0") > 0);
+assert.ok(byPath(pkg, "results/structure_prediction.dbn").text.indexOf("(((..)))") > 0);
+assert.ok(byPath(pkg, "README.md").text.indexOf("never 0") > 0);
 
 // app.js wires the export buttons: every action it names exists in the
 // report markup, and the handlers read the clicked node (actionNode)
 const appSource = fs.readFileSync(web("app.js"), "utf8");
-["report-export", "report-export-close", "report-export-zip", "report-export-file", "report-export-copy", "report-export-html"].forEach(function (action) {
+["report-export", "report-export-close", "report-export-zip", "report-export-html"].forEach(function (action) {
   assert.ok(appSource.indexOf('action === "' + action + '"') > 0, action + " is handled in app.js");
 });
 const handlers = appSource.slice(appSource.indexOf('if (action === "report-export")'), appSource.indexOf('if (action === "report-export-html")'));
@@ -516,11 +538,11 @@ assert.match(fs.readFileSync(web("index.html"), "utf8"), /src="\.\/results\.js"[
 
 async function main() {
   // manifest digests and the ZIP
-  const withManifest = await R.withManifest(ai, record);
+  const withManifest = await R.withManifest(pkg, record);
   const manifest = JSON.parse(withManifest.find(function (f) { return f.path === "manifest.json"; }).text);
-  assert.equal(manifest.files.length, ai.length);
+  assert.equal(manifest.files.length, pkg.length);
   manifest.files.forEach(function (entry) {
-    const file = byPath(ai, entry.path);
+    const file = byPath(pkg, entry.path);
     const bytes = Buffer.from(file.text, "utf8");
     assert.equal(entry.bytes, bytes.length, entry.path + " size");
     assert.equal(entry.sha256, crypto.createHash("sha256").update(bytes).digest("hex"), entry.path + " SHA-256");

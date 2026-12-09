@@ -3,7 +3,6 @@ package views
 import (
 	"fmt"
 	"math"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,7 +20,9 @@ import (
 //
 // As the web's, the map draws the selection's datasets merged when it has
 // several, or one dataset chosen in the Dataset picker (contactDatasetIDs);
-// its exports, Show hybrids and Explore region use those datasets too.
+// its exports, Show hybrids, Explore region and the folds use those
+// datasets too. Unlike the web's, a dataset chosen gives way to the next
+// selection made in the top bar (track).
 
 const (
 	// contactMaxCells is the web page's limit (web/page-data.js): the backend
@@ -38,7 +39,6 @@ const (
 	cmSupport = "Cluster support"
 	cmReads   = "Read count"
 	// The measures of the other Explore views (Viewpoint, Region).
-	measureRecords = "Records"
 	measureSupport = "Support"
 	measureReads   = "Reads"
 	scaleLinear    = "Linear"
@@ -62,7 +62,6 @@ var (
 	homodimerOptions   = []string{"All records", "Overlap score ≥ 5", "Exclude homodimer proxy"}
 	cmHomodimerOptions = []string{"All records", "Overlap score ≥ 5", "Exclude homodimer proxy"}
 	cmMeasures         = []string{cmRecords, cmSupport, cmReads}
-	measures           = []string{measureRecords, measureSupport, measureReads}
 	orientations       = []string{orientBoth, orientOriented}
 	scaleOptions       = []string{scaleLinear, scaleLog}
 	paperWhite         = ui.RGB(255, 255, 255)
@@ -79,8 +78,9 @@ func contactPalettes() []string {
 
 type contactState struct {
 	// dataset is the sample chosen in the Dataset picker ("" = the
-	// default, see contactDatasetIDs); stamp is the datasets drawn and their
-	// index (contactStamp), so a change of the other samples keeps the map.
+	// default, see contactDatasetIDs), until the top bar's selection
+	// changes; stamp is the datasets drawn and their index (contactStamp),
+	// so a change of the other samples (pinned ones) keeps the map.
 	dataset     string
 	stamp       string
 	gene2       string // partner gene on Y (the selected gene by default)
@@ -105,10 +105,9 @@ type contactState struct {
 	cmap *widgets.ContactMap
 	// hover describes the cell under the pointer ("" for none).
 	hover string
-	// focus, when set, is a gene range {x, x end, y, y end} to select once
-	// the map loads, zoomed around it when zoom is set (from Compare).
-	focus     *[4]int
-	focusZoom bool
+	// focus, when set, is a gene position {x, y} whose cell is selected,
+	// on the full extent, once the map loads (from Compare or Interactions).
+	focus *[2]int
 }
 
 // contactData is one analysis_contact_bins answer, ready to draw, with the
@@ -138,7 +137,7 @@ type contactData struct {
 
 func (s *contactState) init() {
 	s.bin, s.measure, s.orientation, s.typ, s.homodimer = binDefault, cmRecords, orientBoth, allPattern, cmHomodimerOptions[0]
-	s.colorCap, s.capChosen, s.customCap, s.scale, s.palette = capOptions[1], false, "", scaleLinear, contactStyles[0].label
+	s.colorCap, s.capChosen, s.customCap, s.scale, s.palette = capOptions[1], false, "", scaleLinear, contactStyleOf(contactDefaultStyle).label
 	s.cmap = widgets.NewContactMap()
 }
 
@@ -156,19 +155,6 @@ func (s *contactState) selectionChanged(gene string, geneChanged bool) {
 	}
 	s.cmap.Reset()
 	s.hover = ""
-}
-
-// pickedIndex is the selected cell's index in d, or -1 for none or an
-// empty bin.
-func (s *contactState) pickedIndex() int {
-	d, sel := s.data, s.cmap.Selection
-	if d == nil || sel == nil {
-		return -1
-	}
-	if i, ok := d.at[*sel]; ok {
-		return i
-	}
-	return -1
 }
 
 func (p *explorePage) contactGene2() string {
@@ -253,39 +239,6 @@ func (p *explorePage) sampleLabels(ids []string) ([]string, map[string]string) {
 	return labels, byLabel
 }
 
-// contactDatasetJSON is the web's parameters "dataset" of the map: its
-// sample's id, label and .hyb file name, or for a merged map {merged, label,
-// datasets} (null for none).
-func (p *explorePage) contactDatasetJSON(d *contactData) any {
-	one := func(id string) map[string]any {
-		s := p.a.Project.Sample(id)
-		if s == nil {
-			return nil
-		}
-		file := ""
-		if s.Outputs.Hyb != "" {
-			file = filepath.Base(s.Outputs.Hyb)
-		}
-		return map[string]any{"id": s.ID, "label": s.Label(), "fileName": file}
-	}
-	switch {
-	case len(d.ids) == 1:
-		if m := one(d.ids[0]); m != nil {
-			return m
-		}
-		return nil
-	case len(d.ids) > 1:
-		datasets := []any{}
-		for _, id := range d.ids {
-			if m := one(id); m != nil {
-				datasets = append(datasets, m)
-			}
-		}
-		return map[string]any{"merged": true, "label": contactMergedLabel(len(d.ids)), "datasets": datasets}
-	}
-	return nil
-}
-
 // pinContactDataset makes the map's dataset the samples Explore shows (for
 // a drill-down into Interactions or Region), unless the selection is it.
 func (p *explorePage) pinContactDataset(d *contactData) {
@@ -366,7 +319,7 @@ func (p *explorePage) loadContact() {
 			s.cmap.Reset()
 			if f := s.focus; f != nil {
 				s.focus = nil
-				p.focusCell(f[0], f[1], f[2], f[3], s.focusZoom)
+				p.focusCell(f[0], f[1])
 			}
 		}, nil
 	})
@@ -472,17 +425,6 @@ func measurePayload(measure string) string {
 	return "records"
 }
 
-// unit is the measure's unit in a sentence ("records", "cluster support").
-func (d *contactData) unit() string {
-	switch d.measure {
-	case cmSupport:
-		return "cluster support"
-	case cmReads:
-		return "reads"
-	}
-	return "records"
-}
-
 // display is a count as the colour scale sees it: log1p for the Log1p scale.
 func display(n int, scale string) float64 {
 	if scale == scaleLog {
@@ -515,14 +457,6 @@ func (d *contactData) colorCap(choice, scale string) float64 {
 		values[i] = display(n, scale)
 	}
 	return quantile(values, fraction)
-}
-
-// capCount is the cap as a count, for labels.
-func capCount(limit float64, scale string) float64 {
-	if scale == scaleLog {
-		return math.Expm1(limit)
-	}
-	return limit
 }
 
 // cells colours every cell by its displayed value over the cap, in a colour
@@ -628,7 +562,8 @@ func (p *explorePage) contactView(c *ui.Context) {
 		ui.Column(c).Gap(Space4).Children(func() {
 			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Fixed-width binning mirrors the current HYB2 coverage accumulation rule.").TextColor(t.TextMuted).Grow(1)
-				p.contactExportMenu(c)
+				// the menu leaves the keyboard focus on the map
+				exportMenu(c, p.contactExports()...).KeepFocus()
 			})
 			p.contactControls(c)
 			loadingLine(c, &s.load, "the contact map")
@@ -697,8 +632,8 @@ func (p *explorePage) contactControls(c *ui.Context) {
 			}
 			if len(genes) > 0 {
 				gene := p.gene
-				picker(c, "cm-gene1", "RNA X", &gene, genes, 0).OnChange(func() { p.selectGene(gene) })
-				picker(c, "cm-gene2", "RNA Y", &s.gene2, genes, 0)
+				rnaField(c, "cm-gene1", "RNA X", &gene, genes, func() { p.selectGene(gene) })
+				rnaField(c, "cm-gene2", "RNA Y", &s.gene2, genes, nil)
 			}
 			bins := binOptions
 			if d := s.data; d != nil && d.adjusted && !s.load.busy() {
@@ -732,7 +667,7 @@ func (p *explorePage) contactControls(c *ui.Context) {
 			if ui.Button(c, "Reset map").Clicked() {
 				s.resetMap()
 			}
-			ui.Text(c, "Drag across the map to zoom to a region, or click a cell to zoom one step. Double-click the map, or Reset zoom above it, to return to the full extent.").
+			ui.Text(c, "Drag across the map to zoom to a region, or click a cell to inspect it. Double-click the map, or Reset zoom above it, to return to the full extent.").
 				FontSize(FontSmall).TextColor(t.TextMuted).Grow(1)
 		})
 		if note := p.contactScopeNote(); note != "" {
@@ -785,8 +720,8 @@ func (p *explorePage) contactStage(c *ui.Context, d *contactData) {
 			}
 		})
 		p.contactDisplay(c)
-		ui.Text(c, "Drag to select a region. Click a cell to zoom and inspect it.").FontSize(FontSmall).TextColor(t.TextMuted)
-		ev := s.cmap.Show(c, side, side, "Contact map of "+d.gene+" × "+d.gene2+". Drag to select a region. Click a cell to zoom and inspect it.")
+		ui.Text(c, "Drag to select a region. Click a cell to inspect it.").FontSize(FontSmall).TextColor(t.TextMuted)
+		ev := s.cmap.Show(c, side, side, "Contact map of "+d.gene+" × "+d.gene2+". Drag to select a region. Click a cell to inspect it.")
 		s.hover = ""
 		if ev.Hover {
 			s.hover = d.readout(ev.X, ev.Y)
@@ -1026,8 +961,10 @@ func (p *explorePage) exploreCellRegion(d *contactData, sel [2]int) {
 
 // foldCell opens Structure with each arm's bin padded by max(50, 2 bins)
 // and clamped to the gene: one window spanning both arms on one gene, else
-// arm 1's window (as the web page's fold request).
+// arm 1's window (as the web page's fold request), guided by the map's
+// datasets.
 func (p *explorePage) foldCell(d *contactData, sel [2]int) {
+	p.pinContactDataset(d)
 	first, second := p.cellArms(d, sel)
 	window := first
 	if d.gene == d.gene2 {
@@ -1060,8 +997,10 @@ func (p *explorePage) cellArms(d *contactData, sel [2]int) (first, second [2]int
 
 // cofoldCell opens ⑤ Structure with the cell's two arm ranges (cellArms)
 // as the two strands of a CPLcofold fold (the web's "Send both regions to
-// CPLcofold"). Ranges that overlap are folded as two copies.
+// CPLcofold"), guided by the map's datasets. Ranges that overlap are
+// folded as two copies.
 func (p *explorePage) cofoldCell(d *contactData, sel [2]int) {
+	p.pinContactDataset(d)
 	first, second := p.cellArms(d, sel)
 	p.toStructure(map[string]any{
 		"regions": []core.Region{{GeneID: d.gene, Start: uint64(first[0]), End: uint64(first[1])},
@@ -1070,9 +1009,8 @@ func (p *explorePage) cofoldCell(d *contactData, sel [2]int) {
 	})
 }
 
-// focusCell selects the bin holding (x, y); with zoom, it shows the range
-// around it (at least 20 bins or 400 nt).
-func (p *explorePage) focusCell(x, y, xEnd, yEnd int, zoom bool) {
+// focusCell selects the bin holding (x, y), keeping the view.
+func (p *explorePage) focusCell(x, y int) {
 	s := &p.cm
 	d := s.data
 	if d == nil {
@@ -1080,8 +1018,4 @@ func (p *explorePage) focusCell(x, y, xEnd, yEnd int, zoom bool) {
 	}
 	sel := [2]int{x / d.bin * d.bin, y / d.bin * d.bin}
 	s.cmap.Selection = &sel
-	if zoom {
-		span := max(20, 400/d.bin, 2*(xEnd-x)/d.bin+2, 2*(yEnd-y)/d.bin+2)
-		s.cmap.Focus(sel[0], sel[1], span)
-	}
 }

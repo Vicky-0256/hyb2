@@ -270,6 +270,15 @@ class SupportKernelTests(unittest.TestCase):
             self.assertLessEqual(n, len(ARMS))
 
     @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
+    def test_overlapping_arms_count_each_pair_once_per_row(self):
+        # The full-length duplex maps each genomic pair in both directions.
+        # Three such rows and two disjoint-arm rows support each pair five times.
+        arms = Counter({(1, 8, 1, 8): 3, (1, 4, 5, 8): 2})
+        counts, summary = self.web.arm_pair_counts("GGGGCCCC", arms, kernel="duplex", workers=1)
+        self.assertEqual(counts, {(1, 8): 5, (2, 7): 5, (3, 6): 5, (4, 5): 5})
+        self.assertEqual(summary["duplexesWithPairs"], 5)
+
+    @unittest.skipUnless(_has_vienna(), "ViennaRNA's Python module is not installed")
     def test_saved_comrades_kernel_folds_with_rnaduplex(self):
         # The comrades kernel counted RNAcofold's cross-arm pairs, and these
         # two arms gave none: arm 1 folds into a hairpin. RNAduplex pairs

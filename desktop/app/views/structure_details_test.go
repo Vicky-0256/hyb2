@@ -60,18 +60,6 @@ func TestStructureCandidateSelection(t *testing.T) {
 	if rows[1][1] != "no" {
 		t.Fatalf("best row %q", rows[1])
 	}
-	raw, err := stCandidatesJSON("s1", "CPLfold", "G", []structureRecord{r})
-	var body struct {
-		Windows []struct {
-			Region            string        `json:"region"`
-			SelectedCandidate int           `json:"selected_candidate"`
-			Candidates        []stCandidate `json:"candidates"`
-		} `json:"windows"`
-	}
-	if err != nil || json.Unmarshal(raw, &body) != nil || len(body.Windows) != 1 || body.Windows[0].SelectedCandidate != 1 ||
-		len(body.Windows[0].Candidates[1].Bonus) != 4 || body.Windows[0].Region != "G:101-112" {
-		t.Fatalf("json %s", raw)
-	}
 	// the result package's structure JSON lists them as the web's (rank from 1)
 	files := rpStructureFiles("s1", reportStructure{ID: "s1", Gene: "G", Length: 12, Result: &structureResult{Records: []structureRecord{r}}}, "S05", true)
 	var pkg struct {
@@ -251,7 +239,7 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 	a.Navigate("structure", map[string]any{"structureId": structA})
 	csSettle(a, tt)
 	p := a.PageFor("structure").(*structurePage)
-	for _, text := range []string{"CPLfold candidates", "Candidates TSV…", "Candidates JSON…", "Bonus matrix TSV…", "#2", "-441.00", "Shown",
+	for _, text := range []string{"CPLfold candidates", "Candidates TSV…", "Bonus matrix TSV…", "#2", "-441.00", "Shown",
 		"Cij used for this prediction", "2 supported pairs · 5 pair observations · maximum Cij 3", "Position i", "Position j", "Cij TSV…"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
@@ -274,7 +262,7 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 	if name != "cplfold-cij.tsv" || text != cijText {
 		t.Fatalf("input Cij export %q: %q", name, text)
 	}
-	if !strings.Contains(p.dbnText, " (-440.50)\n") {
+	if !strings.Contains(p.dbnText, "  dG -440.50 kcal/mol\n") {
 		t.Fatalf("dbn text %.120q", p.dbnText)
 	}
 	// clicking the diagram inspects a nucleotide; the arrow keys step it

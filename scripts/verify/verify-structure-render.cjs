@@ -106,9 +106,81 @@ const largeRnaState = {
 };
 const largeRnaHtml = context.window.Hyb2Pages.renderStructure(largeRnaState);
 assert.match(largeRnaHtml, /type="search" list="options-structure-control-rna" value="RNA_1999"/,
-  "large RNA collections should use a searchable exact-value control and retain a selected value beyond the suggestion cap");
+  "large RNA collections should use a search field showing a chosen RNA beyond the suggestion cap");
 assert.ok((largeRnaHtml.match(/<option/g) || []).length < 800,
   "a large RNA selector must cap rendered suggestions rather than materialise every RNA in the DOM");
+
+// Choosing among 50,000 RNAs: typing part of a name lists the matches among
+// all of them, those starting with it first, at most 200; the RNA changes
+// only when the text names one RNA, or is part of only one, or a suggestion
+// is picked; other text puts the choice back.
+{
+  const names = Array.from({ length: 50000 }, function (_, index) { return "RNA_" + String(index).padStart(5, "0"); });
+  names[names.length - 1] = "1234_last";
+  const nodes = {};
+  const search = vm.createContext({
+    Intl, Number, String, Boolean, Object, Array, Math, RegExp, Set, Map, Event, Worker: FakeWorker, window: {},
+    document: { getElementById: function (id) { return nodes[id] || (nodes[id] = { innerHTML: "", textContent: "" }); } }
+  });
+  ["support-kernels.js", "analysis-data.js", "comrades-analysis.js", "analysis-pages.js", "structure-controller.js", "structure-ui.js", "analysis-ui.js"].forEach(function (file) {
+    vm.runInContext(fs.readFileSync(path.join(repository, "web", file), "utf8"), search, { filename: file });
+  });
+  const searchState = {
+    summary: { rnaNames: names }, records: [], fasta: null,
+    structure: Object.assign({}, state.structure, { source: "reference", rna: "RNA_00042" })
+  };
+  const html = search.window.Hyb2Pages.renderStructure(searchState);
+  assert.match(html, /<input type="search" list="options-structure-control-rna" value="RNA_00042"[^>]* placeholder="Type part of a name"/);
+  assert.match(html, /Type to search 50,000 RNAs\./);
+  const suggested = html.match(/<datalist id="options-structure-control-rna">([\s\S]*?)<\/datalist>/);
+  assert.ok(suggested && (suggested[1].match(/<option/g) || []).length <= 201, "the suggestions are capped");
+
+  const api = { render: function () {}, showToast: function () {} };
+  // the app's listeners: an input event, and the change event it may send
+  const field = {
+    dataset: { feature: "structure-control", key: "rna" }, type: "search", value: "",
+    getAttribute: function (name) { return name === "list" ? "options-structure-control-rna" : null; },
+    dispatchEvent: function (event) { assert.equal(event.type, "change"); search.window.Hyb2UI.handleChange(searchState, field, api); }
+  };
+  const type = function (text, inputType) {
+    field.value = text;
+    assert.equal(search.window.Hyb2UI.handleInput(searchState, field, { inputType: inputType || "insertText" }), true);
+  };
+  const change = function (text) {
+    field.value = text;
+    assert.equal(search.window.Hyb2UI.handleChange(searchState, field, api), true);
+  };
+  const listed = function () {
+    return Array.from(nodes["options-structure-control-rna"].innerHTML.matchAll(/<option value="([^"]*)">/g), function (match) { return match[1]; });
+  };
+  const hint = function () { return nodes["options-structure-control-rna-hint"].textContent; };
+
+  type("1");
+  const ones = names.filter(function (name) { return name.indexOf("1") !== -1; }).length;
+  assert.equal(listed().length, 200, "at most 200 suggestions");
+  assert.equal(listed()[0], "1234_last", "names starting with the text come first");
+  assert.equal(hint(), ones.toLocaleString("en-US") + " match; 200 shown.");
+  type("1234");
+  assert.deepEqual(listed(), ["1234_last", "RNA_01234", "RNA_11234", "RNA_12340", "RNA_12341", "RNA_12342", "RNA_12343", "RNA_12344",
+    "RNA_12345", "RNA_12346", "RNA_12347", "RNA_12348", "RNA_12349", "RNA_21234", "RNA_31234", "RNA_41234"]);
+  assert.equal(hint(), "16 RNAs match.");
+  assert.equal(searchState.structure.rna, "RNA_00042", "typing chooses nothing");
+  change("1234");
+  assert.equal(searchState.structure.rna, "RNA_00042", "text that 16 RNAs hold chooses none of them");
+  assert.equal(field.value, "RNA_00042", "the field shows the choice again");
+  assert.equal(hint(), "16 RNAs match “1234”.");
+  change("1234_L");
+  assert.equal(searchState.structure.rna, "1234_last", "the only RNA holding the text is chosen");
+  change("rna_00008");
+  assert.equal(searchState.structure.rna, "RNA_00008", "a name is chosen whatever its case");
+  change("zzz");
+  assert.equal(searchState.structure.rna, "RNA_00008");
+  assert.equal(field.value, "RNA_00008");
+  assert.equal(hint(), "No RNA matches “zzz”.");
+  type("RNA_00007", "insertReplacementText");
+  assert.equal(searchState.structure.rna, "RNA_00007", "a suggestion picked is chosen at once");
+  assert.match(search.window.Hyb2Pages.renderStructure(searchState), /list="options-structure-control-rna" value="RNA_00007"/);
+}
 
 const fileDialogRnas = Array.from({ length: 2000 }, function (_, index) { return "RNA_" + index; });
 const largeFilesHtml = context.window.Hyb2Pages.getFilesDialogBody({
@@ -171,9 +243,9 @@ state.structure.result = {
 
 const resultHtml = context.window.Hyb2Pages.renderStructure(state);
 assert.match(resultHtml, /-2\.50/);
-assert.match(resultHtml, /Folded RNA structure/);
-assert.match(resultHtml, /data-view-mode="folded"/);
-assert.match(resultHtml, /data-view-mode="folded" aria-pressed="true"/);
+assert.match(resultHtml, /VARNA drawing/);
+assert.match(resultHtml, /data-view-mode="varna"/);
+assert.match(resultHtml, /data-view-mode="varna" aria-pressed="true"/);
 assert.match(resultHtml, /Download DBN/);
 assert.match(resultHtml, /Download CT/);
 assert.match(resultHtml, /data-feature-action="download-structure-png">Download PNG/);
@@ -192,14 +264,27 @@ state.structure.viewMode = "matrix";
 const matrixResultHtml = context.window.Hyb2Pages.renderStructure(state);
 assert.match(matrixResultHtml, /Base-pair matrix/);
 assert.match(matrixResultHtml, /data-view-mode="matrix"/);
+assert.match(matrixResultHtml, /data-view-mode="varna" aria-pressed="false"/);
 assert.match(matrixResultHtml, /data-view-mode="folded" aria-pressed="false"/);
-assert.match(matrixResultHtml, /data-view-mode="radial" aria-pressed="false"/);
+assert.match(matrixResultHtml, /data-view-mode="arc" aria-pressed="false"/);
+assert.doesNotMatch(matrixResultHtml, /data-view-mode="(?:radial|circular)"/, "the views are VARNA, folded, arc and matrix");
 let viewRenderCount = 0;
-assert.equal(context.window.Hyb2StructureUI.handleAction("set-structure-view", state, {
-  render: function () { viewRenderCount += 1; }
-}, { dataset: { viewMode: "radial" } }), true);
-assert.equal(state.structure.viewMode, "radial");
-assert.equal(viewRenderCount, 1);
+const setView = function (viewMode) {
+  return context.window.Hyb2StructureUI.handleAction("set-structure-view", state, {
+    render: function () { viewRenderCount += 1; }
+  }, { dataset: { viewMode: viewMode } });
+};
+// a retired ring view falls back to the default view
+for (const retired of ["radial", "circular"]) {
+  state.structure.viewMode = retired;
+  assert.match(context.window.Hyb2Pages.renderStructure(state), /data-view-mode="varna" aria-pressed="true"/, retired);
+  assert.equal(context.window.Hyb2StructureUI.structureReport(state, state.structure.result).visualization.viewMode, "varna", retired);
+  assert.equal(setView(retired), true);
+  assert.equal(state.structure.viewMode, "varna", retired);
+}
+assert.equal(setView("arc"), true);
+assert.equal(state.structure.viewMode, "arc");
+assert.equal(viewRenderCount, 3);
 const longResult = Object.assign({}, state.structure.result, { sequence: "A".repeat(701) });
 const longResultHtml = context.window.Hyb2Pages.renderStructureResult
   ? context.window.Hyb2Pages.renderStructureResult(longResult, null, "arc")
@@ -209,19 +294,20 @@ if (longResultHtml) {
   assert.doesNotMatch(longResultHtml, /Select a nucleotide marker/);
   // wording that fits touch screens too
   assert.doesNotMatch(longResultHtml, /Click (a|along|or)/);
-  // The folded drawing has no markers to pick: its inspector says where to go.
-  const foldedHtml = context.window.Hyb2Pages.renderStructureResult(longResult, null, "folded");
-  assert.match(foldedHtml, /switch to the Arc, Radial, Circular or Matrix view/);
-  assert.doesNotMatch(foldedHtml, /Select a marker to inspect|use the arrow keys along the sequence baseline to inspect/);
+  // The folded and VARNA drawings have no markers to pick: their inspector says where to go.
+  for (const view of ["folded", "varna"]) {
+    const drawnHtml = context.window.Hyb2Pages.renderStructureResult(longResult, null, view);
+    assert.match(drawnHtml, /switch to the Arc or Matrix view/, view);
+    assert.doesNotMatch(drawnHtml, /Select a marker to inspect|use the arrow keys along the sequence baseline to inspect/, view);
+  }
 }
 
 const report = context.window.Hyb2StructureUI.structureReport(state, state.structure.result);
-assert.equal(report.visualization.viewMode, "radial");
+assert.equal(report.visualization.viewMode, "arc");
 assert.equal(report.prediction.constraintMode, "hard-base-pairs");
 assert.equal(report.prediction.constraintSource, "manual-user-input");
 assert.equal(report.prediction.constraintCount, 1);
 assert.equal(report.methodScope.manualHardBasePairsApplied, true);
-assert.equal(report.methodScope.automaticHybEvidenceConstraintGeneration, false);
 assert.equal(report.methodScope.automaticRnaCofoldEvidenceSelection, false);
 assert.match(report.methodScope.note, /entered manually/);
 const referenceReport = context.window.Hyb2StructureUI.structureReport({
@@ -240,10 +326,9 @@ assert.deepEqual(
   JSON.parse(JSON.stringify({ rna: referenceReport.source.rna, start: referenceReport.source.start, end: referenceReport.source.end })),
   { rna: "RNA_A", start: 5, end: 14 }
 );
-const pairsTsv = context.window.Hyb2StructureUI.basePairTsv(state.structure.result);
-assert.match(pairsTsv, /hard_constraint/);
-assert.match(pairsTsv, /3\tG\t8\tC\tG–C\tyes/);
-
+// A form saved while the browser offered COMRADES (constraintMode
+// "hyb-guided") opens with the default algorithm of its steps, CPLfold for
+// one region, and its COMRADES-only settings are ignored.
 const guidedState = structureState("hyb-guided", "");
 guidedState.summary = { rnaNames: ["RNA_A"], fileName: "guided.hyb", fileSize: 42, sha256: "guided-sha" };
 guidedState.records = [
@@ -267,38 +352,40 @@ Object.assign(guidedState.structure, {
   secondStart: "1",
   secondEnd: "16",
   homodimerOnly: false,
+  // settings only COMRADES read
   constraintLimit: "75",
   randomFoldCount: "10",
   randomSeed: "guided-contract",
-  allowLargeEnsemble: false
+  allowLargeEnsemble: false,
+  foldProgram: "mfold"
 });
+const comradesSetupHtml = context.window.Hyb2Pages.renderStructure(providerView(guidedState));
+assert.deepEqual([guidedState.structure.engine, guidedState.structure.cplfoldMode, guidedState.structure.cplfoldEvidence,
+  guidedState.structure.constraintMode], ["cplfold", "single", "hyb-blocks", "none"], "an old COMRADES form opens as CPLfold");
 providerView(guidedState);
 const guidedSequence = context.window.Hyb2Pages.getStructureSequence(guidedState);
 assert.equal(guidedSequence.sequence, "GGGGGGAAAACCCCCC");
 assert.equal(guidedSequence.assembly.evidenceArms.length, 1);
 const guidedSetupHtml = context.window.Hyb2Pages.renderStructure(guidedState);
-assert.match(guidedSetupHtml, /COMRADES\(ViennaRNA\)/);
-assert.match(guidedSetupHtml, /<span class="method-badge">COMRADES\(ViennaRNA\) · for comparison · Browser<\/span>/);
-assert.match(guidedSetupHtml, /data-key="stepAlgorithm"><option value="cplfold">CPLfold · Hyb2<\/option><option value="comrades" selected>COMRADES · for comparison<\/option><option value="iris">IRIS · for comparison<\/option><\/select>/);
-assert.match(guidedSetupHtml, /1 eligible HYB row/);
-assert.match(guidedSetupHtml, /Run COMRADES ensemble/);
-assert.match(guidedSetupHtml, /1,000 · original cluster scale/);
-assert.match(guidedSetupHtml, /Randomisation seed/);
+for (const html of [comradesSetupHtml, guidedSetupHtml]) {
+  assert.match(html, /<span class="method-badge">CPLfold · Hyb2 · Browser \(Pyodide\)<\/span>/);
+  assert.match(html, /data-key="stepAlgorithm"><option value="cplfold" selected>CPLfold · Hyb2<\/option><\/select>/);
+  assert.doesNotMatch(html, /data-key="(?:constraintLimit|randomFoldCount|randomSeed|foldProgram|allowLargeEnsemble|iris[A-Za-z]*)"/,
+    "no COMRADES or IRIS setting");
+  assert.doesNotMatch(html, /for comparison|COMRADES\(|Run COMRADES|IRIS ensemble|mfold/);
+  assert.match(html, /The COMRADES and IRIS folding methods run in HYB2 Desktop and on the command line, not in the browser\./);
+  assert.match(html, /1 eligible HYB row/);
+  assert.match(html, /Predict CPLfold candidates/);
+}
 
 // Check the preview itself, not other controls that list every available method.
 function assemblyPreview(overrides) {
   const target = providerView({ ...guidedState, structure: { ...guidedState.structure, ...overrides } });
   return context.window.Hyb2Pages.renderStructure(target).match(/<section class="assembly-preview">.*?<\/section>/)[0];
 }
-const irisPreview = assemblyPreview({ engine: "iris" });
-assert.match(irisPreview, /1 eligible HYB row\. IRIS.*Gaussian.*ensemble/);
-assert.doesNotMatch(irisPreview, /CPLfold|RNAcofold/);
+// an old IRIS form previews CPLfold's evidence
+assert.match(assemblyPreview({ engine: "iris" }), /1 eligible HYB row\. CPLfold will build its bonus matrix/);
 assert.match(assemblyPreview({ engine: "iris", end: "10" }), /No eligible HYB rows/);
-for (const evidenceLayout of ["single", "paired"]) {
-  const preview = assemblyPreview({ evidenceLayout });
-  assert.match(preview, /HYB2&#039;s COMRADES variant will use RNAduplex pairs between read arms to rank stem constraints\./);
-  assert.doesNotMatch(preview, /RNAcofold/);
-}
 for (const cplfoldMode of ["single", "cofold"]) {
   // a kernel left in an old saved form changes nothing: the read support is fixed
   for (const cplfoldKernel of [undefined, "gaussian"]) {
@@ -318,8 +405,8 @@ assert.doesNotMatch(noEvidence, /RNAcofold|eligible HYB|bonus matrix/);
 {
   const data = context.window.Hyb2Data;
   const offered = {
-    "guided|one": [["cplfold", "CPLfold · Hyb2"], ["comrades", "COMRADES · for comparison"], ["iris", "IRIS · for comparison"]],
-    "guided|two": [["cplcofold", "CPLcofold · Hyb2"], ["comrades", "COMRADES · for comparison"]],
+    "guided|one": [["cplfold", "CPLfold · Hyb2"]],
+    "guided|two": [["cplcofold", "CPLcofold · Hyb2"]],
     "sequence|one": [["vienna", "ViennaRNA MFE"]],
     "sequence|two": [["rnacofold", "RNAcofold"]]
   };
@@ -348,10 +435,29 @@ assert.doesNotMatch(noEvidence, /RNAcofold|eligible HYB|bonus matrix/);
     data.setStructureSteps(form, { evidence });
     assert.equal(data.structureSteps(form).algorithm, algorithms[0][0], key + ": the default algorithm");
   }
-  // an algorithm the new steps still offer is kept: COMRADES on one region, then two
-  const comrades = { ...guidedState.structure };
-  assert.deepEqual(plain(data.setStructureSteps(comrades, { regions: "two" })), { evidence: "guided", regions: "two", algorithm: "comrades" });
-  assert.deepEqual([comrades.engine, comrades.constraintMode, comrades.evidenceLayout], ["viennarna", "hyb-guided", "paired"]);
+  // A form saved while the browser offered COMRADES (constraintMode
+  // "hyb-guided", or engine "comrades" as the desktop names it; two regions
+  // were its "paired" layout) or IRIS (engine "iris", one region) reads as
+  // the default algorithm of its steps, and so does a link or saved step
+  // naming either algorithm.
+  for (const [old, regions, algorithm] of [
+    [{ engine: "viennarna", constraintMode: "hyb-guided", evidenceLayout: "single", cplfoldMode: "single" }, "one", "cplfold"],
+    [{ engine: "viennarna", constraintMode: "hyb-guided", evidenceLayout: "paired", cplfoldMode: "single" }, "two", "cplcofold"],
+    [{ engine: "comrades", constraintMode: "none", evidenceLayout: "single", cplfoldMode: "single" }, "one", "cplfold"],
+    [{ engine: "comrades", constraintMode: "none", evidenceLayout: "paired", cplfoldMode: "single" }, "two", "cplcofold"],
+    [{ engine: "iris", constraintMode: "none", evidenceLayout: "single", cplfoldMode: "single" }, "one", "cplfold"]]) {
+    const form = { ...guidedState.structure, ...old };
+    assert.deepEqual(plain(data.structureSteps(form)), { evidence: "guided", regions, algorithm }, JSON.stringify(old));
+    assert.equal(data.normaliseStructureSetup(form), true);
+    assert.deepEqual([form.engine, form.cplfoldMode, form.cplfoldEvidence, form.constraintMode, form.evidenceLayout, form.source],
+      ["cplfold", regions === "two" ? "cofold" : "single", "hyb-blocks", "none", regions === "two" ? "paired" : "single", "reference"]);
+    for (const named of ["comrades", "iris"]) {
+      const asked = { ...guidedState.structure };
+      assert.deepEqual(plain(data.setStructureSteps(asked, { evidence: "guided", regions, algorithm: named })),
+        { evidence: "guided", regions, algorithm }, named + " on " + regions + " region(s)");
+      assert.equal(asked.engine, "cplfold");
+    }
+  }
   // no sequence-only CPLfold or CPLcofold, whatever is asked
   for (const algorithm of ["cplfold", "cplcofold"]) for (const regions of ["one", "two"]) {
     const form = { ...guidedState.structure };
@@ -378,125 +484,19 @@ for (const [cplfoldMode, regions, algorithm, label, request] of [["single", "one
   context.window.Hyb2Structure.cancel(saved);
 }
 
-const guidedWorkersBefore = workerInstances.length;
-assert.equal(context.window.Hyb2Structure.predict(guidedState, {
-  render: function () {},
-  showToast: function () {}
-}), true);
-assert.equal(workerInstances.length, guidedWorkersBefore + 1);
-assert.equal(workerInstances.at(-1).message.type, "comrades-fold");
-assert.equal(workerInstances.at(-1).message.evidenceArms.length, 1);
-assert.equal(workerInstances.at(-1).message.randomFoldCount, 10);
-assert.equal(workerInstances.at(-1).message.seed, "guided-contract");
-context.window.Hyb2Structure.cancel(guidedState);
-
-// Old forms can omit settings. Both the control and submitted request must
-// follow a changed catalog, including a default absent from the old presets.
-{
-  const engines = context.Hyb2EngineParameters, old = engines.comrades;
-  engines.comrades = { ...old, defaults: { temperature: 25.5, minLoopSize: 4, constraintLimit: 17, randomFoldCount: 2 },
-    ranges: { ...old.ranges, constraintLimit: [1, 50] } };
-  const form = { ...guidedState, structure: { ...guidedState.structure } };
-  for (const key of ["minimumLoop", "temperature", "constraintLimit", "randomFoldCount"]) delete form.structure[key];
-  const html = context.window.Hyb2Pages.renderStructure(form);
-  assert.match(html, /value="17"[^>]*data-key="constraintLimit"/);
-  assert.match(html, /<option value="2" selected/);
-  assert.equal(context.window.Hyb2Structure.predict(form, { render() {}, showToast() {} }), true);
-  const msg = workerInstances.at(-1).message;
-  assert.deepEqual([msg.temperature, msg.minimumLoop, msg.constraintLimit, msg.randomFoldCount], [25.5, 4, 17, 2]);
-  context.window.Hyb2Structure.cancel(form);
-  engines.comrades = old;
+// Predict on a saved COMRADES or IRIS form starts CPLfold.
+for (const old of [{ engine: "viennarna", constraintMode: "hyb-guided" }, { engine: "comrades", constraintMode: "none" },
+  { engine: "iris", constraintMode: "none" }]) {
+  const saved = { ...guidedState, structure: { ...context.window.Hyb2Data.defaultStructureState(), ...guidedState.structure, ...old,
+    evidenceLayout: "single", cplfoldMode: "single", status: "idle", result: null } };
+  const workersBefore = workerInstances.length;
+  assert.equal(context.window.Hyb2Structure.predict(providerView(saved), { render() {}, showToast() {} }), true, JSON.stringify(old));
+  assert.equal(workerInstances.length, workersBefore + 1);
+  assert.equal(workerInstances.at(-1).url, "./cplfold.worker.mjs?build=local");
+  assert.deepEqual([workerInstances.at(-1).message.type, workerInstances.at(-1).message.evidenceMode,
+    workerInstances.at(-1).message.evidenceArms.length], ["cplfold", "hyb-blocks", 1]);
+  context.window.Hyb2Structure.cancel(saved);
 }
-
-// Folding program: ViennaRNA runs in the browser; mfold 3.6 is offered for
-// HYB2 Desktop, and refuses to start here. No command line runs COMRADES since
-// the legacy bin/ scripts were removed.
-assert.match(guidedSetupHtml, /Folding program/);
-assert.match(guidedSetupHtml, /mfold 3\.6 · HYB2 Desktop</);
-assert.doesNotMatch(guidedSetupHtml, /mfold 3\.6 cannot run in a browser/);
-guidedState.structure.foldProgram = "mfold";
-const mfoldSetupHtml = context.window.Hyb2Pages.renderStructure(guidedState);
-assert.match(mfoldSetupHtml, /mfold 3\.6 cannot run in a browser/);
-const mfoldNote = /<p class="card-note structure-mfold-note">[\s\S]*?<\/p>/.exec(mfoldSetupHtml);
-assert.ok(mfoldNote, "the mfold note is shown");
-assert.match(mfoldNote[0], /Run COMRADES\(mfold\) in HYB2 Desktop/);
-assert.doesNotMatch(mfoldNote[0], /command line|hyb2 …/);
-assert.match(mfoldSetupHtml, /<option value="mfold" selected/);
-const mfoldWorkersBefore = workerInstances.length;
-const mfoldToasts = [];
-context.window.Hyb2Structure.predict(guidedState, { render: function () {}, showToast: function (m) { mfoldToasts.push(m); } });
-assert.equal(workerInstances.length, mfoldWorkersBefore, "mfold started a browser worker");
-assert.match(String(guidedState.structure.message) + mfoldToasts.join(" "), /mfold 3\.6 cannot run in a browser/);
-guidedState.structure.foldProgram = "viennarna";
-guidedState.structure.status = "idle";
-guidedState.structure.message = "";
-
-guidedState.structure.status = "complete";
-guidedState.structure.result = {
-  algorithm: "COMRADES(ViennaRNA)",
-  model: "RNAcofold evidence",
-  engine: "ViennaRNA",
-  engineVersion: "2.7.2",
-  sequence: "GGGGGGAAAACCCCCC",
-  dotBracket: "((((((....))))))",
-  energy: -8.2,
-  energyUnit: "kcal/mol",
-  elapsedMs: 44,
-  unpaired: 4,
-  temperature: 37,
-  minimumLoop: 3,
-  constraintMode: "hyb-guided",
-  constraintSource: "hyb-rna-cofold-evidence",
-  constraintCount: 1,
-  constraints: [{ left: 1, right: 16 }],
-  acceptedStemConstraints: [{ id: "F1", rank: 1, left: 1, right: 16, length: 1, support: 2 }],
-  rejectedStemConstraints: [{ id: "F2", rank: 2, reason: "crossing-pairs" }],
-  comradesScore: 4,
-  matchedEvidencePairs: 1,
-  maximumNucleotideSupport: 2,
-  nucleotideSupport: [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
-  pairs: [{ left: 1, right: 16, leftBase: "G", rightBase: "C", type: "G–C", evidenceSupport: 2 }],
-  evidence: {
-    inputRecords: 1,
-    uniqueBasePairs: 1,
-    selectedBasePairs: [{ one: 1, two: 16, count: 2, recordIds: ["read-1"] }],
-    rankedStems: [{ rank: 1 }],
-    requestedStemConstraints: 1
-  },
-  randomisation: {
-    completedFolds: 1,
-    seed: "guided-contract",
-    selectedRun: 1,
-    structures: [{ run: 0, randomised: false, energy: -7, comradesScore: 0, matchedEvidencePairs: 0, acceptedStemConstraints: [], rejectedStemConstraints: 1, dotBracket: "................" }, { run: 1, randomised: true, energy: -8.2, comradesScore: 4, matchedEvidencePairs: 1, acceptedStemConstraints: ["F1"], rejectedStemConstraints: 1, dotBracket: "((((((....))))))" }]
-  },
-  label: "RNA_A:1-16",
-  source: "reference",
-  sourceRna: "RNA_A",
-  sourceStart: 1,
-  sourceEnd: 16,
-  sourceSegments: guidedSequence.assembly.segments,
-  assembly: { segments: guidedSequence.assembly.segments, linker: null, eligibleRecordCount: 1 }
-};
-const guidedResultHtml = context.window.Hyb2Pages.renderStructure(guidedState);
-assert.match(guidedResultHtml, /HYB-evidence-selected structure/);
-assert.match(guidedResultHtml, /COMRADES score/);
-assert.match(guidedResultHtml, /RNAcofold evidence/);
-assert.match(guidedResultHtml, /Accepted stem constraints/);
-assert.match(guidedResultHtml, /Download constraint shortlist/);
-assert.match(guidedResultHtml, /Download ensemble/);
-assert.match(guidedResultHtml, /evidence 2/);
-const guidedReport = context.window.Hyb2StructureUI.structureReport(guidedState, guidedState.structure.result);
-assert.equal(guidedReport.prediction.constraintSource, "hyb-rna-cofold-evidence");
-assert.equal(guidedReport.methodScope.automaticHybEvidenceConstraintGeneration, true);
-assert.equal(guidedReport.methodScope.automaticRnaCofoldEvidenceSelection, true);
-assert.equal(guidedReport.methodScope.iterativeCompatibleConstraintFitting, true);
-assert.equal(guidedReport.methodScope.supportBasedStructureScoring, true);
-assert.equal(guidedReport.methodScope.unafoldExecution, "external-cli-only");
-assert.match(context.window.Hyb2StructureUI.evidenceTsv(guidedState.structure.result), /1\t16\t2\tread-1/);
-assert.match(context.window.Hyb2StructureUI.constraintsTsv(guidedState.structure.result), /F 1 16 1/);
-assert.match(context.window.Hyb2StructureUI.ensembleTsv(guidedState.structure.result), /1\tyes\tyes\t-8\.20\t4/);
-// float32 energies from ViennaRNA print with two decimals, not -11.899999618530273
-assert.match(context.window.Hyb2StructureUI.ensembleTsv({ randomisation: { selectedRun: 0, structures: [{ run: 0, energy: Math.fround(-11.9), comradesScore: 1, matchedEvidencePairs: 0, rejectedStemConstraints: 0, dotBracket: "..." }] } }), /\t-11\.90\t1\t/);
 
 const cplfoldState = structureState("none", "");
 cplfoldState.summary = { rnaNames: ["RNA_A"], fileName: "cplfold.hyb", fileSize: 84, sha256: "cplfold-sha" };
@@ -649,6 +649,29 @@ assert.match(cplfoldResultHtml, /View structure/);
 assert.match(cplfoldResultHtml, /Download bonus matrix/);
 assert.match(cplfoldResultHtml, /data-feature-action="download-local-cplfold-input"[^>]*>Download local inputs/);
 assert.match(cplfoldResultHtml, /pseudoknot-1/);
+// The output: the header (label, dG, Cij sum, COMRADES score), sequence and
+// dot-bracket copy together; the pair list gives each pair's Cij, 0 for a
+// pair no chimera supports.
+assert.match(cplfoldResultHtml, /<p class="structure-output-header">&gt;RNA_A:101-128  dG -8\.02 kcal\/mol  Cij sum 2  COMRADES score 4<\/p>/);
+assert.match(cplfoldResultHtml, /primary · Cij 2 · bonus 0\.200<\/span>/);
+assert.match(cplfoldResultHtml, /pseudoknot-1 · Cij 0 · bonus 0\.300<\/span>/);
+const outputEvents = { copies: [], downloads: [], toasts: [] };
+const outputApi = {
+  copyText: function (text, message) { outputEvents.copies.push(text); outputEvents.toasts.push(message); },
+  download: function (name, contents, mediaType) { outputEvents.downloads.push({ name: name, contents: contents, mediaType: mediaType }); },
+  showToast: function (message) { outputEvents.toasts.push(message); }
+};
+assert.equal(context.window.Hyb2StructureUI.handleAction("copy-structure-output", cplfoldState, outputApi), true);
+assert.equal(outputEvents.copies[0], ">RNA_A:101-128  dG -8.02 kcal/mol  Cij sum 2  COMRADES score 4\nGGCGCGGCACCGUCCGCGGAACAAACGG\n..(((((..[[[[)))))......]]]]\n");
+assert.equal(context.window.Hyb2StructureUI.handleAction("copy-structure-pair-cij", cplfoldState, outputApi), true);
+assert.equal(outputEvents.copies[1], "i\tj\tCij\n3\t18\t2\n10\t28\t0\n");
+assert.equal(context.window.Hyb2StructureUI.handleAction("download-structure-pair-cij", cplfoldState, outputApi), true);
+assert.deepEqual(outputEvents.downloads, [{ name: "rna-secondary-structure-pair-cij.tsv", contents: outputEvents.copies[1], mediaType: "text/tab-separated-values" }]);
+// a result from before the counts were recorded says so; its list has no Cij
+const uncounted = Object.assign({}, cplfoldState.structure.result, { comradesPairCounts: undefined, comradesScore: undefined });
+assert.equal(context.window.Hyb2Pages.structureOutputHeader(uncounted), ">RNA_A:101-128  dG -8.02 kcal/mol");
+assert.match(context.window.Hyb2Pages.renderStructureResult(uncounted, null, "arc"), /Cij was not recorded for this prediction\./);
+assert.equal(context.window.Hyb2StructureUI.structurePairCijTsv(uncounted), "i\tj\n3\t18\n10\t28\n");
 const cplfoldApi = { renders: 0, toasts: [], render: function () { this.renders += 1; }, showToast: function (message) { this.toasts.push(message); } };
 const localInputEvents = { downloads: [], toasts: [] };
 const localInputApi = {
@@ -737,13 +760,10 @@ assert.equal(cplfoldReport.prediction.foldElapsedMs, 300);
 assert.equal(cplfoldReport.prediction.evidenceMode, "hyb-blocks");
 assert.match(context.window.Hyb2StructureUI.cplfoldEvidenceTsv(cplfoldState.structure.result), /3\t20\t0\.800000/);
 assert.match(context.window.Hyb2StructureUI.cplfoldCandidatesTsv(cplfoldState.structure.result), /2\tyes\tphase1\tnested/);
-// energies and the fold score: 2 decimals (as the pairs TSV), NA when missing
+// energies and the fold score: 2 decimals, NA when missing
 context.window.Hyb2StructureUI.cplfoldCandidatesTsv(cplfoldState.structure.result).trim().split("\n").slice(1).forEach(function (line) {
   line.split("\t").slice(4, 8).forEach(function (cell) { assert.match(cell, /^(-?\d+\.\d{2}|NA)$/, "candidate energy/score cell " + cell); });
 });
-const cplfoldPairsTsv = context.window.Hyb2StructureUI.basePairTsv(cplfoldState.structure.result);
-assert.match(cplfoldPairsTsv, /rna_cofold_evidence\tmfe_kcal_per_mol\tevidence_kind\tevidence_support/);
-assert.match(cplfoldPairsTsv, /\t\tsaturating_hyb_bonus\t0\.2\tprimary\t-4\.10\tCPLfold\t2\n/);
 const sequenceOnlyCplfoldResult = Object.assign({}, cplfoldState.structure.result, {
   evidenceMode: "none",
   evidenceSource: "none",
@@ -779,6 +799,8 @@ assert.match(sequenceOnlyCplfoldHtml, /Download candidates/);
     assert.match(html, /<td class="num">4<\/td><td class="num">19<\/td><td class="num">3<\/td>/);
     assert.equal(ui.handleAction("download-cplfold-cij", current, api), true);
     assert.deepEqual(downloads.at(-1), { name: "cplfold-cij.tsv", text: expected });
+    // offered once, on the Cij card, not again in the Export menu
+    assert.equal((html + pages.renderStructureExportMenu(saved)).split('data-feature-action="download-cplfold-cij"').length, 2);
   }
   saved.cutpoint = 12;
   assert.match(pages.renderStructureResult(saved, null), /compact A\+B; &amp; has no coordinate/);
@@ -790,7 +812,6 @@ assert.match(sequenceOnlyCplfoldHtml, /Download candidates/);
   delete saved.evidence.cij;
   assert.match(pages.renderStructureResult(saved, null), /Cij was not recorded for this prediction/);
   assert.equal(ui.handleAction("download-cplfold-cij", current, api), false);
-  assert.doesNotMatch(pages.renderStructureExportMenu(saved), /download-cplfold-cij/);
   assert.doesNotMatch(sequenceOnlyCplfoldHtml, /data-structure-cij|download-cplfold-cij/);
 }
 
@@ -1181,8 +1202,7 @@ function providerView(target) {
   const records = target.records || [];
   const structure = target.structure || {};
   // as page-data.js loads it
-  const guided = structure.engine === "iris" ||
-    (structure.engine === "cplfold" ? structure.cplfoldEvidence === "hyb-blocks" : structure.constraintMode === "hyb-guided");
+  const guided = context.window.Hyb2Data.structureSteps(structure).evidence === "guided";
   const rnas = [structure.rna, structure.secondRna].filter(function (rna, index, list) { return rna && list.indexOf(rna) === index; });
   const mapped = {};
   Object.keys(fasta && fasta.mapping || {}).forEach(function (rna) {
@@ -1224,10 +1244,6 @@ function structureState(constraintMode, constraintText) {
       secondStart: "",
       secondEnd: "",
       homodimerOnly: false,
-      constraintLimit: "75",
-      randomFoldCount: "0",
-      randomSeed: "HYB2-Web",
-      allowLargeEnsemble: false,
       allowLarge: false,
       selectedNucleotide: null,
       status: "idle",

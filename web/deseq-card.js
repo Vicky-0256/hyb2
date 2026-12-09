@@ -6,7 +6,7 @@
 //
 // Self-contained so it merges easily: analysis-pages.js calls renderCard,
 // analysis-ui.js forwards actions / changes and calls draw after render,
-// report-page.js calls reportSection / reportData.  State lives in
+// report-page.js calls reportSection.  State lives in
 // state.comparison.deseq.
 (function () {
   "use strict";
@@ -21,7 +21,7 @@
   const BOTTOM_SPACE = 104;
   const TABLE_ROWS = 60;
   const REPORT_CELLS = 20000;
-  const VALIDATION = "On the ZIKV virion comparison (ZAFR_REP1/2 vs ZILM_REP2/3, 1,038,539 tested 10-nt cells) it matches R DESeq2 1.46: the same 83,023 significant cells (20,660 up / 62,363 down) and 668 / 1,725 merged interactions at padj < 0.05 (one interaction is an exactly tied neighbour of R's pick, because ties are merged in table order); against HYB2 Desktop's numpy port, log2 fold changes agree to 2e-9 and padj to 3e-7 (relative) over every tested cell. On smaller inputs the gap can be wider (1-in-10 subsamples of the same files: padj within 0.3%, one cell on either side of 0.05), because the browser's Math.log is not always correctly rounded and the desktop's is.";
+  const VALIDATION = "Checked with R's default median-of-ratios size factors, not the target-RNA library sizes the test now uses: on the ZIKV virion comparison (ZAFR_REP1/2 vs ZILM_REP2/3, 1,038,539 tested 10-nt cells) it matches R DESeq2 1.46: the same 83,023 significant cells (20,660 up / 62,363 down) and 668 / 1,725 merged interactions at padj < 0.05 (one interaction is an exactly tied neighbour of R's pick, because ties are merged in table order); against HYB2 Desktop's numpy port, log2 fold changes agree to 2e-9 and padj to 3e-7 (relative) over every tested cell. On smaller inputs the gap can be wider (1-in-10 subsamples of the same files: padj within 0.3%, one cell on either side of 0.05), because the browser's Math.log is not always correctly rounded and the desktop's is.";
 
   // the next step after a failed run
   const RETRY = "Check the datasets and the three fields above, then press Run differential test again; if it fails again, export the HYB2 count table from the page's Export menu and run DESeq2 in R or HYB2 Desktop";
@@ -193,7 +193,7 @@
     const deseq = ensure(comparison);
     return JSON.stringify([rnaPlan(comparison).map(function (plan) {
       return [plan.dataset.id, plan.dataset.condition, plan.rnaX, plan.rnaY, plan.dataset.summary && plan.dataset.summary.validRecords];
-    }), deseq.minCount, deseq.radius, deseq.padjCutoff]);
+    }), deseq.minCount, deseq.radius, deseq.padjCutoff, "hyb-target-rna"]);
   }
 
   // ---- formatting
@@ -210,6 +210,15 @@
 
   function num(value) {
     return integerFormat.format(Number(value || 0));
+  }
+
+  // How the size factors were made, and the library sizes they came from;
+  // results saved before target-RNA library sizes used median-of-ratios.
+  function normalizationRows(s, separator) {
+    return [
+      ["Normalization", s.normalization || "median-of-ratios"],
+      ["Target-RNA library sizes", s.librarySizes ? s.librarySizes.map(num).join(separator) : "Not supplied"]
+    ];
   }
 
   function padjText(value) {
@@ -310,7 +319,7 @@
       out.push(renderResult(comparison, deseq, result, stale, labelA, labelB));
     }
     const methodOpen = window.Hyb2OpenSections && window.Hyb2OpenSections["deseq-method"] ? " open" : "";
-    out.push('<details class="comparison-note-details deseq-method" data-open-key="deseq-method"' + methodOpen + '><summary>Method and how it was checked against R</summary><p class="card-note">A JavaScript port of HYB2 Desktop\'s numpy port of the DESeq2 1.46 Wald test (median-of-ratios size factors, Cox-Reid gene-wise dispersions, parametric trend with local fallback, MAP shrinkage, Wald test, Cook\'s filtering with three or more replicates, outlier replacement and refit with seven or more, independent filtering at alpha 0.01, Benjamini-Hochberg), then hyb2_compare\'s greedy merge by padj. It is not R: ' + esc(VALIDATION) + "</p></details>");
+    out.push('<details class="comparison-note-details deseq-method" data-open-key="deseq-method"' + methodOpen + '><summary>Method and how it was checked against R</summary><p class="card-note">A JavaScript port of HYB2 Desktop\'s numpy port of the DESeq2 1.46 Wald test (size factors from each dataset\'s target-RNA library size, its records with either arm on RNA X, over their geometric mean; Cox-Reid gene-wise dispersions, parametric trend with local fallback, MAP shrinkage, Wald test, Cook\'s filtering with three or more replicates, outlier replacement and refit with seven or more, independent filtering at alpha 0.01, Benjamini-Hochberg), then hyb2_compare\'s greedy merge by padj. It is not R: ' + esc(VALIDATION) + "</p></details>");
     out.push("</section>");
     return out.join("");
   }
@@ -359,10 +368,11 @@
       ["Cells tested", num(s.cellsTested) + " of " + num(s.cellsTotal) + " (the rest have a total count of " + num(s.parameters.minCount) + " or less)"],
       ["Significant (padj < " + s.parameters.padjCutoff + ")", num(s.significant) + " cells"],
       ["Higher in " + labelA, num(s.significantUp) + " cells · " + num(s.interactionsUp) + " interactions"],
-      ["Higher in " + labelB, num(s.significantDown) + " cells · " + num(s.interactionsDown) + " interactions"],
+      ["Higher in " + labelB, num(s.significantDown) + " cells · " + num(s.interactionsDown) + " interactions"]
+    ].concat(normalizationRows(s, " · "), [
       ["Size factors", s.sizeFactors.map(function (value) { return fixed(value, 4); }).join(" · ")],
       ["Run time", seconds(s.timings.workerMs || s.timings.totalMs)]
-    ].map(function (entry) { return "<div><dt>" + esc(entry[0]) + "</dt><dd>" + esc(entry[1]) + "</dd></div>"; }).join("") + "</dl>");
+    ]).map(function (entry) { return "<div><dt>" + esc(entry[0]) + "</dt><dd>" + esc(entry[1]) + "</dd></div>"; }).join("") + "</dl>");
     out.push('<div class="card-title-row deseq-panel-title"><div><h3>A · Differential coverage map</h3><span class="card-note">Significant 10-nt cells (padj &lt; ' + esc(s.parameters.padjCutoff) +
       '); red: higher in ' + esc(labelA) + ', blue: higher in ' + esc(labelB) + '; opacity by −log10 padj (full at 20). Click near a cell to pick its merged interaction.</span></div>' +
       '<label class="control-field deseq-show"><span>Show</span><select data-feature="deseq-control" data-key="show">' +
@@ -793,6 +803,16 @@
 
   // ---- run
 
+  // The target-RNA library size: one per record with an arm on rna, not per
+  // arm or covered cell (as the desktop's differential.rna_library_sizes).
+  function librarySize(arms, rna) {
+    let size = 0;
+    for (let row = 0; arms && arms.rnaOne && row < arms.rnaOne.length; row += 1) {
+      if (arms.rnaOne[row] === rna || arms.rnaTwo[row] === rna) size += 1;
+    }
+    return size;
+  }
+
   function collectArms(arms, plan) {
     const total = arms && Array.isArray(arms.index) ? arms.index.length : (arms && arms.rnaOne ? arms.rnaOne.length : 0);
     const out = new Int32Array(total * 4);
@@ -873,7 +893,8 @@
     deseq.progress = "Reading interaction arms…";
     api.render();
     Promise.all(plan.map(function (item) {
-      return Promise.resolve(api.getArms({ datasetIds: [item.dataset.id] }, { rna: item.rnaX, partner: item.rnaY }));
+      // every record on RNA X: collectArms keeps the X × Y ones, librarySize counts all
+      return Promise.resolve(api.getArms({ datasetIds: [item.dataset.id] }, { rna: item.rnaX }));
     })).then(function (list) {
       if (token !== runToken) {
         return;
@@ -882,19 +903,20 @@
         return { name: item.dataset.label || item.dataset.fileName || item.dataset.id, arms: collectArms(list[index], item) };
       });
       const records = samples.map(function (sample) { return sample.arms.length / 4; });
-      const empty = plan.filter(function (item, index) { return !records[index]; });
+      const librarySizes = plan.map(function (item, index) { return librarySize(list[index], item.rnaX); });
+      const empty = plan.filter(function (item, index) { return !librarySizes[index]; });
       if (empty.length) {
-        // every cell would have a zero in these samples: no size factors
         stopWorker();
         deseq.status = "error";
         deseq.error = "Differential test not run: " + empty.map(function (item) {
-          return (item.dataset.label || item.dataset.fileName || item.dataset.id) + " has no " + item.rnaX + " × " + item.rnaY + " records";
-        }).join("; ") + ". Every cell would have a zero count in that dataset, so size factors cannot be computed; leave it out of the test or choose another RNA pair.";
+          return (item.dataset.label || item.dataset.fileName || item.dataset.id) + " has no records on " + item.rnaX;
+        }).join("; ") + ". Its target-RNA library size is zero, so size factors cannot be computed; leave it out of the test or choose another RNA.";
         api.render();
         return;
       }
       const conditionOne = plan.map(function (item) { return item.dataset.condition === "A"; });
-      const options = { minCount: params.minCount, radius: params.radius, padjCutoff: params.padjCutoff, alpha: params.alpha, binSize: BIN };
+      const options = { minCount: params.minCount, radius: params.radius, padjCutoff: params.padjCutoff, alpha: params.alpha, binSize: BIN,
+        librarySizes: librarySizes, normalization: "hyb-target-rna" };
       const finish = function (result) {
         if (token !== runToken) {
           return;
@@ -1110,7 +1132,8 @@
     return {
       method: "DESeq2 1.46 Wald test, condition A (condition_one) vs B, JavaScript port of HYB2 Desktop's numpy port (hyb2analysis.deseq); hyb2_compare interaction merge",
       validation: VALIDATION,
-      parameters: { minCount: params.minCount, mergeRange: params.radius, padjCutoff: params.padjCutoff, independentFilteringAlpha: 0.01, binSize: BIN, measure: "record-count" },
+      parameters: { minCount: params.minCount, mergeRange: params.radius, padjCutoff: params.padjCutoff, independentFilteringAlpha: 0.01, binSize: BIN, measure: "record-count",
+        normalization: "hyb-target-rna" },
       result: result ? {
         current: result.inputKey === inputKey(comparison),
         completedAt: result.completedAt || null,
@@ -1120,16 +1143,6 @@
         summary: result.summary
       } : null
     };
-  }
-
-  function reportData(comparison) {
-    const report = parametersReport(comparison);
-    if (!report || !report.result) {
-      return report;
-    }
-    report.result.topInteractions = comparison.deseq.result.interactions.slice().sort(function (left, right) { return left.padj - right.padj; })
-      .slice(0, 50);
-    return report;
   }
 
   function reportSection(comparison, helpers) {
@@ -1152,10 +1165,11 @@
         ["Min count · merge range · padj", s.parameters.minCount + " · " + s.parameters.range + "\u00a0nt · " + s.parameters.padjCutoff],
         ["Cells tested", h.formatNumber(s.cellsTested) + " of " + h.formatNumber(s.cellsTotal)],
         ["Significant cells", h.formatNumber(s.significant) + " (" + h.formatNumber(s.significantUp) + " higher in " + labelA + ", " + h.formatNumber(s.significantDown) + " higher in " + labelB + ")"],
-        ["Merged interactions", h.formatNumber(s.interactionsUp) + " higher in " + labelA + ", " + h.formatNumber(s.interactionsDown) + " higher in " + labelB],
+        ["Merged interactions", h.formatNumber(s.interactionsUp) + " higher in " + labelA + ", " + h.formatNumber(s.interactionsDown) + " higher in " + labelB]
+      ].concat(normalizationRows(s, ", "), [
         ["Size factors", s.sizeFactors.map(function (v) { return fixed(v, 4); }).join(", ")],
         ["Current inputs", result.inputKey === inputKey(comparison) ? "Yes" : "No (inputs changed after the run)"]
-      ]) + "</div>",
+      ])) + "</div>",
       '<div class="report-subsection"><h3>Strongest merged interactions</h3>' + h.table(["Higher in", { label: "x", num: true }, { label: "y", num: true }, { label: "log2 A/B", num: true }, { label: "padj", num: true }], top.map(function (row) {
         return [h.escape(row.direction === "up" ? labelA : labelB), h.formatNumber(row.x), h.formatNumber(row.y), fixed(row.log2FoldChange, 2), padjText(row.padj)];
       })) + "</div>",
@@ -1176,7 +1190,6 @@
     stop: stop,
     panelSvg: panelSvg,
     parameters: parametersReport,
-    reportData: reportData,
     reportSection: reportSection,
     eligibility: eligibility,
     labelIssues: labelIssues,
@@ -1184,6 +1197,7 @@
     resultCaveat: resultCaveat,
     rnaPlan: rnaPlan,
     inputKey: inputKey,
+    librarySize: librarySize,
     collectArms: collectArms
   };
 })();

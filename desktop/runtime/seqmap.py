@@ -1,12 +1,16 @@
 """Positions of one RNA sequence on a related one by a banded global alignment.
 
-A port of the app's Go package ``desktop/app/seqmap`` (same band, scores,
-tie-breaking and traceback), so the Python panels move a structure or a
-Compare cell from one reference onto another exactly as the Structure page
-does.  The two references of a comparison are usually collinear with a few
-indels (ZIKV African KX377335 vs French Polynesian KJ776791: one 1-nt indel
-at 72), so a band of ``|len(a) - len(b)| + BAND`` around the diagonal holds the
-optimal path.
+The only implementation in HYB2 Desktop: the Compare panels (regions.py,
+energy.py) call :func:`align`, and the app's Structure page asks for it
+through the bridge operation ``seqmap_align`` (B, differential arcs and a
+gene track from another strain on A's coordinates), so both move a
+structure or a Compare cell the same way.  It replaced the app's Go
+``seqmap.Align``; the cases recorded from that code
+(``tests/seqmap_cases.json``) pin the band, scores, tie-breaking and
+traceback.  The two references of a comparison are usually collinear with a
+few indels (ZIKV African KX377335 vs French Polynesian KJ776791: one 1-nt
+indel at 72), so a band of ``|len(a) - len(b)| + BAND`` around the diagonal
+holds the optimal path.
 """
 from __future__ import annotations
 
@@ -61,7 +65,7 @@ def _normalise(s: str) -> str:
 
 
 def align(source: str, target: str) -> Map:
-    """Maps ``source`` onto ``target`` (Go ``seqmap.Align``)."""
+    """Maps ``source`` onto ``target`` (bridge operation ``seqmap_align``)."""
     a, b = _normalise(source), _normalise(target)
     n, m = len(a), len(b)
     if n == 0 or m == 0:

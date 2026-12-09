@@ -20,7 +20,7 @@ func TestPaletteFuzzyKeysAndPageActions(t *testing.T) {
 	tt.Key(0, ui.KeySlash)
 	tt.Frame()
 	if !a.palette.open || !tt.HasText("Go to") || !tt.HasText("Datasets") || !tt.HasText("Analyse All 6 datasets merged") ||
-		!tt.HasText("Explore › Binding energies") || !tt.HasText("Reduce motion") || !tt.HasText("Privacy") {
+		!tt.HasText("Explore › Binding energies") || !tt.HasText("Privacy") {
 		t.Fatalf("palette %v: %q", a.palette.open, tt.Texts())
 	}
 	// a fuzzy query: the word starts of "Explore › Contact map" beat the rest
@@ -212,8 +212,7 @@ func TestTaskViewButtons(t *testing.T) {
 		{model.Task{TaskID: "energy-2", Kind: "energy"}, "View results", "compare", "", "", true},
 		{model.Task{TaskID: "compare-1", Kind: "compare"}, "View results", "compare", "comparisonId", "compare-1", false},
 		{model.Task{TaskID: "batch-energy-1", Kind: "batch_energy"}, "View results", "explore", "tab", "energies", false},
-		{model.Task{TaskID: "cplfold-1", Kind: "cplfold"}, "View structure", "structure", "", "", true},
-		{model.Task{TaskID: "pipeline-1", Kind: "pipeline"}, "View data", "data", "", "", true},
+		// a kind of earlier versions, which an old project may still list
 		{model.Task{TaskID: "index-1", Kind: "analysis_index"}, "", "", "", "", true},
 	}
 	for _, c := range cases {
@@ -400,50 +399,5 @@ func TestCloseResetsAndStaleReplies(t *testing.T) {
 	waitFlush(a)
 	if _, ok := a.Tasks["old-1"]; ok || !called {
 		t.Fatalf("resume applied %v, called %v", ok, called)
-	}
-}
-
-func TestMotionPreference(t *testing.T) {
-	dir := t.TempDir()
-	a := New(newFake(t), nil, dir)
-	if a.motion != "" {
-		t.Fatalf("motion %q", a.motion)
-	}
-	tt := ui.NewTester(a.View, 1100, 720)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.Frame()
-	if !a.motionReducedWith(true) || a.motionReducedWith(false) {
-		t.Fatal("the system's Reduce Motion is not followed")
-	}
-	// the palette's entry follows the effective setting: the system's
-	// Reduce Motion makes it "Turn motion on"
-	run := func(title string) {
-		t.Helper()
-		for _, c := range a.commands() {
-			if c.title == title {
-				c.run()
-				return
-			}
-		}
-		t.Fatalf("no %q in the palette", title)
-	}
-	run("Turn motion on")
-	if a.motion != motionFull || New(newFake(t), nil, dir).motion != motionFull {
-		t.Fatalf("motion %q not kept", a.motion)
-	}
-	tt.Frame()
-	run("Reduce motion")
-	if a.motion != motionReduced || New(newFake(t), nil, dir).motion != motionReduced {
-		t.Fatalf("motion %q not kept", a.motion)
-	}
-	a.openPrefs()
-	waitFlush(a)
-	tt.Frame()
-	if !tt.HasText("Motion") || !tt.HasText("Animated") || !tt.HasText("Reduced") {
-		t.Fatalf("prefs %q", tt.Texts())
-	}
-	a.chooseMotion(motionFull)
-	if New(newFake(t), nil, dir).motion != motionFull {
-		t.Fatal("Animated not kept")
 	}
 }

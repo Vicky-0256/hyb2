@@ -69,6 +69,37 @@ type cmpPanels struct {
 	energyNext int
 	energyMsg  string
 	violins    map[string][2]violinStats // id/length/side -> statistics (computed once)
+
+	// regionsOpen and energyOpen are the user's Show/Hide choice for the
+	// two cards; nil follows whether the card has something to show.
+	regionsOpen, energyOpen *bool
+}
+
+// cmpCardOpen: a panel card shows its body when the user chose to, or,
+// until they choose, when it is not empty (empty says why it is).
+func cmpCardOpen(choice *bool, empty string) bool {
+	if choice != nil {
+		return *choice
+	}
+	return empty == ""
+}
+
+// cmpCardFold ends a panel card's title row: folded, why the card is empty
+// (if it is); open, the card's buttons; then the Show/Hide button that
+// records the user's choice.
+func cmpCardFold(c *ui.Context, key string, choice **bool, open bool, empty string, buttons func()) {
+	if !open && empty != "" {
+		ui.Text(c, empty).FontSize(FontSmall).TextColor(c.Theme().TextMuted).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(empty)
+	} else {
+		ui.Spacer(c)
+	}
+	if open {
+		buttons()
+	}
+	if ui.Button(c.Key(key), map[bool]string{true: "Hide", false: "Show"}[open]).Expanded(open).Clicked() {
+		show := !open
+		*choice = &show
+	}
 }
 
 func (s *cmpPanels) reset() {
@@ -319,18 +350,31 @@ func (p *comparePage) regionsCard(c *ui.Context, e *comparisonEntry, ctx cmpCont
 	if s.foldsLoaded {
 		p.defaultFolds(e, ctx)
 	}
+	empty := ""
+	switch {
+	case !s.foldsLoaded:
+		empty = "Looking for whole-RNA folds…"
+	case len(s.folds) < 2:
+		empty = "Needs a whole-RNA fold of each lineage (Structure page)."
+	}
+	open := cmpCardOpen(s.regionsOpen, empty)
 	Card(c, "", func() {
 		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Enriched regions").FontSize(FontTitle).Bold().Grow(1)
-			if s.regions != nil && s.regionsFor == e.ID {
-				if ui.Button(c, "Export SVG…").Tooltip("Save both regions' diagrams").Clicked() {
-					p.exportRegionsSVG(ctx)
+			ui.Text(c, "Enriched regions").FontSize(FontTitle).Bold()
+			cmpCardFold(c, "cmp-regions-fold", &s.regionsOpen, open, empty, func() {
+				if s.regions != nil && s.regionsFor == e.ID {
+					if ui.Button(c, "Export SVG…").Tooltip("Save both regions' diagrams").Clicked() {
+						p.exportRegionsSVG(ctx)
+					}
+					if ui.Button(c, "Export TSV…").Tooltip("Save the bases of every diagram (layout, partners)").Clicked() {
+						p.exportRegionsTSV(ctx)
+					}
 				}
-				if ui.Button(c, "Export TSV…").Tooltip("Save the bases of every diagram (layout, partners)").Clicked() {
-					p.exportRegionsTSV(ctx)
-				}
-			}
+			})
 		})
+		if !open {
+			return
+		}
 		ui.Text(c, fmt.Sprintf("For each direction, the most significant interaction that the enriched lineage's own whole-RNA fold forms (a base pair within the reach of both arms), cut from both lineages' folds: windows = those pairs ± flank, joined by a %d-nt linker for the layout only.", 3)).
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		if s.foldsLoaded && len(s.folds) < 2 {
@@ -449,18 +493,32 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 	labels := p.panelLabels(ctx)
 	p.loadEnergy(e.ID)
 	res := s.energy[e.ID]
+	empty := ""
+	switch {
+	case s.energyErr[e.ID] != "" || s.energyMsg != "" || p.energyRunning():
+	case res == nil:
+		empty = "Loading…"
+	case res.Summary == nil:
+		empty = "Not computed for this test yet."
+	}
+	open := cmpCardOpen(s.energyOpen, empty)
 	Card(c, "", func() {
 		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Folding energy").FontSize(FontTitle).Bold().Grow(1)
-			if res != nil && res.Summary != nil {
-				if ui.Button(c, "Export SVG…").Tooltip("Save both violin plots").Clicked() {
-					p.exportEnergySVG(ctx)
+			ui.Text(c, "Folding energy").FontSize(FontTitle).Bold()
+			cmpCardFold(c, "cmp-energy-fold", &s.energyOpen, open, empty, func() {
+				if res != nil && res.Summary != nil {
+					if ui.Button(c, "Export SVG…").Tooltip("Save both violin plots").Clicked() {
+						p.exportEnergySVG(ctx)
+					}
+					if ui.Button(c, "Export TSV…").Tooltip("Save every interaction's dG in both lineages").Clicked() {
+						p.exportEnergyTSV(ctx)
+					}
 				}
-				if ui.Button(c, "Export TSV…").Tooltip("Save every interaction's dG in both lineages").Clicked() {
-					p.exportEnergyTSV(ctx)
-				}
-			}
+			})
 		})
+		if !open {
+			return
+		}
 		ui.Text(c, fmt.Sprintf("New calculations use RNAduplex (ViennaRNA defaults, 37 °C). Each merged interaction with padj below the cutoff: a fragment centred on each arm (bin start + 5, %s's reference), once with %s's sequence and once with %s's at the aligned positions. Paired t-test per direction; pairs with either dG missing are excluded from both lineages' plots and tests.",
 			labels[0], labels[0], labels[1])).FontSize(FontSmall).TextColor(t.TextMuted)
 		if res != nil && res.Summary != nil {
@@ -544,6 +602,16 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 		}
 		ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
 	})
+}
+
+// energyRunning: an energy task is computing (its progress shows in the card).
+func (p *comparePage) energyRunning() bool {
+	for _, task := range p.a.TaskList() {
+		if task.Kind == "energy" && task.Active() {
+			return true
+		}
+	}
+	return false
 }
 
 // violinStats are a side's violins, computed once per result.

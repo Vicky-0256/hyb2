@@ -71,25 +71,6 @@
     background: var(--surface);
   }
 
-  .local-status {
-    padding: var(--space-2);
-    text-align: center;
-  }
-
-  .local-status span {
-    display: none;
-  }
-
-  .clear-session {
-    font-size: 0;
-    text-align: center;
-  }
-
-  .clear-session::before {
-    content: "×";
-    font-size: var(--text-lg);
-  }
-
   .overview-grid {
     grid-template-columns: 1fr;
   }
@@ -116,7 +97,7 @@
   }
 
   /* One column: heading and lede, then the file card, then the
-     illustration, so the drop zone is on the first screen. */
+     promise list, so the drop zone is on the first screen. */
   .landing-copy {
     display: contents;
   }
@@ -150,8 +131,7 @@
     margin: var(--space-3) 0;
   }
 
-  .landing-copy > .promise-list,
-  .landing-copy > .hero-stage {
+  .landing-copy > .promise-list {
     order: 2;
   }
 
@@ -361,7 +341,7 @@
     opacity: 0;
     content: "";
     pointer-events: none;
-    transition: opacity var(--dur-feedback) var(--ease-out);
+    transition: opacity 150ms var(--ease);
   }
 
   .mobile-nav::before {
@@ -459,15 +439,6 @@
     margin-top: var(--space-2);
   }
 
-  .example-actions {
-    align-items: stretch;
-  }
-
-  .example-actions .button,
-  .example-actions .example-link {
-    flex: 1 1 100%;
-  }
-
   .reference-upload-actions {
     flex-wrap: wrap;
   }
@@ -484,10 +455,12 @@
   }
 }
 
+/* The system's reduced-motion setting: no smooth scrolling, transitions or
+   animations anywhere (loops stop after one instant cycle). */
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) *,
-  :root:not([data-motion="full"]) *::before,
-  :root:not([data-motion="full"]) *::after {
+  *,
+  *::before,
+  *::after {
     scroll-behavior: auto !important;
     transition-duration: .001ms !important;
     animation-duration: .001ms !important;

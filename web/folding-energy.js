@@ -19,8 +19,10 @@
   const TEMPERATURE = 37;
   const MINIMUM_LOOP = 3;
 
+  // cardOpen: the user's Show / Hide on the card for this session; null
+  // follows whether the card has something to show (renderCard)
   function defaultState() {
-    return { engine: "rnaduplex", padj: "0.01", length: "40", running: false, progress: 0, done: 0, total: 0, results: null, error: "" };
+    return { engine: "rnaduplex", padj: "0.01", length: "40", running: false, progress: 0, done: 0, total: 0, results: null, error: "", cardOpen: null };
   }
 
   // Results saved before the engine field used RNAcofold. Do not infer their
@@ -598,14 +600,40 @@
       return '<label class="control-field"><span>' + esc(label) + '</span><input type="text" name="energy-' + key + '" autocomplete="off" inputmode="' + inputmode +
         '" spellcheck="false" value="' + esc(value) + '" placeholder="' + esc(placeholder || "") + '" data-feature="energy-control" data-key="' + key + '"' + (e.running ? " disabled" : "") + "></label>";
     };
+    const s = arcMap || {};
+    const panels = root.Hyb2RegionPanels;
+    const plan = buildJobs(s, rp, e);
+    // the FASTA references are offered when a structure is missing or has no sequence
+    const fastaShown = panels && (!(s.a && s.a.sequence) || !(s.b && s.b.sequence));
+    const seq = panels ? panels.sequences(s, rp) : null;
+    // Before its energies are calculated, or without the interactions or the
+    // sequences, the card folds to its title line and says why, as HYB2
+    // Desktop's compare cards; a run, its error, a FASTA file that could not
+    // be read or an alignment that failed keeps it open. Open, the Export
+    // menu and then Hide end the title row.
+    const empty = e.running || e.error || (fastaShown && rp && rp.errors && (rp.errors.fastaA || rp.errors.fastaB)) ? ""
+      : plan.ready ? (e.results ? "" : plan.jobs.length ? "Not calculated for these interactions yet." : "No interaction to fold at padj < " + plan.cutoff + ".")
+      : !s.interactions ? "Needs differential interactions (panel A, or a TSV in the Arc map card)."
+      : seq && (!seq.a || !seq.b) ? "Needs the full sequence of each lineage (structures A and B, or FASTA files)." : "";
+    const open = typeof e.cardOpen === "boolean" ? e.cardOpen : !empty;
+    // K2: the card's downloads sit in one Export menu
+    const actions = '<div class="inline-actions card-fold-actions">' + (open && plan.ready && e.results
+      ? '<details class="export-menu card-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu">' +
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="energy-download-svg">Download violin SVG</button>' +
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="energy-download-tsv">Download energies TSV</button>' +
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="energy-download-stats">Download t-tests TSV</button></div></details>'
+      : "") + '<button class="button button-secondary card-fold-toggle" type="button" aria-expanded="' + open + '" data-feature-action="energy-fold">' +
+      (open ? "Hide" : "Show") + '<span class="visually-hidden"> folding energy</span></button></div>';
+    if (!open) {
+      return '<section class="data-card folding-energy-card is-folded" id="folding-energy-card"><div class="card-title-row card-fold-row"><h2>F, G · Folding energy</h2>' +
+        (empty ? '<span class="card-fold-reason" title="' + esc(empty) + '">' + esc(empty) + "</span>" : "") + actions + "</div></section>";
+    }
     const out = ['<section class="data-card folding-energy-card" id="folding-energy-card">',
-      '<div class="card-title-row"><div><h2>F, G · Folding energy</h2><span class="card-note">' + model + ' of the two arms of every significant interaction, once with each lineage\'s sequence (A = condition one, B = condition two, at aligned positions), as violin plots with a paired t-test. ViennaRNA runs in this browser (WebAssembly).</span></div></div>',
+      '<div class="card-title-row card-fold-row"><div><h2>F, G · Folding energy</h2><span class="card-note">' + model + ' of the two arms of every significant interaction, once with each lineage\'s sequence (A = condition one, B = condition two, at aligned positions), as violin plots with a paired t-test. ViennaRNA runs in this browser (WebAssembly).</span></div>' + actions + "</div>",
       '<div class="comparison-control-grid">', control("padj <", "padj", e.padj, "e.g. 0.01…", "decimal"), control("Fragment length per arm (nt)", "length", e.length, "e.g. 40…", "numeric"),
       // fixed, so said as text rather than shown in a disabled field
       '<div class="control-field"><span>Temperature</span><span class="card-note">' + TEMPERATURE + '&nbsp;°C, default parameters</span></div></div>'];
-    const s = arcMap || {};
-    const panels = root.Hyb2RegionPanels;
-    if (panels && (!(s.a && s.a.sequence) || !(s.b && s.b.sequence))) {
+    if (fastaShown) {
       const fasta = function (key, label) {
         const loaded = rp && rp[key];
         const summary = loaded ? numberFormat.format(loaded.sequence.length) + "\u00a0nt" : "";
@@ -621,7 +649,6 @@
       };
       out.push('<div class="arcmap-files">', fasta("fastaA", "Reference of condition one / A (FASTA)"), fasta("fastaB", "Reference of condition two / B (FASTA)"), "</div>");
     }
-    const plan = buildJobs(s, rp, e);
     if (!plan.ready) {
       out.push('<p class="card-note">' + esc(plan.reason) + "</p></section>");
       return out.join("");
@@ -670,11 +697,6 @@
       out.push('<div class="energy-figure" data-energy-figure>' + svg(r, labels).replace('role="img"', 'role="img" aria-describedby="energy-summary"') + "</div>");
       out.push('<p class="card-note" id="energy-summary">' + esc(energySummary(stats.filter(function (st) { return st.n > 0; }), labels, r.engine)) + "</p>");
       out.push('<p class="card-note">' + esc("ViennaRNA " + (r.version || "?") + " " + modelName(r.engine) + " (WebAssembly), " + TEMPERATURE + "\u00a0°C, default parameters; " + numberFormat.format(r.rows.length) + " interactions × 2 lineages, 2 × " + r.length + "\u00a0nt.") + "</p>");
-      // K2: the card's downloads sit in one Export menu
-      out.push('<div class="inline-actions"><details class="export-menu card-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu">' +
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="energy-download-svg">Download violin SVG</button>' +
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="energy-download-tsv">Download energies TSV</button>' +
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="energy-download-stats">Download t-tests TSV</button></div></details></div>');
     }
     out.push("</section>");
     return out.join("");
@@ -777,7 +799,11 @@
     }
     const fe = ensure(state);
     const labels = labelsOf(state.arcMap);
-    if (action === "energy-run") {
+    // Show / Hide as pressed: the choice holds for this session
+    if (action === "energy-fold") {
+      fe.cardOpen = element.getAttribute("aria-expanded") !== "true";
+      api.render();
+    } else if (action === "energy-run") {
       run(state, api);
     } else if (action === "energy-cancel") {
       stop(fe);

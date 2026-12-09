@@ -438,7 +438,7 @@ func (p *qcPage) ovTypes(c *ui.Context, d *ovData) {
 	chimeraGuide(c, &p.guideOpen)
 	ui.Row(c).Children(func() {
 		if ui.Link(c, "View interactions", "").Clicked() {
-			p.a.Navigate("explore", map[string]any{"tab": "interactions"})
+			p.a.Navigate("explore", map[string]any{"tab": "interactions", "clearFilters": true})
 		}
 	})
 }

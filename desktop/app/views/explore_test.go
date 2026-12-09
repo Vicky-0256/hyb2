@@ -141,8 +141,8 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 	}
 	snapshot(t, tt, "explore-contact")
 
-	// Click the strongest cell: it is selected and the map zooms one step
-	// around it, as the web's.
+	// Click the strongest cell: it is selected and the whole map stays in
+	// view, as the web's.
 	best := 0
 	for i, n := range d.count {
 		if n > d.count[best] {
@@ -152,8 +152,9 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 	x, y := contactCellPoint(t, p, tt, d.x[best], d.y[best])
 	tt.ClickAt(x, y)
 	tt.Frame()
-	if p.cm.pickedIndex() != best || !p.cm.cmap.Zoomed() || !tt.HasText("Zoomed extent") {
-		t.Fatalf("picked %d, want %d, zoomed %v", p.cm.pickedIndex(), best, p.cm.cmap.Zoomed())
+	bestCell := [2]int{d.x[best], d.y[best]}
+	if sel := p.cm.cmap.Selection; sel == nil || *sel != bestCell || p.cm.cmap.Zoomed() || !tt.HasText("Full extent") {
+		t.Fatalf("picked %v, want %v, zoomed %v", sel, bestCell, p.cm.cmap.Zoomed())
 	}
 	x0, x1 := cellRange(d.x[best], d.bin)
 	if !tt.HasText(d.gene+":"+span(x0, x1)) || !tt.HasText("Explore region") {
@@ -195,8 +196,8 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(a, tt)
-	if p.cm.pickedIndex() != best {
-		t.Fatalf("pick lost: %d", p.cm.pickedIndex())
+	if sel := p.cm.cmap.Selection; sel == nil || *sel != bestCell {
+		t.Fatalf("pick lost: %v", sel)
 	}
 	if err := tt.Click("Fold this region"); err != nil {
 		t.Fatal(err)
@@ -372,14 +373,23 @@ func TestExploreNavigationFromCompare(t *testing.T) {
 		sent["partner_start"] != float64(5000) || sent["partner_end"] != float64(5009) || a.NavOptions != nil {
 		t.Fatalf("tab %d payload %v", p.tab, sent)
 	}
+	// Compare's Locate: the cell is selected on the whole map, even after a
+	// zoom elsewhere.
+	tt.SetSize(1400, 1700)
+	v := p.cm.cmap.View()
+	v.XEnd, v.YEnd = v.XStart+1000, v.YStart+1000
+	p.cm.cmap.SetView(&v)
 	a.Navigate("explore", map[string]any{"view": "contact-map", "binSize": 100, "x": 3000, "y": 1800, "xEnd": 3099, "yEnd": 1899})
 	settle(a, tt)
-	d := p.cm.data
-	if i := p.cm.pickedIndex(); p.tab != tabContact || p.cm.bin != "100 nt" || d == nil || i < 0 || d.x[i] != 3000 || d.y[i] != 1800 {
-		t.Fatalf("tab %d bin %q picked %d", p.tab, p.cm.bin, i)
+	d, sel := p.cm.data, p.cm.cmap.Selection
+	if p.tab != tabContact || p.cm.bin != "100 nt" || d == nil || sel == nil || *sel != [2]int{3000, 1800} {
+		t.Fatalf("tab %d bin %q picked %v", p.tab, p.cm.bin, sel)
 	}
-	if !p.cm.cmap.Zoomed() {
-		t.Fatal("not zoomed to the cell")
+	if _, ok := d.at[*sel]; !ok {
+		t.Fatalf("picked cell %v is not in the map", *sel)
+	}
+	if p.cm.cmap.Zoomed() || !tt.HasText("Full extent") || !tt.HasText(d.gene+":"+span(3000, 3099)) {
+		t.Fatalf("zoomed %v to %+v: %q", p.cm.cmap.Zoomed(), p.cm.cmap.View(), tt.Texts())
 	}
 	snapshot(t, tt, "explore-contact-focus")
 }
@@ -529,7 +539,7 @@ func TestExploreContactHomodimerAndCustomCap(t *testing.T) {
 func contactCellPoint(t *testing.T, p *explorePage, tt *ui.Tester, x, y int) (float32, float32) {
 	t.Helper()
 	d := p.cm.data
-	box, ok := tt.Find("Contact map of " + d.gene + " × " + d.gene2 + ". Drag to select a region. Click a cell to zoom and inspect it.")
+	box, ok := tt.Find("Contact map of " + d.gene + " × " + d.gene2 + ". Drag to select a region. Click a cell to inspect it.")
 	if !ok {
 		t.Fatalf("no contact map in %q", tt.Texts())
 	}
@@ -646,7 +656,7 @@ func TestContactMapKeysAfterOtherControls(t *testing.T) {
 	}
 	right("a click on the map")
 
-	exportMenuClick(t, a, tt, "Parameters · JSON…")
+	exportMenuClick(t, a, tt, "Contact cells · TSV…")
 	right("the Export menu")
 
 	f.setAnswer(syntheticHybrids(2))
@@ -664,7 +674,7 @@ func TestContactMapKeysAfterOtherControls(t *testing.T) {
 	right("Open data table")
 
 	// a Display choice made with the keys, as a keyboard user would
-	r, ok := tt.Find("Mint–navy (follows theme)")
+	r, ok := tt.Find("White and black")
 	if !ok {
 		t.Fatal("no colour style")
 	}
@@ -674,7 +684,7 @@ func TestContactMapKeysAfterOtherControls(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if s.palette != "White–red (Juicebox style)" {
+	if s.palette != "Black and white (inverted)" {
 		t.Fatalf("style %q", s.palette)
 	}
 	right("a colour style")

@@ -18,13 +18,13 @@ MAX_NINIO = 300
 ninio37 = 60
 TerminalAU37 = 50
 
-Triloops = ["CAACG ", "GUUAC "]
+Triloops = ["CAACG", "GUUAC"]
 Triloop37 = [680, 690]
 
-Tetraloops = ["CAACGG ",  "CCAAGG ",  "CCACGG ",  "CCCAGG ",  "CCGAGG ",  "CCGCGG ",  "CCUAGG ",  "CCUCGG ",  "CUAAGG ",  "CUACGG ",  "CUCAGG ",  "CUCCGG ",  "CUGCGG ",  "CUUAGG ",  "CUUCGG ",  "CUUUGG "]
+Tetraloops = ["CAACGG",  "CCAAGG",  "CCACGG",  "CCCAGG",  "CCGAGG",  "CCGCGG",  "CCUAGG",  "CCUCGG",  "CUAAGG",  "CUACGG",  "CUCAGG",  "CUCCGG",  "CUGCGG",  "CUUAGG",  "CUUCGG",  "CUUUGG"]
 Tetraloop37 = [550, 330, 370, 340, 350, 360, 370, 250, 360, 280, 370, 270, 280, 350, 370, 370]
 
-Hexaloops = ["ACAGUACU ", "ACAGUGAU ", "ACAGUGCU ", "ACAGUGUU "]
+Hexaloops = ["ACAGUACU", "ACAGUGAU", "ACAGUGCU", "ACAGUGUU"]
 Hexaloop37 = [280, 360, 290, 180]
 
 

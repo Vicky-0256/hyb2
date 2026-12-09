@@ -543,9 +543,10 @@ func (a *App) prefsDialog(c *ui.Context) {
 			})
 			ui.Divider(c)
 			a.themePref(c)
-			a.motionPref(c)
-			ui.Divider(c)
-			a.mfoldPrefs(c)
+			if goos != "windows" { // mfold has no Windows build
+				ui.Divider(c)
+				a.mfoldPrefs(c)
+			}
 			ui.Divider(c)
 			a.lookupPrefs(c)
 		})
@@ -599,10 +600,10 @@ func (a *App) lookupPrefs(c *ui.Context) {
 		})
 	}
 	ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-		if ui.Button(c, "Test connection").Disabled(!p.lookup || p.testing || p.saving > 0).Tooltip("Start the RNAcentral helper on this computer and list its tools (RNAcentral itself is not contacted)").Clicked() {
+		if ui.Button(c, "Test connection").Disabled(!p.lookup || p.testing || p.saving > 0).Tooltip("Ask rnacentral.org whether it answers; no identifier is sent").Clicked() {
 			a.testLookup()
 		}
-		if ui.Button(c, "Clear cache").Tooltip("Forget the RNAcentral answers kept on this computer").Clicked() {
+		if ui.Button(c, "Clear cache").Tooltip("Forget the RNAcentral answers kept in memory").Clicked() {
 			a.Go(func() func() {
 				err := a.B.ClearEvidenceCache()
 				return func() {
@@ -638,15 +639,9 @@ func (a *App) testLookup() {
 				p.testMsg, p.testErr = "Connection failed: "+err.Error(), true
 				return
 			}
-			// The helper is a local process; RNAcentral itself is first asked
-			// by a lookup, so this says nothing about the internet connection.
-			state := "RNAcentral helper ready on this computer"
-			if status.Connected {
-				state = "RNAcentral helper running on this computer"
-			}
-			p.testMsg = fmt.Sprintf("%s · RNAcentral MCP server %s · MCP SDK %s · %s · tools: %s. This does not contact RNAcentral; the first lookup does.", state,
-				nameOr(status.ServerPackageVersion, "unknown"), nameOr(status.SDKVersion, "unknown"),
-				nameOr(status.AdapterVersion, "unknown adapter"), nameOr(strings.Join(status.Tools, ", "), "none"))
+			// The test asks for the API's index: it carries no identifier.
+			p.testMsg = fmt.Sprintf("RNAcentral answered (%s) · %s. No identifier was sent.",
+				nameOr(status.Detail, "no detail"), nameOr(status.AdapterVersion, "unknown adapter"))
 		}
 	})
 }

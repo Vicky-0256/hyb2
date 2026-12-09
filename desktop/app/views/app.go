@@ -83,21 +83,18 @@ type App struct {
 	lightTheme, darkTheme *ui.Theme
 	palette               paletteState
 	helpOpen              bool
-	// motion is the Motion preference (motion.go): "" follows the
-	// system, "full" or "reduced".
-	motion string
-	// systemReduce is the system's Reduce Motion as of the last frame.
-	systemReduce bool
 	// privacyOpen shows Privacy over the start page (a project shows it as
 	// a page).
 	privacyOpen bool
 	// clipboard is text for the clipboard in the next frame (copyText).
 	clipboard *string
 	// autoKey is the selection normalizeSelection last chose by itself.
+	// It and autoGene are kept in ui_state (selection_auto, gene_auto).
 	autoKey string
 	// autoGene is the RNA normalizeSelection last chose by itself (the
-	// reference's first); Explore swaps it for the RNA with the most
-	// hybrids when it has none (preferPopulatedGene).
+	// reference's first; a reference picked in the top bar makes it the
+	// user's); Explore swaps it for the RNA with the most hybrids when it
+	// has none (preferPopulatedGene).
 	autoGene string
 	// chord is the "g" of a go-to chord, pressed at chordAt.
 	chord   bool
@@ -135,19 +132,15 @@ type Selection struct {
 	Key string
 }
 
-// New makes the app state; pages are registered by RegisterPage.
+// New makes the app state, with a page from each page file's factory
+// (RegisterPageFactory).
 func New(b core.Backend, win Poster, dataDir string) *App {
 	a := &App{B: b, win: win, DataDir: dataDir, Page: "data", theme: core.DefaultTheme, Tasks: map[string]model.Task{},
 		labels: map[string]string{}, pages: map[string]Page{},
 		SessionStart: time.Now().UTC().Format(time.RFC3339)}
 	a.recent = a.loadRecent()
-	a.motion = a.loadMotion()
 	for _, p := range append(append([]PageInfo(nil), Pages...), HelpPages...) {
-		if factory := pageFactories[p.ID]; factory != nil {
-			a.pages[p.ID] = factory(a)
-		} else {
-			a.pages[p.ID] = &placeholder{a: a, info: p}
-		}
+		a.pages[p.ID] = pageFactories[p.ID](a)
 	}
 	return a
 }
@@ -319,7 +312,6 @@ func (a *App) setProject(p *model.Project) {
 	a.Project = p
 	a.opened++
 	a.Tasks = map[string]model.Task{}
-	a.autoKey = ""
 	a.restoreUIState()
 	a.normalizeSelection()
 	a.remember(p.Path, p.Name)
@@ -585,6 +577,18 @@ func (a *App) restoreUIState() {
 	a.Selected.Gene, _ = desktop["gene"].(string)
 	a.Selected.Key, _ = desktop["selection"].(string)
 	a.Density, _ = desktop["density"].(string)
+	// whether the app chose the RNA and the samples itself, so that they
+	// still give way to better choices (normalizeSelection,
+	// preferPopulatedGene); a state saved before this was kept takes an RNA
+	// that is its reference's first as the app's, its default
+	a.autoGene, a.autoKey = "", ""
+	geneAuto, saved := desktop["gene_auto"].(bool)
+	if genes := a.Genes(); geneAuto || !saved && len(genes) > 0 && genes[0].Name == a.Selected.Gene {
+		a.autoGene = a.Selected.Gene
+	}
+	if auto, _ := desktop["selection_auto"].(bool); auto {
+		a.autoKey = a.Selected.Key
+	}
 }
 
 func (a *App) saveUIState() {
@@ -597,7 +601,8 @@ func (a *App) saveUIState() {
 		state[k] = v
 	}
 	desktop := map[string]any{"page": a.Page, "reference_id": a.Selected.ReferenceID, "gene": a.Selected.Gene, "selection": a.Selected.Key,
-		"density": a.Density}
+		"density": a.Density, "gene_auto": a.Selected.Gene != "" && a.Selected.Gene == a.autoGene,
+		"selection_auto": a.Selected.Key != "" && a.Selected.Key == a.autoKey}
 	state["desktop"] = desktop
 	a.Project.UIState = state
 	a.uiSaves.save(a, path, state)
@@ -692,9 +697,9 @@ func (a *App) saveRecent() {
 
 // ---- tasks
 
-var kindLabels = map[string]string{"sample_pipeline": "Pipeline", "analysis_index": "Index", "structure": "Structure",
-	"compare": "Differential test", "energy": "Folding energy", "batch_energy": "Binding energies", "cplfold": "CPLfold",
-	"validate_project": "Validation", "pipeline": "Pipeline"}
+var kindLabels = map[string]string{"sample_pipeline": "Pipeline", "structure": "Structure",
+	"compare": "Differential test", "energy": "Folding energy", "batch_energy": "Binding energies",
+	"validate_project": "Validation"}
 
 // TaskLabel names a task in lists and toasts.
 func (a *App) TaskLabel(t model.Task) string {
@@ -706,9 +711,6 @@ func (a *App) TaskLabel(t model.Task) string {
 	}
 	return t.TaskID
 }
-
-// SetTaskLabel gives a task a readable name.
-func (a *App) SetTaskLabel(id, label string) { a.labels[id] = label }
 
 // ActiveTasks: queued and running, newest first.
 func (a *App) ActiveTasks() []model.Task {

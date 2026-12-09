@@ -153,7 +153,16 @@ public class VARNAGUI extends JFrame implements DropTargetListener, InterfaceVAR
 
 
 	public VARNAGUI() {
+		this(true);
+	}
+
+	// HYB2, 2026-12-08: VARNAcmd opens the window with the structures it was
+	// given (no -o) without the two demo structures, demos false.
+	private boolean _demos;
+
+	public VARNAGUI(boolean demos) {
 		super("VARNA GUI");
+		_demos = demos;
 		RNAPanelDemoInit();
 	}
 
@@ -207,8 +216,10 @@ public class VARNAGUI extends JFrame implements DropTargetListener, InterfaceVAR
 		e3.printStackTrace();
 		}
 		_vp.setPreferredSize(new Dimension(400, 400));
-	    _rnaList.add(_vp.getConfig().clone(),_RNA2,generateDefaultName());
-	    _rnaList.add(_vp.getConfig().clone(),_RNA1,generateDefaultName(),true);
+		if (_demos) {
+			_rnaList.add(_vp.getConfig().clone(),_RNA2,generateDefaultName());
+			_rnaList.add(_vp.getConfig().clone(),_RNA1,generateDefaultName(),true);
+		}
 	    
 
 	    JScrollPane listScroller = new JScrollPane(_sideList);//,JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
@@ -408,7 +419,7 @@ public class VARNAGUI extends JFrame implements DropTargetListener, InterfaceVAR
 
 	public void addRNA(RNA r, VARNAConfig cfg)
 	{
-		_rnaList.add(cfg,r); 
+		_rnaList.add(cfg,r,true); // HYB2, 2026-12-08: selected, so the window shows r
 	}
 	
 	public static String generateDefaultName()

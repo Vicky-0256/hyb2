@@ -2,7 +2,9 @@ package views
 
 // Import a data folder: scan_data_folder proposes one sample per reads file
 // (condition and replicate from the file name, the reference by name) and
-// the user reviews and edits the proposal before import_sample_rows.
+// the user reviews and edits the proposal before import_sample_rows. A row
+// whose file name gave no condition says so; its condition field offers
+// the project's and the other rows' conditions (conditionField).
 
 import (
 	"fmt"
@@ -50,9 +52,16 @@ type dataFolderRow struct {
 	replicate float64 // 0: none
 	reference string  // label in refLabels, or dataNoReference
 	notes     []string
+	// noCondition: the file name gave no condition (the row says so while
+	// it has none).
+	noCondition bool
 }
 
 const dataNoReference = "None"
+
+// dataNoConditionNote is the note of a row whose file name gave no
+// condition, while it has none.
+const dataNoConditionNote = "no condition in the file name; choose one"
 
 type dataFolderDialog struct {
 	open      bool
@@ -66,6 +75,8 @@ type dataFolderDialog struct {
 	status    string
 	busy      bool
 	table     ui.ListState
+	// allCondition is what Set for all gives the rows without a condition.
+	allCondition string
 }
 
 // chooseFolder asks for a folder and scans it.
@@ -130,6 +141,7 @@ func (p *dataPage) applyScan(scan dataFolderScan) {
 		if s.Condition != nil {
 			row.condition = *s.Condition
 		}
+		row.noCondition = row.condition == ""
 		if s.Replicate != nil {
 			row.replicate = float64(*s.Replicate)
 		}
@@ -197,6 +209,30 @@ func (d *dataFolderDialog) withoutReference() int {
 	return n
 }
 
+// withoutCondition counts the included rows with no condition: they join
+// no replicate group.
+func (d *dataFolderDialog) withoutCondition() int {
+	n := 0
+	for _, r := range d.rows {
+		if r.include && strings.TrimSpace(r.condition) == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// rowConditions are the conditions offered to row i (-1: to none of
+// them): the project's and those of the other included rows.
+func (p *dataPage) rowConditions(i int) []string {
+	names := p.knownConditions()
+	for j, r := range p.folder.rows {
+		if j != i && r.include {
+			names = append(names, r.condition)
+		}
+	}
+	return conditionNames(names)
+}
+
 // problem is why Import is disabled, or "".
 func (d *dataFolderDialog) problem() string {
 	n := 0
@@ -255,6 +291,29 @@ func (p *dataPage) folderDialog(c *ui.Context) {
 			} else if n > 1 {
 				ui.Text(c, fmt.Sprintf("%d samples have no reference: they can be imported but not run until you set one.", n)).TextColor(t.Warning)
 			}
+			if n := d.withoutCondition(); n > 0 {
+				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+					text := "1 sample has no condition: it joins no replicate group until you set one."
+					if n > 1 {
+						text = fmt.Sprintf("%d samples have no condition: they join no replicate group until you set one.", n)
+					}
+					ui.Text(c, text).TextColor(t.Warning).Grow(1).Shrink(1).MinWidth(0)
+					if n == 1 {
+						return // its own field does
+					}
+					conditionField(c.Key("folder-all-condition"), &d.allCondition, p.rowConditions(-1)).Placeholder("condition").
+						Label("Condition for the samples without one").Width(180)
+					all := strings.TrimSpace(d.allCondition)
+					if ui.Button(c, fmt.Sprintf("Set for all %d", n)).Disabled(all == "").Clicked() && all != "" {
+						for i := range d.rows {
+							if r := &d.rows[i]; r.include && strings.TrimSpace(r.condition) == "" {
+								r.condition = all
+							}
+						}
+						d.allCondition = ""
+					}
+				})
+			}
 			if d.status != "" {
 				ui.Text(c, d.status).TextColor(t.TextMuted)
 			}
@@ -301,7 +360,8 @@ func (p *dataPage) folderTable(c *ui.Context) {
 		case 1:
 			ui.TextInput(key("name"), &r.name).Label("Sample name")
 		case 2:
-			ui.TextInput(key("condition"), &r.condition).Placeholder("none").Label("Condition")
+			conditionField(key("condition"), &r.condition, p.rowConditions(row)).Placeholder("none").
+				Label("Condition for " + folderLabel(d.folder, r.path))
 		case 3:
 			ui.NumberInput(key("rep"), &r.replicate, 0, 999, 1).Tooltip("Replicate number (0: none)")
 		case 4:
@@ -312,8 +372,12 @@ func (p *dataPage) folderTable(c *ui.Context) {
 		case 5:
 			ui.Select(key("ref"), &r.reference, d.refLabels).Label("Reference")
 		case 6:
-			if len(r.notes) > 0 {
-				ui.Text(c, "⚠ "+strings.Join(r.notes, "; ")).FontSize(11).TextColor(t.Warning).Tooltip(strings.Join(r.notes, "\n"))
+			notes := r.notes
+			if r.noCondition && strings.TrimSpace(r.condition) == "" {
+				notes = append([]string{dataNoConditionNote}, notes...)
+			}
+			if len(notes) > 0 {
+				ui.Text(c, "⚠ "+strings.Join(notes, "; ")).FontSize(11).TextColor(t.Warning).Tooltip(strings.Join(notes, "\n"))
 			}
 		}
 	}).Height(height).Border(1, t.Border).Radius(RadiusSmall)

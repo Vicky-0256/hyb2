@@ -96,7 +96,7 @@ func TestEvidenceUpdateDoesNotWriteThroughPlantedSymlink(t *testing.T) {
 	if err := os.Symlink(victim, filepath.Join(dir, id+".json.tmp")); err != nil {
 		t.Fatal(err)
 	}
-	e := newEvidenceService(nil, func() bool { return false }, "")
+	e := newEvidenceService(func() bool { return false })
 	if _, err := e.Update(project, id, model.EvidenceUpdate{IncludeInReport: false}); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestListedCardsKeepVersionOneInvariants(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, id+".json"), []byte(card), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cards, err := newEvidenceService(nil, func() bool { return false }, "").List(project)
+	cards, err := newEvidenceService(func() bool { return false }).List(project)
 	if err != nil || len(cards) != 1 {
 		t.Fatalf("%v %v", cards, err)
 	}
@@ -148,8 +148,8 @@ func TestRuntimeTellsPythonWhichLinksAreTrusted(t *testing.T) {
 			t.Fatalf("%s env lacks %s: %v", name, want, env)
 		}
 	}
-	if !slices.Contains(ProjectOperations, "trust_links") || !slices.Contains(ProjectOperations, "list_untrusted_links") {
-		t.Fatal("the trust operations are not allowed")
+	if !slices.Contains(ProjectOperations, "trust_links") {
+		t.Fatal("the trust operation is not allowed")
 	}
 }
 

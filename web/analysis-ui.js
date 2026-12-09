@@ -151,7 +151,7 @@
   }
 
   // Ask before a destructive step (window.Hyb2Confirm, app.js); without the
-  // dialog (tests, embedded hosts) the step runs at once.
+  // dialog (tests) the step runs at once.
   function confirmThen(options, run) {
     if (typeof window !== "undefined" && typeof window.Hyb2Confirm === "function") {
       window.Hyb2Confirm(Object.assign({}, options, { onConfirm: run }));
@@ -372,18 +372,22 @@
           drawContactStageCanvas(state, canvas, stage);
           return;
         }
+        const reset = !moved && isSecondContactClick(state, stage, event);
         if (moved) {
           const selectedRegion = { x: Math.min(drag.x, point.x), y: Math.min(drag.y, point.y) };
           setContactStageView(state, stage, { xStart: selectedRegion.x, xEnd: Math.max(drag.x, point.x), yStart: selectedRegion.y, yEnd: Math.max(drag.y, point.y) });
           state.contact.overviewSelection = selectedRegion;
           state.contact.selection = selectedRegion;
+        } else if (reset) {
+          resetContactStage(state, stage);
         } else {
+          // a click selects the cell and keeps the view: only a drag, the
+          // wheel or the keys zoom
           selectContactStagePoint(state, stage, point);
-          zoomContactStageView(state, stage, point, 0.5);
         }
         renderAndFocus(api, "#contact-" + stage + "-canvas");
         // A tap has no hover, so show the tapped cell's readout after the render.
-        if (!moved && state.contact.matrix) {
+        if (!moved && !reset && state.contact.matrix) {
           updateContactStageTooltip(state, stage, point);
         }
       });
@@ -406,23 +410,9 @@
         scheduleContactStageDraw(state, canvas, stage);
       }, { passive: false });
 
+      // A double-click off the plot, where a click leaves this canvas in place.
       canvas.addEventListener("dblclick", function () {
-        setContactStageView(state, stage, null);
-        if (stage === "overview") {
-          state.contact.overviewSelection = null;
-          state.contact.zoomSelection = null;
-          state.contact.selection = null;
-          state.contact.zoomView = null;
-          state.contact.detailView = null;
-        }
-        if (stage === "zoom") {
-          state.contact.zoomSelection = null;
-          state.contact.selection = null;
-          state.contact.detailView = null;
-        }
-        if (stage === "detail") {
-          state.contact.selection = null;
-        }
+        resetContactStage(state, stage);
         renderAndFocus(api, "#contact-" + stage + "-canvas");
       });
 
@@ -463,6 +453,37 @@
       });
     });
     mapAnnouncer();
+  }
+
+  // A click on the plot re-renders the page, which replaces the canvas, so
+  // the browser fires no dblclick there: a second click on the same spot
+  // (within 5 px) within 500 ms is the double-click.
+  function isSecondContactClick(state, stage, event) {
+    const last = state.contact.stageClick;
+    const second = !!last && last.stage === stage && event.timeStamp - last.time < 500 &&
+      Math.hypot(event.clientX - last.clientX, event.clientY - last.clientY) <= 5;
+    state.contact.stageClick = second ? null : { stage: stage, time: event.timeStamp, clientX: event.clientX, clientY: event.clientY };
+    return second;
+  }
+
+  // A double-click returns the map to its full extent and clears the selection.
+  function resetContactStage(state, stage) {
+    setContactStageView(state, stage, null);
+    if (stage === "overview") {
+      state.contact.overviewSelection = null;
+      state.contact.zoomSelection = null;
+      state.contact.selection = null;
+      state.contact.zoomView = null;
+      state.contact.detailView = null;
+    }
+    if (stage === "zoom") {
+      state.contact.zoomSelection = null;
+      state.contact.selection = null;
+      state.contact.detailView = null;
+    }
+    if (stage === "detail") {
+      state.contact.selection = null;
+    }
   }
 
   function contactPointInView(point, view) {
@@ -604,12 +625,16 @@
     context.restore();
   }
 
+  // The least side of the selected cell's frame, in css px: at the full
+  // extent of a long RNA a cell is under a pixel (10 nt of 10 kb on 700 px).
+  const CONTACT_SELECTION_FRAME = 14;
+
   // exportSize ({ width, height }) draws the light PNG export into an
   // off-page canvas; without it the page canvas in the current theme.
   function drawContactStageCanvas(state, canvas, stage, exportSize) {
     const matrix = state.contact.matrix;
     const theme = exportSize || paperPalette(state.contact.palette) ? "light" : undefined;
-    const dimensions = exportSize ? prepareExportCanvas(canvas, exportSize.width, exportSize.height, exportSize.scale) : prepareCanvas(canvas);
+    const dimensions = exportSize ? prepareExportCanvas(canvas, exportSize.width, exportSize.height) : prepareCanvas(canvas);
     const context = dimensions.context;
     const colors = contactColors(state.contact, theme);
     const ink = colors.ink;
@@ -632,14 +657,20 @@
 
     const selection = getContactStageSelection(state, stage);
     if (selection && selection.x >= geometry.xStart && selection.x <= geometry.xEnd && selection.y >= geometry.yStart && selection.y <= geometry.yEnd) {
+      // the cell's frame, at least CONTACT_SELECTION_FRAME wide around it and
+      // kept in the plot: an ink line between two bands of the paper colour
+      // shows it on any cell colour
+      const side = Math.max(CONTACT_SELECTION_FRAME, geometry.cellWidth);
+      const centreX = geometry.left + ((selection.x - geometry.xStart) / matrix.binSize + 0.5) * geometry.cellWidth;
+      const centreY = geometry.top + rowOffset(geometry, selection.y, matrix.binSize) + geometry.cellHeight / 2;
+      const frameX = Math.min(Math.max(centreX - side / 2, geometry.left), geometry.left + geometry.plotWidth - side);
+      const frameY = Math.min(Math.max(centreY - side / 2, geometry.top), geometry.top + geometry.plotHeight - side);
+      context.strokeStyle = surface;
+      context.lineWidth = 4;
+      context.strokeRect(frameX + 2, frameY + 2, side - 4, side - 4);
       context.strokeStyle = ink;
       context.lineWidth = 2;
-      context.strokeRect(
-        geometry.left + ((selection.x - geometry.xStart) / matrix.binSize) * geometry.cellWidth + 1,
-        geometry.top + rowOffset(geometry, selection.y, matrix.binSize) + 1,
-        Math.max(2, geometry.cellWidth - 2),
-        Math.max(2, geometry.cellHeight - 2)
-      );
+      context.strokeRect(frameX + 2, frameY + 2, side - 4, side - 4);
     }
 
     const drag = exportSize ? null : state.contact.stageDrag;
@@ -1045,25 +1076,6 @@
     setContactStageView(state, stage, contactFocusedView(base, matrix, point, Math.max(xCount, yCount)));
   }
 
-  function panContactStageView(state, stage, point) {
-    const drag = state.contact.stageDrag;
-    if (!drag) {
-      return;
-    }
-    const matrix = state.contact.matrix;
-    const base = contactBaseView(matrix);
-    const deltaX = drag.x - point.x;
-    const deltaY = drag.y - point.y;
-    if (Math.abs(deltaX) >= matrix.binSize || Math.abs(deltaY) >= matrix.binSize) {
-      state.contact.stageDragMoved = true;
-    }
-    const xSpan = drag.view.xEnd - drag.view.xStart;
-    const ySpan = drag.view.yEnd - drag.view.yStart;
-    const xStart = clampBin(drag.view.xStart + deltaX, base.xStart, base.xEnd - xSpan, matrix.binSize);
-    const yStart = clampBin(drag.view.yStart + deltaY, base.yStart, base.yEnd - ySpan, matrix.binSize);
-    setContactStageView(state, stage, { xStart: xStart, xEnd: xStart + xSpan, yStart: yStart, yEnd: yStart + ySpan });
-  }
-
   function moveContactStageSelection(state, stage, key) {
     const matrix = state.contact.matrix;
     const view = getContactStageView(state, stage);
@@ -1081,9 +1093,8 @@
   }
 
   // a detached canvas for a PNG export, at twice the css size
-  // scale: device pixels per css pixel (2 by default; 3 for print exports)
-  function prepareExportCanvas(canvas, width, height, scale) {
-    const ratio = scale || 2;
+  function prepareExportCanvas(canvas, width, height) {
+    const ratio = 2;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     const context = canvas.getContext("2d");
@@ -1139,128 +1150,6 @@
 
   function getContactExportStage(state) {
     return "overview";
-  }
-
-  function getContactGeometry(state, width, height) {
-    const matrix = state.contact.matrix;
-    const view = getContactView(state);
-    const xCount = Math.max(1, Math.round((view.xEnd - view.xStart) / matrix.binSize) + 1);
-    const yCount = Math.max(1, Math.round((view.yEnd - view.yStart) / matrix.binSize) + 1);
-    const left = 58;
-    const top = 24;
-    const plotWidth = Math.max(120, width - left - 20);
-    const plotHeight = Math.max(120, height - top - 50);
-    return {
-      left: left,
-      top: top,
-      plotWidth: plotWidth,
-      plotHeight: plotHeight,
-      xStart: view.xStart,
-      xEnd: view.xEnd,
-      yStart: view.yStart,
-      yEnd: view.yEnd,
-      xCount: xCount,
-      yCount: yCount,
-      cellWidth: plotWidth / xCount,
-      cellHeight: plotHeight / yCount,
-      cap: matrix.cap || matrix.max || 1
-    };
-  }
-
-  function updateContactTooltip(state, point) {
-    const tooltip = document.querySelector("[data-contact-tooltip]");
-    if (!tooltip) {
-      return;
-    }
-    const matrix = state.contact.matrix;
-    const cell = contactCellAt(matrix, point.x, point.y);
-    if (!cell) {
-      tooltip.textContent = state.contact.rnaX + ":" + range(point.x, point.x + matrix.binSize - 1) + " × " + state.contact.rnaY + ":" + range(point.y, point.y + matrix.binSize - 1) + " · no records";
-      return;
-    }
-    tooltip.textContent = state.contact.rnaX + ":" + range(point.x, point.x + matrix.binSize - 1) + " × " + state.contact.rnaY + ":" + range(point.y, point.y + matrix.binSize - 1) + " · " + format(cell.records) + " records · " + format(cell.support) + " cluster support";
-  }
-
-  function zoomContactView(state, point, factor) {
-    const matrix = state.contact.matrix;
-    const base = {
-      xStart: Math.floor(matrix.xMin / matrix.binSize) * matrix.binSize,
-      xEnd: Math.floor(matrix.xMax / matrix.binSize) * matrix.binSize,
-      yStart: Math.floor(matrix.yMin / matrix.binSize) * matrix.binSize,
-      yEnd: Math.floor(matrix.yMax / matrix.binSize) * matrix.binSize
-    };
-    const view = getContactView(state);
-    const minCount = 2;
-    const xSpan = Math.max(minCount, Math.round(((view.xEnd - view.xStart) / matrix.binSize + 1) * factor));
-    const ySpan = Math.max(minCount, Math.round(((view.yEnd - view.yStart) / matrix.binSize + 1) * factor));
-    const maxXCount = Math.round((base.xEnd - base.xStart) / matrix.binSize) + 1;
-    const maxYCount = Math.round((base.yEnd - base.yStart) / matrix.binSize) + 1;
-    const nextXCount = Math.min(maxXCount, xSpan);
-    const nextYCount = Math.min(maxYCount, ySpan);
-    const xStart = clampBin(point.x - Math.floor(nextXCount / 2) * matrix.binSize, base.xStart, base.xEnd - (nextXCount - 1) * matrix.binSize, matrix.binSize);
-    const yStart = clampBin(point.y - Math.floor(nextYCount / 2) * matrix.binSize, base.yStart, base.yEnd - (nextYCount - 1) * matrix.binSize, matrix.binSize);
-
-    state.contact.view = {
-      xStart: xStart,
-      xEnd: xStart + (nextXCount - 1) * matrix.binSize,
-      yStart: yStart,
-      yEnd: yStart + (nextYCount - 1) * matrix.binSize
-    };
-  }
-
-  function panContactView(state, point) {
-    const start = state.contact.dragStart;
-    if (!start) {
-      return;
-    }
-    const matrix = state.contact.matrix;
-    const base = {
-      xStart: Math.floor(matrix.xMin / matrix.binSize) * matrix.binSize,
-      xEnd: Math.floor(matrix.xMax / matrix.binSize) * matrix.binSize,
-      yStart: Math.floor(matrix.yMin / matrix.binSize) * matrix.binSize,
-      yEnd: Math.floor(matrix.yMax / matrix.binSize) * matrix.binSize
-    };
-    const deltaX = start.x - point.x;
-    const deltaY = start.y - point.y;
-    if (Math.abs(deltaX) >= matrix.binSize || Math.abs(deltaY) >= matrix.binSize) {
-      state.contact.dragMoved = true;
-    }
-    const xSpan = start.view.xEnd - start.view.xStart;
-    const ySpan = start.view.yEnd - start.view.yStart;
-    const xStart = clampBin(start.view.xStart + deltaX, base.xStart, base.xEnd - xSpan, matrix.binSize);
-    const yStart = clampBin(start.view.yStart + deltaY, base.yStart, base.yEnd - ySpan, matrix.binSize);
-    state.contact.view = {
-      xStart: xStart,
-      xEnd: xStart + xSpan,
-      yStart: yStart,
-      yEnd: yStart + ySpan
-    };
-  }
-
-  function moveContactSelection(state, key) {
-    const matrix = state.contact.matrix;
-    const view = getContactView(state);
-    const current = state.contact.selection || { x: view.xStart, y: view.yStart };
-    let x = current.x;
-    let y = current.y;
-
-    if (key === "ArrowLeft") {
-      x -= matrix.binSize;
-    }
-    if (key === "ArrowRight") {
-      x += matrix.binSize;
-    }
-    if (key === "ArrowUp") {
-      y -= matrix.binSize;
-    }
-    if (key === "ArrowDown") {
-      y += matrix.binSize;
-    }
-
-    state.contact.selection = {
-      x: clampBin(x, view.xStart, view.xEnd, matrix.binSize),
-      y: clampBin(y, view.yStart, view.yEnd, matrix.binSize)
-    };
   }
 
   function drawRegionProfile(state) {
@@ -1673,9 +1562,6 @@
   }
 
   function compareNavHeaderHeight() {
-    if (document.querySelector(".workspace-embedded")) {
-      return 0;
-    }
     return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 60;
   }
 
@@ -2224,23 +2110,6 @@
     return true;
   }
 
-  function applyLegacyWorkflow(state, key, value) {
-    applyLegacyWorkflowSettings(state, key, value);
-    if (key === "workflow" || Object.hasOwn(STRUCTURE_STEP_KEYS, key)) {
-      const structure = state.structure;
-      // back to one region: the default region 1 the fit replaced returns
-      // (two regions keep it, so another algorithm folds the same regions)
-      if (structure && structure.cofoldFitFrom && structure.cplfoldMode !== "cofold") {
-        if (structure.defaultRegionEnd != null) {
-          structure.start = structure.cofoldFitFrom.start;
-          structure.end = structure.cofoldFitFrom.end;
-        }
-        delete structure.cofoldFitFrom;
-      }
-      fitDefaultCofoldRegions(state);
-    }
-  }
-
   // The longest sequence the CPLfold length gate accepts now (the browser
   // baseline, a measured capacity or the desktop limit), or 0 when unknown.
   function foldableCplfoldLength(structure) {
@@ -2277,24 +2146,14 @@
         (end - start + 1) + (secondEnd - secondStart + 1) <= limit) {
       return;
     }
-    const homodimer = structure.workflow === "homodimer";
-    const firstLength = Math.max(1, Math.min(end - start + 1, homodimer ? Math.floor(limit / 2) : Math.ceil(limit / 2)));
-    const width = homodimer ? firstLength : limit - firstLength;
+    const firstLength = Math.max(1, Math.min(end - start + 1, Math.ceil(limit / 2)));
+    const width = limit - firstLength;
     if (!structure.cofoldFitFrom) structure.cofoldFitFrom = { start: structure.start, end: structure.end };
     structure.end = start + firstLength - 1;
     structure.result = null;
-    if (homodimer) {
-      structure.secondStart = structure.start;
-      structure.secondEnd = structure.end;
-      return;
-    }
     const partner = window.Hyb2Data && typeof window.Hyb2Data.structurePartnerWindow === "function"
       ? window.Hyb2Data.structurePartnerWindow(state, width) : null;
-    const partnerFits = partner && partner.records > 0 && (
-      structure.workflow === "long-intramolecular" ? partner.rna === structure.rna
-        : structure.workflow === "intermolecular" ? partner.rna !== structure.rna
-          : true);
-    if (partnerFits) {
+    if (partner && partner.records > 0) {
       structure.secondRna = partner.rna;
       structure.secondStart = partner.start;
       structure.secondEnd = partner.end;
@@ -2303,8 +2162,7 @@
     // no HYB row joins region 1 to a window of that size: move both regions
     // to the two short windows that hold the most HYB rows
     const pair = window.Hyb2Data && typeof window.Hyb2Data.structureCofoldWindows === "function"
-      ? window.Hyb2Data.structureCofoldWindows(state, limit,
-        structure.workflow === "long-intramolecular" ? "same" : structure.workflow === "intermolecular" ? "other" : "any")
+      ? window.Hyb2Data.structureCofoldWindows(state, limit)
       : null;
     if (pair && pair.records > 0) {
       structure.start = pair.first.start;
@@ -2323,73 +2181,44 @@
   // step is read from (analysis-data.js structureSteps).
   const STRUCTURE_STEP_KEYS = Object.freeze({ stepEvidence: "evidence", stepRegions: "regions", stepAlgorithm: "algorithm" });
 
-  function applyLegacyWorkflowSettings(state, key, value) {
+  // A step control changed: its step is set, then default regions are
+  // fitted to what CPLcofold can fold now.
+  function applyStructureStep(state, key, value) {
     const structure = state.structure;
-    if (Object.hasOwn(STRUCTURE_STEP_KEYS, key)) {
-      const before = window.Hyb2Data.structureSteps(structure);
-      const steps = window.Hyb2Data.setStructureSteps(structure, { [STRUCTURE_STEP_KEYS[key]]: value });
-      if (steps.regions === "two" && before.regions !== "two") {
-        if (!structure.secondRna) structure.secondRna = structure.rna;
-        // A second region that copies the first would fold a fragment with itself.
-        if (structure.secondRna === structure.rna &&
-            Number(structure.secondStart) === Number(structure.start) && Number(structure.secondEnd) === Number(structure.end)) {
-          const partner = window.Hyb2Data.structurePartnerWindow(state);
-          if (partner) {
-            structure.secondRna = partner.rna;
-            structure.secondStart = partner.start;
-            structure.secondEnd = partner.end;
-          }
+    const before = window.Hyb2Data.structureSteps(structure);
+    const steps = window.Hyb2Data.setStructureSteps(structure, { [STRUCTURE_STEP_KEYS[key]]: value });
+    if (steps.regions === "two" && before.regions !== "two") {
+      if (!structure.secondRna) structure.secondRna = structure.rna;
+      // A second region that copies the first would fold a fragment with itself.
+      if (structure.secondRna === structure.rna &&
+          Number(structure.secondStart) === Number(structure.start) && Number(structure.secondEnd) === Number(structure.end)) {
+        const partner = window.Hyb2Data.structurePartnerWindow(state);
+        if (partner) {
+          structure.secondRna = partner.rna;
+          structure.secondStart = partner.start;
+          structure.secondEnd = partner.end;
         }
       }
-      // A preset sets the evidence and the regions. Another algorithm for
-      // them keeps the preset, so COMRADES can fold the preset's regions.
-      if (steps.evidence !== before.evidence || steps.regions !== before.regions) {
-        structure.workflow = "custom";
-        structure.homodimerOnly = false;
+    }
+    // The homodimer filter belongs to the evidence and the regions: changing
+    // either clears it.
+    if (steps.evidence !== before.evidence || steps.regions !== before.regions) {
+      structure.homodimerOnly = false;
+    }
+    // back to one region: the default region 1 the fit replaced returns
+    // (two regions keep it, so another algorithm folds the same regions)
+    if (structure.cofoldFitFrom && structure.cplfoldMode !== "cofold") {
+      if (structure.defaultRegionEnd != null) {
+        structure.start = structure.cofoldFitFrom.start;
+        structure.end = structure.cofoldFitFrom.end;
       }
-      return;
+      delete structure.cofoldFitFrom;
     }
-    if (key !== "workflow") {
-      if (["engine", "source", "constraintMode", "evidenceLayout", "homodimerOnly", "secondRna", "cplfoldMode"].indexOf(key) !== -1) {
-        structure.workflow = "custom";
-        if (structure.engine === "cplfold") structure.homodimerOnly = false;
-      }
-      if (key === "rna" && ["long-intramolecular", "homodimer"].indexOf(structure.workflow) !== -1) {
-        structure.secondRna = structure.rna;
-      }
-      // the homodimer preset folds the same region twice
-      if (structure.workflow === "homodimer") {
-        if (key === "start") structure.secondStart = structure.start;
-        if (key === "end") structure.secondEnd = structure.end;
-        if (["secondStart", "secondEnd"].indexOf(key) !== -1) {
-          structure.workflow = "custom";
-          if (structure.engine === "cplfold") structure.homodimerOnly = false;
-        }
-      }
-      return;
-    }
-    if (value === "custom") {
-      if (structure.engine === "cplfold") structure.homodimerOnly = false;
-      return;
-    }
-    // Each preset sets the three steps: guided by the HYB chimeras, one
-    // region with CPLfold or two with CPLcofold.
-    const one = value === "short-intramolecular";
-    window.Hyb2Data.setStructureSteps(structure, { evidence: "guided", regions: one ? "one" : "two", algorithm: one ? "cplfold" : "cplcofold" });
-    structure.homodimerOnly = value === "homodimer";
-    if (value === "long-intramolecular" || value === "homodimer") {
-      structure.secondRna = structure.rna;
-    } else if (value === "intermolecular" && (structure.secondRna === structure.rna || !structure.secondRna)) {
-      structure.secondRna = (state.summary.rnaNames || []).find(function (rna) { return rna !== structure.rna; }) || "";
-    }
-    if (value === "homodimer") {
-      structure.secondStart = structure.start;
-      structure.secondEnd = structure.end;
-    }
+    fitDefaultCofoldRegions(state);
   }
 
   function structureControlChangesSequence(key) {
-    return ["workflow", "engine", "source", "rna", "start", "end", "pastedSequence", "cplfoldSequenceTwo", "cplfoldMode", "selectedRecordIndex", "evidenceLayout", "secondRna", "secondStart", "secondEnd", "homodimerOnly", "cplfoldEvidence", "evidenceDatasets", "stepEvidence", "stepRegions", "stepAlgorithm"].indexOf(key) !== -1;
+    return ["engine", "source", "rna", "start", "end", "pastedSequence", "cplfoldSequenceTwo", "cplfoldMode", "selectedRecordIndex", "evidenceLayout", "secondRna", "secondStart", "secondEnd", "homodimerOnly", "cplfoldEvidence", "evidenceDatasets", "stepEvidence", "stepRegions", "stepAlgorithm"].indexOf(key) !== -1;
   }
 
   // A Structure setup control changed. A step control sets the fields its
@@ -2399,10 +2228,11 @@
   function changeStructureControl(state, key, element) {
     resetStructureForControl(state, key);
     const value = structureControlValue(element, key);
-    if (!Object.hasOwn(STRUCTURE_STEP_KEYS, key)) {
+    if (Object.hasOwn(STRUCTURE_STEP_KEYS, key)) {
+      applyStructureStep(state, key, value);
+    } else {
       state.structure[key] = value;
     }
-    applyLegacyWorkflow(state, key, value);
     window.Hyb2Data.normaliseStructureSetup(state.structure);
   }
 
@@ -2483,6 +2313,12 @@
     }
 
     if (window.Hyb2Evidence && window.Hyb2Evidence.handleChange(state, element, api)) {
+      return true;
+    }
+
+    // a long list's search field: text naming no other option leaves the
+    // choice as it was (Hyb2Pages.searchFieldChange)
+    if (window.Hyb2Pages && window.Hyb2Pages.searchFieldChange && window.Hyb2Pages.searchFieldChange(element)) {
       return true;
     }
 
@@ -2628,7 +2464,8 @@
     return false;
   }
 
-  function handleInput(state, element) {
+  // event: the input event, which tells a suggestion picked from typing
+  function handleInput(state, element, event) {
     if (window.Hyb2Batch && window.Hyb2Batch.handleInput(state, element)) return true;
     const feature = element.dataset.feature;
     const key = element.dataset.key;
@@ -2639,6 +2476,11 @@
       return true;
     }
     if (window.Hyb2Evidence && window.Hyb2Evidence.handleInput(state, element)) {
+      return true;
+    }
+    // typing in a long list's search field lists its matches; the choice
+    // waits for the field's change (Hyb2Pages.searchFieldInput)
+    if (window.Hyb2Pages && window.Hyb2Pages.searchFieldInput && window.Hyb2Pages.searchFieldInput(element, event)) {
       return true;
     }
     if (feature === "interaction-filter" && state.filters) {
@@ -2812,7 +2654,6 @@
       window.Hyb2Data.setStructureSteps(state.structure, { evidence: "sequence", regions: "one" });
       state.structure.source = "record";
       state.structure.selectedRecordIndex = Number(element.dataset.recordIndex);
-      state.structure.workflow = "custom";
       state.structure.homodimerOnly = false;
       api.navigate("structure");
       return true;
@@ -2837,24 +2678,6 @@
           api.showToast("Filtered HYB file downloaded locally.");
         }
       });
-      return true;
-    }
-
-    if (action === "request-fold") {
-      const request = foldRequest(state, element.dataset.source || "");
-      if (!request) {
-        api.showToast("Select a region before folding.");
-        return true;
-      }
-      if (typeof api.requestFold === "function") {
-        api.requestFold(request);
-      }
-      return true;
-    }
-
-    if (action === "interactions-export-params") {
-      api.download("interactions-parameters.json", JSON.stringify(interactionParameters(state), null, 2), "application/json");
-      api.showToast("Interaction parameters downloaded locally.");
       return true;
     }
 
@@ -2934,12 +2757,6 @@
       return true;
     }
 
-    if (action === "contact-export-params") {
-      api.download("contact-map-parameters.json", JSON.stringify(contactParameters(state), null, 2), "application/json");
-      api.showToast("Contact-map parameters downloaded locally.");
-      return true;
-    }
-
     if (action === "contact-export-matrix") {
       try {
         api.download("contact-matrix.csv", window.Hyb2Data.contactMatrixToCsv(state.contact.matrix), "text/csv");
@@ -2950,43 +2767,15 @@
       return true;
     }
 
-    if (action === "contact-download-pdf") {
+    if (action === "contact-download-png") {
       if (!ensureVisualExport(state, "contact", api)) {
         return true;
       }
-      const pdfCanvas = lightExportCanvas("contact-export-canvas");
-      if (!pdfCanvas) {
-        api.showToast("The visual canvas is unavailable. Render the analysis and try again.");
-        return true;
-      }
-      drawContactStageCanvas(state, pdfCanvas, getContactExportStage(state), Object.assign({ scale: 3 }, CONTACT_EXPORT_SIZE));
-      api.showToast("Preparing the contact-map PDF…");
-      if (!window.Hyb2UiKit || typeof window.Hyb2UiKit.canvasToPdf !== "function") {
-        pdfCanvas.remove();
-        api.showToast("PDF export is unavailable here. Try the SVG or PNG export instead.");
-        return true;
-      }
-      window.Hyb2UiKit.canvasToPdf(pdfCanvas, CONTACT_EXPORT_SIZE.width * 0.75, CONTACT_EXPORT_SIZE.height * 0.75).then(function (blob) {
-        api.downloadBlob("contact-map.pdf", blob);
-        api.showToast("Contact PDF downloaded locally.");
-      }).catch(function () {
-        api.showToast("This browser could not create the PDF. Try the SVG or PNG export instead.");
-      }).then(function () {
-        pdfCanvas.remove();
-      });
-      return true;
-    }
-
-    if (action === "contact-download-png" || action === "contact-download-png-print") {
-      if (!ensureVisualExport(state, "contact", api)) {
-        return true;
-      }
-      const print = action === "contact-download-png-print";
       const exportCanvas = lightExportCanvas("contact-export-canvas");
       if (exportCanvas) {
-        drawContactStageCanvas(state, exportCanvas, getContactExportStage(state), print ? Object.assign({ scale: 4 }, CONTACT_EXPORT_SIZE) : CONTACT_EXPORT_SIZE);
+        drawContactStageCanvas(state, exportCanvas, getContactExportStage(state), CONTACT_EXPORT_SIZE);
       }
-      downloadCanvasPng(print ? "contact-map-print.png" : "contact-map.png", api, exportCanvas ? exportCanvas.id : "contact-overview-canvas", print ? "Print-resolution contact PNG downloaded locally." : "Contact PNG downloaded locally.", "contact-overview-canvas");
+      downloadCanvasPng("contact-map.png", api, exportCanvas ? exportCanvas.id : "contact-overview-canvas", "Contact PNG downloaded locally.", "contact-overview-canvas");
       if (exportCanvas) {
         exportCanvas.remove();
       }
@@ -3046,12 +2835,6 @@
       return true;
     }
 
-    if (action === "viewpoint-export-params") {
-      api.download("viewpoint-parameters.json", JSON.stringify(viewpointParameters(state), null, 2), "application/json");
-      api.showToast("Viewpoint parameters downloaded locally.");
-      return true;
-    }
-
     if (action === "viewpoint-download-png") {
       if (!ensureVisualExport(state, "viewpoint", api)) {
         return true;
@@ -3078,6 +2861,14 @@
 
     if (action === "choose-comparison-files") {
       api.chooseComparisonFiles();
+      return true;
+    }
+
+    // the Arc map card's Show / Hide as pressed: the choice holds for this session
+    if (action === "arcmap-fold" && window.Hyb2ArcMap) {
+      state.arcMap = state.arcMap || window.Hyb2ArcMap.defaultState();
+      state.arcMap.cardOpen = element.getAttribute("aria-expanded") !== "true";
+      api.render();
       return true;
     }
 
@@ -3180,15 +2971,8 @@
       return true;
     }
 
-    if (action === "comparison-export-params") {
-      api.download("comparison-parameters.json", JSON.stringify(comparisonParameters(state), null, 2), "application/json");
-      api.showToast("Comparison parameters downloaded locally.");
-      return true;
-    }
-
     if (action === "comparison-export-deseq-counts" ||
-        action === "comparison-export-hyb2-names" ||
-        action === "comparison-export-deseq-metadata") {
+        action === "comparison-export-hyb2-names") {
       if (!ensureVisualExport(state, "comparison", api)) {
         return true;
       }
@@ -3203,20 +2987,13 @@
         } catch (error) {
           api.showToast(error && error.message ? error.message + " Run the comparison again, then export the table." : "The raw count table could not be exported. Run the comparison again, then export the table.");
         }
-      } else if (action === "comparison-export-hyb2-names") {
+      } else {
         api.download(
           "hyb2-web_names.table",
           window.Hyb2Data.comparisonLegacyNamesToTsv(state.comparison),
           "text/tab-separated-values"
         );
         api.showToast("HYB2-compatible two-column names table downloaded locally.");
-      } else {
-        api.download(
-          "deseq2-sample-metadata.tsv",
-          window.Hyb2Data.comparisonSampleMetadataToTsv(state.comparison),
-          "text/tab-separated-values"
-        );
-        api.showToast("Extended headered sample metadata downloaded for audit or custom R workflows.");
       }
       return true;
     }
@@ -3380,10 +3157,6 @@
       if (action === "copy-region-sequence") {
         api.copyText(reference.sequence, "Reference sequence copied to the clipboard.");
       }
-      if (action === "region-send-structure" && state.canRequestFold && typeof api.requestFold === "function") {
-        api.requestFold(foldRequest(state, "region"));
-        return true;
-      }
       if (action === "region-send-structure") {
         // The partner range, when one is set, is the second region of the fold.
         const partner = window.Hyb2Pages.getRegionPartner(state.region);
@@ -3404,7 +3177,6 @@
         delete state.structure.defaultRegionEnd;
         // the Evidence and the Algorithm are kept where the Regions allow
         window.Hyb2Data.setStructureSteps(state.structure, { regions: partner ? "two" : "one" });
-        state.structure.workflow = "custom";
         state.structure.secondRna = partner ? partner.rna : "";
         state.structure.secondStart = partner ? partner.start : "";
         state.structure.secondEnd = partner ? partner.end : "";
@@ -3431,12 +3203,6 @@
       const fileName = action === "region-export-csv" ? "region-interactions.csv" : "region-interactions.hyb";
       api.download(fileName, content, action === "region-export-csv" ? "text/csv" : "text/plain");
       api.showToast("Region results downloaded locally.");
-      return true;
-    }
-
-    if (action === "region-export-params") {
-      api.download("region-parameters.json", JSON.stringify(regionParameters(state), null, 2), "application/json");
-      api.showToast("Region parameters downloaded locally.");
       return true;
     }
 
@@ -3643,11 +3409,6 @@
     return false;
   }
 
-  // How the binned exports give coordinates (written into their parameters JSON)
-  const BIN_COORDINATES_NOTE = "In {table}, x_start/y_start (and the matrix headers) are HYB2 bin keys: floor(position / bin size) × bin size, " +
-    "as in HYB2 contact.txt, so the first bin's key is 0. A bin holds the 1-based, inclusive positions max(1, start) to end; " +
-    "x_end/y_end are start + bin size − 1, clamped to the RNA length for the last bin. Viewpoint and Region profile bins are 1-based (1-10, 11-20, …).";
-
   function contactParameters(state) {
     const rawCustomCap = String(state.contact.customCap == null ? "" : state.contact.customCap).trim();
     const parsedCustomCap = rawCustomCap ? Number(rawCustomCap) : null;
@@ -3679,7 +3440,6 @@
       }()),
       generatedLocally: true,
       sourceHyb: sourceHyb(state),
-      binCoordinates: BIN_COORDINATES_NOTE.replace("{table}", "contact-map.tsv and contact-matrix.csv (row and column headers)"),
       parameters: {
         rnaX: state.contact.rnaX,
         rnaY: state.contact.rnaY,
@@ -3718,21 +3478,6 @@
           yStart: selected.y,
           yEnd: selected.y + binSize - 1
         } : null
-      }
-    };
-  }
-
-  function interactionParameters(state) {
-    return {
-      application: "HYB2 Web Lite",
-      version: "0.5.0",
-      buildCommit: buildCommit(),
-      analysis: "interactions",
-      generatedLocally: true,
-      sourceHyb: sourceHyb(state),
-      parameters: Object.assign({}, state.filters || {}),
-      result: {
-        matchingRecords: state.view && state.view.interactions ? Number(state.view.interactions.total) || 0 : 0
       }
     };
   }
@@ -3834,7 +3579,6 @@
           clusterSupport: Number(summary.supportInteractions) || 0
         };
       }),
-      binCoordinates: BIN_COORDINATES_NOTE.replace("{table}", "comparison.tsv"),
       parameters: {
         conditionALabel: comparison.conditionALabel || "Condition A",
         conditionBLabel: comparison.conditionBLabel || "Condition B",
@@ -3865,13 +3609,6 @@
         replicateAwareStatisticalTesting: tested,
         adjustedPValues: tested,
         javascriptDeSeq2Port: true,
-        webRBaseRuntimeSmoke: "recorded-manual-pass",
-        webRRuntimeValidated: false,
-        webRRuntimeVendored: false,
-        webRDeploymentCiSmoke: false,
-        pinnedDeSeq2ClosureValidated: false,
-        deSeq2WasmReady: false,
-        releaseBlocker: "Pinned DESeq2 1.52.0 WebAssembly closure, static library load, and native-R numerical parity",
         localCliExportAvailable: true
       }
     };
@@ -3941,57 +3678,6 @@
     }).catch(function (error) {
       api.showToast(error && error.message ? error.message + " Try the export again; if it keeps failing, reload the HYB file." : "The rows could not be loaded. Try the export again; if it keeps failing, reload the HYB file.");
     });
-  }
-
-  // Payload for the host's onRequestFold({ region, partnerRegion, source }).
-  function foldRequest(state, source) {
-    const span = function (rna, start, end) {
-      const left = Number(start);
-      const right = Number(end);
-      return rna && Number.isSafeInteger(left) && Number.isSafeInteger(right) && left >= 1 && right >= left
-        ? { rna: rna, start: left, end: right }
-        : null;
-    };
-    // A contact cell is one bin per arm; fold each arm with flanking context
-    // (at least 50 nt or two bins) so a cell on the diagonal is not a 10-20 nt
-    // window. Ends are clamped to the map extent when it is known.
-    const pairRequest = function (rnaX, x, rnaY, y, binSize, maxX, maxY) {
-      const pad = Math.max(50, 2 * binSize);
-      const clampEnd = function (value, max) {
-        return Number.isFinite(max) && max > 0 ? Math.min(value, max) : value;
-      };
-      const first = span(rnaX, Math.max(1, x - pad), clampEnd(x + binSize - 1 + pad, maxX));
-      const second = span(rnaY, Math.max(1, y - pad), clampEnd(y + binSize - 1 + pad, maxY));
-      if (!first || !second) {
-        return null;
-      }
-      // Same RNA: one window spanning both arms; otherwise two regions.
-      if (rnaX === rnaY) {
-        return { source: source, region: span(rnaX, Math.min(first.start, second.start), Math.max(first.end, second.end)), partnerRegion: null, arms: [first, second] };
-      }
-      return { source: source, region: first, partnerRegion: second, arms: [first, second] };
-    };
-    let request = null;
-    if (source === "contact-map" && state.contact && state.contact.selection && state.contact.matrix) {
-      const matrix = state.contact.matrix;
-      request = pairRequest(state.contact.rnaX, state.contact.selection.x, state.contact.rnaY, state.contact.selection.y, matrix.binSize,
-        Number(matrix.lengthX || matrix.length || NaN), Number(matrix.lengthY || matrix.length2 || matrix.length || NaN));
-    } else if (source === "compare" && state.comparison && state.comparison.selection && state.comparison.result) {
-      const result = state.comparison.result;
-      request = pairRequest(state.comparison.rnaX, state.comparison.selection.x, state.comparison.rnaY, state.comparison.selection.y, result.binSize,
-        Number(result.lengthX || result.length || NaN), Number(result.lengthY || result.length2 || result.length || NaN));
-    } else if (source === "region" && state.region) {
-      const region = span(state.region.rna, state.region.start, state.region.end);
-      const partner = state.region.partner && state.region.partner !== state.region.rna
-        ? span(state.region.partner, state.region.partnerStart, state.region.partnerEnd)
-        : null;
-      request = region ? { source: source, region: region, partnerRegion: partner, arms: [region].concat(partner ? [partner] : []) } : null;
-    }
-    if (!request || !request.region) {
-      return null;
-    }
-    request.selection = state.selection || null;
-    return request;
   }
 
   function nullableNumber(value) {
@@ -4234,7 +3920,6 @@
     updateVirtualRows: updateVirtualRows,
     buildContactSvg: buildContactSvg,
     contactParameters: contactParameters,
-    interactionParameters: interactionParameters,
     viewpointParameters: viewpointParameters,
     regionParameters: regionParameters,
     comparisonParameters: comparisonParameters,
@@ -4248,7 +3933,6 @@
     viridisRgb: viridisRgb,
     effectColor: effectColor,
     effectPacker: effectPacker,
-    conservedColor: conservedColor,
-    foldRequest: foldRequest
+    conservedColor: conservedColor
   };
 }());

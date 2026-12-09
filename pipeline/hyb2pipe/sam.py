@@ -36,6 +36,12 @@ def check_read_name(name: str) -> None:
                          "of identical reads. %s" % (name, _USE_READS))
 
 
+def read_count(name: str) -> int:
+    """The raw reads a read stands for: the ``<count>`` of a name ending in
+    ``_<count>`` (a collapsed read, see check_read_name), else 1."""
+    return int(name.rsplit("_", 1)[1]) if _COUNTED.fullmatch(name) else 1
+
+
 def sam_filt(lines: Iterable[str], stderr: Optional[TextIO] = None) -> Iterator[str]:
     """Port of the original ``sam_filt``: keep headers and records with a flag in
     ``KEPT_FLAGS``, drop multi-splice reads, split single-splice reads into
@@ -175,20 +181,6 @@ def reference_length(line: str) -> int:
     if len(values) != 1 or not _DECIMAL.fullmatch(values[0]) or int(values[0]) < 1:
         raise ValueError("SAM @SQ header needs one positive integer LN tag: %s" % line)
     return int(values[0])
-
-
-def sam2blast(lines: Iterable[str]) -> Iterator[str]:
-    """Port of ``bin/sam2blast_3``.  The reference length is the running sum of
-    ``@SQ LN`` headers seen so far, exactly as the original computed it."""
-    dblen = 0
-    for line in lines:
-        li = line.strip()
-        if not li.startswith("@"):
-            row = blast_row(li.split(), dblen)
-            if row is not None:
-                yield row
-        elif li.startswith("@SQ"):
-            dblen += reference_length(li)
 
 
 _CIGAR_OP = re.compile(r"(\d+)([MISHD])")

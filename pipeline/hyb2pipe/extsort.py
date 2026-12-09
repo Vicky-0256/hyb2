@@ -9,7 +9,6 @@ passing a key function; that keeps the merge in C.
 from __future__ import annotations
 
 import heapq
-import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -152,10 +151,3 @@ class Bloom:
     def __contains__(self, key: str) -> bool:
         bits = self.bits
         return all(bits[index >> 3] & (1 << (index & 7)) for index in self._indexes(key))
-
-
-def free_tmp(path: Path) -> None:
-    if path.is_dir():
-        shutil.rmtree(path, ignore_errors=True)
-    elif path.exists():
-        os.unlink(path)

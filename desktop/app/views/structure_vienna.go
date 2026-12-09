@@ -191,7 +191,7 @@ func (p *structurePage) comradesMfoldProblems(pl *foldPlan) {
 	}
 }
 
-// comradesPlan: the web's COMRADES(ViennaRNA) settings and limits, or
+// comradesPlan: COMRADES(ViennaRNA)'s settings and limits, or
 // COMRADES(mfold)'s.
 func (p *structurePage) comradesPlan(pl *foldPlan) {
 	seed := strings.TrimSpace(p.seed)
@@ -223,11 +223,11 @@ func (p *structurePage) comradesPlan(pl *foldPlan) {
 	viennaMemory(pl)
 }
 
-// stSpacerNT is the web's spacer between two COMRADES regions (50 A + 50 U).
+// stSpacerNT is the length of the spacer between two COMRADES regions (50 A + 50 U).
 const stSpacerNT = 100
 
-// pairedPlan: COMRADES(ViennaRNA) of two regions joined by the spacer, the
-// web's long-range, intermolecular and homodimer layouts.
+// pairedPlan: COMRADES(ViennaRNA) of two regions joined by the spacer, of
+// one RNA or of two RNAs, or the same region twice (a homodimer).
 func (p *structurePage) pairedPlan(pl *foldPlan) {
 	r1, r2, ok := p.twoRegions(pl)
 	mode := "paired"
@@ -398,8 +398,12 @@ func (p *structurePage) viennaAdvanced(c *ui.Context) {
 
 // foldProgramField: the program the COMRADES stems are fitted with,
 // ViennaRNA (bundled) or mfold 3.6 (installed separately; 37 °C, minimum
-// loop 3), and whether mfold is found.
+// loop 3), and whether mfold is found. mfold has no Windows build, so
+// Windows offers no choice: the stems are fitted with ViennaRNA.
 func (p *structurePage) foldProgramField(c *ui.Context) {
+	if goos == "windows" {
+		return
+	}
 	t := c.Theme()
 	Field(c, "Folding program", func() {
 		p.foldProgram = p.comradesProgram()

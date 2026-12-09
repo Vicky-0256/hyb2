@@ -1,7 +1,7 @@
 // The web Compare page's own code on .hyb files, for test_compare.py:
 // parser.worker.js parseRecord, deseq-card.js collectArms, deseq.js binArms /
 // countTable / compare, batch-tools.js topRegions / mapBatch / mapFiles and
-// analysis-data.js's count table, names.table and metadata exports.
+// analysis-data.js's count table and names.table exports.
 //
 //   node web_compare_reference.js request.json   (prints JSON)
 //
@@ -113,6 +113,8 @@ if (request.contactQueries || request.hybridQueries || request.viewpointQueries 
             });
             if (!handled) throw new Error("export action not handled: " + action);
           }
+          // the page's parameters as the web report records them (Hyb2UI.contactParameters, ...)
+          if (entry.parameters) files["parameters.json"] = JSON.stringify(window.Hyb2UI[entry.parameters](state));
           results.push(files);
           continue;
         }
@@ -128,8 +130,10 @@ if (request.contactQueries || request.hybridQueries || request.viewpointQueries 
 } else {
 const out = {};
 const samples = request.samples.map(function (s) {
-  const arms = globalThis.Hyb2DeseqCard.collectArms(readArms(s.path), s);
-  return Object.assign({}, s, { arms: arms, cells: D.binArms(arms, 10) });
+  const all = readArms(s.path);
+  const arms = globalThis.Hyb2DeseqCard.collectArms(all, s);
+  return Object.assign({}, s, { arms: arms, cells: D.binArms(arms, 10),
+    librarySize: globalThis.Hyb2DeseqCard.librarySize(all, s.rnaX) });
 });
 out.records = samples.map(function (s) { return s.arms.length / 4; });
 out.cells = samples.map(function (s) {
@@ -156,12 +160,12 @@ for (let i = 0; i < table.n; i += 1) {
 }
 out.counts = window.Hyb2Data.comparisonCountMatrixToTsv(comparison, { ready: true, cells: cells });
 out.names = window.Hyb2Data.comparisonLegacyNamesToTsv(comparison);
-out.metadata = window.Hyb2Data.comparisonSampleMetadataToTsv(comparison);
 
 // the differential test, as the card runs it without a Worker
 const result = D.compare(samples.map(function (s) { return { name: s.id, cells: s.cells }; }),
   samples.map(function (s) { return s.condition === "A"; }),
-  Object.assign({ alpha: 0.01, binSize: 10 }, request.options));
+  Object.assign({ alpha: 0.01, binSize: 10, normalization: "hyb-target-rna",
+    librarySizes: samples.map(function (s) { return s.librarySize; }) }, request.options));
 out.summary = result.summary;
 out.interactions = result.interactions;
 

@@ -9,7 +9,8 @@ Request::
 Structure one is condition one's lineage (its reference is "A"), structure two
 condition two's; a structure folded on another reference is moved onto A's
 coordinates by the same banded alignment as the Structure page
-(:mod:`seqmap`, a port of the app's Go package).
+(:mod:`seqmap`, which the page reaches through the bridge operation
+``seqmap_align``).
 
 For each direction of the Compare test (``up``: higher in condition one,
 whose own fold is structure one; ``down``: higher in condition two, fold two),

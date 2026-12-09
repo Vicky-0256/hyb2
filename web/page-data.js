@@ -75,8 +75,9 @@
     };
   }
 
-  // Default page state for a freshly selected dataset (embedded mode). The
-  // website shell performs the equivalent initialisation after parsing.
+  // Default page state for a freshly selected dataset, used when the caller
+  // sets initialiseOnSelection (the desktop parity tests). The website shell
+  // performs the equivalent initialisation after parsing.
   function initialisePageState(state, summary) {
     const hyb2Data = data();
     state.filters = hyb2Data.defaultInteractionFilters();
@@ -278,17 +279,6 @@
       y: Float64Array.from(source.y || []),
       count: Float64Array.from(source.count || [])
     };
-  }
-
-  function windowRows(interactions, start, count) {
-    if (!interactions || !Array.isArray(interactions.rows)) {
-      return null;
-    }
-    const end = Math.min(interactions.total, start + count);
-    if (start < interactions.offset || end > interactions.offset + interactions.rows.length) {
-      return null;
-    }
-    return interactions.rows.slice(start - interactions.offset, end - interactions.offset);
   }
 
   function createController(options) {
@@ -852,14 +842,16 @@
       const sel = selection();
       const tasks = [];
       if (structure.source === "reference") {
-        const cplfold = structure.engine === "cplfold";
-        const guided = structure.engine === "iris" || (cplfold ? structure.cplfoldEvidence === "hyb-blocks" : structure.constraintMode === "hyb-guided");
+        // The form's steps, as the page reads them: a form saved while the
+        // browser offered COMRADES or IRIS loads CPLfold's or CPLcofold's evidence.
+        const steps = data().structureSteps(structure);
+        const guided = steps.evidence === "guided";
         const rnas = [structure.rna, structure.secondRna].filter(function (rna, index, list) {
           return rna && list.indexOf(rna) === index;
         });
         const lengths = rnas.map(function (rna) { return referenceLength(state, rna); });
         // The RNAs folded: region 2's only in a two-region layout.
-        const paired = (cplfold && structure.cplfoldMode === "cofold") || (!cplfold && structure.engine !== "iris" && structure.evidenceLayout === "paired");
+        const paired = steps.regions === "two";
         const foldedRnas = paired ? rnas : [structure.rna];
         const evidenceIds = guided ? structureEvidenceIds(state, sel, foldedRnas) : [];
         const evidenceLabels = evidenceIds.map(function (id) {
@@ -987,9 +979,6 @@
         view().errors[task.name] = errorMessage(error, "Data could not be loaded.");
         task.fallback(error);
         view().keys[task.name] = task.key;
-        if (typeof settings.onError === "function") {
-          settings.onError(error, task.name);
-        }
         return true;
       });
       return record.promise;
@@ -1131,7 +1120,6 @@
     coordinateLimit: coordinateLimit,
     regionLimits: regionLimits,
     hasReference: hasReference,
-    windowRows: windowRows,
     syncComparisonDatasets: syncComparisonDatasets
   };
 }(typeof window !== "undefined" ? window : globalThis));

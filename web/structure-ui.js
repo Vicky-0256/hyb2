@@ -30,6 +30,8 @@
     state.structure.viewMode = viewMode;
     if (state.structure.editorEnabled && window.Hyb2StructureEditor) {
       window.Hyb2StructureEditor.mount(target, state, api);
+    } else if (viewMode === "varna") {
+      renderVarnaDiagram(target, state);
     } else if (viewMode === "folded") {
       renderFornaDiagram(target, result);
     } else {
@@ -105,8 +107,7 @@
   }
 
   function prefersReducedMotion() {
-    const motion = document.documentElement.dataset.motion;
-    return motion === "reduced" || (motion !== "full" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   // E5 + E7: a new result folds the setup to its summary line, brings the
@@ -182,6 +183,58 @@
       }, 120);
     });
     diagramObserver.observe(target);
+  }
+
+  // The default view: the drawing editor's VARNA-style picture of this
+  // prediction, with any edits made to it. Bases are coloured by
+  // log2(count + 1) on Lau's scale when the result has chimera counts.
+  function renderVarnaDiagram(target, state) {
+    const editor = window.Hyb2StructureEditor;
+    if (!editor) {
+      const unavailable = document.createElement("p");
+      unavailable.className = "structure-render-error";
+      unavailable.textContent = "The VARNA drawing is unavailable. Select Folded, Arc or Matrix to inspect this structure.";
+      target.replaceChildren(unavailable);
+      return;
+    }
+    const drawing = editor.session(state).data;
+    // The colour scale drawn inside the drawing (kept in the exported
+    // images) shrinks with it; here it is shown above it at text size.
+    target.innerHTML = editor.svg(Object.assign({}, drawing, { evidence: null }), null);
+    // its height follows the drawing's proportions (fix-structure.css)
+    const svg = target.querySelector("svg");
+    svg.removeAttribute("width");
+    svg.removeAttribute("height");
+    if (drawing.evidence) {
+      target.insertBefore(varnaLegend(editor, drawing.evidence), svg);
+    }
+  }
+
+  // What the base colours measure, and the colours from the lowest value to
+  // the highest, as in the drawing's own scale.
+  function varnaLegend(editor, evidence) {
+    const minimum = evidence.minimum == null ? 0 : evidence.minimum;
+    const label = function (value) { return String(Math.round(value * 100) / 100); };
+    const caption = evidence.kind + " · " + evidence.source + (evidence.overrides ? " · manual colours override" : "");
+    const stops = [];
+    for (let step = 0; step <= 40; step += 1) {
+      stops.push(editor.mapColor(evidence, minimum + (evidence.maximum - minimum) * step / 40) + " " + step * 2.5 + "%");
+    }
+    const part = function (tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    };
+    const legend = part("div", "structure-varna-legend");
+    legend.setAttribute("role", "img");
+    legend.setAttribute("aria-label", "Colour scale: " + caption + ", from " + label(minimum) + " to " + label(evidence.maximum));
+    const bar = part("span", "structure-varna-legend-bar");
+    bar.style.background = "linear-gradient(to right, " + stops.join(", ") + ")";
+    const scale = part("span", "structure-varna-legend-scale");
+    scale.append(part("span", "", label(minimum)), bar, part("span", "", label(evidence.maximum)));
+    legend.append(part("span", "structure-varna-legend-caption", caption), scale);
+    return legend;
   }
 
   function renderFornaDiagram(target, result) {
@@ -357,20 +410,6 @@
   }
 
   function handleAction(action, state, api, element) {
-    if (action === "use-iris-evidence-region") {
-      if (!state.structure || state.structure.engine !== "iris" || state.structure.status === "running") return true;
-      // Recompute from the current data rather than trusting stale button coordinates.
-      const info = window.Hyb2Pages.getStructureSequence(state);
-      const region = info.irisDiagnostics && info.irisDiagnostics.suggestion;
-      if (!region) { api.showToast("No complete HYB arm pair fits the 300 nt IRIS browser limit for this RNA. Enter a shorter region by hand, or choose CPLfold for a longer one."); return true; }
-      if (window.Hyb2Structure) window.Hyb2Structure.reset(state, { clearConstraints: true });
-      delete state.structure.defaultRegionEnd;
-      Object.assign(state.structure, { start: String(region.start), end: String(region.end),
-        result: null, selectedNucleotide: null, status: "idle", message: "", progress: null });
-      api.render();
-      api.showToast("Region updated. Review the interval, then run IRIS.");
-      return true;
-    }
     if (action === "structure-use-hyb-evidence") {
       // Back from the default setup's sequence-only fallback (analysis-pages.js
       // syncDefaultStructureEvidence): Evidence guided by the HYB chimeras,
@@ -480,12 +519,6 @@
     }
 
     const result = state.structure && state.structure.result;
-    if (action === "select-iris-candidate") {
-      const index = Number(element && element.dataset && element.dataset.candidateIndex);
-      if (!result || result.engine !== "IRIS" || !selectCplfoldCandidate(result, index)) { api.showToast("That IRIS member is unavailable."); return true; }
-      state.structure.selectedNucleotide = null; api.render();
-      api.showToast("IRIS ensemble member " + (index + 1) + " selected."); return true;
-    }
     if (action === "select-cplfold-candidate") {
       const candidateIndex = Number(element && element.dataset && element.dataset.candidateIndex);
       if (!result || !isCplfoldResult(result) || !selectCplfoldCandidate(result, candidateIndex)) {
@@ -518,34 +551,34 @@
       return true;
     }
     if (!result || [
-      "copy-structure-dot-bracket",
+      "copy-structure-output",
+      "copy-structure-pair-cij",
+      "download-structure-pair-cij",
       "download-structure-dot-bracket",
       "download-structure-ct",
-      "download-structure-pairs",
-      "download-structure-evidence",
-      "download-structure-scored-evidence",
-      "download-structure-constraints",
-      "download-structure-ensemble",
-      "download-iris-ensemble",
       "download-cplfold-evidence",
       "download-cplfold-cij",
       "download-cplfold-candidates",
       "download-structure-svg",
       "download-structure-png",
-      "download-structure-varna",
-      "download-structure-report"
+      "download-structure-varna"
     ].indexOf(action) === -1) {
       return false;
     }
 
-    if (action === "download-iris-ensemble" && result.engine === "IRIS") {
-      const rows = [["member", "selected", "weight", "coefficient", "energy_kcal_per_mol", "dot_bracket"]];
-      (result.candidates || []).forEach(function(c,i) { rows.push([i+1, i === result.selectedCandidate ? "yes" : "no", c.weight, c.coefficient, Number.isFinite(Number(c.energy)) ? Number(c.energy).toFixed(2) : c.energy, c.dotBracket]); });
-      api.download("iris-ensemble.tsv", rows.map(function(row) { return row.join("\t"); }).join("\n") + "\n", "text/tab-separated-values");
-      api.showToast("IRIS weighted ensemble downloaded locally."); return true;
+    if (action === "copy-structure-output") {
+      api.copyText(structureOutputText(result), "Sequence and dot-bracket copied to the clipboard.");
+      return true;
     }
-    if (action === "copy-structure-dot-bracket") {
-      api.copyText(withStrandBreak(result.dotBracket, result.cutpoint), "Dot-bracket notation copied to the clipboard.");
+
+    if (action === "copy-structure-pair-cij") {
+      api.copyText(structurePairCijTsv(result), "Pair list copied to the clipboard.");
+      return true;
+    }
+
+    if (action === "download-structure-pair-cij") {
+      api.download("rna-secondary-structure-pair-cij.tsv", structurePairCijTsv(result), "text/tab-separated-values");
+      api.showToast("Pair list downloaded locally.");
       return true;
     }
 
@@ -558,37 +591,6 @@
     if (action === "download-structure-ct") {
       api.download("rna-secondary-structure.ct", ctFile(result), "text/plain");
       api.showToast("CT file downloaded locally.");
-      return true;
-    }
-
-    if (action === "download-structure-pairs") {
-      api.download("rna-secondary-structure-pairs.tsv", basePairTsv(result), "text/tab-separated-values");
-      api.showToast("Base-pair table downloaded locally.");
-      return true;
-    }
-
-    if (action === "download-structure-evidence") {
-      api.download(window.Hyb2Comrades.evidenceModel(result) === "RNAduplex" ? "rna-duplex-evidence.tsv" : "rna-cofold-evidence.tsv", evidenceTsv(result), "text/tab-separated-values");
-      api.showToast(window.Hyb2Comrades.evidenceModel(result) + " constraint shortlist downloaded locally.");
-      return true;
-    }
-
-    if (action === "download-structure-scored-evidence") {
-      if (!Array.isArray(result.evidence?.scoredEvidencePairs)) return false;
-      api.download(window.Hyb2Comrades.evidenceModel(result) === "RNAduplex" ? "rna-duplex-scored-evidence.tsv" : "rna-cofold-scored-evidence.tsv", evidenceTsv(result, true), "text/tab-separated-values");
-      api.showToast("Complete scored " + window.Hyb2Comrades.evidenceModel(result) + " evidence downloaded locally.");
-      return true;
-    }
-
-    if (action === "download-structure-constraints") {
-      api.download("hyb-guided-folding-constraints.tsv", constraintsTsv(result), "text/tab-separated-values");
-      api.showToast("Fitted stem constraints downloaded locally.");
-      return true;
-    }
-
-    if (action === "download-structure-ensemble") {
-      api.download("hyb-guided-structure-ensemble.tsv", ensembleTsv(result), "text/tab-separated-values");
-      api.showToast("Randomised structure ensemble downloaded locally.");
       return true;
     }
 
@@ -628,14 +630,8 @@
       return true;
     }
 
-    if (action === "download-structure-varna") {
-      api.download("rna-secondary-structure-varna.sh", varnaFile(result), "text/x-shellscript");
-      api.showToast("VARNA command downloaded locally. Run it next to VARNA.jar to draw this structure in VARNA.");
-      return true;
-    }
-
-    api.download("rna-secondary-structure-report.json", JSON.stringify(structureReport(state, result), null, 2), "application/json");
-    api.showToast("Structure report downloaded locally.");
+    api.download("rna-secondary-structure-varna.sh", varnaFile(result), "text/x-shellscript");
+    api.showToast("VARNA command downloaded locally. Run it next to VARNA.jar to draw this structure in VARNA.");
     return true;
   }
 
@@ -701,7 +697,6 @@
     }
     const candidate = candidates[index];
     result.selectedCandidate = index;
-    if (result.engine === "IRIS") { result.constraints = candidate.constraints || []; result.constraintCount = result.constraints.length; }
     result.dotBracket = candidate.dotBracket;
     ["dotBracketWithBreak", "phase1StructureWithBreak", "phase2StructureWithBreak", "energyMetadata", "energyBreakdown", "intermolecularPairs", "comradesPairCounts", "comradesScore"].forEach(function (key) {
       if (candidate[key] !== undefined) result[key] = candidate[key];
@@ -722,7 +717,6 @@
 
   function structureReport(state, result) {
     const constraintCount = Math.max(0, Number(result.constraintCount) || 0);
-    const guided = result.constraintMode === "hyb-guided";
     const cplfold = isCplfoldResult(result);
     const pairScored = cplfold && Array.isArray(result.comradesPairCounts);
     const cplfoldAllowsPseudoknot = cplfold && resultAllowsPseudoknot(result);
@@ -742,7 +736,6 @@
       : (result.maxSequenceLength || baselineLength);
     const selectedCandidateIndex = cplfold ? Math.max(0, Number(result.selectedCandidate) || 0) : null;
     return {
-      iris: result.engine === "IRIS" ? {parameters: result.parameters, ensemble: result.ensemble, members: result.candidates, selectedMember: result.selectedCandidate, warnings: result.warnings} : undefined,
       application: "HYB2 Web Lite",
       version: "0.5.0",
       buildCommit: window.HYB2_BUILD && window.HYB2_BUILD.commit || "unknown",
@@ -788,7 +781,7 @@
         runtime: cplfold ? result.runtime : null,
         temperatureCelsius: result.temperature,
         minimumLoop: result.minimumLoop,
-        mfe: cplfold || result.engine === "IRIS" ? null : result.energy,
+        mfe: cplfold ? null : result.energy,
         energy: result.energy,
         effectiveEnergy: cplfold ? result.effectiveEnergy : null,
         phase1Energy: cplfold ? result.phase1Energy : null,
@@ -812,9 +805,9 @@
         runtimeLoadMs: cplfold ? result.runtimeLoadMs : null,
         foldElapsedMs: cplfold ? result.foldElapsedMs : null,
         browserRequestMaximumLength: cplfold ? result.maxSequenceLength || null : null,
-        comradesScore: guided || pairScored ? result.comradesScore : null,
+        comradesScore: pairScored ? result.comradesScore : null,
         ...(pairScored ? {comradesPairCounts: result.comradesPairCounts} : {}),
-        matchedEvidencePairs: pairScored ? result.comradesPairCounts.filter(count => count > 0).length : (guided ? result.matchedEvidencePairs : null),
+        matchedEvidencePairs: pairScored ? result.comradesPairCounts.filter(count => count > 0).length : null,
         structureType: cplfold ? result.structureType : null,
         topology: cplfold ? result.topology : "nested",
         crossingPairs: cplfold ? result.crossingPairs : 0,
@@ -827,22 +820,14 @@
       visualization: {
         viewMode: structureViewMode(state.structure && state.structure.viewMode)
       },
-      hybGuidedEvidence: guided ? result.evidence : null,
-      ...(result.comradesEvidence ? { comradesEvidence: result.comradesEvidence } : {}),
       cplfoldEvidence: cplfold ? result.evidence : null,
       cplfoldParameters: cplfold ? result.parameters : null,
       cplfoldCandidates: cplfold ? result.candidates : null,
-      randomisation: guided ? result.randomisation : null,
-      acceptedStemConstraints: guided ? result.acceptedStemConstraints : null,
-      rejectedStemConstraints: guided ? result.rejectedStemConstraints : null,
       methodScope: {
-        manualHardBasePairsApplied: result.engine !== "IRIS" && !guided && !cplfold && constraintCount > 0,
-        automaticHybEvidenceConstraintGeneration: guided || result.engine === "IRIS",
-        automaticRnaCofoldEvidenceSelection: (guided || pairScored) && window.Hyb2Comrades.evidenceModel(result) === "RNAcofold",
-        automaticRnaDuplexEvidenceSelection: (guided || pairScored || !!result.comradesEvidence) && window.Hyb2Comrades.evidenceModel(result) === "RNAduplex",
-        iterativeCompatibleConstraintFitting: guided,
-        randomisedConstraintOrderFolding: guided && !!(result.randomisation && result.randomisation.completedFolds),
-        supportBasedStructureScoring: guided || pairScored || result.engine === "IRIS",
+        manualHardBasePairsApplied: !cplfold && constraintCount > 0,
+        automaticRnaCofoldEvidenceSelection: pairScored && window.Hyb2Comrades.evidenceModel(result) === "RNAcofold",
+        automaticRnaDuplexEvidenceSelection: pairScored && window.Hyb2Comrades.evidenceModel(result) === "RNAduplex",
+        supportBasedStructureScoring: pairScored,
         cplfoldPurePythonBrowserExecution: cplfold,
         cplfoldPseudoknotPrediction: cplfold && allowPseudoknot,
         cplfoldPseudoknotSearchRequested: cplfold ? allowPseudoknot : false,
@@ -853,11 +838,8 @@
         browserCplfoldHardCeiling: cplfold ? hardCeiling : null,
         browserCplfoldCapacity: cplfold ? capacity : null,
         unafoldExecution: "external-cli-only",
-        irisBrowserAdaptation: result.engine === "IRIS",
-        note: pairScored ? (window.Hyb2Pages.cplfoldBonusKind(result.evidence) === "saturating_hyb_bonus" ? "The saturating bonus B_ij and drawing colours use" : "Drawing colours use") + " the full raw counts C_ij (" + window.Hyb2Comrades.pairCountSource(result) + "). The selected candidate's COMRADES score counts min(C_ij, " + window.Hyb2Comrades.scoreCapLabel() + ") at each paired endpoint." : result.engine === "IRIS" ? result.model + ". " + (result.warnings || []).join(" ") : cplfold
+        note: pairScored ? (window.Hyb2Pages.cplfoldBonusKind(result.evidence) === "saturating_hyb_bonus" ? "The saturating bonus B_ij and drawing colours use" : "Drawing colours use") + " the full raw counts C_ij (" + window.Hyb2Comrades.pairCountSource(result) + "). The selected candidate's COMRADES score counts min(C_ij, " + window.Hyb2Comrades.scoreCapLabel() + ") at each paired endpoint." : cplfold
           ? (allowPseudoknot ? "CPLfold used its two-phase candidate search." : "Phase 2 was skipped; only pseudoknot-free candidates were searched.") + (result.evidence?.source === "hyb-block-intervals" ? " Folding bonus: " + (result.evidence.transform || result.evidence.supportKernel || "Gaussian arm support (log1p)") + "." : " No HYB bonus was used.")
-          : guided
-          ? window.Hyb2Comrades.evidenceModel(result) + " evidence supplied the ranked stem constraints and COMRADES structure scores. " + (result.evidence?.scoringVersion === "all-pairs-capped-v1" ? "Scores use all eligible pairs with both orientations combined. Each paired endpoint contributes up to " + window.Hyb2Comrades.scoreCapLabel() + "; drawing colours use the full raw counts." : "The scoring version was not recorded; scores are reported as saved.")
           : constraintCount
           ? "The listed hard base pairs were entered manually by the user and enforced by ViennaRNA before MFE folding. They were not inferred from HYB or RNAcofold evidence."
           : result.algorithm === "RNAcofold"
@@ -891,7 +873,7 @@
   }
 
   function structureViewMode(value) {
-    return ["folded", "arc", "radial", "circular", "matrix"].indexOf(value) > -1 ? value : "folded";
+    return ["varna", "folded", "arc", "matrix"].indexOf(value) > -1 ? value : "varna";
   }
 
   function structureViewFileStem(viewMode) {
@@ -904,10 +886,6 @@
       result = Object.assign({}, result, {rawCounts: counts, maximumRawCount: Math.max(0, ...result.comradesPairCounts)});
     }
     switch (resultViewMode(result, viewMode)) {
-      case "radial":
-        return buildRadialDiagram(result, selectedNucleotide);
-      case "circular":
-        return buildCircularDiagram(result, selectedNucleotide);
       case "matrix":
         return buildMatrixDiagram(result, selectedNucleotide);
       default:
@@ -1005,127 +983,6 @@
       "Arm midpoints on prepared-sequence coordinates; eligible mapped input records only." + (valid.length > shown.length ? " First 2,000 displayed." : "")));
     markerTicks(svg, result, length, left, right, baseline, colors, selectedNucleotide);
     legend(svg, colors, result);
-    return svg;
-  }
-
-  function buildRadialDiagram(result, selectedNucleotide) {
-    const width = 680;
-    const height = 650;
-    const centerX = 340;
-    const centerY = 324;
-    const radius = 224;
-    const sequence = result.sequence || "";
-    const length = Math.max(1, sequence.length);
-    const colors = colorTokens();
-    const pairs = result.pairs || [];
-    const svg = structureSvg(width, height, "Radial diagram for " + length + " nucleotide RNA secondary structure", isCplfoldResult(result) ? "Selected CPLfold radial structure" : "Predicted radial RNA secondary structure", colors, result);
-    const hardPairs = structureHardPairs(result);
-
-    [0.25, 0.5, 0.75].forEach(function (ratio) {
-      svg.appendChild(element("circle", {
-        cx: centerX,
-        cy: centerY,
-        r: (radius * ratio).toFixed(2),
-        fill: "none",
-        stroke: colors.line,
-        "stroke-width": 1,
-        "stroke-dasharray": "2 5",
-        opacity: 0.8
-      }));
-    });
-    svg.appendChild(element("circle", {
-      cx: centerX,
-      cy: centerY,
-      r: radius,
-      fill: "none",
-      stroke: colors.lineStrong,
-      "stroke-width": 1.5
-    }));
-
-    pairs.forEach(function (pair) {
-      const start = circlePoint(pair.left, length, centerX, centerY, radius);
-      const end = circlePoint(pair.right, length, centerX, centerY, radius);
-      const depth = pairDepth(pair, pairs);
-      const pull = Math.max(0.16, 0.64 - Math.min(depth, 9) * 0.045);
-      const midpointX = (start.x + end.x) / 2;
-      const midpointY = (start.y + end.y) / 2;
-      const controlX = centerX + (midpointX - centerX) * pull;
-      const controlY = centerY + (midpointY - centerY) * pull;
-      const style = structurePairStyle(result, pair, colors, hardPairs);
-      const path = element("path", {
-        d: "M " + start.x.toFixed(2) + " " + start.y.toFixed(2) + " Q " + controlX.toFixed(2) + " " + controlY.toFixed(2) + " " + end.x.toFixed(2) + " " + end.y.toFixed(2),
-        fill: "none",
-        stroke: style.stroke,
-        "stroke-width": style.strokeWidth,
-        "stroke-linecap": "round",
-        "stroke-dasharray": style.dash,
-        opacity: style.opacity
-      });
-      path.appendChild(element("title", {}, structurePairTitle(result, pair, style)));
-      svg.appendChild(path);
-    });
-
-    appendSelectedRingRay(svg, length, centerX, centerY, radius, selectedNucleotide, colors);
-    appendCircularTicks(svg, length, centerX, centerY, radius, colors);
-    appendRingMarkers(svg, result, selectedNucleotide, centerX, centerY, radius, colors);
-    legend(svg, colors, result, { x: 44, y: 24, roomy: true });
-    return svg;
-  }
-
-  function buildCircularDiagram(result, selectedNucleotide) {
-    const width = 680;
-    const height = 650;
-    const centerX = 340;
-    const centerY = 324;
-    const radius = 224;
-    const sequence = result.sequence || "";
-    const length = Math.max(1, sequence.length);
-    const colors = colorTokens();
-    const pairs = result.pairs || [];
-    const svg = structureSvg(width, height, "Circular diagram for " + length + " nucleotide RNA secondary structure", isCplfoldResult(result) ? "Selected CPLfold circular structure" : "Predicted circular RNA secondary structure", colors, result);
-    const hardPairs = structureHardPairs(result);
-
-    svg.appendChild(element("circle", {
-      cx: centerX,
-      cy: centerY,
-      r: radius,
-      fill: "none",
-      stroke: colors.lineStrong,
-      "stroke-width": 2
-    }));
-    svg.appendChild(element("circle", {
-      cx: centerX,
-      cy: centerY,
-      r: radius - 13,
-      fill: "none",
-      stroke: colors.line,
-      "stroke-width": 1,
-      "stroke-dasharray": "1 5"
-    }));
-
-    pairs.forEach(function (pair) {
-      const start = circlePoint(pair.left, length, centerX, centerY, radius - 4);
-      const end = circlePoint(pair.right, length, centerX, centerY, radius - 4);
-      const style = structurePairStyle(result, pair, colors, hardPairs);
-      const chord = element("line", {
-        x1: start.x.toFixed(2),
-        y1: start.y.toFixed(2),
-        x2: end.x.toFixed(2),
-        y2: end.y.toFixed(2),
-        stroke: style.stroke,
-        "stroke-width": style.strokeWidth,
-        "stroke-linecap": "round",
-        "stroke-dasharray": style.dash,
-        opacity: style.opacity
-      });
-      chord.appendChild(element("title", {}, structurePairTitle(result, pair, style)));
-      svg.appendChild(chord);
-    });
-
-    appendSelectedRingRay(svg, length, centerX, centerY, radius, selectedNucleotide, colors);
-    appendCircularTicks(svg, length, centerX, centerY, radius, colors);
-    appendRingMarkers(svg, result, selectedNucleotide, centerX, centerY, radius, colors);
-    legend(svg, colors, result, { x: 44, y: 24, roomy: true });
     return svg;
   }
 
@@ -1232,17 +1089,16 @@
   function structurePairStyle(result, pair, colors, hardPairs) {
     const constraints = hardPairs || structureHardPairs(result);
     const support = evidenceScale(result, result.rawCounts ? result.rawCounts[pair.left - 1] : Number(pair.evidenceSupport) || 0);
-    const guided = result.constraintMode === "hyb-guided";
     const cplfold = isCplfoldResult(result);
     const cplfoldEvidence = cplfold && result.evidence && result.evidence.source === "hyb-block-intervals";
     const maximumEvidence = evidenceScale(result, result.rawCounts ? result.maximumRawCount : Math.max(0, Number(cplfoldEvidence ? result.evidence.maximumBonus : result.maximumNucleotideSupport) || 0));
     const hardConstraint = constraints.has(pair.left + ":" + pair.right);
     return {
-      stroke: cplfold ? cplfoldPairColor(pair, colors) : (guided ? evidenceColor(support, maximumEvidence, colors) : pairColor(pair.type, colors)),
-      strokeWidth: cplfold && pair.layer !== "primary" ? 3 : (hardConstraint ? 3.7 : (guided && support > 0 ? 2.5 : ((pair.type === "G–C" || pair.type === "C–G") ? 2.1 : 1.6))),
+      stroke: cplfold ? cplfoldPairColor(pair, colors) : pairColor(pair.type, colors),
+      strokeWidth: cplfold && pair.layer !== "primary" ? 3 : (hardConstraint ? 3.7 : ((pair.type === "G–C" || pair.type === "C–G") ? 2.1 : 1.6)),
       opacity: cplfoldEvidence
         ? Math.max(0.32, Math.min(0.96, 0.32 + support / Math.max(maximumEvidence, 1e-12) * 0.64))
-        : (guided && !support ? 0.34 : 0.9),
+        : 0.9,
       dash: cplfold && pair.layer && pair.layer !== "primary" ? "5 3" : "",
       hardConstraint: hardConstraint
     };
@@ -1250,84 +1106,14 @@
 
   function structurePairTitle(result, pair, style) {
     const cplfold = isCplfoldResult(result);
-    const guided = result.constraintMode === "hyb-guided";
     const cplfoldEvidence = cplfold && result.evidence && result.evidence.source === "hyb-block-intervals";
     const prefix = cplfold
       ? (pair.layer || "primary") + " CPLfold pair: "
-      : (style.hardConstraint ? (guided ? "HYB-fitted hard pair: " : "Manual hard pair: ") : "MFE pair: ");
+      : (style.hardConstraint ? "Manual hard pair: " : "MFE pair: ");
     const support = Number(result.rawCounts ? pair.bonusSupport : pair.evidenceSupport) || 0;
-    const evidence = guided ? "; " + window.Hyb2Comrades.evidenceModel(result) + " evidence " + support : (cplfoldEvidence ? "; HYB bonus " + support.toFixed(4) : "");
+    const evidence = cplfoldEvidence ? "; HYB bonus " + support.toFixed(4) : "";
     const raw = result.rawCounts ? "; raw pair count " + result.rawCounts[pair.left - 1] : "";
     return prefix + pair.left + " " + pair.leftBase + " paired with " + pair.right + " " + pair.rightBase + " (" + pair.type + ")" + evidence + raw;
-  }
-
-  function circlePoint(position, length, centerX, centerY, radius) {
-    const angle = -Math.PI / 2 + (2 * Math.PI * (position - 1)) / Math.max(1, length);
-    return {
-      x: centerX + Math.cos(angle) * radius,
-      y: centerY + Math.sin(angle) * radius
-    };
-  }
-
-  function pairDepth(pair, pairs) {
-    return pairs.reduce(function (depth, other) {
-      return other.left < pair.left && other.right > pair.right ? depth + 1 : depth;
-    }, 0);
-  }
-
-  function appendRingMarkers(svg, result, selectedNucleotide, centerX, centerY, radius, colors) {
-    const length = Math.max(1, (result.sequence || "").length);
-    if (length > 700) {
-      appendInspectionTrack(svg, result, selectedNucleotide, 110, 602, 460, colors);
-      return;
-    }
-    const markerRadius = length <= 120 ? 4.5 : (length <= 360 ? 3 : 1.9);
-    for (let position = 1; position <= length; position += 1) {
-      const point = circlePoint(position, length, centerX, centerY, radius);
-      svg.appendChild(structureMarker(result, position, point.x, point.y, colors, selectedNucleotide, markerRadius));
-    }
-  }
-
-  function appendSelectedRingRay(svg, length, centerX, centerY, radius, selectedNucleotide, colors) {
-    const selected = Number(selectedNucleotide);
-    if (!Number.isInteger(selected) || selected < 1 || selected > length) {
-      return;
-    }
-    const point = circlePoint(selected, length, centerX, centerY, radius - 8);
-    svg.appendChild(element("line", {
-      x1: centerX,
-      y1: centerY,
-      x2: point.x.toFixed(2),
-      y2: point.y.toFixed(2),
-      stroke: colors.accent,
-      "stroke-width": 1.2,
-      "stroke-dasharray": "4 4",
-      opacity: 0.45,
-      "pointer-events": "none"
-    }));
-  }
-
-  function appendCircularTicks(svg, length, centerX, centerY, radius, colors) {
-    // P4: the first and last positions meet at the top of the ring, where
-    // "1" and "600" were drawn over each other; they now sit either side of
-    // the top tick ("600 | 1"), reading clockwise.
-    const endsMeet = length > 1 && 1 / length < 0.08;
-    tickPositions(length).forEach(function (position) {
-      const inner = circlePoint(position, length, centerX, centerY, radius + 4);
-      const outer = circlePoint(position, length, centerX, centerY, radius + 13);
-      const label = circlePoint(position, length, centerX, centerY, radius + 32);
-      let anchor = "middle";
-      let labelX = label.x;
-      if (endsMeet && position === 1) {
-        anchor = "start";
-        labelX = outer.x + 4;
-      } else if (endsMeet && position === length) {
-        anchor = "end";
-        labelX = outer.x - 4;
-      }
-      svg.appendChild(element("line", { x1: inner.x, y1: inner.y, x2: outer.x, y2: outer.y, stroke: colors.muted, "stroke-width": 1 }));
-      svg.appendChild(element("text", { class: "structure-ring-label", x: labelX, y: label.y + 4, fill: colors.muted, "font-size": 11, "text-anchor": anchor, "font-family": "ui-monospace, monospace" }, String(position)));
-    });
   }
 
   function appendMatrixTicks(svg, length, plotLeft, plotTop, plotSize, colors) {
@@ -1359,7 +1145,7 @@
   function structureMarker(result, position, x, y, colors, selectedNucleotide, radius) {
     const sequence = result.sequence || "";
     const selected = Number(selectedNucleotide) === position;
-    const evidenceDriven = result.constraintMode === "hyb-guided" || (isCplfoldResult(result) && result.evidence && result.evidence.source === "hyb-block-intervals");
+    const evidenceDriven = isCplfoldResult(result) && result.evidence && result.evidence.source === "hyb-block-intervals";
     const marker = element("circle", {
       cx: Number(x).toFixed(2),
       cy: Number(y).toFixed(2),
@@ -1428,9 +1214,10 @@
   }
 
   // The diagram for an image export, light whatever the page theme: the
-  // drawn views (arc, radial, circular, matrix) are drawn again with the
-  // light colours; the folded view (fornac) carries its own colours and is
-  // copied.  Both get a white background (the page's is transparent).
+  // drawn views (arc, matrix) are drawn again with the
+  // light colours; the VARNA view and the editor export the editor's
+  // drawing; the folded view (fornac) carries its own colours and is
+  // copied.  All get a white background (the page's is transparent).
   function lightExportSvg(state) {
     const shown = document.querySelector("[data-structure-diagram] svg");
     const result = state && state.structure && state.structure.result;
@@ -1439,7 +1226,7 @@
     }
     const viewMode = resultViewMode(result, state.structure.viewMode);
     let svg = null;
-    if (state.structure.editorEnabled && window.Hyb2StructureEditor) {
+    if ((state.structure.editorEnabled || viewMode === "varna") && window.Hyb2StructureEditor) {
       const source = window.Hyb2StructureEditor.svg(window.Hyb2StructureEditor.session(state).data, null);
       svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
     }
@@ -1599,7 +1386,7 @@
           cx: x.toFixed(2),
           cy: baseline,
           r: length <= 120 ? 4.5 : 3.2,
-          fill: selected ? colors.accent : ((result.constraintMode === "hyb-guided" || (isCplfoldResult(result) && result.evidence && result.evidence.source === "hyb-block-intervals")) ? nucleotideEvidenceColor(result, position, colors) : colors.surface),
+          fill: selected ? colors.accent : ((isCplfoldResult(result) && result.evidence && result.evidence.source === "hyb-block-intervals") ? nucleotideEvidenceColor(result, position, colors) : colors.surface),
           stroke: selected ? colors.accent : colors.muted,
           "stroke-width": selected ? 2.3 : 1.1,
           "data-structure-position": position,
@@ -1717,24 +1504,19 @@
     const settings = options || {};
     const startX = settings.x == null ? 44 : settings.x;
     const y = settings.y == null ? 24 : settings.y;
-    const guided = result.constraintMode === "hyb-guided";
     const cplfold = isCplfoldResult(result);
     const cplfoldAllowsPseudoknot = cplfold && resultAllowsPseudoknot(result);
-    const spacing = settings.spacing == null ? ((guided || cplfold) ? 132 : 98) : settings.spacing;
+    const spacing = settings.spacing == null ? (cplfold ? 132 : 98) : settings.spacing;
     const items = cplfold
       ? (cplfoldAllowsPseudoknot
         ? [{ label: "phase 1", color: colors.primary }, { label: "pseudoknot", color: colors.accent }, { label: "deeper layer", color: colors.warning }]
         : [{ label: "phase 1", color: colors.primary }])
-      : guided
-      ? [{ label: "high evidence", color: colors.warning }, { label: "low evidence", color: colors.primary }, { label: "MFE only", color: colors.lineStrong }]
       : [{ label: "G–C", color: colors.primary }, { label: "A–U", color: colors.accent }, { label: "G–U", color: colors.muted }];
-    // settings.roomy (ring views): each item leaves room for its label at
-    // the larger phone size (fix-structure.css, about 20 units of monospace)
     let x = startX;
     items.forEach(function (item) {
       svg.appendChild(element("line", { x1: x, y1: y, x2: x + 17, y2: y, stroke: item.color, "stroke-width": 2.5, "stroke-linecap": "round" }));
-      svg.appendChild(element("text", { class: "structure-legend-label", x: x + 24, y: y + 4, fill: colors.muted, "font-size": 11, "font-family": "ui-monospace, monospace" }, item.label));
-      x += settings.roomy ? Math.max(spacing, 24 + item.label.length * 12.5 + 20) : spacing;
+      svg.appendChild(element("text", { x: x + 24, y: y + 4, fill: colors.muted, "font-size": 11, "font-family": "ui-monospace, monospace" }, item.label));
+      x += spacing;
     });
   }
 
@@ -1816,10 +1598,10 @@
   }
 
   // Chimera counts colour on log2(count + 1), as the original hyb2's
-  // plot_VARNA: a CPLfold candidate's raw counts and a COMRADES fold's
-  // evidence. A CPLfold HYB bonus is a folding score and colours as it is.
+  // plot_VARNA: a CPLfold candidate's raw counts. A CPLfold HYB bonus is a
+  // folding score and colours as it is.
   function evidenceScale(result, value) {
-    return result.rawCounts || result.constraintMode === "hyb-guided" ? Math.log2(value + 1) : value;
+    return result.rawCounts ? Math.log2(value + 1) : value;
   }
 
   function dotBracketFile(result) {
@@ -1827,88 +1609,21 @@
     return ">" + (result.label || ("HYB2_Web_" + (result.engine || "ViennaRNA_MFE"))) + "\n" + withStrandBreak(result.sequence, result.cutpoint) + "\n" + withStrandBreak(result.dotBracket, result.cutpoint) + energy + "\n";
   }
 
-  function basePairTsv(result) {
-    const hardPairs = new Set((result.constraints || []).map(function (pair) {
-      return pair.left + ":" + pair.right;
-    }));
-    const cplfold = isCplfoldResult(result);
-    const guided = result.constraintMode === "hyb-guided";
-    const rawCounts = result.comradesPairCounts;
-    const evidenceKind = cplfold ? window.Hyb2Pages.cplfoldBonusKind(result.evidence)
-      : (guided ? "rna_cofold_observations" : "none");
-    // Keep the original ViennaRNA columns first for downstream compatibility,
-    // then add engine-neutral, explicitly typed fields.
-    const rows = [["left_position", "left_base", "right_position", "right_base", "pair_type", "hard_constraint", "rna_cofold_evidence", "mfe_kcal_per_mol", "evidence_kind", "evidence_support", "pair_layer", "selected_energy_kcal_per_mol", "engine"]];
-    if (result.cutpoint) rows[0].push("cutpoint", "left_strand", "left_strand_position", "right_strand", "right_strand_position");
-    if (rawCounts) rows[0].push("comrades_pair_count");
-    (result.pairs || []).forEach(function (pair, index) {
-      const support = Number(rawCounts ? pair.bonusSupport : pair.evidenceSupport) || 0;
-      rows.push([
-        pair.left,
-        pair.leftBase,
-        pair.right,
-        pair.rightBase,
-        pair.type,
-        hardPairs.has(pair.left + ":" + pair.right) ? "yes" : "no",
-        cplfold ? "" : support,
-        cplfold ? "" : (Number.isFinite(Number(result.energy)) ? Number(result.energy).toFixed(2) : ""),
-        evidenceKind,
-        support,
-        pair.layer || "nested",
-        Number.isFinite(Number(result.energy)) ? Number(result.energy).toFixed(2) : "",
-        result.engine || "ViennaRNA"
-      ]);
-      if (result.cutpoint) rows[rows.length - 1].push(result.cutpoint,
-        pair.left <= result.cutpoint ? "A" : "B", pair.left <= result.cutpoint ? pair.left : pair.left - result.cutpoint,
-        pair.right <= result.cutpoint ? "A" : "B", pair.right <= result.cutpoint ? pair.right : pair.right - result.cutpoint);
-      if (rawCounts) rows[rows.length - 1].push(rawCounts[index]);
-    });
-    return rows.map(function (row) { return row.join("\t"); }).join("\n") + "\n";
+  // The output "Copy sequence and dot-bracket" copies, as the desktop's: the
+  // header line (label, ΔG, Cij sum, COMRADES score), sequence and
+  // dot-bracket, "&" at a chain break.
+  function structureOutputText(result) {
+    return window.Hyb2Pages.structureOutputHeader(result) + "\n" + withStrandBreak(result.sequence, result.cutpoint) + "\n" +
+      withStrandBreak(result.dotBracket, result.cutpoint) + "\n";
   }
 
-  function evidenceTsv(result, scored) {
-    if (scored) {
-      const evidence = result.evidence;
-      return "# scoring_version=" + (evidence.scoringVersion || "unrecorded") + "\nprepared_left\tprepared_right\traw_pair_count\n" +
-        evidence.scoredEvidencePairs.map(pair => [pair.one, pair.two, pair.count].join("\t") + "\n").join("");
-    }
-    const rows = [["prepared_position_1", "prepared_position_2", "hyb_row_observations", "example_record_ids"]];
-    const evidence = result.evidence && result.evidence.selectedBasePairs || [];
-    evidence.forEach(function (pair) {
-      rows.push([pair.one, pair.two, pair.count, (pair.recordIds || []).join(",")]);
-    });
-    return rows.map(function (row) { return row.join("\t"); }).join("\n") + "\n";
-  }
-
-  function constraintsTsv(result) {
-    const rows = [["constraint_id", "original_rank", "command", "left", "right", "stem_length", "evidence_support", "accepted"]];
-    (result.acceptedStemConstraints || []).forEach(function (constraint) {
-      rows.push([constraint.id, constraint.rank, "F " + constraint.left + " " + constraint.right + " " + constraint.length, constraint.left, constraint.right, constraint.length, constraint.support, "yes"]);
-    });
-    (result.rejectedStemConstraints || []).forEach(function (constraint) {
-      rows.push([constraint.id, constraint.rank, "", "", "", "", "", "no:" + constraint.reason]);
-    });
-    return rows.map(function (row) { return row.join("\t"); }).join("\n") + "\n";
-  }
-
-  function ensembleTsv(result) {
-    const rows = [["run", "randomised", "selected", "mfe_kcal_per_mol", "comrades_score", "matched_evidence_pairs", "accepted_stem_constraints", "rejected_stem_constraints", "dot_bracket"]];
-    const randomisation = result.randomisation || {};
-    (randomisation.structures || []).forEach(function (entry) {
-      rows.push([
-        entry.run,
-        entry.randomised ? "yes" : "no",
-        entry.run === randomisation.selectedRun ? "yes" : "no",
-        // ViennaRNA energies are float32; print them as the UI, DBN and CT do
-        Number.isFinite(Number(entry.energy)) && entry.energy !== null && entry.energy !== "" ? Number(entry.energy).toFixed(2) : "",
-        entry.comradesScore,
-        entry.matchedEvidencePairs,
-        (entry.acceptedStemConstraints || []).join(","),
-        entry.rejectedStemConstraints,
-        entry.dotBracket
-      ]);
-    });
-    return rows.map(function (row) { return row.join("\t"); }).join("\n") + "\n";
+  // The pair list: each base pair's i and j as the base-pair list shows
+  // them, and its Cij when recorded (0 for a pair no chimera supports).
+  function structurePairCijTsv(result) {
+    const cij = window.Hyb2Pages.structurePairCij(result);
+    return [cij ? "i\tj\tCij" : "i\tj"].concat((result.pairs || []).map(function (pair, index) {
+      return pair.left + "\t" + pair.right + (cij ? "\t" + cij[index] : "");
+    })).join("\n") + "\n";
   }
 
   function cplfoldEvidenceTsv(result) {
@@ -1955,7 +1670,7 @@
         index === Number(result.selectedCandidate || 0) ? "yes" : "no",
         candidate.type,
         candidate.topology,
-        // kcal/mol (and the kcal/mol-scale fold score) to 2 decimals, as the pairs TSV; NA when missing
+        // kcal/mol (and the kcal/mol-scale fold score) to 2 decimals; NA when missing
         kcal(candidate.energy),
         kcal(candidate.effectiveEnergy),
         kcal(candidate.phase1Energy),
@@ -2028,10 +1743,8 @@
     afterRender: afterRender,
     handleAction: handleAction,
     structureReport: structureReport,
-    basePairTsv: basePairTsv,
-    evidenceTsv: evidenceTsv,
-    constraintsTsv: constraintsTsv,
-    ensembleTsv: ensembleTsv,
+    structureOutputText: structureOutputText,
+    structurePairCijTsv: structurePairCijTsv,
     cplfoldEvidenceTsv: cplfoldEvidenceTsv,
     cplfoldCijTsv: cplfoldCijTsv,
     cplfoldCandidatesTsv: cplfoldCandidatesTsv,

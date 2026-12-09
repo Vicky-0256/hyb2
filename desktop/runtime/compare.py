@@ -16,7 +16,10 @@ sample's gene, RNA Y = ``gene2``), counted as the web's differential test
 counts it (``collectArms`` in web/deseq-card.js, ``binArms`` in
 web/deseq.js): X x Y hybrids as they are, Y x X hybrids with their arms
 swapped, so x is always a position on X.  The statistics are
-:mod:`hyb2analysis.differential` (DESeq2 Wald test, condition one vs two).
+:mod:`hyb2analysis.differential` (DESeq2 Wald test, condition one vs two),
+with size factors from each sample's target-RNA library size: its .hyb
+records with either arm on its RNA (``rna_library_sizes``, as the web's
+``librarySize``). Samples without a .hyb fall back to median-of-ratios.
 
 Results go to ``<project>/comparisons/<task_id>/`` (results.tsv,
 significant.tsv, interactions.tsv, similarity.tsv, summary.json, contacts/);
@@ -27,8 +30,8 @@ copies the ``comparison`` entry of the result into ``comparisons[]``.
 
 The directory also gets the web Compare page's exports, byte-identical for
 the same counts (:data:`EXPORT_FILES`): the raw DESeq2 count table of every
-cell (``comparisonCountMatrixToTsv``), HYB2's headerless names.table, the
-extended sample metadata, and ``top_maps.json``: the cells of the web's
+cell (``comparisonCountMatrixToTsv``), HYB2's headerless names.table and
+``top_maps.json``: the cells of the web's
 "Top 10 local maps per direction" (``topRegions`` / ``mapBatch`` in
 web/batch-tools.js), i.e. the ten smallest-padj interactions of each
 direction, each replicate's 10-nt cells within +-150 nt of them, and the
@@ -58,8 +61,7 @@ PATH_KEYS = ("results", "significant", "interactions", "similarity", "summary")
 _FILES = {"results": "results.tsv", "significant": "significant.tsv", "interactions": "interactions.tsv",
           "similarity": "similarity.tsv", "summary": "summary.json"}
 # the web Compare page's exports, next to the results (see the module docstring)
-EXPORT_FILES = {"counts": "counts.table.txt", "names": "names.table", "metadata": "sample_metadata.tsv",
-                "top_maps": "top_maps.json"}
+EXPORT_FILES = {"counts": "counts.table.txt", "names": "names.table", "top_maps": "top_maps.json"}
 BIN = 10
 TOP_PER_DIRECTION = 10
 TOP_FLANK = 150
@@ -140,6 +142,7 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
         partner = gene2 or gene
         outputs = sample.get("outputs") or {}
         hyb = _sample_hyb(sample)
+        hyb_path: Optional[Path] = None
         contact: Optional[Path] = None
         records: Optional[int] = None
         # Older contact files used permissive parsing. Rebuild from HYB when
@@ -164,14 +167,9 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
                 progress("contacts", f"contact map of {sample_id} ({gene} x {partner})", None, None,
                          units="none", force=True)
                 records = write_pair_contact(hyb_path, gene, partner, contact)
-                if not records:
-                    # as the web: every cell would have a zero here, so no size factors
-                    raise ValueError(f"sample {sample_id} has no {gene} x {partner} records. Every cell would have a "
-                                     "zero count in that sample, so size factors cannot be computed; leave it out "
-                                     "of the test or choose another RNA pair.")
             made = True
         inputs.append({"id": sample_id, "gene_id": gene, "gene2": partner, "contact": contact, "generated": made,
-                       "records": records, "condition": sample.get("condition"),
+                       "hyb": hyb_path, "records": records, "condition": sample.get("condition"),
                        "label": sample.get("name") or sample_id, "file_name": Path(hyb).name if hyb else ""})
     return inputs
 
@@ -250,16 +248,6 @@ def names_table_text(sample_ids: Sequence[str], condition_one: Sequence[bool]) -
     return _text_lines([_tsv_cell(s) + "\t" + _condition(flag) for s, flag in zip(sample_ids, condition_one)])
 
 
-def metadata_text(inputs: Sequence[Dict[str, Any]], condition_one: Sequence[bool], label_one: str,
-                  label_two: str) -> str:
-    """comparisonSampleMetadataToTsv: sample_id, condition, condition_label, file_name."""
-    rows = ["sample_id\tcondition\tcondition_label\tfile_name"]
-    for item, flag in zip(inputs, condition_one):
-        rows.append("\t".join(_tsv_cell(v) for v in (item["id"], _condition(flag), label_one if flag else label_two,
-                                                    item.get("file_name") or "")))
-    return _text_lines(rows)
-
-
 def top_regions(interactions: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """batch-tools.js topRegions: per direction (up, then down) the ten
     interactions with the smallest padj (ties in table order), each with a
@@ -304,8 +292,7 @@ def _write_exports(out_dir: Path, inputs: Sequence[Dict[str, Any]], condition_on
 
     keys, table = differential.count_table([item["contact"] for item in inputs])
     ids = [item["id"] for item in inputs]
-    texts = {"counts": count_table_text(keys, table, ids), "names": names_table_text(ids, condition_one),
-             "metadata": metadata_text(inputs, condition_one, label_one, label_two)}
+    texts = {"counts": count_table_text(keys, table, ids), "names": names_table_text(ids, condition_one)}
     for key, text in texts.items():
         (out_dir / EXPORT_FILES[key]).write_text(text, encoding="utf-8", newline="\n")
     regions = top_regions(differential.read_interactions(out_dir / "interactions.tsv"))
@@ -360,11 +347,14 @@ def _compare_run(request: Dict[str, Any], repo_root: Optional[Path], state: Dict
     def say(stage: str, detail: str) -> None:
         progress(stage, detail, None, None, units="none", force=True)
 
+    library_sizes, normalization = differential.rna_library_sizes(
+        [item["hyb"] for item in inputs], [item["gene_id"] for item in inputs], progress=say)
     summary = differential.compare(
         [item["contact"] for item in inputs], [item["id"] for item in inputs],
         [item["id"] in one for item in inputs], out_dir,
         min_count=params["min_count"], radius=params["range"], padj_cutoff=params["padj_cutoff"],
-        similarity_min=params["similarity_min"], progress=say)
+        similarity_min=params["similarity_min"], progress=say,
+        library_sizes=library_sizes, normalization=normalization)
     created = _now()
     relative_dir = f"comparisons/{task_id}"
     label_one = params["label_one"] or ", ".join(one)
@@ -473,6 +463,11 @@ def read_comparison(project: Path, comparison_id: str, *, limit: Optional[int] =
             summary = loaded if isinstance(loaded, dict) else {}
         except ValueError:
             summary = {}
+    normalization = summary.get("normalization")
+    if isinstance(normalization, dict):
+        # earlier builds wrote {"method": "median_of_ratios", "library_sizes": ...}
+        summary["library_sizes"] = normalization.get("library_sizes")
+        summary["normalization"] = str(normalization.get("method") or "").replace("_", "-")
     cells = differential.read_significant(significant, limit=limit)
     total = int(summary.get("significant", len(cells["x"])))
     similarity_path = _comparison_file(project, entry, "similarity")

@@ -49,8 +49,8 @@ keeps `inputs[]`; the upgrade is written by the next manifest mutation.
 
 Raw files are *linked* by default: the record keeps the absolute path, size,
 mtime and `quick_hash` = sha256(decimal size + `\n` + first 1 MiB + last
-1 MiB). `sha256` stays `null` until the `hash_inputs` operation computes it.
-*Copied* files live under `inputs/` and use project-relative paths. Linked
+1 MiB); `sha256` stays `null`. *Copied* files live under `inputs/`, use
+project-relative paths and get `sha256` while they are copied. Linked
 files are never required to open a project; `check_inputs` reports each one as
 `ok`, `missing` or `changed`, and lists in `no_reference` the samples whose
 reads cannot be mapped because they have no reference (`.hyb` samples need

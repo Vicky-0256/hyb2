@@ -132,62 +132,6 @@ def check_formatted(lines: List[str]) -> None:
         seen.add(words[0])
 
 
-def fastq_to_rows(lines: Iterable[str]) -> List[List[str]]:
-    """``solexa2fasta.awk | fasta2tab.awk``: [name, sequence] per read."""
-    it = iter(lines)
-    fasta: List[str] = []
-    for raw in it:
-        line = raw.rstrip("\r\n")
-        if not line.startswith("@"):
-            continue
-        f = awk.fields(line)
-        f[0] = ">" + f[0]
-        header = " ".join(f)
-        fasta.append(header)
-        seq = next(it, None)
-        fasta.append(header if seq is None else seq.rstrip("\r\n"))
-        next(it, None)
-        next(it, None)
-    rows: List[List[str]] = []
-    for line in fasta:
-        if line.startswith("#") or line == "":
-            continue
-        if line.startswith(">"):
-            rows.append([line[1:], ""])
-        elif rows:
-            rows[-1][1] += line
-    return rows
-
-
-def collapse_reads(rows: List[List[str]]) -> List[str]:
-    """Port of ``make_comp_fasta.pl``: unique sequences named ``rank_count``."""
-    barcodes = bool(rows) and re.match(r"^[^\t]*_[A-Z]*\t", rows[0][0] + "\t" + rows[0][1]) is not None
-    counts: Dict[str, int] = {}
-    barcoded: Dict[str, int] = {}
-    seen = set()
-    for name, seq in rows:
-        counts[seq] = counts.get(seq, 0) + 1
-        if barcodes:
-            code = name.split("_")[-1]
-            if (seq, code) not in seen:
-                seen.add((seq, code))
-                barcoded[seq] = barcoded.get(seq, 0) + 1
-    if barcodes:
-        lines = ["%s\t%d\t%d" % (seq, counts[seq], barcoded[seq]) for seq in counts]
-        lines.sort(key=lambda line: (-counts[line.split("\t")[0]], -barcoded[line.split("\t")[0]], line.encode()))
-    else:
-        lines = ["%s\t%d" % (seq, counts[seq]) for seq in counts]
-        lines.sort(key=lambda line: (-counts[line.split("\t")[0]], line.encode()))
-    out = []
-    for number, line in enumerate(lines, 1):
-        f = awk.fields(line)
-        if barcodes:
-            out += [">%d-%s_%s" % (number, awk.field(f, 3), awk.field(f, 2)), awk.field(f, 1)]
-        else:
-            out += [">%d_%s" % (number, awk.field(f, 2)), awk.field(f, 1)]
-    return out
-
-
 def _tool(*names: str) -> Optional[str]:
     """``HYB2PIPE_TOOL_DIR`` (the desktop bundle's ``bin/``) first, then PATH."""
     bundled = os.environ.get("HYB2PIPE_TOOL_DIR")
@@ -329,9 +273,10 @@ class Throttle:
 
 
 def iter_fastq_rows(lines: Iterable[str], names=True) -> Iterator[Tuple[Optional[str], str]]:
-    """Streaming ``fastq_to_rows``: (name, sequence) per row.  ``names`` may
-    be a one-item list that the caller flips to False to skip building names
-    (only barcoded collapsing reads them); the name is then None."""
+    """``solexa2fasta.awk | fasta2tab.awk``: (name, sequence) per read.
+    ``names`` may be a one-item list that the caller flips to False to skip
+    building names (only barcoded collapsing reads them); the name is then
+    None."""
     want = names if isinstance(names, list) else [names]
     it = iter(lines)
     for raw in it:
@@ -420,7 +365,7 @@ _ENTRY_BYTES = 250  # rough CPython cost of one dict entry with its key, beyond 
 
 
 def _rank_record(seq: str, count: int, barcoded: Optional[int]) -> str:
-    """``collapse_reads``' sort key (-count[, -barcodes], line) as a plain string."""
+    """``make_comp_fasta.pl``'s sort key (-count[, -barcodes], line) as a plain string."""
     if barcoded is None:
         return "%015d%s\t%d" % (_MAX_COUNT - count, seq, count)
     return "%015d%015d%s\t%d\t%d" % (_MAX_COUNT - count, _MAX_COUNT - barcoded, seq, count, barcoded)
@@ -459,12 +404,14 @@ def _bucket_run(bucket: str, barcodes: bool, out: str) -> Tuple[str, int]:
 def collapse_fastq(source: Path, out_fasta: Path, tmp_dir: Path, memory_mb: float = 1024, workers: int = 1,
                    progress_bytes: Optional[Callable[[str, int, int], None]] = None,
                    read_rows: Callable[..., Iterator[Tuple[Optional[str], str]]] = iter_fastq_rows) -> Dict[str, int]:
-    """``collapse_reads(fastq_to_rows(...))`` written to ``out_fasta`` with
-    bounded memory.  Counts are kept in a dict; when it outgrows half of
+    """``solexa2fasta.awk | fasta2tab.awk | make_comp_fasta.pl`` (unique
+    sequences named ``rank_count``) written to ``out_fasta`` with bounded
+    memory.  Counts are kept in a dict; when it outgrows half of
     ``memory_mb`` it is spilled into hash buckets on disk, each bucket is
     summed and rank-sorted on its own (in ``workers`` processes) and the
-    sorted buckets are merged.  Output is identical to ``collapse_reads``.
-    ``read_rows`` turns the file's lines into (name, sequence) rows."""
+    sorted buckets are merged.  Output is identical to the in-memory port in
+    ``tests/test_pipeline.py``.  ``read_rows`` turns the file's lines into
+    (name, sequence) rows."""
     reader = ProgressReader(source)
     report = Throttle(progress_bytes, "reads")
     budget = max(memory_mb, 1e-6) * 2 ** 20 / 2

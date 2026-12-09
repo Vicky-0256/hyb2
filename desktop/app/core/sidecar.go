@@ -26,14 +26,8 @@ type SidecarSpec struct {
 	Program string
 	Args    []string
 	Dir     string
-	Env     []string // appended to os.Environ(), or the whole environment with CleanEnv
+	Env     []string // appended to os.Environ()
 	Timeout time.Duration
-	// CleanEnv gives the process only Env, not the shell's environment.
-	CleanEnv bool
-	// Group starts the process as the leader of its own process group (a
-	// new process group on Windows); a timeout, Cancel or Shutdown kills
-	// the whole tree, children included.
-	Group bool
 }
 
 // Errors a request ends with when the sidecar was killed on purpose.
@@ -44,7 +38,6 @@ var (
 
 type proc struct {
 	cmd   *exec.Cmd
-	group bool
 	stdin io.WriteCloser
 	lines chan string
 	done  chan struct{} // closed when stdout reaches EOF
@@ -76,9 +69,6 @@ func (p *proc) exited() bool {
 func (p *proc) kill() {
 	p.stopReading()
 	if p.cmd.Process != nil {
-		if p.group {
-			_ = killTree(p.cmd.Process.Pid)
-		}
 		_ = p.cmd.Process.Kill()
 	}
 	_ = p.cmd.Wait()
@@ -120,15 +110,8 @@ func NewSidecar(spec SidecarSpec) *Sidecar {
 func (s *Sidecar) spawn() (*proc, error) {
 	cmd := exec.Command(s.spec.Program, s.spec.Args...)
 	cmd.Dir = s.spec.Dir
-	if s.spec.CleanEnv {
-		cmd.Env = append([]string{}, s.spec.Env...)
-	} else {
-		cmd.Env = append(os.Environ(), s.spec.Env...)
-	}
+	cmd.Env = append(os.Environ(), s.spec.Env...)
 	hideWindow(cmd)
-	if s.spec.Group {
-		newProcessGroup(cmd)
-	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -144,8 +127,7 @@ func (s *Sidecar) spawn() (*proc, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("could not start desktop Python %s sidecar (%s): %w", s.spec.Name, s.spec.Program, err)
 	}
-	p := &proc{cmd: cmd, group: s.spec.Group, stdin: stdin, lines: make(chan string, 16), done: make(chan struct{}),
-		quit: make(chan struct{})}
+	p := &proc{cmd: cmd, stdin: stdin, lines: make(chan string, 16), done: make(chan struct{}), quit: make(chan struct{})}
 	go func() {
 		reader := bufio.NewReaderSize(stdout, 1<<20)
 		for {
@@ -184,14 +166,6 @@ func (s *Sidecar) spawn() (*proc, error) {
 
 // Request sends one request and returns the raw `response` object.
 func (s *Sidecar) Request(request any) (json.RawMessage, error) {
-	return s.RequestIf(request, nil)
-}
-
-// RequestIf is Request, sent only if allowed() still holds once a Cancel
-// can reach the request: a caller that changes what allowed() reads and
-// then calls Cancel either stops the request here or cancels it in flight.
-// A request that is not allowed returns ErrSidecarCancelled.
-func (s *Sidecar) RequestIf(request any, allowed func() bool) (json.RawMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed.Load() {
@@ -228,9 +202,6 @@ func (s *Sidecar) RequestIf(request any, allowed func() bool) (json.RawMessage, 
 			s.proc = nil
 		}
 		return nil, errShuttingDown
-	}
-	if allowed != nil && !allowed() {
-		return nil, fmt.Errorf("%s sidecar: %w", s.spec.Name, ErrSidecarCancelled)
 	}
 	timer := time.NewTimer(s.spec.Timeout)
 	defer timer.Stop()
@@ -359,9 +330,8 @@ func match(text string, id uint64) (json.RawMessage, bool, error) {
 	return message.Response, true, nil
 }
 
-// Cancel ends the running request, if any, by killing the process (its
-// process group with Group); the request returns ErrSidecarCancelled and
-// the next one starts a new process.
+// Cancel ends the running request, if any, by killing the process; the
+// request returns ErrSidecarCancelled and the next one starts a new process.
 func (s *Sidecar) Cancel() {
 	s.cancelMu.Lock()
 	defer s.cancelMu.Unlock()

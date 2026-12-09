@@ -4,11 +4,9 @@
  * read, so they cannot disagree on a number, a scope or a status.
  *
  *   Hyb2Results.build(state, options) -> record (synchronous)
- *   Hyb2Results.files(record, audience) -> [{ path, mediaType, text, description }]
- *     audience "ai"       README, report.md, manifest, summary, data_dictionary,
- *                         provenance, evidence, bounded tables
- *     audience "analysis" manifest, data_dictionary, provenance, full tables,
- *                         structure files, figure SVGs
+ *   Hyb2Results.files(record, { exclude }) -> [{ path, mediaType, text, description }]
+ *     the result package: README, report.md, summary, data_dictionary,
+ *     provenance, evidence, schemas, full tables, structure files, figure SVGs
  *   Hyb2Results.withManifest(files, record) -> Promise(files + manifest.json)
  *   Hyb2Results.zip(files) -> Blob (stored, no compression; built in this tab)
  *
@@ -22,9 +20,8 @@
 
   const SCHEMA = "hyb2-result/1.0";
   const APP_VERSION = "0.5.0";
-  // rows of the record-level interaction table in the AI package; the
-  // analysis package has every filtered row up to MAX_ANALYSIS_ROWS
-  const AI_INTERACTION_ROWS = 2000;
+  // the package's record-level interaction table has every filtered row, up
+  // to MAX_ANALYSIS_ROWS
   const MAX_ANALYSIS_ROWS = 1000000;
 
   // Table scopes as the Report shows them and manifest.json stores them:
@@ -495,7 +492,7 @@
       // Per-arm tallies, as the Overview card and rna_counts.csv: a record with
       // both arms on one RNA adds 2 here and 1 in top_rna_pairs.tsv.
       addTable("parse", {
-        file: "tables/top_rnas.tsv", title: "Top RNAs by cluster support", audience: ["ai", "analysis"],
+        file: "tables/top_rnas.tsv", title: "Top RNAs by cluster support",
         scope: topScope(rnaCounts.length, values.unique_rnas === null ? "?" : values.unique_rnas, "RNA", "RNAs") + " by support (each record counts once per arm; the parser keeps the top 10)",
         columnText: {
           records: ["integer", "records", "Number of records, counted once per arm on the RNA: a record with both arms on this RNA counts twice."],
@@ -505,7 +502,7 @@
       });
       const pairCounts = Array.isArray(summary.pairCounts) ? summary.pairCounts : [];
       addTable("parse", {
-        file: "tables/top_rna_pairs.tsv", title: "Top RNA pairs by cluster support", audience: ["ai", "analysis"],
+        file: "tables/top_rna_pairs.tsv", title: "Top RNA pairs by cluster support",
         scope: topScope(pairCounts.length, values.rna_pairs === null ? "?" : values.rna_pairs, "pair", "pairs") + " by support",
         make: () => tsv(["rna_1", "rna_2", "records", "support"], pairCounts.map(function (r) { return [r.rnaOne, r.rnaTwo, r.records, r.support]; }))
       });
@@ -545,15 +542,9 @@
         // file (its `line` is a line of that file), as in the Interactions CSV
         const rowDatasets = typeof root.Hyb2Data.scopeDatasets === "function" ? root.Hyb2Data.scopeDatasets(s) : null;
         addTable("interactions", {
-          file: "tables/interactions.tsv", title: "Records matching the current filters", audience: ["analysis"],
+          file: "tables/interactions.tsv", title: "Records matching the current filters",
           scope: rows.length < total ? "first " + countText(rows.length) + " of " + countText(total) + " filtered records" : allScope(total, "filtered record", "filtered records"),
           make: () => csvToTsv(root.Hyb2Data.recordsToCsv(rows.slice(0, MAX_ANALYSIS_ROWS), rowDatasets))
-        });
-        const topCount = Math.min(rows.length, AI_INTERACTION_ROWS);
-        addTable("interactions", {
-          file: "tables/interactions_top.tsv", title: "Filtered records with the highest support", audience: ["ai"],
-          scope: topScope(topCount, total, "filtered record", "filtered records") + " by support (the analysis package has all)",
-          make: () => csvToTsv(root.Hyb2Data.recordsToCsv(rows.slice().sort(function (left, right) { return (right.supportCount || 0) - (left.supportCount || 0); }).slice(0, AI_INTERACTION_ROWS), rowDatasets))
         });
       }
     } else if (s.summary) {
@@ -578,7 +569,7 @@
       }
       addTable("contact_map", {
         file: "tables/contact_map_cells.tsv", title: "Contact map cells (" + (contact.rnaX || "") + " × " + (contact.rnaY || "") + ")",
-        audience: matrix.cells.length <= 20000 ? ["ai", "analysis"] : ["analysis"], scope: allScope(matrix.cells.length, "non-empty cell", "non-empty cells"),
+        scope: allScope(matrix.cells.length, "non-empty cell", "non-empty cells"),
         make: () => tsv(["x", "y", "value", "records", "support"], matrix.cells.map(function (c) { return [c.x, c.y, c.value, c.records, c.support]; }))
       });
     } else if (contact.rnaX && contact.rnaY) {
@@ -595,7 +586,7 @@
       values.viewpoint_max_coverage = number(vr.max);
       setStatus("viewpoint", vr.bins.length && vr.max ? "ok" : "no_result");
       addTable("viewpoint", {
-        file: "tables/viewpoint_bins.tsv", title: "Viewpoint coverage of " + (vr.rna || viewpoint.rna || ""), audience: ["ai", "analysis"], scope: allScope(vr.bins.length, "bin", "bins"),
+        file: "tables/viewpoint_bins.tsv", title: "Viewpoint coverage of " + (vr.rna || viewpoint.rna || ""), scope: allScope(vr.bins.length, "bin", "bins"),
         make: () => tsv(["bin_start", "bin_end", "coverage"], vr.bins.map(function (b) { return [b.start, b.end, b.value]; }))
       });
     } else if (vr && vr.reason) {
@@ -615,12 +606,12 @@
       setStatus("region", rr.records.length ? "ok" : "no_result");
       if (Array.isArray(rr.profile) && rr.profile.length) {
         addTable("region", {
-          file: "tables/region_profile.tsv", title: "Region coverage profile of " + region.rna, audience: ["ai", "analysis"], scope: allScope(rr.profile.length, "bin", "bins") + " (" + (rr.profileBinSize || "?") + " nt)",
+          file: "tables/region_profile.tsv", title: "Region coverage profile of " + region.rna, scope: allScope(rr.profile.length, "bin", "bins") + " (" + (rr.profileBinSize || "?") + " nt)",
           make: () => tsv(["bin_start", "bin_end", "coverage"], rr.profile.map(function (b) { return [b.start, b.end, b.value]; }))
         });
       }
       addTable("region", {
-        file: "tables/region_partners.tsv", title: "Partner RNAs of the region", audience: ["ai", "analysis"], scope: allScope((rr.partners || []).length, "partner", "partners"),
+        file: "tables/region_partners.tsv", title: "Partner RNAs of the region", scope: allScope((rr.partners || []).length, "partner", "partners"),
         make: () => tsv(["name", "records", "support"], (rr.partners || []).map(function (p) { return [p.name, p.records, p.support]; }))
       });
     } else if (region.rna && rr && rr.invalid) {
@@ -649,7 +640,7 @@
     });
     if (datasets.length) {
       addTable("comparison", {
-        file: "tables/compare_datasets.tsv", title: "Compare datasets and conditions", audience: ["ai", "analysis"], scope: allScope(datasets.length, "dataset", "datasets"),
+        file: "tables/compare_datasets.tsv", title: "Compare datasets and conditions", scope: allScope(datasets.length, "dataset", "datasets"),
         make: () => tsv(["file", "label", "condition", "condition_label", "valid_records"], datasets.map(function (d) {
           return [d.fileName, d.label || "", d.condition === "B" ? "B" : "A", d.condition === "B" ? labelB : labelA, d.summary ? d.summary.validRecords : null];
         }))
@@ -663,7 +654,7 @@
       values.similarity_bins = count(cr.conservedCells);
       setStatus("comparison", cr.cells.length ? "ok" : "no_result");
       addTable("comparison", {
-        file: "tables/compare_cells.tsv", title: "Effect map cells (descriptive)", audience: ["analysis"], scope: allScope(cr.cells.length, "comparable bin", "comparable bins"),
+        file: "tables/compare_cells.tsv", title: "Effect map cells (descriptive)", scope: allScope(cr.cells.length, "comparable bin", "comparable bins"),
         make: () => tsv(["x", "y", "condition_a", "condition_b", "log2_effect", "similarity", "datasets_present"], cr.cells.map(function (c) {
           // 6 significant digits, as comparison.tsv
           const sig = root.Hyb2Data && typeof root.Hyb2Data.formatSignificant === "function" ? root.Hyb2Data.formatSignificant : function (v) { return v; };
@@ -689,6 +680,8 @@
       const dr = deseq.result;
       if (dr && deseq.status !== "running" && deseq.status !== "error") {
         const sm = dr.summary || {};
+        steps.differential_test.parameters.normalization = sm.normalization || "median-of-ratios";
+        steps.differential_test.parameters.librarySizes = sm.librarySizes || null;
         values.cells_tested = number(sm.cellsTested);
         values.significant_cells = number(sm.significant);
         values.significant_cells_a = number(sm.significantUp);
@@ -709,12 +702,12 @@
         }
         if (root.Hyb2Deseq) {
           addTable("differential_test", {
-            file: "tables/differential_interactions.tsv", title: "Merged differential interactions", audience: ["ai", "analysis"],
+            file: "tables/differential_interactions.tsv", title: "Merged differential interactions",
             scope: allScope((dr.interactions || []).length, "merged interaction", "merged interactions") + " with padj < " + steps.differential_test.parameters.padjCutoff,
             make: () => root.Hyb2Deseq.interactionsToTsv(dr.interactions)
           });
           addTable("differential_test", {
-            file: "tables/differential_significant_cells.tsv", title: "Significant cells", audience: ["analysis"],
+            file: "tables/differential_significant_cells.tsv", title: "Significant cells",
             scope: allScope(sm.significant || 0, "significant cell", "significant cells") + ", in padj order", make: () => root.Hyb2Deseq.significantToTsv(dr.significant)
           });
         }
@@ -778,7 +771,7 @@
         });
         steps.region_structures.parameters = model.options ? JSON.parse(JSON.stringify(model.options)) : {};
         setStatus("region_structures", chosen.length ? "ok" : "no_result");
-        addTable("region_structures", { file: "tables/regions.tsv", title: "Chosen regions D, E", audience: ["ai", "analysis"], scope: countText(chosen.length) + (chosen.length === 1 ? " region" : " regions"), make: () => panels.regionsTsv(model) });
+        addTable("region_structures", { file: "tables/regions.tsv", title: "Chosen regions D, E", scope: countText(chosen.length) + (chosen.length === 1 ? " region" : " regions"), make: () => panels.regionsTsv(model) });
         if (chosen.length) {
           addFigure("region_structures", { file: "figures/DE_region_structures.svg", title: "D, E · Region structures", svg: function () { return panels.svg(model); } });
         }
@@ -808,9 +801,9 @@
         steps.folding_energy.parameters.excludedMissing = stats.reduce((n, st) => n + st.excludedMissing, 0);
         steps.folding_energy.completedAt = energy.results.completedAt || null;
         const labels = { one: arcMap && arcMap.labelOne || "condition one", two: arcMap && arcMap.labelTwo || "condition two" };
-        addTable("folding_energy", { file: "tables/folding_energy.tsv", title: model + " energies per interaction", audience: ["ai", "analysis"],
+        addTable("folding_energy", { file: "tables/folding_energy.tsv", title: model + " energies per interaction",
           scope: allScope(energy.results.rows.length, "folded interaction", "folded interactions"), make: () => fe.toTsv(energy.results) });
-        addTable("folding_energy", { file: "tables/folding_energy_tests.tsv", title: "Paired t-tests", audience: ["ai", "analysis"], scope: "both sides", make: () => fe.statsTsv(energy.results, labels) });
+        addTable("folding_energy", { file: "tables/folding_energy_tests.tsv", title: "Paired t-tests", scope: "both sides", make: () => fe.statsTsv(energy.results, labels) });
         if (stats.some(function (x) { return x.n > 0; })) {
           addFigure("folding_energy", { file: "figures/FG_folding_energy.svg", title: "F, G · Folding energy", svg: function () { return fe.svg(energy.results, labels); } });
         }
@@ -822,8 +815,8 @@
     const sres = structure.result;
     // hybEvidence: whether chimeric reads shaped the fold. constraintMode is
     // ViennaRNA's setting only: a CPLfold run guided by HYB blocks has "none".
-    // Two reference regions (CPLcofold, or a paired ViennaRNA layout): both are
-    // named; a one-region fold keeps rna/start/end only.
+    // Two reference regions (CPLcofold or RNAcofold): both are named; a
+    // one-region fold keeps rna/start/end only.
     const sregions = structureRegions(sres);
     // A pasted sequence or a HYB record was not cut from a reference: the
     // RNA and range still held in the settings are not what was folded.
@@ -1015,19 +1008,15 @@
   }
 
   // Whether chimeric reads shaped a structure result: a CPLfold/CPLcofold
-  // bonus matrix, a COMRADES (ViennaRNA) constraint, or the IRIS ensemble.
-  // A sequence-only fold must never be reported as read-guided.
+  // bonus matrix. A sequence-only fold must never be reported as read-guided.
   function structureGuidedByReads(result) {
-    return Boolean(result && (
-      result.constraintMode === "hyb-guided" ||
-      result.engine === "IRIS" ||
+    return Boolean(result &&
       // CPLfold: unless the reads gave no supported pair, and so no bonus
-      (result.evidence && result.evidence.source === "hyb-block-intervals" && result.evidenceSource !== "none")
-    ));
+      result.evidence && result.evidence.source === "hyb-block-intervals" && result.evidenceSource !== "none");
   }
 
-  // The two reference regions of a two-region fold (CPLcofold strands A and B,
-  // or the paired ViennaRNA layout), as folded; null for any other result.
+  // The two reference regions of a two-region fold (CPLcofold or RNAcofold
+  // strands A and B), as folded; null for any other result.
   function structureRegions(result) {
     const segments = result && Array.isArray(result.sourceSegments) ? result.sourceSegments : [];
     if (segments.length !== 2 || !segments.every(function (s) { return s && s.rna && number(s.referenceStart) && number(s.referenceEnd); })) return null;
@@ -1040,7 +1029,7 @@
     const r = form.result;
     if (!r) return form.engine === "cplfold" ? { ...form, cplfoldAllowPseudoknot: globalThis.Hyb2CplfoldSettings.formTopology(form) } : form;
     const first = r.sourceSegments?.[0];
-    return { ...form, engine: ["CPLfold", "CPLcofold"].includes(r.engine) ? "cplfold" : r.engine === "IRIS" ? "iris" : "viennarna",
+    return { ...form, engine: ["CPLfold", "CPLcofold"].includes(r.engine) ? "cplfold" : "viennarna",
       // Results predating this field used the old two-phase default, not today's form default.
       cplfoldMode: r.cutpoint ? "cofold" : "single", cplfoldAllowPseudoknot: r.allowPseudoknot ?? r.parameters?.allowPseudoknot ?? true,
       source: r.source || (first || r.sourceRna ? "reference" : "unknown"), rna: first?.rna || r.sourceRna || null,
@@ -1050,8 +1039,6 @@
 
   function structureEvidenceLabel(result) {
     if (!structureGuidedByReads(result)) return "None (sequence only)";
-    if (result.engine === "IRIS") return "IRIS weighted ensemble";
-    if (result.constraintMode === "hyb-guided") return "COMRADES constraints (ViennaRNA)";
     return "HYB block bonus matrix" + (result.evidence?.supportKernel ? " (" + result.evidence.supportKernel + ")" : "");
   }
 
@@ -1199,7 +1186,7 @@
     lines.push("## Tables and figures");
     lines.push("");
     record.tables.forEach(function (t) { lines.push("- **" + t.id + "** (" + t.step + ") `" + t.file + "`: " + t.title + "; " + t.scope + "."); });
-    record.figures.forEach(function (f) { lines.push("- **" + f.id + "** (" + f.step + ") `" + f.file + "`: " + f.title + " (analysis package)."); });
+    record.figures.forEach(function (f) { lines.push("- **" + f.id + "** (" + f.step + ") `" + f.file + "`: " + f.title + "."); });
     record.structures.forEach(function (st) { lines.push("- `" + st.file + "`: " + st.title + "."); });
     lines.push("");
     lines.push("## Parameters");
@@ -1212,11 +1199,11 @@
     return lines.join("\n");
   }
 
-  function readmeMarkdown(record, audience, files, omitted) {
+  function readmeMarkdown(record, files, omitted) {
     const lines = [
       "# HYB2 result package",
       "",
-      (audience === "ai" ? "Context package for an AI assistant" : "Data package for further analysis") + " from " + record.application.name + " " + record.application.version + ", generated " + record.generatedAt + ".",
+      "Result package from " + record.application.name + " " + record.application.version + ", generated " + record.generatedAt + ".",
       "",
       "Scope: **" + record.scope.label + "**: " + record.scope.description,
       record.scope.kind === "selected_results" ? "" : null,
@@ -1224,10 +1211,10 @@
       "",
       "## Reading order",
       "",
-      audience === "ai" ? "1. `report.md`: purpose, what was analysed, which steps ran and on what scope, the results with ids, warnings and limits." : "1. `data_dictionary.json`: columns, units, coordinates and missing values.",
-      audience === "ai" ? "2. `summary.json`: the same results as typed values with status and unit." : "2. `manifest.json`: every file with its size and SHA-256.",
-      "3. `data_dictionary.json` before reading a table; `provenance.json` for methods and parameters" + (audience === "ai" ? "; `evidence.json` for external sources." : "."),
-      "4. Tables under `tables/` only when a question needs rows; structures under `results/` (`.dbn`, and `.json` with base pairs, coordinates and candidates)" + (audience === "analysis" ? "; figures under `figures/`." : "."),
+      "1. `report.md`: purpose, what was analysed, which steps ran and on what scope, the results with ids, warnings and limits.",
+      "2. `summary.json`: the same results as typed values with status and unit.",
+      "3. `data_dictionary.json` before reading a table; `provenance.json` for methods and parameters; `evidence.json` for external sources.",
+      "4. Tables under `tables/` only when a question needs rows; structures under `results/` (`.dbn`, and `.json` with base pairs, coordinates and candidates); figures under `figures/`.",
       "5. `schema/` has a JSON Schema for each HYB2 JSON file; each file names its own in `$schema` (structure and types only).",
       "",
       "Run `" + record.run.id + "`: results from different runs have different ids; do not mix them.",
@@ -1243,7 +1230,6 @@
       "",
       "- The input HYB, FASTA, structure and annotation files themselves (only their names and SHA-256 when computed).",
       "- Local file paths, browser data, keys or account details: the browser never sees paths, and the app has none of the others.",
-      audience === "ai" ? "- Large tables (all filtered records, every comparison cell, significant cells): use the analysis package." : "- Interpretation text: this package has data and definitions only.",
       "",
       "## Files",
       ""
@@ -1331,7 +1317,7 @@
     return JSON.stringify(value, null, 2) + "\n";
   }
 
-  // files(record, audience, { exclude }) -> [{ path, mediaType, text, description, fields }]
+  // files(record, { exclude }) -> [{ path, mediaType, text, description, fields }]
   // README.md and manifest.json cannot be left out; data_dictionary.json and
   // README.md describe only the files that stay.
   const REQUIRED_FILES = { "README.md": true, "manifest.json": true };
@@ -1353,25 +1339,17 @@
     return [];
   }
 
-  function files(record, audience, options) {
-    const kind = audience === "analysis" ? "analysis" : "ai";
+  function files(record, options) {
     const exclude = options && options.exclude || {};
     const left = function (path) { return !REQUIRED_FILES[path] && exclude[path]; };
-    const tables = record.tables.filter(function (t) { return t.audience.indexOf(kind) >= 0 && !left(t.file); });
+    const tables = record.tables.filter(function (t) { return !left(t.file); });
     const out = [];
-    if (kind === "ai") {
-      out.push({ path: "report.md", mediaType: "text/markdown", text: reportMarkdown(record), description: "Template report: purpose, scope, steps, results with ids, warnings, limits, sources." });
-    }
+    out.push({ path: "report.md", mediaType: "text/markdown", text: reportMarkdown(record), description: "Template report: purpose, scope, steps, results with ids, warnings, limits, sources." });
     out.push({ path: "summary.json", mediaType: "application/json", text: json(summaryJson(record)), description: "Run, steps and results as typed values with status, nature, unit and scope." });
     out.push({ path: "data_dictionary.json", mediaType: "application/json", text: json(dataDictionary(record, tables)), description: "Conventions, status and nature vocabularies, every column of every table." });
     out.push({ path: "provenance.json", mediaType: "application/json", text: json(provenance(record)), description: "Run id, build, inputs with digests, methods, parameters and completion time per step." });
-    if (kind === "ai") {
-      out.push({ path: "evidence.json", mediaType: "application/json", text: json(evidenceJson(record)), description: "External sources added to the report, with query, nature and review state." });
-    }
+    out.push({ path: "evidence.json", mediaType: "application/json", text: json(evidenceJson(record)), description: "External sources added to the report, with query, nature and review state." });
     Object.keys(SCHEMAS).forEach(function (path) {
-      if (kind === "analysis" && path === "schema/evidence.schema.json") {
-        return;
-      }
       out.push({ path: path, mediaType: "application/schema+json", text: json(SCHEMAS[path]), description: "JSON Schema (2020-12) of " + path.slice(7).replace(".schema", "") + ": structure and types, not scientific correctness." });
     });
     tables.forEach(function (t) {
@@ -1381,19 +1359,17 @@
       const isJson = /\.json$/.test(st.file);
       out.push({ path: st.file, mediaType: isJson ? "application/json" : "text/plain", text: st.text, description: st.title + (st.length ? ", " + st.length + " nt" : "") + (isJson ? "." : " (dot-bracket).") });
     });
-    if (kind === "analysis") {
-      record.figures.forEach(function (f) {
-        const text = safe(f.svg, "");
-        if (text) {
-          out.push({ path: f.file, mediaType: "image/svg+xml", text: /\n$/.test(text) ? text : text + "\n", description: f.id + " " + f.title + "." });
-        }
-      });
-    }
+    record.figures.forEach(function (f) {
+      const text = safe(f.svg, "");
+      if (text) {
+        out.push({ path: f.file, mediaType: "image/svg+xml", text: /\n$/.test(text) ? text : text + "\n", description: f.id + " " + f.title + "." });
+      }
+    });
     const kept = out.filter(function (f) { return !left(f.path); });
     const omitted = out.filter(function (f) { return left(f.path); }).map(function (f) { return f.path; })
-      .concat(record.tables.filter(function (t) { return t.audience.indexOf(kind) >= 0 && left(t.file); }).map(function (t) { return t.file; }))
+      .concat(record.tables.filter(function (t) { return left(t.file); }).map(function (t) { return t.file; }))
       .filter(function (path, index, list) { return list.indexOf(path) === index; });
-    kept.unshift({ path: "README.md", mediaType: "text/markdown", text: readmeMarkdown(record, kind, kept, omitted), description: "What the package contains, reading order, conventions, what is excluded." });
+    kept.unshift({ path: "README.md", mediaType: "text/markdown", text: readmeMarkdown(record, kept, omitted), description: "What the package contains, reading order, conventions, what is excluded." });
     kept.forEach(function (f) { f.fields = fieldsOf(f); });
     kept.omitted = omitted;
     return kept;
@@ -1544,7 +1520,6 @@
     STATUS: STATUS,
     STEPS: STEPS,
     RESULTS: RESULTS,
-    AI_INTERACTION_ROWS: AI_INTERACTION_ROWS,
     MAX_ANALYSIS_ROWS: MAX_ANALYSIS_ROWS,
     build: build,
     files: files,

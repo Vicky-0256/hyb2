@@ -42,6 +42,7 @@ counts are random rows of the reproduce_zikv comparisons:
   = 7``); R 4.4.3 + DESeq2 1.46.0, columns baseMean lfc lfcSE pvalue padj
   dispGeneEst dispFit dispersion.
 """
+import gzip
 import json
 import math
 import platform
@@ -278,6 +279,42 @@ class Helpers(unittest.TestCase):
         counts = np.array([[5, 0, 3, 4], [2, 6, 0, 1], [0, 7, 8, 9], [3, 3, 3, 0]])
         with self.assertRaisesRegex(ValueError, "size factors"):
             deseq.deseq_two_conditions(counts, [True, True, False, False])
+
+    def test_supplied_size_factors_allow_sparse_counts(self):
+        _, counts, one, _ = _load("two_vs_three")
+        counts[np.arange(len(counts)), np.arange(len(counts)) % 5] = 0
+        counts = counts[counts.sum(axis=1) > 2]
+        with self.assertRaisesRegex(ValueError, "size factors"):
+            deseq.deseq_two_conditions(counts, one)
+        factors = [0.25, 0.5, 1.0, 2.0, 4.0]
+        original = counts.copy()
+        result = deseq.deseq_two_conditions(counts, one, size_factors=factors)
+        np.testing.assert_array_equal(result["sizeFactors"], factors)
+        expected = (counts[:, 0] * 4 + counts[:, 1] * 2 + counts[:, 2] + counts[:, 3] / 2 + counts[:, 4] / 4) / 5
+        np.testing.assert_allclose(result["baseMean"], expected, rtol=1e-12)
+        np.testing.assert_array_equal(counts, original)
+        for invalid in ([1, 2], [[1, 1, 1, 1, 1]], [0, 1, 1, 1, 1], [-1, 1, 1, 1, 1],
+                        [math.nan, 1, 1, 1, 1], [math.inf, 1, 1, 1, 1]):
+            with self.subTest(factors=invalid), self.assertRaisesRegex(ValueError, "size.factors"):
+                deseq.deseq_two_conditions(counts, one, size_factors=invalid)
+
+    def test_target_rna_library_sizes_count_records_with_either_arm(self):
+        # One per valid record with an arm on the sample's RNA (X x X, X x Y,
+        # Y x X), whatever its read count; Y x Y rows and malformed lines do not count.
+        def row(name, g1, g2):
+            return f"{name}\tACGU\t.\t{g1}\t1\t20\t10\t30\t1e-5\t{g2}\t21\t40\t50\t70\t1e-5\t\t-8.0\tType_1\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            one, two = Path(tmp) / "one.hyb", Path(tmp) / "two.hyb.gz"
+            one.write_text("# comment\n" + row("a_5", "X", "X") + row("b_1", "X", "Y") + row("c_1", "Y", "X")
+                           + row("d_1", "Y", "Y") + "broken\tline\n", encoding="utf-8")
+            two.write_bytes(gzip.compress((row("e_1", "Y", "X") + row("f_1", "Y", "Y")).encode()))
+            self.assertEqual(differential.rna_library_sizes([one, two], ["X", "X"]), ([3, 1], "hyb-target-rna"))
+            self.assertEqual(differential.rna_library_sizes([one, two], ["Y", "Y"]), ([3, 2], "hyb-target-rna"))
+            # a contact-only sample leaves the whole test to median-of-ratios
+            self.assertEqual(differential.rna_library_sizes([one, None], ["X", None]), (None, "median-of-ratios"))
+            with self.assertRaisesRegex(ValueError, "library size is zero"):
+                differential.rna_library_sizes([one, two], ["X", "Z"])
 
     def test_bh_matches_r(self):
         # p.adjust(c(0.01, 0.02, NA, 0.03, 0.5), "BH") in R

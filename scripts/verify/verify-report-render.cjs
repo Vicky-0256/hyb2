@@ -219,17 +219,6 @@ assert.match(html, /data-step="S04" data-status="ok"/, "the contact map chip is 
 assert.match(html, /data-step="S12" data-status="ok"/);
 assert.match(html, /Results at a glance/);
 
-const data = report.getData(state);
-assert.equal(data.application, "HYB2 Web Lite");
-assert.equal(data.reportScope.kind, "consolidated-session-snapshot");
-assert.equal(data.sourceHyb.fileName, "<bad>.hyb");
-assert.equal(data.analyses.interactions.result.matchingRecords, 2);
-assert.equal(data.analyses.contactMap.result.cells, 1);
-assert.equal(data.analyses.viewpoint.result.bins.length, 2);
-assert.equal(data.analyses.region.result.matchingRecords, 1);
-assert.equal(data.analyses.comparison.result.comparableBins, 1);
-assert.equal(data.analyses.structure.sourceHyb.fileName, "<bad>.hyb");
-
 const cofoldState = JSON.parse(JSON.stringify(state));
 cofoldState.structure.cplfoldMode = "cofold";
 Object.assign(cofoldState.structure.result, {
@@ -279,7 +268,6 @@ rnacofoldState.structure.status = "idle";
     assert.match(report.render(rnacofoldState), /<dt>Engine<\/dt>\s*<dd[^>]*>RNAcofold<\/dd>/);
   } finally { delete context.window.Hyb2Data.structureSteps; }
 }
-assert.equal(report.getData(rnacofoldState).analyses.structure.setup.cplfoldEvidence, null, "a ViennaRNA setup has no CPLfold evidence");
 assert.match(html, /<dt>RNA<\/dt>\s*<dd[^>]*>-<\/dd>[\s\S]*<dt>Range<\/dt>\s*<dd[^>]*>-<\/dd>/,
   "a saved result without source coordinates does not borrow the current form's RNA or range");
 assert.doesNotMatch(html, /<dt>Region 2 RNA<\/dt>/);
@@ -292,9 +280,7 @@ assert.match(html, /<dt>HYB evidence<\/dt>\s*<dd[^>]*>None \(sequence only\)<\/d
 assert.match(html, /No HYB evidence guided this fold \(sequence only\)/);
 assert.doesNotMatch(html, /HYB bonus-matrix provenance/, "no bonus-matrix provenance without a bonus matrix");
 [
-  [{ evidence: { source: "hyb-block-intervals" } }, "HYB block bonus matrix", /HYB bonus-matrix provenance/],
-  [{ constraintMode: "hyb-guided", engine: "ViennaRNA WebAssembly" }, "COMRADES constraints \\(ViennaRNA\\)", null],
-  [{ engine: "IRIS" }, "IRIS weighted ensemble", null]
+  [{ evidence: { source: "hyb-block-intervals" } }, "HYB block bonus matrix", /HYB bonus-matrix provenance/]
 ].forEach(function (guidedCase) {
   const guidedState = JSON.parse(JSON.stringify(state));
   Object.assign(guidedState.structure.result, guidedCase[0]);
@@ -305,7 +291,7 @@ assert.doesNotMatch(html, /HYB bonus-matrix provenance/, "no bonus-matrix proven
   if (guidedCase[2]) assert.match(guidedHtml, guidedCase[2]);
 });
 
-// ---- Export panel (Report -> Export -> For people / For AI / For further analysis)
+// ---- Export panel (Report -> Export -> For people / Result package)
 const read = function (file) { return fs.readFileSync(path.join(repository, "web", file), "utf8"); };
 
 // On a phone the panel opened below the fold with focus on <body>, so the
@@ -361,7 +347,7 @@ const read = function (file) { return fs.readFileSync(path.join(repository, "web
     "Close is read in the capture phase, before app.js redraws");
 
   // chosen on a phone: the panel is at 873 px in an 844 px viewport
-  state.reportExport = { audience: "ai", status: "preparing", list: [], error: "" };
+  state.reportExport = { audience: "package", status: "preparing", list: [], error: "" };
   const opened = panelAt(873, 283);
   redraw(opened);
   assert.deepEqual(opened.scrolled, [{ block: "start", behavior: "instant" }],
@@ -409,7 +395,7 @@ const read = function (file) { return fs.readFileSync(path.join(repository, "web
   assert.equal(doc.activeElement, desktop.title);
 
   // ...but one that is still preparing will grow: its buttons must fit too
-  state.reportExport = { audience: "ai", status: "preparing", list: [], error: "" };
+  state.reportExport = { audience: "package", status: "preparing", list: [], error: "" };
   const growing = panelAt(720, 150);
   redraw(growing);
   assert.deepEqual(growing.scrolled, [{ block: "start", behavior: "instant" }], "room is made for the buttons of a panel still preparing");
@@ -464,15 +450,23 @@ context.TextEncoder = TextEncoder;
 context.window.crypto = globalThis.crypto;
 const results = context.window.Hyb2Results;
 const exportRecord = results.build(state, {});
-const exportFiles = results.files(exportRecord, "ai", { exclude: { "report.md": true } });
+const exportFiles = results.files(exportRecord, { exclude: { "report.md": true } });
 const exportEntries = exportFiles.map(function (file) {
   return { path: file.path, mediaType: file.mediaType, description: file.description, bytes: Buffer.byteLength(file.text) };
 });
-state.reportExport = { audience: "ai", status: "ready", error: "", list: exportEntries.map(function (entry) {
+state.reportExport = { audience: "package", status: "ready", error: "", list: exportEntries.map(function (entry) {
   return { path: entry.path, description: entry.description, fields: [], bytes: entry.bytes, excluded: false, required: false };
 }).concat([{ path: "report.md", description: "", fields: [], bytes: 999, excluded: true, required: false },
   { path: "manifest.json", description: "", fields: [], bytes: 0, excluded: false, required: true }]) };
-const zipLabel = context.window.Hyb2Report.render(state).match(/data-action="report-export-zip">([^<]*)</)[1];
+const packagePanel = context.window.Hyb2Report.render(state);
+const zipLabel = packagePanel.match(/data-action="report-export-zip">([^<]*)</)[1];
+// one Result package with one Download all button; files are ticked in or
+// out of the ZIP, not downloaded or copied one by one
+assert.match(packagePanel, /<h2 tabindex="-1" data-report-export-title>Export · Result package<\/h2>/);
+assert.match(packagePanel, /data-action="report-export-zip">[^<]*<\/button><\/div>/);
+assert.match(packagePanel, /data-action="report-export-toggle" data-path="summary\.json"/);
+assert.doesNotMatch(packagePanel, /report-export-file|report-export-copy|>Download</);
+assert.doesNotMatch(packagePanel, /data-audience="(?:ai|analysis)"|For AI|AI summary|For further analysis/);
 state.reportExport = null;
 
 results.withManifest(exportFiles, exportRecord).then(function (packaged) {

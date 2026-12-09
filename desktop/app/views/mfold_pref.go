@@ -5,7 +5,8 @@ package views
 // processes as HYB2_MFOLD by core.Service), else HYB2_MFOLD, else PATH, else
 // the usual conda and Homebrew locations, as mfold.find. It is free for
 // academic use but not bundled; bioconda builds it for Linux and Intel
-// macOS (Apple silicon runs it under Rosetta), not for Windows.
+// macOS (Apple silicon runs it under Rosetta), not for Windows, so Windows
+// shows neither the folding program choice nor this preference.
 
 import (
 	"os"
@@ -62,9 +63,6 @@ func findMfold(pref string) (string, string) {
 				return path, ""
 			}
 		}
-	}
-	if goos == "windows" {
-		return "", "mfold 3.6 has no Windows build: fold with ViennaRNA, or run COMRADES(mfold) on macOS or Linux."
 	}
 	return "", "mfold 3.6 was not found. Install it with: " + mfoldInstall + " — or set its path in Preferences, or fold with ViennaRNA."
 }

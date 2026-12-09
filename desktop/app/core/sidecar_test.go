@@ -244,22 +244,3 @@ func TestBridgeResult(t *testing.T) {
 		t.Fatal("non-object accepted")
 	}
 }
-
-// RequestIf checks allowed() after a Cancel can reach the request: false
-// sends nothing, and a Cancel right after a true answer ends the request.
-func TestRequestIfChecksAfterCancelCanReachIt(t *testing.T) {
-	s := echo(t, 20*time.Second)
-	if _, err := s.RequestIf(map[string]any{"op": "no"}, func() bool { return false }); !errors.Is(err, ErrSidecarCancelled) {
-		t.Fatalf("not allowed: %v", err)
-	}
-	if s.pid() != 0 {
-		t.Fatal("a process was started for a request that was not allowed")
-	}
-	_, err := s.RequestIf(map[string]any{"op": "late"}, func() bool { s.Cancel(); return true })
-	if !errors.Is(err, ErrSidecarCancelled) {
-		t.Fatalf("cancelled right after the check: %v", err)
-	}
-	if out, err := s.Request(map[string]any{"op": "after"}); err != nil || decode(t, out)["echo"].(map[string]any)["op"] != "after" {
-		t.Fatalf("next request: %s %v", out, err)
-	}
-}

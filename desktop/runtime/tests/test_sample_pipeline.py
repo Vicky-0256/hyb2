@@ -137,6 +137,33 @@ class SamplePipelineTest(unittest.TestCase):
         run = self.call("register_task_run", task_id="sample-t1")["run"]
         self.assertIn("samples/%s/testData.hyb" % sample["id"], run["output_paths"])
 
+    def test_run_replaces_the_samples_read_counts(self):
+        from desktop.runtime.samples import set_sample_stage
+        # raw reads: 1_3 maps once (single), 2_7 is a hybrid (chimeric)
+        read = "ACGT" * 10
+        sam = self.dir / "counts.sam"
+        sam.write_text("@SQ\tSN:toy\tLN:160\n"
+                       f"1_3\t0\ttoy\t1\t60\t40M\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n"
+                       f"2_7\t0\ttoy\t1\t60\t20M20S\t*\t0\t0\t{read}\t*\tAS:i:20\tNM:i:0\n"
+                       f"2_7\t256\ttoy\t81\t60\t20S20M\t*\t0\t0\t{read}\t*\tAS:i:20\tNM:i:0\n")
+        reference = self.dir / "toy.fa"
+        reference.write_text(">toy\n" + "ACGT" * 40 + "\n")
+        response = self.call("add_sample", source=str(sam), reference=str(reference))
+        self.assertTrue(response["ok"], response)
+        sample_id = response["sample"]["id"]
+        set_sample_stage(self.project, sample_id, "hyb", "succeeded", task_id="sample-earlier",
+                         read_counts={"mapped_reads": 5, "single_reads": 5, "chimeric_reads": 0})
+        result, _ = self.run_sample(sample_id, "sample-counts")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.sample(sample_id)["read_counts"], {"mapped_reads": 10, "single_reads": 3, "chimeric_reads": 7})
+        # relinked to a .hyb, which lists no single reads, it has none
+        hyb = self.dir / "given.hyb"
+        hyb.write_text("".join(GOLDEN.read_text(encoding="utf-8").splitlines(True)[:5]), encoding="utf-8")
+        self.assertTrue(self.call("update_sample", sample_id=sample_id, changes={"reads_path": str(hyb)})["ok"])
+        result, _ = self.run_sample(sample_id, "sample-hyb")
+        self.assertTrue(result["ok"], result)
+        self.assertNotIn("read_counts", self.sample(sample_id))
+
     def test_missing_input_fails_without_running(self):
         moved = self.dir / "moved.sam"
         shutil.copyfile(SAM, moved)
@@ -221,12 +248,27 @@ class SamplePipelineTest(unittest.TestCase):
         return reads
 
     def test_fastq_gz_sample_maps_with_bowtie2(self):
-        sample = self.add(self.tiny_fastq())
+        from unittest import mock
+        from desktop.runtime import sample_run
+        # "|" in the headers: the pipeline maps to a copy with rewritten IDs (the same ones here)
+        piped = self.dir / "piped.fasta"
+        piped.write_text(REFERENCE.read_text().replace("_", "|"))
+        response = self.call("add_sample", source=str(self.tiny_fastq()), reference=str(piped))
+        self.assertTrue(response["ok"], response)
+        sample = response["sample"]
         saved = {key: os.environ.get(key) for key in ("HYB2PIPE_TOOL_DIR", "HYB2_TASK_CPUS")}
         os.environ["HYB2PIPE_TOOL_DIR"] = str(_bowtie2_dir())
         os.environ["HYB2_TASK_CPUS"] = "2"  # scheduler budget -> Options.threads
+        progress = []
+        write = sample_run._atomic_write_json
+
+        def record(path, payload):
+            if Path(path).name == "progress.json":
+                progress.append(payload)
+            write(path, payload)
         try:
-            result, run_dir = self.run_sample(sample["id"], "sample-fq")
+            with mock.patch.object(sample_run, "_atomic_write_json", record):
+                result, run_dir = self.run_sample(sample["id"], "sample-fq")
         finally:
             for key, value in saved.items():
                 if value is None:
@@ -240,6 +282,17 @@ class SamplePipelineTest(unittest.TestCase):
         self.assertTrue((self.project / stored["outputs"]["hyb"]).is_file())
         self.assertGreater(result["counts"].get("alignments", 0), 0)
         self.assertEqual(json.loads((run_dir / "progress.json").read_text())["stage"], "done")
+        # Byte counts keep naming the step they count, which the Data page shows.
+        self.assertTrue(any(p["bytes_done"] is not None for p in progress), progress)
+        self.assertEqual([p for p in progress if not p["detail"]], [])
+        steps = [p["detail"] for p in progress]
+        self.assertLess(steps.index("building the Bowtie2 index"), steps.index("mapping reads with Bowtie2"))
+        # the run wrote a reference copy and cutadapt's report, and deleted them
+        self.assertIn("formatting reference FASTA", steps)
+        self.assertIn("trimming adapters with cutadapt", steps)
+        left = {path.name for path in (self.project / "samples" / sample["id"]).iterdir()}
+        self.assertLessEqual({"tiny.hyb", "tiny_homodimers.hyb", "tiny_hybrids.hyb_stats.txt", "tiny.checkpoint.json"}, left)
+        self.assertEqual([name for name in left if name.endswith((".reference.hyb.fasta", ".cutadapt.log"))], [])
 
     def test_mapping_waits_for_the_map_slot(self):
         """A sample started early prepares its reads, then waits while

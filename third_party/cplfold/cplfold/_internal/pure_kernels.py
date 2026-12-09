@@ -485,7 +485,7 @@ def parse_loop_vienna_py(
             sp1 = VN[nuci_1 + 1]
             sq1 = VN[nucj1 + 1]
             kij = pt2 * _K_PT2 + (sp1 + 1) * 6 + sq1 + 1
-            p_min = i - SINGLE_MAX_LEN
+            p_min = i - SINGLE_MAX_LEN - 1
             if p_min < 0:
                 p_min = 0
             for p in range(i - 1, p_min - 1, -1):
@@ -623,7 +623,8 @@ def outside_kernel_vienna_py(n, nucs, next_pair, lv,
                              scores, manners, splits, l1s, l2s,
                              c_scores, c_manners, c_splits,
                              beta_scores, beta_manners, beta_splits, beta_l1s, beta_l2s,
-                             beta_c_scores, beta_c_manners, beta_c_splits):
+                             beta_c_scores, beta_c_manners, beta_c_splits,
+                             bonus_matrix, alpha_scaled):
     """_outside_kernel for lv=True on Python lists."""
     n = int(n)
     n2 = n * n
@@ -650,6 +651,10 @@ def outside_kernel_vienna_py(n, nucs, next_pair, lv,
     single_energy = _single_energy
     ecache = {}
     PT_K = _PT_K
+
+    use_bonus = bool(alpha_scaled != 0.0)
+    # Keep the float32 product and addition order of the original kernel.
+    bonus = (bonus_matrix * alpha_scaled).tolist() if use_bonus else None
 
     sc = _to_list(scores, vmin)
     mn = _to_list(manners, 0)
@@ -818,7 +823,7 @@ def outside_kernel_vienna_py(n, nucs, next_pair, lv,
                 bman = bm[idx_p]
                 b1 = bl1[idx_p]
                 b2 = bl2[idx_p]
-                p0 = i - SINGLE_MAX_LEN
+                p0 = i - SINGLE_MAX_LEN - 1
                 if p0 < 0:
                     p0 = 0
                 for p in range(p0, i):
@@ -838,6 +843,8 @@ def outside_kernel_vienna_py(n, nucs, next_pair, lv,
                             break
                         if l1 == 0 and q == j + 1:
                             newscore = beta_pq + (-stack[pt1][pt2])
+                            if use_bonus:
+                                newscore += bonus[p * n + q]
                             if newscore > best:
                                 best = newscore
                                 bman = M_HELIX
@@ -849,6 +856,8 @@ def outside_kernel_vienna_py(n, nucs, next_pair, lv,
                             if e is None:
                                 e = ecache[key] = single_energy(pt1, pt2, l1, q - j - 1, SI1[p], sj1, sp1, sq1, T)
                             newscore = beta_pq + (-e)
+                            if use_bonus:
+                                newscore += bonus[p * n + q]
                             if newscore > best:
                                 best = newscore
                                 bman = M_SINGLE
@@ -927,6 +936,8 @@ def outside_kernel_vienna_py(n, nucs, next_pair, lv,
             idx_p = bP + jn + i
             if bm[idx_p] != M_NONE:
                 newscore = bs[idx_p] + v_multi(i, j)
+                if use_bonus:
+                    newscore += bonus[i * n + j]
                 if newscore > bs[idx_multi]:
                     bs[idx_multi] = newscore
                     bm[idx_multi] = M_P_eq_MULTI

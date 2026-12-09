@@ -5,7 +5,6 @@
   const jobs = new Map();
   const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const tsv = value => String(value == null ? "" : value).replace(/[\t\r\n]/g, " ");
-  const pause = () => new Promise(resolve => setTimeout(resolve, 0));
 
   function prepareEnergy(record, fasta) {
     const cols = record.raw.split("\t");
@@ -240,7 +239,7 @@
     return seconds<90?count(seconds)+'\u00a0s':seconds<5400?count(Math.round(seconds/60))+'\u00a0min':hourFormat.format(seconds/3600)+'\u00a0h';
   }
   // Ask before a destructive step (window.Hyb2Confirm, app.js); without the
-  // dialog (tests, embedded hosts) the step runs at once.
+  // dialog (tests) the step runs at once.
   function confirmThen(options,run) {
     if(typeof root.Hyb2Confirm==='function')root.Hyb2Confirm(Object.assign({},options,{onConfirm:run}));
     else run();
@@ -285,7 +284,7 @@
       :filtered&&total===0?' No record of the primary file matches the Interactions filters, so nothing would be recalculated.'
       :total?' '+subject+': '+time(runMs)+' with '+count(workers)+(workers===1?' worker':' parallel workers')+' here.':'';
     const select=(key,label,value,options)=>'<label class="control-field"><span>'+label+'</span><select data-feature="batch-energy-setting" data-key="'+key+'"'+(s.running?' disabled':'')+'>'+options.map(o=>'<option value="'+o[0]+'"'+(o[0]===value?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></label>';
-    const completion=state.shell===false?'Download the updated HYB to load through the host; the loaded dataset stays unchanged.':'When complete, the table uses the updated working copy.';
+    const completion='When complete, the table uses the updated working copy.';
     return '<section class="data-card"><div class="card-title-row"><div><h2>HYB binding energies</h2><p class="card-note">Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) for records of the primary file'+file+', from the mapped FASTA arms. '+completion+' The original file stays unchanged; you can download the updated HYB and audit.</p></div></div>'+
       '<div class="control-grid">'+select('engine','Engine',settings.engine,Object.keys(ENERGY_ENGINES).map(key=>[key,ENERGY_ENGINES[key].label]))+
       select('records','Records',settings.records,[['all','All records of the primary file'],['filtered','Records matching the Interactions filters']])+'</div>'+

@@ -1,13 +1,9 @@
-"""Port of ``bin/hyb2_coverage`` (single gene, no zoom): contact.txt and forTable.
+"""Port of ``bin/hyb2_coverage`` (single gene, no zoom): contact.txt.
 
 ``hyb2_coverage -i X.hyb -a GENE`` runs::
 
     plot_hybrids_3.awk USE_ENTIRE_HYBRIDS=1 BIN_SIZE=10 GENE_1=GENE GENE_2=GENE X.hyb \
         | sed '2s/^/x\\ty\\tcount\\n/' > X.GENE.contact.txt
-
-and ``hyb2_compare`` later derives ``X.GENE.forTable.txt`` from it with::
-
-    sort -k3,3nr X.GENE.contact.txt | awk -v a=NAME '!/^#/{print $1 "_" $2 "\\t" a "=" $3}'
 
 The awk script counts, for every hybrid with ``$4 == $10 == GENE``, each
 10 x 10 nt cell covered by arm 1 (``$7..$8``) x arm 2 (``$13..$14``) and prints
@@ -254,45 +250,3 @@ def write_contact(hyb: PathLike, gene_id: str, out: Optional[PathLike] = None) -
         tmp.unlink(missing_ok=True)
         raise
     return target
-
-
-def for_table_name(contact: PathLike) -> str:
-    """The NAME hyb2_compare uses: the contact path without ``.contact.txt``."""
-    text = str(contact)
-    return text.replace(".contact.txt", "", 1)
-
-
-def write_for_table(contact: PathLike, out: Optional[PathLike] = None, name: Optional[str] = None) -> Path:
-    """Write the forTable that ``hyb2_compare`` derives from a contact.txt.
-
-    ``sort -k3,3nr`` orders cells by count (descending), then by the whole
-    line byte-wise; the ``#`` line is dropped and the ``x y count`` header,
-    whose count sorts as 0, ends up last.  ``name`` defaults to the contact
-    path without ``.contact.txt``, exactly as hyb2_compare passes it.
-    """
-    contact = Path(contact)
-    label = (name if name is not None else for_table_name(contact)).encode("utf-8")
-    target = Path(out) if out is not None else Path(for_table_name(contact) + ".forTable.txt")
-    from hyb2pipe import awk
-
-    lines = contact.read_bytes().split(b"\n")
-    if lines and lines[-1] == b"":
-        lines.pop()
-    keyed = sorted((-awk.to_num(_field(line, 3).decode("utf-8", "replace")), line) for line in lines)
-    handle, tmp = _atomic_writer(target)
-    try:
-        with handle:
-            for _, line in keyed:
-                if line.startswith(b"#"):
-                    continue
-                handle.write(_field(line, 1) + b"_" + _field(line, 2) + b"\t" + label + b"=" + _field(line, 3) + b"\n")
-        os.replace(tmp, target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-    return target
-
-
-def _field(line: bytes, n: int) -> bytes:
-    parts = line.split()
-    return parts[n - 1] if n <= len(parts) else b""

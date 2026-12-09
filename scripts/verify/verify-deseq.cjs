@@ -469,6 +469,14 @@ Object.keys(SYNTH).forEach(function (name) {
   assert.throws(function () { D.compare(samples.slice(0, 3), [true, true, true]); }, /both conditions/);
   assert.throws(function () { D.compare(samples, [true, true, false, false], { minCount: -1 }); }, /min count/);
   const out = D.compare(samples, [true, true, false, false], { padjCutoff: 1 });
+  assert.equal(out.summary.normalization, "median-of-ratios");
+  assert.equal(out.summary.librarySizes, null);
+  // target-RNA library sizes replace median-of-ratios: each over their geometric mean (200)
+  const sized = D.compare(samples, [true, true, false, false], { padjCutoff: 1, librarySizes: [100, 400, 200, 200], normalization: "hyb-target-rna" });
+  assert.equal(sized.summary.normalization, "hyb-target-rna");
+  same(sized.summary.librarySizes, [100, 400, 200, 200]);
+  sized.summary.sizeFactors.forEach(function (v, j) { close(v, [0.5, 2, 1, 1][j], 1e-12, "size factor " + j + " from library sizes"); });
+  assert.throws(function () { D.compare(samples, [true, true, false, false], { librarySizes: [100, 400, 200] }); }, /library sizes/);
   assert.equal(out.summary.cellsTested + 0 <= 400, true);
   assert.equal(out.summary.significant, out.significant.x.length);
   assert.equal(out.summary.interactions, out.interactions.length);
@@ -603,7 +611,7 @@ async function workerAndCard() {
   const result = Object.assign({}, workerScope.lastResult);
   result.inputKey = JSON.stringify([card.rnaPlan(state.comparison).map(function (item) {
     return [item.dataset.id, item.dataset.condition, item.rnaX, item.rnaY, 10];
-  }), "2", "100", "0.05"]);
+  }), "2", "100", "0.05", "hyb-target-rna"]);
   result.labels = { A: "ZAFR", B: "ZILM" };
   result.datasets = plan.map(function (item) { return { id: item.dataset.id, label: item.dataset.label, condition: item.dataset.condition, rnaX: item.rnaX, rnaY: item.rnaY }; });
   state.comparison.deseq.result = result;
@@ -612,6 +620,10 @@ async function workerAndCard() {
   assert.match(html, /data-feature-action="deseq-use-arcmap"/);
   assert.match(html, /data-feature-action="deseq-export-interactions"/);
   assert.doesNotMatch(html, /changed after this result/, "a current result is not marked stale");
+  const currentKey = result.inputKey;
+  result.inputKey = currentKey.replace(',"hyb-target-rna"', "");
+  assert.match(card.renderCard(state), /changed after this result/, "a median-of-ratios result asks for a rerun");
+  result.inputKey = currentKey;
   const panel = card.panelSvg(state.comparison);
   assert.equal(panel.total, result.significant.x.length);
   assert.equal((panel.svg.match(/<rect x=/g) || []).length, panel.total + 1, "one rect per significant cell plus the frame");
@@ -635,7 +647,6 @@ async function workerAndCard() {
     table: function (h, rows) { return "<table>" + rows.length + "</table>"; }, definitionList: function (e) { return "<dl>" + e.length + "</dl>"; },
     visualBlock: function (svg) { return svg; } };
   assert.match(card.reportSection(state.comparison, helpers), /Differential test \(DESeq2 Wald test\)/);
-  assert.equal(card.reportData(state.comparison).result.summary.cellsTested, result.summary.cellsTested);
   // A result computed with one unreplicated condition keeps its caveat on the
   // card, in the Report section and in the exported parameters.
   assert.equal(card.parameters(state.comparison).result.caveat, null, "2 + 2: no caveat");
@@ -742,7 +753,7 @@ async function workerAndCard() {
   card.run(state, runApi("ZILM_REP3"));
   await settle(50);
   assert.equal(deseqState.status, "error");
-  assert.match(deseqState.error, /ZILM_REP3 has no .* records.*size factors cannot be computed/);
+  assert.match(deseqState.error, /ZILM_REP3 has no records on .*size factors cannot be computed/);
   assert.equal(deseqState.result, null);
   // Cancel after the arms read: the pending fallback must not even start binning.
   const calls = { bin: 0, compare: 0 };

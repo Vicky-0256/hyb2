@@ -248,19 +248,6 @@ func (r structureRecord) positionOf(k int) int {
 	return start + k - 1
 }
 
-// rnaPosition is the position of the record's k-th nucleotide on its own
-// RNA: for two strands, from the regions (a two-RNA or overlapping result
-// is drawn on A+B indices instead), else where it is drawn.
-func (r structureRecord) rnaPosition(k int) int {
-	if r.Cutpoint > 0 && len(r.Segments) == 2 {
-		if k <= r.Cutpoint {
-			return int(r.Segments[0].Start) + k - 1
-		}
-		return int(r.Segments[1].Start) + k - r.Cutpoint - 1
-	}
-	return r.positionOf(k)
-}
-
 // localOf is the 1-based index of the nucleotide drawn at pos, 0 if none.
 func (r structureRecord) localOf(pos int) int {
 	if len(r.Positions) > 0 {
@@ -358,17 +345,6 @@ func stRecordPairs(r structureRecord) []stPair {
 		out[i] = stPair{I: key[0], J: key[1]}
 	}
 	return out
-}
-
-// localPair is pair pr's 1-based indices in the record (A+B for two
-// strands), lower first, and whether that swapped its ends (strand B drawn
-// before strand A); 0 for an end the record does not hold.
-func (r structureRecord) localPair(pr stPair) (i, j int, swapped bool) {
-	i, j = r.localOf(pr.I), r.localOf(pr.J)
-	if i > j && j >= 1 {
-		return j, i, true
-	}
-	return i, j, false
 }
 
 // stLocalAxis: a two-strand record drawn on its A+B indices rather than RNA
@@ -684,6 +660,17 @@ type structurePage struct {
 	// target the result it binds saved cards to (set by syncArcs).
 	research *researchPanel
 	target   *researchTarget
+	// java is the search for the Java "Open in VARNA" runs (varna.go).
+	java javaSearch
+	// varna is VARNA's drawing of the window the VARNA view shows, the one
+	// drawn last, and varnaZoom the view's size; varnaScroll is where the
+	// pane of a larger drawing shows it, varnaZoomed the drawing and size
+	// it shows, and varnaCentre centres it once laid out (varna.go).
+	varna       *varnaDrawing
+	varnaZoom   string
+	varnaScroll ui.ScrollState
+	varnaZoomed string
+	varnaCentre bool
 	// layers: B on A's coordinates, differential arcs, gene track
 	layers        stLayers
 	overlayLabels [2]string
@@ -699,7 +686,7 @@ type structurePage struct {
 	// iris: the IRIS settings and region check (structure_iris.go)
 	iris stIrisState
 
-	// setup: the folding workflow and the sequence preview (structure_setup.go)
+	// setup: the sequence preview (structure_setup.go)
 	setup stSetup
 
 	// editing shows the drawing editor (drawing_page.go) on A's window;
@@ -730,6 +717,7 @@ func (p *structurePage) reset() {
 	p.structures, p.listErr, p.loading = nil, "", false
 	p.viewA, p.viewB, p.record = "", "", "all"
 	p.view, p.layouts, p.sv = stViewLabels[0], map[string]stLayout{}, stViewState{}
+	p.varna, p.varnaZoom, p.varnaZoomed, p.varnaCentre = nil, varnaZooms[0], "", false
 	p.editing, p.drawing, p.drawingKey, p.drawings = false, nil, "", nil
 	p.cache = map[string]*structureResult{}
 	p.reading = map[string]bool{}
@@ -813,10 +801,8 @@ func (p *structurePage) applyOptions(opts map[string]any) {
 			p.src.kind = stSourceReference         // a prefill names reference regions
 			p.referenceID, p.referenceID2 = "", "" // resolve against the prefill's samples
 			defer p.pinSamples(prefill.SampleIDs)  // after the selection key
-			// As the web, a fold request sets its own regions under Custom,
-			// without a preset's homodimer filter: a same-RNA preset left on
-			// the form would otherwise copy region 1's RNA into region 2.
-			p.setup.workflow, p.homodimerOnly = stWorkflowCustom, false
+			// as the web, a fold request does not keep the homodimer filter
+			p.homodimerOnly = false
 		}
 		switch {
 		case err != nil:
@@ -1167,7 +1153,7 @@ func (p *structurePage) viewer(c *ui.Context) {
 			// A alone is drawn in the web's pair styles, whose opacity already
 			// follows the HYB bonus (the web has no such switch): the switch
 			// is for A and B, or A in one colour, in the arc view.
-			_, otherView := stViewModes[p.view]
+			otherView := p.view != "Arc"
 			if a != nil && (b != nil || (p.layers.mono && !otherView)) &&
 				ui.Checkbox(c.Key("st-shade"), &p.shade, "Shade by chimera support").
 					Tooltip("Arc opacity follows log2(raw count + 1) when recorded, otherwise the HYB bonus").Changed() {
@@ -1185,38 +1171,24 @@ func (p *structurePage) viewer(c *ui.Context) {
 				}
 				// while B is read or aligned the arcs hold A alone: wait for it
 				wait := p.exportWait(a, b)
+				tip := "Save the view as shown, in light colours"
+				switch {
+				case wait != "":
+					tip = wait + "; the view saves once B is shown"
+				case b == nil && p.view == "VARNA":
+					tip = "Save VARNA's drawing of this window"
+					if wait = p.varnaWait(a); wait != "" {
+						tip = wait
+					}
+				}
 				for _, asPNG := range []bool{false, true} {
 					label := map[bool]string{false: "Export SVG…", true: "Export PNG…"}[asPNG]
-					tip := "Save the view as shown, in light colours"
-					if wait != "" {
-						tip = wait + "; the view saves once B is shown"
-					}
 					if ui.Button(c.Key(label), label).Disabled(wait != "").Tooltip(tip).Clicked() && wait == "" {
-						_, other := stViewModes[p.view]
-						switch {
-						case other && b == nil:
-							p.exportViewSVG(a, asPNG)
-						case asPNG:
-							p.exportArcsPNG(a)
-						default:
-							p.exportArcsSVG(a)
-						}
+						p.exportStructureView(a, asPNG)
 					}
 				}
 				if ui.Button(c, "Save .ct").Tooltip("Connectivity table, one block per window shown").Clicked() {
 					p.exportCT(a)
-				}
-				if ui.Button(c, "Save .bpseq").Tooltip("BPSEQ: position, base and partner, one block per window shown").Clicked() {
-					p.exportBPSEQ(a)
-				}
-				if ui.Button(c, "VARNA command…").Tooltip("A shell script that draws each window shown with VARNA, as the original Hyb2's plot_VARNA").Clicked() {
-					p.exportVARNA(a)
-				}
-				if ui.Button(c, "Pairs TSV…").Tooltip("Every base pair shown, with its type, layer and chimera evidence").Clicked() {
-					p.exportPairsTSV(a)
-				}
-				if ui.Button(c, "Report JSON…").Tooltip("What was folded, with which parameters, and each window's structure").Clicked() {
-					p.exportReport(a)
 				}
 			})
 		}
@@ -1370,13 +1342,14 @@ func (p *structurePage) viewer(c *ui.Context) {
 		p.candidatesPanel(c, a)
 		p.comradesPanel(c, a)
 		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Dot-bracket (A)").Bold().Grow(1)
+			ui.Text(c, "Sequence and dot-bracket (A)").Bold().Grow(1)
 			if ui.Button(c, "Copy").Clicked() {
 				c.WriteClipboard(p.dbnText)
-				p.a.Toast("Dot-bracket copied")
+				p.a.Toast("Sequence and dot-bracket copied to the clipboard.")
 			}
 		})
-		ui.TextArea(c.Key("st-dbn"), &p.dbnText).ReadOnly(true).Font("monospace").FontSize(11).Height(130).Label("Dot-bracket")
+		ui.TextArea(c.Key("st-dbn"), &p.dbnText).ReadOnly(true).Font("monospace").FontSize(11).Height(130).Label("Sequence and dot-bracket")
+		ui.Text(c, stCijNote(a, p.shownA)).FontSize(FontSmall).TextColor(t.TextMuted)
 	})
 }
 
@@ -1506,7 +1479,7 @@ func (p *structurePage) syncArcs(a, b *structureResult) {
 	if end-start < 20 {
 		p.arcs.Start, p.arcs.End = 1, float64(length)
 	}
-	p.dbnText = stDBNText(gene, recordsA)
+	p.dbnText = stOutputText(a, recordsA) // A's output (structure_output.go), shown with B
 	p.target = &researchTarget{StructureID: p.viewA, Record: p.record, Digest: researchDigest(recordsA), Gene: gene}
 }
 

@@ -19,8 +19,8 @@ package views
 // The settings follow the web Compare page: condition labels, RNA X and
 // RNA Y (an inter-RNA test when they differ), the quick view's measure and
 // normalisation and the similarity panel (white or grey). The exports
-// (map PNG, significant cells, the files for R / HYB2, parameters and the
-// top 10 local maps ZIP) are compare_export.go.
+// (map PNG, significant cells, the files for R / HYB2 and the top 10 local
+// maps ZIP) are compare_export.go.
 //
 // Navigate options consumed by Show:
 //
@@ -100,6 +100,11 @@ type comparisonSummary struct {
 	SizeFactors      []float64 `json:"size_factors"`
 	SimilarityCells  int64     `json:"similarity_cells"`
 	SimilarityCap    float64   `json:"similarity_cap"`
+	// Normalization made the size factors: "hyb-target-rna" from
+	// LibrarySizes (each sample's .hyb records on its RNA), else
+	// median-of-ratios ("" in results saved before target-RNA sizes).
+	Normalization string    `json:"normalization"`
+	LibrarySizes  []float64 `json:"library_sizes"`
 	// CellsTotal (cells with a count in any sample) is in summary.json
 	// only; Timings.TotalS is the run time.
 	CellsTotal int64 `json:"cells_total"`
@@ -603,9 +608,11 @@ func (p *comparePage) conditionLabels() (string, string) {
 // geneOptions are the genes of every reference, once each, for RNA X and Y.
 func (p *comparePage) geneOptions() []string {
 	var out []string
+	seen := map[string]bool{} // references of tens of thousands of RNAs
 	for _, r := range p.a.Project.References {
 		for _, s := range r.Sequences {
-			if !slices.Contains(out, s.Name) {
+			if !seen[s.Name] {
+				seen[s.Name] = true
 				out = append(out, s.Name)
 			}
 		}
@@ -945,14 +952,14 @@ func (p *comparePage) controls(c *ui.Context) {
 					genes := p.geneOptions()
 					rnaX, rnaY := nameOr(p.geneX, cmpEachGene), nameOr(p.geneY, cmpSameAsX)
 					Field(c, "RNA X", func() {
-						ui.Select(c.Key("cmp-rna-x"), &rnaX, append([]string{cmpEachGene}, genes...)).FillWidth().Label("RNA X").OnChange(func() {
+						rnaPicker(c.Key("cmp-rna-x"), &rnaX, append([]string{cmpEachGene}, genes...), "RNA X", func() {
 							p.geneX = map[bool]string{true: "", false: rnaX}[rnaX == cmpEachGene]
-						})
+						}).FillWidth()
 					})
 					Field(c, "RNA Y", func() {
-						ui.Select(c.Key("cmp-rna-y"), &rnaY, append([]string{cmpSameAsX}, genes...)).FillWidth().Label("RNA Y").OnChange(func() {
+						rnaPicker(c.Key("cmp-rna-y"), &rnaY, append([]string{cmpSameAsX}, genes...), "RNA Y", func() {
 							p.geneY = map[bool]string{true: "", false: rnaY}[rnaY == cmpSameAsX]
-						})
+						}).FillWidth()
 					})
 					Field(c, "Quick view measure", func() {
 						ui.Select(c.Key("cmp-measure"), &p.measure, cmpMeasures).FillWidth().Label("Quick view measure")
@@ -966,7 +973,7 @@ func (p *comparePage) controls(c *ui.Context) {
 				}).AlignItems(ui.End)
 				ui.Text(c, "Labels and RNAs apply to the next test and quick view. With RNA Y set to another RNA the test compares the inter-RNA map: x on RNA X, y on RNA Y, hybrids written Y × X counted with their arms swapped (as the web app). Measure and normalisation change the quick view only: the test always uses raw record counts. The similarity panel is display only: on white, as similarity_heatmap.R, cells at the smallest count barely show; the grey panel shows them.").
 					FontSize(FontSmall).TextColor(t.TextMuted)
-				ui.Text(c, "Only the differential test says whether a contact differs: it uses the replicates as the noise estimate and gives a padj per 10-nt cell, so it needs at least two biological replicates per condition. The quick view and the similarity heatmap only describe counts. The test follows hyb2_compare: DESeq2 Wald test (condition one vs two, alpha 0.01, independent filtering); cells with padj below the cutoff are significant, and significant cells within the merge range of a stronger one are merged into it. The similarity heatmap follows plot_similarity_map: each condition's replicates are summed into one map (as if their .hyb files were concatenated), cells below the similarity minimum are dropped from each map, and a cell in both maps shows the smaller count (1 keeps every cell, as hyb2 does).").
+				ui.Text(c, "Only the differential test says whether a contact differs: it uses the replicates as the noise estimate and gives a padj per 10-nt cell, so it needs at least two biological replicates per condition. The quick view and the similarity heatmap only describe counts. The test follows hyb2_compare: DESeq2 Wald test (condition one vs two, alpha 0.01, independent filtering), but its size factors come from each sample's target-RNA library size: its .hyb records with either arm on RNA X (median-of-ratios when a sample has no .hyb). Cells with padj below the cutoff are significant, and significant cells within the merge range of a stronger one are merged into it. The similarity heatmap follows plot_similarity_map: each condition's replicates are summed into one map (as if their .hyb files were concatenated), cells below the similarity minimum are dropped from each map, and a cell in both maps shows the smaller count (1 keeps every cell, as hyb2 does).").
 					FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 		})
@@ -1153,6 +1160,9 @@ func (p *comparePage) results(c *ui.Context) {
 			cmpFact(c, "Significant (padj < "+jsNumber(cutoff)+")", FormatNumber(s.Significant)+" cells", t.Text)
 			cmpFact(c, "Higher in "+ctx.LabelA, FormatNumber(s.SignificantUp)+" cells · "+FormatNumber(s.InteractionsUp)+" interactions", cmpRed)
 			cmpFact(c, "Higher in "+ctx.LabelB, FormatNumber(s.SignificantDown)+" cells · "+FormatNumber(s.InteractionsDown)+" interactions", cmpBlue)
+			for _, f := range cmpNormalization(s, " · ") {
+				cmpFact(c, f[0], f[1], t.Text)
+			}
 			cmpFact(c, "Size factors", cmpSizeFactors(s.SizeFactors, " · "), t.Text).
 				Tooltip("DESeq2 size factors, in sample order: " + p.sampleNames(append(append([]string{}, e.SamplesOne...), e.SamplesTwo...)))
 			if s.Timings.TotalS != nil {

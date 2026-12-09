@@ -41,7 +41,7 @@
     return [
       '<div class="page-heading">',
       "<div><h1>Interactions</h1><p>Filter, inspect, and export local HYB records.</p></div>",
-      '<div class="inline-actions heading-export"><details class="export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu"><button class="export-menu-item" type="button" role="menuitem" data-feature-action="export-filtered-csv">Filtered records · CSV</button><button class="export-menu-item" type="button" role="menuitem" data-feature-action="export-filtered-hyb">Filtered records · HYB</button><button class="export-menu-item" type="button" role="menuitem" data-feature-action="interactions-export-params">Parameters · JSON</button></div></details></div>',
+      '<div class="inline-actions heading-export"><details class="export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu"><button class="export-menu-item" type="button" role="menuitem" data-feature-action="export-filtered-csv">Filtered records · CSV</button><button class="export-menu-item" type="button" role="menuitem" data-feature-action="export-filtered-hyb">Filtered records · HYB</button></div></details></div>',
       "</div>",
       '<section class="analysis-controls data-card">',
       '<div class="control-grid control-grid-wide">',
@@ -181,7 +181,7 @@
       : interactions.error
       ? interactions.error
       : format(total) + " matching record" + (total === 1 ? "" : "s") + " · virtualised rows";
-    const titleRow = '<div class="card-title-row"><div><h2>Records</h2><span class="card-note">' + escape(note) + "</span></div><span class=\"card-kicker\">" + (state.shell === false ? "Project data" : "Local memory") + "</span></div>";
+    const titleRow = '<div class="card-title-row"><div><h2>Records</h2><span class="card-note">' + escape(note) + "</span></div><span class=\"card-kicker\">Local memory</span></div>";
     // Nothing matched: one plain line instead of an empty table.
     if (interactions && !interactions.error && total === 0) {
       return '<section class="data-card interaction-table-card">' + titleRow +
@@ -373,12 +373,9 @@
       "<div><h1>Contact map</h1><p>Fixed-width binning mirrors the current HYB2 coverage accumulation rule.</p></div>",
       '<div class="inline-actions">' + renderExportMenu([
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-svg">Map · SVG (vector)</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-pdf">Map · PDF</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-png">Map · PNG</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-png-print">Map · PNG, print resolution</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-export-tsv">Contact cells · TSV</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-export-matrix">Matrix · CSV (bins × bins)</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-export-params">Parameters · JSON</button>'
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-export-matrix">Matrix · CSV (bins × bins)</button>'
       ]) + "</div>",
       "</div>",
       '<section class="analysis-controls data-card" aria-labelledby="contact-data-heading">',
@@ -416,17 +413,17 @@
       datasets.length > 1 && chosen.label ? '<p class="card-note" data-contact-scope>Map data: ' + escape(chosen.merged
         ? chosen.label + " (" + chosen.datasets.map(function (dataset) { return dataset.label || dataset.fileName || dataset.id; }).join(", ") + ")"
         : chosen.label + " only") + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-contact">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-contact">Reset map</button><span class="control-hint">' + escape(budgetHint) + 'Drag across the map to zoom to a region, or select a cell to zoom one step. Double-click the map, or Reset zoom above it, to return to the full extent.</span></div>',
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-contact">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-contact">Reset map</button><span class="control-hint">' + escape(budgetHint) + 'Drag across the map to zoom to a region, or select a cell to inspect it. Double-click the map, or Reset zoom above it, to return to the full extent.</span></div>',
       "</section>",
       matrix && matrix.binSizeAdjusted ? '<p class="notice notice-warning">Requested ' + format(matrix.requestedBinSize || contact.binSize) + " nt bins; the map uses " + format(matrix.binSize) + ' nt so it stays within the cell budget.</p>' : "",
       matrix && matrix.cells.length ? [
         '<section class="contact-workbench' + (building ? " is-updating" : "") + '"' + (building ? ' aria-busy="true"' : "") + '>',
         '<div class="contact-navigator contact-workbench-main" aria-label="Interactive contact map">',
-        renderContactStage("overview", "Contact map", "Drag to select a region (on a touch screen, start the drag sideways: an up or down swipe scrolls the page). Select a cell to zoom and inspect it.", contact.overviewSelection, contact, matrix, renderContactDisplay(contact)),
+        renderContactStage("overview", "Contact map", "Drag to select a region (on a touch screen, start the drag sideways: an up or down swipe scrolls the page). Select a cell to inspect it.", contact.overviewSelection, contact, matrix, renderContactDisplay(contact)),
         building ? '<div class="contact-updating" role="status"><span></span>Updating map…</div>' : "",
         "</div>",
         '<aside class="contact-workbench-side">',
-        renderContactSelection(contact, matrix, selectedCell, state),
+        renderContactSelection(contact, matrix, selectedCell),
         '<div class="heatmap-card data-card">',
         '<div class="heatmap-topline"><span class="card-kicker">' + escape(contactPaletteOption(contact.palette).kicker) + ' · ' + escape(contact.scale === "log" ? "log1p display" : "linear display") + '</span><span class="heatmap-tooltip">Image exports use the currently visible extent.</span></div>',
         '<div class="heatmap-axis"><span>' + escape(contact.rnaX) + " · X axis</span><span>" + escape(contact.rnaY) + " · Y axis</span></div>",
@@ -478,7 +475,7 @@
     ].join("");
   }
 
-  function renderContactSelection(contact, matrix, cell, state) {
+  function renderContactSelection(contact, matrix, cell) {
     if (!contact.selection) {
       return [
         '<aside class="selection-card data-card"><span class="drawer-kicker">Selected region</span><h2>Select a heatmap cell</h2>',
@@ -494,7 +491,6 @@
       "<h2>" + escape(contact.rnaY) + ":" + range(selection.y, selection.y + matrix.binSize - 1) + "</h2>",
       '<dl class="selection-stats"><div><dt>Records</dt><dd>' + format(cell.records) + "</dd></div><div><dt>Cluster support</dt><dd>" + format(cell.support) + "</dd></div></dl>",
       '<button class="button" type="button" data-feature-action="contact-explore-region">Explore region</button>',
-      renderFoldRequestButton(state, "contact-map"),
       '<button class="quiet-button" type="button" data-feature-action="contact-export-selected">Export records</button>',
       "</aside>"
     ].join("");
@@ -521,15 +517,6 @@
       '<aside class="contact-workbench-side"><aside class="selection-card data-card"><span class="drawer-kicker">Selected region</span><h2>Select a heatmap cell</h2><p>The map is being prepared.</p></aside></aside>',
       "</section>"
     ].join("");
-  }
-
-  // Embedded hosts (mount with shell:false and onRequestFold) route "fold this
-  // region" themselves; the standalone website keeps its existing actions.
-  function renderFoldRequestButton(state, source) {
-    if (!state || !state.canRequestFold) {
-      return "";
-    }
-    return '<button class="button button-secondary" type="button" data-feature-action="request-fold" data-source="' + attribute(source) + '">Fold this region</button>';
   }
 
   function renderNoContactData(contact, matrix) {
@@ -578,8 +565,7 @@
       '<div class="inline-actions">' + renderExportMenu([
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-download-svg">Plot · SVG</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-download-png">Plot · PNG</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-export-tsv">Coverage bins · TSV</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-export-params">Parameters · JSON</button>'
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-export-tsv">Coverage bins · TSV</button>'
       ]) + "</div>",
       '</div>',
       '<section class="analysis-controls data-card">',
@@ -668,7 +654,6 @@
     const result = comparison.loading
       ? { ready: false, reason: "Finish parsing the selected local datasets before generating or exporting a comparison.", groupA: [], groupB: [], cells: [], conservedCells: [] }
       : (comparison.result || { ready: false, reason: "Preparing the comparison…", groupA: [], groupB: [], cells: [], conservedCells: [] });
-    const canAddDatasets = state.shell !== false;
     const groupA = result.groupA || [];
     const groupB = result.groupB || [];
     const selected = comparison.selection && result.ready ? window.Hyb2Data.comparisonCellAt(result, comparison.selection.x, comparison.selection.y) : null;
@@ -676,7 +661,7 @@
     return [
       '<div class="page-heading">',
       '<div><h1>Compare</h1><p>Compare multiple local HYB datasets: the DESeq2 differential test, contact-map effect sizes and the HYB2 similarity heatmap.</p></div>',
-      '<div class="inline-actions compare-heading-actions">' + (canAddDatasets ? '<button class="button" type="button" data-feature-action="choose-comparison-files">Add HYB datasets</button>' : '') + renderCompareExportMenu() + '</div>',
+      '<div class="inline-actions compare-heading-actions"><button class="button" type="button" data-feature-action="choose-comparison-files">Add HYB datasets</button>' + renderCompareExportMenu() + '</div>',
       '</div>',
       // neutral information: the first sentence, the rest on request (on a
       // phone the whole note folds to its title line)
@@ -684,14 +669,12 @@
         '<div class="compare-note-body"><span>It uses the replicates to estimate noise and reports an adjusted p-value (padj) for every 10-nt cell. Use at least two biological replicates per condition; with one condition unreplicated it still runs, with a warning, and the result is exploratory. The effect map and similarity heatmap only describe the counts; they are not tests. Positions are nucleotides on each dataset\'s own RNA, so different strains are compared by position, not by alignment.</span><details class="comparison-note-details" data-open-key="compare-tech"' + openAttr("compare-tech") + '><summary>How the test was checked</summary><span>The test is a JavaScript port of HYB2 Desktop\'s port of DESeq2 1.46, not R itself. On the ZIKV virion comparison it finds the same significant cells and merged-interaction counts as R, with log2 fold changes and padj within 1e-6 (relative) of HYB2 Desktop. For R, use the files under Export at the top of the page.</span></details></div></details></section>',
       renderCompareNav(),
       '<section class="data-card comparison-datasets" id="compare-sec-datasets">',
-      canAddDatasets
-        ? '<div class="card-title-row"><div><h2>Datasets and conditions</h2><span class="card-note">The primary file is included as the first local dataset. Add one or more HYB files, then assign each to Condition A or B: added files start in Condition B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ((comparison.datasets || []).length === 1 ? ' local file' : ' local files') + '</span></div>'
-        : '<div class="card-title-row"><div><h2>Datasets and conditions</h2><span class="card-note">Assign each project dataset to Condition A or B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ' datasets</span></div>',
+      '<div class="card-title-row"><div><h2>Datasets and conditions</h2><span class="card-note">The primary file is included as the first local dataset. Add one or more HYB files, then assign each to Condition A or B: added files start in Condition B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ((comparison.datasets || []).length === 1 ? ' local file' : ' local files') + '</span></div>',
       comparison.loading ? '<p class="notice">Parsing ' + escape(comparison.loading.fileName) + ' locally (' + format(comparison.loading.completed + 1) + ' of ' + format(comparison.loading.total) + ')…</p>' : '',
       comparison.error ? '<p class="notice notice-error">' + escape(comparison.error) + '</p>' : '',
       renderComparisonDatasetTable(comparison),
       renderComparisonRnaPairs(comparison),
-      '<div class="inline-actions">' + (canAddDatasets ? '<button class="quiet-button" type="button" data-feature-action="choose-comparison-files">Add datasets</button>' : '') + '<span class="card-note">For the original DESeq2 workflow, use at least two biological replicates per condition.</span></div>',
+      '<div class="inline-actions"><button class="quiet-button" type="button" data-feature-action="choose-comparison-files">Add datasets</button><span class="card-note">For the original DESeq2 workflow, use at least two biological replicates per condition.</span></div>',
       '</section>',
       // the main question comes first: the DESeq2 test bins its own 10-nt
       // cells, independent of the map settings below
@@ -733,7 +716,7 @@
         renderComparisonMap("effect", "Descriptive · Mean log2 effect", comparison.conditionALabel + ' enriched → vermilion · ' + comparison.conditionBLabel + ' enriched → cyan. Descriptive, not a test: bins with few records give strong colours by chance, so use the differential test (A) to judge a difference.', result),
         renderComparisonMap("conserved", "B · Similarity heatmap", "Bins in both conditions" + (result.similarityMinimum > 1 ? " (≥ " + format(result.similarityMinimum) + " each)" : "") + "; the smaller raw count, white at the smallest (" + format(result.similarityFloor) + ") to green at the 95% quantile cap (" + format(result.similarityCap) + ")" + (comparison.similarityPanel === "grey" ? " on a grey panel." : "; on R's white panel the smallest bins do not show (choose the grey panel to see them)."), result),
         '</section>',
-        renderComparisonSelection(selected, comparison, result, state),
+        renderComparisonSelection(selected, comparison, result),
         comparison.showDataTable ? renderComparisonDataTable(result, comparison, state) : ''
       ].join("") : '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Comparison</span><h2>' + escape(result.reason || "Add datasets to compare") + '</h2>' + (!comparison.loading && !comparison.result ? renderComparisonProgress(comparison.progress || { stage: "Starting", fraction: 0 }) : "") + '<p>All input files remain in tab memory and are parsed by local browser workers.</p></div></section>',
       // the arc map works from its own files, with or without a comparison here
@@ -752,10 +735,8 @@
       item + 'data-feature-action="comparison-download-svg">Effect map · SVG</button>' +
       item + 'data-feature-action="comparison-download-png">Effect map · PNG</button>' +
       item + 'data-feature-action="comparison-export-tsv">Comparison bins · TSV</button>' +
-      item + 'data-feature-action="comparison-export-params">Parameters · JSON</button>' +
       item + 'data-feature-action="comparison-export-deseq-counts">HYB2 count table · TSV<small>For R</small></button>' +
       item + 'data-feature-action="comparison-export-hyb2-names">HYB2 names.table<small>The headerless HYB2 names.table (sample, condition), as HYB2\'s DESeq_run.R reads it</small></button>' +
-      item + 'data-feature-action="comparison-export-deseq-metadata">Extended metadata · TSV<small>Extended metadata has a header and provenance columns, for audit or your own R workflow</small></button>' +
       '</div></details>';
   }
 
@@ -823,7 +804,7 @@
     ].join("");
   }
 
-  function renderComparisonSelection(selected, comparison, result, state) {
+  function renderComparisonSelection(selected, comparison, result) {
     if (!selected) {
       return '<section class="selection-card data-card comparison-selection"><span class="drawer-kicker">Selected comparison bin</span><h2>Select a cell in either map</h2><p>Inspect the two condition means and open the selected coordinates in Region Explorer.</p><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide comparison data table" : "Open comparison data table") + '</button></section>';
     }
@@ -832,7 +813,7 @@
       '<h2>' + range(selected.x, selected.x + result.binSize - 1) + ' × ' + range(selected.y, selected.y + result.binSize - 1) + '</h2>',
       '<dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' mean</dt><dd>' + format(selected.conditionA) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' mean</dt><dd>' + format(selected.conditionB) + '</dd></div><div><dt>Log2 effect</dt><dd>' + format(selected.effect) + '</dd></div><div><dt>Datasets present</dt><dd>' + format(selected.presentDatasets) + '</dd></div><div><dt>Similarity</dt><dd>' + format(selected.similarity) + '</dd></div></dl>',
       renderComparisonDatasetValues(selected, comparison),
-      '<div class="inline-actions"><button class="button" type="button" data-feature-action="comparison-explore-region">Explore RNA X region</button>' + renderFoldRequestButton(state, "compare") + '<button class="quiet-button" type="button" data-feature-action="comparison-export-selected">Export dataset values</button><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide data table" : "Open data table") + '</button></div>',
+      '<div class="inline-actions"><button class="button" type="button" data-feature-action="comparison-explore-region">Explore RNA X region</button><button class="quiet-button" type="button" data-feature-action="comparison-export-selected">Export dataset values</button><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide data table" : "Open data table") + '</button></div>',
       '</section>'
     ].join("");
   }
@@ -1008,7 +989,7 @@
       renderTextControl("Partner end", "partnerEnd", region.partner ? region.partnerEnd : "", region.partner ? "Optional" : "Needs a Partner RNA", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
       "</div>",
       rangeNotice ? '<p class="notice notice-warning" data-range-issue="region">' + escape(rangeNotice) + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="explore-region">Explore</button>' + renderFoldRequestButton(state, "region") + '<span class="control-hint">Coordinates remain inclusive, matching the HYB record display.</span></div>',
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="explore-region">Explore</button><span class="control-hint">Coordinates remain inclusive, matching the HYB record display.</span></div>',
       "</section>",
       region.rna && region.start !== "" && region.end !== "" && !rangeIssue ? [
         '<section class="region-results">',
@@ -1048,12 +1029,12 @@
         "<p>" + (loaded
           ? "Add the FASTA that holds it (it joins " + escape(state.fasta.fileName || "the loaded reference") + "), or match the name to a loaded sequence in the Data panel. Observed HYB coordinates remain available meanwhile."
           : "Observed HYB coordinates remain available without a FASTA, but they do not provide the full reference sequence.") + "</p></div>",
-        (state && state.shell === false ? "" : '<button class="button" type="button" data-feature-action="' + (loaded ? "add-fasta" : "choose-fasta") + '">' + (loaded ? "Add FASTA" : "Add reference FASTA") + "</button>") + "</section>"
+        '<button class="button" type="button" data-feature-action="' + (loaded ? "add-fasta" : "choose-fasta") + '">' + (loaded ? "Add FASTA" : "Add reference FASTA") + "</button></section>"
       ].join("");
     }
 
     // a partner range is sent as region 2, for any algorithm (analysis-ui.js region-send-structure)
-    const pairedRegions = state && !state.canRequestFold && state.structure && getRegionPartner(region);
+    const pairedRegions = state && state.structure && getRegionPartner(region);
     return [
       '<section class="reference-panel data-card"><div><span class="drawer-kicker">Reference sequence</span><h2>' + escape(reference.id) + ":" + range(reference.start, reference.end) + "</h2>",
       renderGroupedSequence(reference.sequence, reference.start),
@@ -1088,8 +1069,7 @@
     return [
       '<section class="data-card region-records"><div class="card-title-row"><h2>Matching records</h2><div class="inline-actions">' + renderExportMenu([
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-csv">Records · CSV</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-hyb">Records · HYB</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-params">Parameters · JSON</button>'
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-hyb">Records · HYB</button>'
       ]) + "</div></div>",
       // K3: coordinates and counts right-aligned, long RNA names truncated
       // with their full name in title, headers on one line
@@ -1132,8 +1112,7 @@
     const names = sequenceInfo && sequenceInfo.evidenceDatasets || [];
     const datasets = structureDatasets;
     // The folded RNAs: region 2's only in a two-region layout (as page-data).
-    const cplfold = structure.engine === "cplfold";
-    const paired = (cplfold && structure.cplfoldMode === "cofold") || (!cplfold && structure.engine !== "iris" && structure.evidenceLayout === "paired");
+    const paired = structure.engine === "cplfold" && structure.cplfoldMode === "cofold";
     const rnas = (paired ? [structure.rna, structure.secondRna] : [structure.rna]).filter(Boolean);
     const value = structure.evidenceDatasets || "all";
     const options = [
@@ -1165,7 +1144,6 @@
     const steps = window.Hyb2Data.structureSteps(structure);
     const cplfold = structure.engine === "cplfold";
     const cofold = cplfold && structure.cplfoldMode === "cofold";
-    const iris = structure.engine === "iris";
     const rnacofold = steps.algorithm === "rnacofold";
     // CPLcofold and RNAcofold fold the two regions as strands A and B
     const twoStrands = cofold || rnacofold;
@@ -1177,33 +1155,19 @@
     const algorithmLabels = {
       cplfold: "CPLfold · Hyb2",
       cplcofold: "CPLcofold · Hyb2",
-      comrades: "COMRADES · for comparison",
-      iris: "IRIS · for comparison",
       vienna: "ViennaRNA MFE",
       rnacofold: "RNAcofold"
     };
     const algorithmOptions = window.Hyb2Data.structureAlgorithms(steps.evidence, steps.regions).map(function (value) {
       return { value: value, label: algorithmLabels[value] };
     });
-    // Each preset sets the three steps (guided; CPLfold for one region,
-    // CPLcofold for two) and stays set when another algorithm is chosen for
-    // its regions, so its labels name no algorithm. Custom leaves them alone.
-    const workflowOptions = [
-      { value: "custom", label: "Custom" },
-      { value: "short-intramolecular", label: "Intramolecular · one region" },
-      { value: "long-intramolecular", label: "Intramolecular · two regions of one RNA" },
-      { value: "intermolecular", label: "Intermolecular · two RNAs" },
-      { value: "homodimer", label: "Homodimer · the same region twice (overlap ≥ 5)" }
-    ];
     const constraintModeOptions = [
       { value: "none", label: "Plain MFE" },
       { value: "manual-hard-base-pairs", label: "Manual hard base pairs (expert)" }
     ];
-    const manualConstraintMode = !cplfold && !iris && structure.constraintMode === "manual-hard-base-pairs";
-    const guidedConstraintMode = !cplfold && !iris && structure.constraintMode === "hyb-guided";
-    const thermo = globalThis.Hyb2EngineParameters[guidedConstraintMode ? "comrades" : "vienna"];
-    const { temperature = thermo.defaults.temperature, minimumLoop = thermo.defaults.minLoopSize,
-      randomFoldCount = globalThis.Hyb2EngineParameters.comrades.defaults.randomFoldCount } = structure;
+    const manualConstraintMode = !cplfold && structure.constraintMode === "manual-hard-base-pairs";
+    const thermo = globalThis.Hyb2EngineParameters.vienna;
+    const { temperature = thermo.defaults.temperature, minimumLoop = thermo.defaults.minLoopSize } = structure;
     const selectableRecords = ((state.view && state.view.structureRecords) || []).slice(0, 500);
     const selectedStructureRecord = findRecord(state, structure.selectedRecordIndex);
     if (selectedStructureRecord && !selectableRecords.some(function (record) { return record.index === selectedStructureRecord.index; })) {
@@ -1211,35 +1175,27 @@
     }
     const result = structure.result;
     const length = sequenceInfo.sequence ? sequenceInfo.sequence.length : 0;
-    const lengthNotice = structureLengthNotice(length, structure.allowLarge, iris ? "iris" : cplfold ? "cplfold" : "viennarna", structure, sequenceInfo.cutpoint);
+    const lengthNotice = structureLengthNotice(length, structure.allowLarge, cplfold ? "cplfold" : "viennarna", structure, sequenceInfo.cutpoint);
     const running = structure.status === "running";
     const capacityRunning = running && structure.operation === "capacity";
-    const largeEnsembleNeedsConsent = guidedConstraintMode && Number(randomFoldCount) > 100 && !structure.allowLargeEnsemble;
     const cplfoldLengthUnavailable = cplfold && cplfoldCannotRun(length, structure);
-    const irisIssue = iris && (length > 300 ? "IRIS browser limit is 300 nt; select a smaller region." : (!sequenceInfo.assembly || !sequenceInfo.assembly.evidenceArms.length) ? "IRIS requires HYB evidence inside the selected reference region." : "");
-    const unavailable = !!irisIssue || !sequenceInfo.sequence || !!sequenceInfo.error ||
-      (cplfold ? cplfoldLengthUnavailable : (length > 3000 || (length > 2000 && !structure.allowLarge))) ||
-      largeEnsembleNeedsConsent;
+    const unavailable = !sequenceInfo.sequence || !!sequenceInfo.error ||
+      (cplfold ? cplfoldLengthUnavailable : (length > 3000 || (length > 2000 && !structure.allowLarge)));
     // Why the Predict button is disabled, said next to it.
     const unavailableReason = !unavailable ? "" :
       sequenceInfo.error ? sequenceInfo.error :
       !sequenceInfo.sequence ? "Choose an RNA and region, a HYB record or paste a sequence first." :
-      irisIssue ? irisIssue :
       cplfold && cplfoldLengthUnavailable ? cplfoldRunReason(length, structure) :
-      !cplfold && !iris && length > 3000 ? "The browser folds at most 3,000 nt with ViennaRNA; choose a shorter region." :
-      !cplfold && !iris && length > 2000 && !structure.allowLarge ? "Tick the large-fold confirmation under Options to fold more than 2,000 nt." :
-      largeEnsembleNeedsConsent ? "Confirm the large ensemble under Options (more than 100 random folds) to run it." : "";
-    const needsMeasure = cplfold && !cplfoldNativeAvailable(structure) && cplfoldLengthUnavailable &&
+      !cplfold && length > 3000 ? "The browser folds at most 3,000 nt with ViennaRNA; choose a shorter region." :
+      !cplfold && length > 2000 && !structure.allowLarge ? "Tick the large-fold confirmation under Options to fold more than 2,000 nt." : "";
+    const needsMeasure = cplfold && cplfoldLengthUnavailable &&
       length <= cplfoldCapacity(structure).hardCeiling && !capacityRunning;
     const methodBadge = {
       cplfold: "CPLfold · Hyb2", cplcofold: "CPLcofold · Hyb2",
-      comrades: "COMRADES(ViennaRNA) · for comparison", iris: "IRIS · for comparison",
       vienna: manualConstraintMode ? "ViennaRNA MFE · hard pairs" : "ViennaRNA MFE", rnacofold: "RNAcofold · ViennaRNA"
-    }[steps.algorithm] + (cplfold && cplfoldNativeAvailable(structure) ? " · Desktop runtime" : cplfold ? " · Browser (Pyodide)" : " · Browser");
-    const actionLabel = iris ? "Predict IRIS ensemble" : cplfold
+    }[steps.algorithm] + (cplfold ? " · Browser (Pyodide)" : " · Browser");
+    const actionLabel = cplfold
       ? (cofold ? "Predict CPLcofold candidates" : "Predict CPLfold candidates")
-      : guidedConstraintMode
-      ? "Run COMRADES ensemble"
       : rnacofold ? "Predict RNAcofold structure"
       : (manualConstraintMode ? "Predict constrained MFE" : "Predict MFE structure");
     const setupOpen = !result || (window.Hyb2OpenSections && window.Hyb2OpenSections["structure-setup"] === true);
@@ -1249,7 +1205,7 @@
       twoStrands ? '<p class="card-note">Choose two regions of the same RNA or of different RNAs' + (steps.evidence === "guided" ? "; to paste two sequences instead, set Evidence to Sequence only." : ", or set Sequence source to Paste sequence to enter two sequences.") + " " + (cofold ? "CPLcofold" : "RNAcofold") + ' folds them as separate 5′→3′ strands A and B. Only their combined length is folded; the reference sequence between them is excluded.</p>' : "",
       renderSelectControl("Sequence source", "source", structure.source, sourceOptions, "structure-control"),
       structure.source === "reference" ? [
-        renderSelectControl(twoStrands ? "Region 1 RNA (strand A)" : guidedConstraintMode && steps.regions === "two" ? "Region 1 RNA" : "RNA", "rna", structure.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
+        renderSelectControl(twoStrands ? "Region 1 RNA (strand A)" : "RNA", "rna", structure.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
         '<div class="control-grid">' + renderTextControl(twoStrands ? "Region 1 start" : "Start", "start", structure.start, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl(twoStrands ? "Region 1 end" : "End", "end", structure.end, "End", "structure-control", "number", { min: 1, step: 1 }) + "</div>"
       ].join("") : "",
       structure.source === "record" ? renderSelectControl("HYB record", "selectedRecordIndex", String(structure.selectedRecordIndex === null ? "" : structure.selectedRecordIndex), [{ value: "", label: "Choose a loaded record" }].concat(selectableRecords.map(function (record) { return { value: String(record.index), label: record.id + " · " + record.rnaOne + "–" + record.rnaTwo }; })), "structure-control") : "",
@@ -1257,19 +1213,18 @@
       structure.source === "paste" ? '<label class="control-field"><span>' + (twoStrands ? "RNA A sequence" : "Paste RNA sequence") + '</span><textarea class="sequence-textarea" rows="6" name="pastedSequence" spellcheck="false" autocomplete="off" autocapitalize="off" data-feature="structure-control" data-key="pastedSequence" placeholder="ACGU…">' + escape(structure.pastedSequence || "") + "</textarea></label>" : "",
       twoStrands && structure.source === "reference" ? [
         renderSelectControl("Region 2 RNA (strand B)", "secondRna", structure.secondRna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
-        '<div class="control-grid">' + renderTextControl("Region 2 start", "secondStart", structure.secondStart, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl("Region 2 end", "secondEnd", structure.secondEnd, "End", "structure-control", "number", { min: 1, step: 1 }) + '</div>'
+        '<div class="control-grid">' + renderTextControl("Region 2 start", "secondStart", structure.secondStart, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl("Region 2 end", "secondEnd", structure.secondEnd, "End", "structure-control", "number", { min: 1, step: 1 }) + '</div>',
+        cplcofoldHomodimerChoice(structure) ? renderHomodimerOnlyControl(structure) : ""
       ].join("") : "",
       twoStrands && structure.source === "paste" ? '<label class="control-field"><span>RNA B sequence</span><textarea class="sequence-textarea" rows="4" name="cplfoldSequenceTwo" spellcheck="false" autocomplete="off" autocapitalize="off" data-feature="structure-control" data-key="cplfoldSequenceTwo" placeholder="ACGU…">' + escape(structure.cplfoldSequenceTwo || "") + '</textarea><small>The first box is RNA A. Alternatively paste A&amp;B there and leave RNA B empty.</small></label>' : "",
-      guidedConstraintMode ? renderGuidedStructureSetup(structure, rnas, sequenceInfo, "sequence") : "",
       sequenceInfo.error ? '<div class="notice notice-warning">' + escape(sequenceInfo.error) + "</div>" : "",
-      renderStructureLengthBar(length, iris ? "iris" : cplfold ? "cplfold" : "viennarna", structure, lengthNotice),
+      renderStructureLengthBar(length, cplfold ? "cplfold" : "viennarna", structure, lengthNotice),
       renderStructurePreparation(sequenceInfo, structure)
     ].join("");
 
     // The three setup steps (analysis-data.js structureSteps): Evidence,
     // Regions, then the Algorithm those two offer.
     const methodColumn = [
-      renderSelectControl("Folding workflow", "workflow", structure.workflow || "custom", workflowOptions, "structure-control"),
       renderSelectControl("Evidence", "stepEvidence", steps.evidence, [
         { value: "guided", label: "Guided by HYB chimeras" },
         { value: "sequence", label: "Sequence only" }
@@ -1283,23 +1238,21 @@
       renderSelectControl("Algorithm", "stepAlgorithm", steps.algorithm, algorithmOptions, "structure-control"),
       steps.algorithm === "vienna" ? renderSelectControl("Folding mode", "constraintMode", structure.constraintMode || "none", constraintModeOptions, "structure-control") : "",
       cplfold ? renderCplfoldSetup(structure, sequenceInfo, "method") : "",
-      iris ? '<p class="card-note">IRIS redistributes HYB evidence, generates constrained structures, then selects a weighted ensemble. Uses one reference region; no files leave this browser. <a href="https://github.com/JY-Zhou/IRIS" target="_blank" rel="noopener noreferrer">IRIS source</a> · <a href="./vendor/iris/LICENSE" target="_blank" rel="noopener noreferrer">Licence</a></p>' : renderStructureAbout(structure, cplfold, guidedConstraintMode, manualConstraintMode, length)
+      renderStructureAbout(structure, cplfold, manualConstraintMode, length)
     ].join("");
 
     const optionsColumn = [
-      iris ? renderIrisSetup(structure) : "",
-      !cplfold && !iris ? '<div class="control-grid structure-thermo-grid"><label class="control-field"><span>Temperature</span><input type="number" ' + rangeAttributes(thermo.ranges.temperature) + ' step="0.1" value="' + attribute(temperature) + '" data-feature="structure-control" data-key="temperature" aria-label="Folding temperature in degrees Celsius"><small>°C</small></label><label class="control-field"><span>Minimum hairpin loop</span><input type="number" ' + rangeAttributes(thermo.ranges.minLoopSize) + ' value="' + attribute(minimumLoop) + '" data-feature="structure-control" data-key="minimumLoop" aria-label="Minimum unpaired bases in a hairpin loop"><small>unpaired bases</small></label></div>' : "",
+      !cplfold ? '<div class="control-grid structure-thermo-grid"><label class="control-field"><span>Temperature</span><input type="number" ' + rangeAttributes(thermo.ranges.temperature) + ' step="0.1" value="' + attribute(temperature) + '" data-feature="structure-control" data-key="temperature" aria-label="Folding temperature in degrees Celsius"><small>°C</small></label><label class="control-field"><span>Minimum hairpin loop</span><input type="number" ' + rangeAttributes(thermo.ranges.minLoopSize) + ' value="' + attribute(minimumLoop) + '" data-feature="structure-control" data-key="minimumLoop" aria-label="Minimum unpaired bases in a hairpin loop"><small>unpaired bases</small></label></div>' : "",
       cplfold ? renderCplfoldSetup(structure, sequenceInfo, "options") : "",
-      guidedConstraintMode ? renderGuidedStructureSetup(structure, rnas, sequenceInfo, "options") : "",
       manualConstraintMode ? '<div class="structure-constraint-editor"><label class="control-field" for="structure-constraint-text"><span>Manual hard base pairs</span><textarea id="structure-constraint-text" class="sequence-textarea" name="constraintText" rows="5" maxlength="20000" spellcheck="false" autocapitalize="off" autocomplete="off" data-feature="structure-control" data-key="constraintText" aria-describedby="structure-constraint-help" placeholder="4-18\n7-15…">' + escape(structure.constraintText || "") + '</textarea><small id="structure-constraint-help">One 1-based i-j pair per line, relative to the prepared sequence shown here. Pairs must be canonical, non-crossing, use each nucleotide once, and satisfy the minimum loop size.</small></label></div>' : "",
-      !cplfold && !iris && length > 2000 && length <= 3000 ? '<label class="structure-large-consent"><input type="checkbox" data-feature="structure-control" data-key="allowLarge"' + (structure.allowLarge ? " checked" : "") + '><span>Fold anyway: a fold this large may use substantial browser memory.</span></label>' : ""
+      !cplfold && length > 2000 && length <= 3000 ? '<label class="structure-large-consent"><input type="checkbox" data-feature="structure-control" data-key="allowLarge"' + (structure.allowLarge ? " checked" : "") + '><span>Fold anyway: a fold this large may use substantial browser memory.</span></label>' : ""
     ].join("");
 
     return [
-      '<div class="page-heading structure-page-heading"><div><h1>RNA structure</h1><p>Fold one region or two in this browser: guided by the HYB chimeras with CPLfold or CPLcofold (COMRADES and IRIS for comparison), or from the sequence alone with ViennaRNA MFE or RNAcofold.</p></div>' + (result ? renderStructureExportMenu(result) : "") + "</div>",
-      iris ? '<p class="card-note">IRIS browser adaptation · up to 300 nt and 2,000 evidence rows · 37 °C · nested structures</p>' : renderStructureCapacityStrip(structure),
+      '<div class="page-heading structure-page-heading"><div><h1>RNA structure</h1><p>Fold one region or two in this browser: guided by the HYB chimeras with CPLfold or CPLcofold, or from the sequence alone with ViennaRNA MFE or RNAcofold.</p></div>' + (result ? renderStructureExportMenu(result) : "") + "</div>",
+      renderStructureCapacityStrip(structure),
       '<details class="structure-setup-panel data-card" data-open-key="structure-setup"' + (setupOpen ? " open" : "") + (result ? ' data-has-result="true"' : "") + ">",
-      '<summary class="structure-setup-summary"><span class="structure-setup-title">Setup</span><span class="structure-setup-line">' + escape(structureSetupSummary(structure, sequenceInfo, length, guidedConstraintMode, manualConstraintMode)) + '</span>' + (result ? '<span class="structure-setup-edit" aria-hidden="true">Edit setup</span>' : "") + "</summary>",
+      '<summary class="structure-setup-summary"><span class="structure-setup-title">Setup</span><span class="structure-setup-line">' + escape(structureSetupSummary(structure, sequenceInfo, length, manualConstraintMode)) + '</span>' + (result ? '<span class="structure-setup-edit" aria-hidden="true">Edit setup</span>' : "") + "</summary>",
       '<div class="structure-setup-body">',
       result ? '<p class="structure-reset-note" role="note">Changing any setting below clears the current result.</p>' : "",
       '<div class="structure-setup-grid">',
@@ -1314,7 +1267,6 @@
         : '<button class="button" type="button" data-feature-action="predict-structure" data-focus-key="structure-run"' + (unavailable || capacityRunning ? " disabled" : "") + ">" + actionLabel + "</button>",
       capacityRunning ? '<p class="structure-run-reason" role="note">Wait for the capacity test above to finish.</p>' : "",
       !running && unavailableReason ? '<p class="structure-run-reason" role="note">Cannot run yet: ' + escape(unavailableReason) + "</p>" : "",
-      iris && sequenceInfo.irisDiagnostics && !running && unavailable ? renderIrisRecovery(sequenceInfo.irisDiagnostics) : "",
       needsMeasure && !running ? '<button class="button button-secondary structure-run-measure" type="button" data-feature-action="probe-cplfold-capacity">Measure this browser</button>' : "",
       !running && !unavailableReason && lengthNotice && !result ? '<p class="structure-run-note" role="note">' + escape(lengthNotice) + "</p>" : "",
       "</div>",
@@ -1343,7 +1295,7 @@
       (changed ? '<p class="notice notice-warning">The HYB evidence has changed since this fold: it would now come from ' + escape((sequenceInfo.evidenceDatasets || []).join(" + ")) + ". Run again to update the structure.</p>" : "");
   }
 
-  // A HYB-guided fold's label is built by comrades-analysis.js as
+  // A HYB-guided fold's label is built by prepareReferenceAssembly as
   // "RNA:1-75" (plain digits and a hyphen; it also heads the DBN and CT
   // exports, which stay as they are), a sequence-only fold's here as
   // "RNA:1–75". On the page both read like every other range.
@@ -1354,10 +1306,10 @@
   }
 
   // One line under the setup's title: what will run (or ran) on what.
-  function structureSetupSummary(structure, sequenceInfo, length, guidedConstraintMode, manualConstraintMode) {
+  function structureSetupSummary(structure, sequenceInfo, length, manualConstraintMode) {
     const cplfold = structure.engine === "cplfold";
     const steps = window.Hyb2Data.structureSteps(structure);
-    const parts = [{ cplfold: "CPLfold", cplcofold: "CPLcofold", comrades: "COMRADES(ViennaRNA)", iris: "IRIS ensemble",
+    const parts = [{ cplfold: "CPLfold", cplcofold: "CPLcofold",
       vienna: manualConstraintMode ? "ViennaRNA MFE · hard pairs" : "ViennaRNA MFE", rnacofold: "RNAcofold" }[steps.algorithm]];
     parts.push(sequenceInfo.label ? truncate(displaySequenceLabel(sequenceInfo.label), 60) : "no sequence yet");
     if (length) {
@@ -1373,8 +1325,8 @@
       parts.push(pk === null ? "choose a structure topology" : pk ? "pseudoknots allowed" : "secondary only");
       parts.push("beam " + profileValue(structure.cplfoldBeam, cplfoldCatalog(structure).defaults.beamSize));
     } else {
-      const { temperature = globalThis.Hyb2EngineParameters[guidedConstraintMode ? "comrades" : "vienna"].defaults.temperature } = structure;
-      parts.push((structure.engine === "iris" ? "37" : temperature) + " °C");
+      const { temperature = globalThis.Hyb2EngineParameters.vienna.defaults.temperature } = structure;
+      parts.push(temperature + " °C");
     }
     if ((sequenceInfo.evidenceDatasets || []).length) {
       parts.push("evidence " + sequenceInfo.evidenceDatasets.join(" + "));
@@ -1385,9 +1337,6 @@
   // Run-bar reason when CPLfold cannot fold this length yet; the length bar
   // above gives the full sentence.
   function cplfoldRunReason(length, structure) {
-    if (cplfoldNativeAvailable(structure)) {
-      return format(length) + " nt is above the " + format(cplfoldNativeMaxLength()) + " nt desktop CPLfold limit.";
-    }
     const capacity = cplfoldCapacity(structure);
     if (length > capacity.hardCeiling) {
       return format(length) + " nt is above the " + format(capacity.hardCeiling) + " nt browser maximum; choose a shorter region.";
@@ -1405,12 +1354,9 @@
   }
 
   // The CPLfold capacity as the page shows it:
-  // native | untested | probing | ready | stale | error | cancelled.
+  // untested | probing | ready | stale | error | cancelled.
   // "stored" marks a value read back from this browser's storage.
   function cplfoldCapacityState(structure) {
-    if (cplfoldNativeAvailable(structure)) {
-      return { state: "native", capacity: cplfoldCapacity(structure) };
-    }
     const capacity = cplfoldCapacity(structure);
     const key = cplfoldProfileKey(structure);
     const raw = structure && structure.cplfoldCapacity || {};
@@ -1442,11 +1388,6 @@
     const measureButton = function (label, primary) {
       return '<button class="button ' + (primary ? "" : "button-secondary ") + 'button-compact" type="button" data-feature-action="probe-cplfold-capacity" title="One-time ~15 MB download · up to 60 s"' + (busy ? " disabled" : "") + ">" + label + "</button>";
     };
-    if (view.state === "native") {
-      const desktop = window.Hyb2Desktop || {};
-      const accelerated = !!(desktop.capabilities && desktop.capabilities.numbaJit === true);
-      return '<section class="structure-capacity-strip is-compact" aria-label="What this computer can fold"><p class="capacity-line"><strong>Desktop runtime · up to ' + format(cplfoldNativeMaxLength()) + ' nt · no test needed</strong><span class="capacity-hint">Bundled NumPy/CPLfold' + (accelerated ? " + Numba JIT; the first run may compile and cache its kernels." : "; Numba acceleration is unavailable.") + "</span></p></section>";
-    }
     if (view.state === "untested" || view.state === "probing") {
       const probing = view.state === "probing";
       const progress = Math.max(0, Math.min(100, Number(structure.progress) || 0));
@@ -1505,13 +1446,7 @@
     let limitLabel = "ViennaRNA in this browser";
     let tone = "ok";
     let footnote = "";
-    if (engine === "iris") {
-      limit = 300; limitLabel = "IRIS in this browser"; tone = length > limit ? "over" : "ok";
-    } else if (engine === "cplfold" && cplfoldNativeAvailable(structure)) {
-      limit = cplfoldNativeMaxLength();
-      limitLabel = "desktop CPLfold";
-      tone = length > limit ? "over" : "ok";
-    } else if (engine === "cplfold") {
+    if (engine === "cplfold") {
       const capacity = cplfoldCapacity(structure);
       const fresh = capacity.status === "ready" && capacity.profileKey === cplfoldProfileKey(structure);
       footnote = cplfoldLimitSentence(capacity);
@@ -1538,7 +1473,7 @@
       tone = length > 3000 ? "over" : "warn";
     }
     const percent = Math.max(2, Math.min(100, (length / Math.max(1, limit)) * 100));
-    const desktopCta = engine === "cplfold" && tone === "over" && !cplfoldNativeAvailable(structure) && window.Hyb2UiKit && window.Hyb2UiKit.desktop
+    const desktopCta = engine === "cplfold" && tone === "over" && window.Hyb2UiKit && window.Hyb2UiKit.desktop
       ? window.Hyb2UiKit.desktop.cta("long-fold") : "";
     return [
       '<div class="structure-length-bar is-' + tone + '">',
@@ -1553,7 +1488,7 @@
 
   // "About this method ▸": the long explanations, one fold per method;
   // length is the prepared sequence's, for the local command.
-  function renderStructureAbout(structure, cplfold, guidedConstraintMode, manualConstraintMode, length) {
+  function renderStructureAbout(structure, cplfold, manualConstraintMode, length) {
     const allowPseudoknot = cplfold && globalThis.Hyb2CplfoldSettings.formTopology(structure);
     const guided = structure.cplfoldEvidence === "hyb-blocks";
     const cofold = cplfold && structure.cplfoldMode === "cofold";
@@ -1570,8 +1505,6 @@
       ? '<div class="fold-status fold-status-cplfold"><strong>CPLcofold · two RNA molecules</strong><p>Nested candidates use Turner cofold energies at 37 °C. Optional pseudoknot search uses experimental Turner/' + escape(cplfoldCatalog(structure).models.map(option => option.value).sort().join(" or ")) + ' ranking scores, not validated binding free energies. In guided mode, the two arms of a read can map to the same strand or to different strands.</p></div>'
       : cplfold
       ? '<div class="fold-status fold-status-cplfold"><strong>Pure-Python CPLfold mode</strong><p>' + (allowPseudoknot ? "LinearFold generates phase-1 candidates; a second constrained phase searches for crossing base pairs, and CPLfold/HotKnots energy models rank nested and pseudoknotted structures." : "LinearFold generates phase-1 secondary-structure candidates and skips the constrained Phase 2 pseudoknot search; Turner 2004 energies rank the candidates.") + " The computation runs in a dedicated Pyodide worker.</p></div>"
-      : guidedConstraintMode
-      ? '<div class="fold-status fold-status-evidence"><strong>COMRADES(ViennaRNA)</strong><p>Each eligible HYB row supplies RNAduplex pairs between its arms. Base-pair frequencies are merged into ranked stems with weak ends trimmed, fitted greedily as hard constraints, then optionally re-fitted in seeded random orders.</p></div>'
       : manualConstraintMode
       ? '<div class="fold-status fold-status-constraints"><strong>Manual hard-pair mode</strong><p>ViennaRNA will enforce the pairs you enter before calculating the MFE. HYB2 Web Lite does not infer these pairs from HYB or RNAcofold evidence.</p></div>'
       : structure.cplfoldMode === "cofold"
@@ -1579,24 +1512,15 @@
       : '<div class="fold-status fold-status-mfe"><strong>ViennaRNA MFE</strong><p>Folds the sequence alone, without base-pair constraints, in the deployed ViennaRNA WebAssembly engine in a dedicated worker.</p></div>';
     const scope = cplfold
       ? '<p>The browser runs pure-Python CPLfold without Numba JIT: ' + escape(cplfoldLimitSentence(cplfoldCapacity(structure))) + '. The capacity test estimates a session-specific recommendation; a 500 nt hard safety ceiling remains. The selected read-support kernel sets the folding bonus. For longer or Numba-accelerated runs, Download local inputs exports the prepared FASTA and the sparse <code>cplfold-bonus-matrix.tsv</code>. ' + localRun + ' CPLfold\'s own code is GPL-3.0-or-later; its LinearFold-derived parser keeps LinearFold\'s terms (see the repository\'s third-party notices).</p><p class="cplfold-runtime-note">CPLfold uses its bundled 37 °C Vienna-mode and pseudoknot energy tables; the ViennaRNA temperature control does not apply. First use loads about 15 MB of same-origin Pyodide and NumPy assets. Results and candidates remain in this tab.</p>' + renderCplfoldLocalCta(guided)
-      : guidedConstraintMode
-      ? "<p>HYB2 COMRADES variant: RNAduplex supplies the evidence; ViennaRNA fits the final structure with ranked F-stem constraints and seeded random orders. Scoring and evidence colouring are unchanged. Original COMRADES used RNAcofold evidence. Pseudoknotted hard constraints are outside ViennaRNA dot-bracket output. COMRADES(mfold) runs in HYB2 Desktop.</p>"
-      : "<p>Sequence only folds without HYB evidence, as the control for the guided folds. To use the HYB chimeras, set Evidence to Guided by HYB chimeras: CPLfold or CPLcofold, with COMRADES and IRIS for comparison.</p>";
+      : "<p>Sequence only folds without HYB evidence, as the control for the guided folds. To use the HYB chimeras, set Evidence to Guided by HYB chimeras: CPLfold or CPLcofold.</p>";
     return [
       '<details class="structure-about" data-open-key="structure-about"' + openAttr("structure-about") + ">",
       "<summary>About this method</summary>",
-      '<p class="card-note legacy-workflow-note">Each Folding workflow preset sets Evidence, Regions and Algorithm. One region folds with CPLfold; two regions of one RNA, two RNAs and homodimer (the same region twice, HYB rows with overlap score ≥ 5) fold with CPLcofold. Choose COMRADES as the Algorithm afterwards to compare on the same regions. CPLcofold and RNAcofold fold two regions as two strands, with no reference sequence or spacer between them; COMRADES joins them with the original 100 nt spacer.</p>',
+      '<p class="card-note legacy-workflow-note">Guided by the HYB chimeras, one region folds with CPLfold; two regions (of one RNA, of two RNAs, or the same region twice) fold with CPLcofold. CPLcofold and RNAcofold fold two regions as two strands, with no reference sequence or spacer between them. The COMRADES and IRIS folding methods run in HYB2 Desktop and on the command line, not in the browser.</p>',
       status,
       '<div class="structure-about-scope">' + scope + "</div>",
       "</details>"
     ].join("");
-  }
-
-  // part "method": the evidence; part "options": topology and the advanced numbers.
-  function renderIrisRecovery(diagnostics) {
-    const c = diagnostics.counts, region = diagnostics.suggestion;
-    return '<p class="card-note">HYB evidence: ' + format(c.total) + ' loaded; ' + format(c.sameRna) + ' with both arms on this RNA; ' + format(c.forward) + ' with forward coordinates; ' + format(c.contained) + ' fully inside this region.</p>' +
-      (region ? '<button class="button button-secondary" type="button" data-feature-action="use-iris-evidence-region">Use nearby HYB-supported region ' + escape(region.rna + ':' + region.start + '-' + region.end) + '</button><p class="card-note">Changes the interval only. Review it, then run IRIS. Having HYB evidence does not guarantee enough candidate structures for an ensemble.</p>' : '<p class="card-note">Choose another RNA or dataset containing a complete arm pair within 300 nt. Two separated regions are not supported by browser IRIS.</p>');
   }
 
   function rangeAttributes([min, max]) {
@@ -1616,26 +1540,6 @@
       .map(([value, label]) => ({ value, label: value + " · " + label })).filter(inRange(range));
   }
 
-  function renderIrisSetup(structure) {
-    const {ranges, defaults} = globalThis.Hyb2EngineParameters.iris;
-    // Like the native picker, show hundredths, below the exclusive upper bound.
-    const [lower, upper] = ranges.fraction;
-    const fraction = numberBounds([lower, (Math.ceil(upper * 100) - 1) / 100], 0.05);
-    return '<div class="control-grid">' +
-      renderTextControl("Ensemble size K", "irisK", structure.irisK || defaults.K, defaults.K, "structure-control", "number", numberBounds(ranges.K, 1)) +
-      renderTextControl("Candidate count C", "irisC", structure.irisC || defaults.C, defaults.C, "structure-control", "number", numberBounds([Math.max(ranges.C[0], Number(structure.irisK) || defaults.K), ranges.C[1]], 1)) +
-      renderTextControl("Support quantile", "irisFraction", structure.irisFraction ?? defaults.fraction, defaults.fraction, "structure-control", "number", fraction) +
-      renderTextControl("Stem lengths", "irisKRange", structure.irisKRange || defaults.kRange, defaults.kRange, "structure-control") +
-      '</div><p class="card-note">K selects ' + ranges.K.join('–') + ' representative structures. C retains up to ' + ranges.C[1] + ' candidates; higher values increase work. All compatible single- and double-stem constraints are considered within the browser limits.</p>';
-  }
-
-  function renderIrisEnsemble(result) {
-    return '<div class="structure-constraint-summary"><strong>IRIS weighted ensemble</strong><span>Select a member to update every structure view. Weights describe the fitted mixture, not confidence.</span></div>' +
-      '<div class="iris-ensemble-scroll"><table class="iris-ensemble-table"><thead><tr><th scope="col" class="num">Member</th><th scope="col" class="num">Weight</th><th scope="col" class="num">Energy (kcal/mol)</th><th scope="col">View</th></tr></thead><tbody>' +
-      (result.candidates || []).map(function(c,i) {return '<tr><td class="num">'+(i+1)+'</td><td class="num">'+formatFixed(Number(c.weight*100),1)+'%</td><td class="num">'+formatFixed(Number(c.energy),2)+'</td><td><button class="button button-secondary" data-feature-action="select-iris-candidate" data-candidate-index="'+i+'" aria-pressed="'+(i===result.selectedCandidate)+'">'+(i===result.selectedCandidate?'Selected':'View member '+(i+1))+'</button></td></tr>';}).join('') +
-      '</tbody></table></div><p class="card-note">Ensemble mean energy: '+formatFixed(Number(result.ensemble.meanEnergy),2)+' kcal/mol · '+format(result.ensemble.candidateCount)+' candidates · '+countLabel(result.ensemble.testedEnsembles,"ensemble")+' tested</p>';
-  }
-
   function cplfoldKernelOption(kernel) {
     return globalThis.Hyb2SupportKernels.options.find(option => option.value === kernel);
   }
@@ -1644,6 +1548,7 @@
     return globalThis.Hyb2EngineParameters[structure && structure.cplfoldMode === "cofold" ? "cplcofold" : "cplfold"];
   }
 
+  // part "method": the evidence; part "options": topology and the advanced numbers.
   function renderCplfoldSetup(structure, sequenceInfo, part) {
     const guided = structure.cplfoldEvidence === "hyb-blocks";
     const allowPseudoknot = globalThis.Hyb2CplfoldSettings.formTopology(structure);
@@ -1655,7 +1560,7 @@
         guided ? '<p class="card-note"><strong>Read support (B_ij):</strong> ' + escape(cplfoldReadSupportNote()) + "</p>" : "",
         guided ? '<div class="guided-input-summary' + (assembly && assembly.eligibleRecordCount ? "" : " is-empty") + '"><strong>' + format(assembly ? assembly.eligibleRecordCount : 0) + ' eligible HYB row' + (assembly && assembly.eligibleRecordCount === 1 ? "" : "s") + '</strong><span>overlap_score and collapsed raw-read count are not weights · ' + (structure.cplfoldMode === "cofold" ? "two RNA regions; each read arm maps to one strand" : "single reference region") + '</span></div>' : "",
         guided ? renderEvidenceDatasets(structure, sequenceInfo) : "",
-        guided && structure.cplfoldMode === "cofold" && structure.workflow === "homodimer" && structure.homodimerOnly ? '<p class="card-note">Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute. Choose another workflow or Custom to include all eligible rows.</p>' : "",
+        cplcofoldHomodimerChoice(structure) && structure.homodimerOnly ? '<p class="card-note">Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute. Clear “Use only the original homodimer proxy” to include all eligible rows.</p>' : "",
         "</section>"
       ].join("");
     }
@@ -1754,21 +1659,6 @@
     return globalThis.Hyb2CplfoldSettings.localCommand(structure, guided, length);
   }
 
-  function formatCplfoldCommand(command) {
-    const tokens = String(command || "").trim().split(/\s+/).filter(Boolean);
-    if (!tokens.length) {
-      return "";
-    }
-
-    const lines = [tokens.shift()];
-    while (tokens.length) {
-      const option = tokens.shift();
-      const value = tokens.length && tokens[0].indexOf("-") !== 0 ? tokens.shift() : "";
-      lines.push("  " + option + (value ? " " + value : ""));
-    }
-    return lines.join(" \\\n");
-  }
-
   function renderCplfoldLocalCta(guided) {
     return [
       '<div class="cplfold-local-cta">',
@@ -1778,43 +1668,10 @@
     ].join("");
   }
 
-  // part "sequence": the second region of a paired layout; part "options":
-  // stem constraints and the randomised ensemble.
-  function renderGuidedStructureSetup(structure, rnas, sequenceInfo, part) {
-    const paired = structure.evidenceLayout === "paired";
-    const assembly = sequenceInfo.assembly;
-    const { ranges, defaults } = globalThis.Hyb2EngineParameters.comrades;
-    const { randomFoldCount = defaults.randomFoldCount, constraintLimit = defaults.constraintLimit } = structure;
-    if (part === "sequence") {
-      return [
-        '<section class="guided-fold-controls" aria-label="HYB-guided reference layout">',
-        // Two regions (the Regions step): joined by the original spacer
-        paired ? [
-          renderSelectControl("Region 2 RNA", "secondRna", structure.secondRna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
-          '<div class="control-grid">' + renderTextControl("Region 2 start", "secondStart", structure.secondStart, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl("Region 2 end", "secondEnd", structure.secondEnd, "End", "structure-control", "number", { min: 1, step: 1 }) + "</div>",
-          '<p class="card-note">COMRADES joins region 1 and region 2 with the original 100 nt spacer and folds them as one sequence.</p>',
-          '<label class="structure-check"><input type="checkbox" data-feature="structure-control" data-key="homodimerOnly"' + (structure.homodimerOnly ? " checked" : "") + '><span>Use only the original homodimer proxy (same RNA and HYB overlap score ≥ 5)</span></label>'
-        ].join("") : "",
-        renderEvidenceDatasets(structure, sequenceInfo),
-        assembly ? '<div class="guided-input-summary' + (assembly.eligibleRecordCount ? "" : " is-empty") + '"><strong>' + format(assembly.eligibleRecordCount) + ' eligible HYB row' + (assembly.eligibleRecordCount === 1 ? "" : "s") + '</strong><span>from ' + format(assembly.inputRecordCount) + " loaded rows · " + format(assembly.skipped.antisense) + " antisense · " + format(assembly.skipped.outsideSelectedRegions) + " outside layout" + (assembly.homodimerOnly ? " · homodimer filter active" : "") + "</span></div>" : "",
-        "</section>"
-      ].join("");
-    }
-    return [
-      '<section class="guided-fold-controls" aria-label="HYB-guided folding options">',
-      '<div class="control-grid">' + renderSelectControl("Folding program", "foldProgram", structure.foldProgram === "mfold" ? "mfold" : "viennarna", [
-        { value: "viennarna", label: "ViennaRNA · in this browser" },
-        { value: "mfold", label: "mfold 3.6 · HYB2 Desktop" }
-      ], "structure-control") + "</div>",
-      structure.foldProgram === "mfold" ? '<p class="card-note structure-mfold-note">mfold 3.6 cannot run in a browser. It applies the ranked stems as forced base pairs (the hybrid-ss-min of OligoArrayAux ignores them) at 37 °C with minimum loop 3. Run COMRADES(mfold) in HYB2 Desktop (Structure › COMRADES settings › Folding program › mfold 3.6). Install mfold with <code>conda create -n mfold -c conda-forge -c bioconda mfold</code>. Choose ViennaRNA to fold here.</p>' : "",
-      '<div class="control-grid"><label class="control-field"><span>Ranked stem constraints</span><input type="number" ' + rangeAttributes(ranges.constraintLimit) + ' step="1" value="' + attribute(constraintLimit) + '" data-feature="structure-control" data-key="constraintLimit"><small>Default: ' + format(defaults.constraintLimit) + '</small></label>',
-      renderSelectControl("Randomised folds", "randomFoldCount", String(randomFoldCount),
-        Object.entries({ [defaults.randomFoldCount]: "default", 0: "ranked fold only", 10: "quick ensemble", 100: "extended ensemble", 1000: "original cluster scale" })
-          .map(([value, label]) => ({ value, label: format(Number(value)) + " · " + label })).filter(inRange(ranges.randomFoldCount)), "structure-control") + "</div>",
-      randomFoldCount > 0 ? '<label class="control-field"><span>Randomisation seed</span><input type="text" name="randomSeed" maxlength="128" spellcheck="false" autocomplete="off" autocapitalize="off" value="' + attribute(structure.randomSeed || "HYB2-Web") + '" data-feature="structure-control" data-key="randomSeed"><small>Seeded Fisher–Yates ordering makes the browser ensemble reproducible.</small></label>' : "",
-      randomFoldCount > 100 ? '<label class="structure-large-consent"><input type="checkbox" data-feature="structure-control" data-key="allowLargeEnsemble"' + (structure.allowLargeEnsemble ? " checked" : "") + '><span>Run anyway: 1,000 serial browser folds may take a long time; Cancel stops the worker at once.</span></label>' : "",
-      "</section>"
-    ].join("");
+  // The homodimer filter of CPLcofold's two guided regions when both are on
+  // one RNA (cplcofoldHomodimerChoice).
+  function renderHomodimerOnlyControl(structure) {
+    return '<label class="structure-check"><input type="checkbox" data-feature="structure-control" data-key="homodimerOnly"' + (structure.homodimerOnly ? " checked" : "") + '><span>Use only the original homodimer proxy (same RNA and HYB overlap score ≥ 5)</span></label>';
   }
 
   function renderStructureProgress(structure) {
@@ -1860,33 +1717,19 @@
   // are [attributes, label] grouped under a heading.
   function renderStructureExportMenu(result) {
     const cplfold = isCplfoldResult(result);
-    const guided = result.constraintMode === "hyb-guided";
     const cplfoldHasEvidence = cplfold && result.evidence && result.evidence.source === "hyb-block-intervals";
     const groups = [
       ["Structure", [
         ['data-feature-action="download-structure-dot-bracket"', "Download DBN"],
         ['data-feature-action="download-structure-ct"', "Download CT"],
-        ['data-feature-action="download-structure-pairs"', "Download base pairs"],
         ['data-feature-action="download-structure-svg"', "Download SVG"],
         ['data-feature-action="download-structure-png"', "Download PNG"],
         ['data-feature-action="download-structure-varna"', "Download VARNA command"]
       ]],
       cplfold ? ["CPLfold", [
         ['data-feature-action="download-cplfold-candidates"', "Download candidates"],
-        cplfoldHasEvidence ? ['data-feature-action="download-cplfold-evidence"', "Download bonus matrix"] : null,
-        cplfoldHasEvidence && result.evidence.cij ? ['data-feature-action="download-cplfold-cij"', "Download input Cij"] : null,
-        ['data-feature-action="download-local-cplfold-input"' + LOCAL_INPUT_ATTRS, "Download local inputs"]
-      ]] : null,
-      result.engine === "IRIS" ? ["IRIS", [['data-feature-action="download-iris-ensemble"', "Download weighted ensemble"]]] : null,
-      guided ? ["COMRADES", [
-        result.evidence && Array.isArray(result.evidence.scoredEvidencePairs) ? ['data-feature-action="download-structure-scored-evidence"', "Download all scored evidence pairs"] : null,
-        ['data-feature-action="download-structure-evidence"', "Download constraint shortlist"],
-        ['data-feature-action="download-structure-constraints"', "Download constraints"],
-        ['data-feature-action="download-structure-ensemble"', "Download ensemble"]
-      ]] : null,
-      ["Report", [
-        ['data-feature-action="download-structure-report"', "Download report"]
-      ]]
+        cplfoldHasEvidence ? ['data-feature-action="download-cplfold-evidence"', "Download bonus matrix"] : null
+      ]] : null
     ];
     return '<details class="export-menu structure-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu">' +
       groups.filter(Boolean).map(function (group) {
@@ -1898,12 +1741,8 @@
 
   function renderAssemblyPreview(assembly, structure) {
     let use = "";
-    if (structure.engine === "iris") {
-      use = "IRIS will redistribute arm support with a Gaussian before fitting an ensemble.";
-    } else if (structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks") {
+    if (structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks") {
       use = (structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") + " will build its bonus matrix from RNAduplex pairs between read arms, with no arm-internal pairing.";
-    } else if (structure.engine !== "cplfold" && structure.constraintMode === "hyb-guided") {
-      use = "HYB2's COMRADES variant will use RNAduplex pairs between read arms to rank stem constraints.";
     }
     const evidence = !use ? "No HYB evidence in this input." : assembly.eligibleRecordCount
       ? countLabel(assembly.eligibleRecordCount, "eligible HYB row") + ". " + use
@@ -1912,7 +1751,7 @@
       '<section class="assembly-preview"><span class="drawer-kicker">Prepared reference layout</span><div class="assembly-segments">',
       (assembly.segments || []).map(function (segment) {
         return '<span><strong>' + escape(segment.rna) + "</strong> " + range(segment.referenceStart, segment.referenceEnd) + " → prepared " + range(segment.preparedStart, segment.preparedEnd) + "</span>";
-      }).join(assembly.linker ? '<span class="assembly-linker">100 nt A/U spacer</span>' : ""),
+      }).join(""),
       '</div><p>' + escape(evidence) + "</p></section>"
     ].join("");
   }
@@ -1923,24 +1762,24 @@
     const pairs = result.pairs || [];
     const cplfold = isCplfoldResult(result);
     const rawCounts = cplfold && result.comradesPairCounts;
+    const pairCij = structurePairCij(result);
     const allowPseudoknot = resultAllowsPseudoknot(result);
     const constraintCount = Math.max(0, Number(result.constraintCount) || 0);
     const manualConstrained = result.constraintMode === "hard-base-pairs" && constraintCount > 0;
-    const guided = result.constraintMode === "hyb-guided";
     const requestedPairs = new Set((result.constraints || []).map(function (pair) {
       return pair.left + ":" + pair.right;
     }));
     const activeView = result.cutpoint ? (viewMode === "matrix" ? "matrix" : "arc") : structureViewMode(viewMode);
     const inspectorInstruction = activeView === "folded"
       ? "Drag the molecule to adjust the layout; scroll or pinch to zoom and pan."
+      : activeView === "varna"
+      ? "Select Edit drawing to zoom, move or recolour it."
       : (result.sequence.length <= 700
         ? "Select a nucleotide marker to inspect it."
         : "Select a point along the sequence baseline, or focus it and use the arrow keys, to inspect a nucleotide.");
     const candidateCount = (result.candidates || []).length;
-    const modeNote = result.engine === "IRIS" ? renderIrisEnsemble(result) : cplfold
+    const modeNote = cplfold
       ? '<div class="structure-constraint-summary structure-cplfold-summary"><strong>' + escape(allowPseudoknot ? (result.topology === "pseudoknotted" ? "Pseudoknot candidate" : "Nested candidate") : "Pseudoknot search disabled") + '</strong><span>' + (allowPseudoknot ? escape(result.engine) + " ranked " + countLabel(candidateCount, "unique candidate") + ". Parentheses show phase-1 pairs; square brackets show the crossing phase-2 layer." : escape(result.engine) + " ranked " + countLabel(candidateCount, "phase-1 secondary-structure candidate") + ". No crossing Phase 2 layer was generated. Only Phase 1 secondary structures are ranked; beta is ignored.") + "</span></div>"
-      : guided
-      ? '<div class="structure-constraint-summary structure-evidence-summary"><strong>HYB-evidence-selected structure</strong><span>The selected ensemble member maximises the recorded COMRADES support score. Supported arcs are coloured by ' + escape(window.Hyb2Comrades.evidenceModel(result)) + ' evidence; fitted hard-pair arcs remain thicker.</span></div>'
       : (manualConstrained ? '<div class="structure-constraint-summary"><strong>Manual hard-pair result</strong><span>ViennaRNA enforced ' + format(constraintCount) + " user-entered pair" + (constraintCount === 1 ? "" : "s") + ". These pairs were not generated from HYB interaction evidence.</span></div>" : "");
     return [
       '<section class="structure-result-panel data-card" aria-labelledby="structure-result-heading">',
@@ -1950,16 +1789,16 @@
       result.energyMetadata && result.energyMetadata.energy_kind === "heuristic" ? '<p class="notice notice-warning">Experimental pseudoknot energy (' + escape(result.energyMetadata.energy_model || "Turner/DP") + '). This ranking score is not a validated binding free energy.</p>' : "",
       '<p class="visually-hidden" data-structure-announce aria-live="polite"></p>',
       '<div class="structure-result-grid">',
-      '<div class="structure-result-main">' + renderStructureDiagramPanel(result, activeView, cplfold, allowPseudoknot, guided, manualConstrained, inspectorInstruction, editing) + "</div>",
+      '<div class="structure-result-main">' + renderStructureDiagramPanel(result, activeView, cplfold, allowPseudoknot, manualConstrained, inspectorInstruction, editing) + "</div>",
       '<div class="structure-result-side">',
-      '<section class="structure-result-summary" aria-label="' + (cplfold ? (allowPseudoknot ? "CPLfold pseudoknot candidate result" : "CPLfold pseudoknot-free result") : result.engine === "IRIS" ? "IRIS ensemble member result" : "ViennaRNA secondary-structure result") + '">',
-      '<div class="structure-metric"><span>' + (result.engine === "IRIS" || cplfold ? "Energy" : "MFE") + '</span><strong>' + formatEnergy(result.energy) + '</strong><small>kcal/mol' + (cplfold ? " · " + escape(result.energyMetadata && result.energyMetadata.energy_model || (allowPseudoknot ? result.parameters && result.parameters.energyModel || "DP09" : "Turner 2004")) : "") + '</small></div>',
+      '<section class="structure-result-summary" aria-label="' + (cplfold ? (allowPseudoknot ? "CPLfold pseudoknot candidate result" : "CPLfold pseudoknot-free result") : "ViennaRNA secondary-structure result") + '">',
+      '<div class="structure-metric"><span>' + (cplfold ? "Energy" : "MFE") + '</span><strong>' + formatEnergy(result.energy) + '</strong><small>kcal/mol' + (cplfold ? " · " + escape(result.energyMetadata && result.energyMetadata.energy_model || (allowPseudoknot ? result.parameters && result.parameters.energyModel || "DP09" : "Turner 2004")) : "") + '</small></div>',
       '<div class="structure-metric"><span>Base pairs</span><strong>' + format(pairs.length) + "</strong><small>" + (cplfold ? escape(result.topology || "nested") + " topology" : "non-crossing pairs") + "</small></div>",
       '<div class="structure-metric"><span>Unpaired bases</span><strong>' + format(result.unpaired) + "</strong><small>of " + format(result.sequence.length) + " nt</small></div>",
       cplfold
         ? '<div class="structure-metric"><span>Candidate</span><strong>#' + format((Number(result.selectedCandidate) || 0) + 1) + '</strong><small>' + escape(result.structureType === "pseudoknot" && allowPseudoknot ? "phase 1 + crossing phase 2" : (allowPseudoknot ? "phase 1 nested" : "phase 1 secondary")) + '</small></div>'
-        : '<div class="structure-metric"><span>Constraint mode</span><strong>' + (result.engine === "IRIS" ? "IRIS ensemble" : guided ? "HYB-guided" : (manualConstrained ? "Manual hard" : "None")) + "</strong><small>" + format(constraintCount) + " enforced pair" + (constraintCount === 1 ? "" : "s") + "</small></div>",
-      guided || rawCounts ? '<div class="structure-metric"><span>COMRADES score</span><strong>' + format(result.comradesScore) + '</strong><small>' + (rawCounts ? window.Hyb2Comrades.pairCountSource(result) + " counts" : format(result.matchedEvidencePairs || 0) + " supported structure pairs") + (rawCounts || result.evidence?.scoringVersion === "all-pairs-capped-v1" ? " · up to " + window.Hyb2Comrades.scoreCapLabel() + " per paired endpoint" : " · scoring version not recorded") + "</small></div>" : "",
+        : '<div class="structure-metric"><span>Constraint mode</span><strong>' + (manualConstrained ? "Manual hard" : "None") + "</strong><small>" + format(constraintCount) + " enforced pair" + (constraintCount === 1 ? "" : "s") + "</small></div>",
+      rawCounts ? '<div class="structure-metric"><span>COMRADES score</span><strong>' + format(result.comradesScore) + '</strong><small>' + window.Hyb2Comrades.pairCountSource(result) + " counts · up to " + window.Hyb2Comrades.scoreCapLabel() + " per paired endpoint</small></div>" : "",
       cplfold && Number(result.effectiveEnergy) !== Number(result.energy) ? '<div class="structure-metric"><span>Effective energy</span><strong>' + formatEnergy(result.effectiveEnergy) + '</strong><small>kcal/mol · beta-adjusted rank</small></div>' : "",
       '<div class="structure-metric"><span>Elapsed</span><strong>' + format(result.elapsedMs) + " ms</strong><small>" + (cplfold ? (Number(result.runtimeLoadMs) > 0 ? "runtime load " + format(result.runtimeLoadMs) + " ms · " : "") + (Number.isFinite(Number(result.foldElapsedMs)) && result.foldElapsedMs !== null ? "fold " + format(result.foldElapsedMs) + " ms" : "local fold") : "local worker") + "</small></div>",
       "</section>",
@@ -1967,19 +1806,55 @@
       cplfold ? renderCplfoldCandidates(result) : "",
       cplfold ? renderCplfoldCij(result) : "",
       renderNucleotideInspector(result, selectedNucleotide, activeView),
-      renderStructureComputed(result, cplfold, guided),
+      renderStructureComputed(result, cplfold),
       "</div>",
       "</div>",
-      '<section class="structure-alignment" aria-label="Sequence and dot-bracket"><div class="structure-alignment-heading"><span class="drawer-kicker">Sequence / dot-bracket</span><button class="button button-secondary button-compact" type="button" data-feature-action="copy-structure-dot-bracket">Copy dot-bracket</button></div>' + renderAlignedSequence(result.sequence, result.dotBracket, selectedNucleotide, "structure-output-code", result.cutpoint) + "</section>",
-      '<details class="base-pair-details"><summary>Base-pair list (' + format(pairs.length) + ")</summary>" + (pairs.length ? '<ol class="base-pair-list">' + pairs.slice(0, BASE_PAIR_LIST_LIMIT).map(function (pair, index) {
+      '<section class="structure-alignment" aria-label="Sequence and dot-bracket"><div class="structure-alignment-heading"><span class="drawer-kicker">Sequence / dot-bracket</span><span class="inline-actions"><button class="button button-secondary button-compact" type="button" data-feature-action="copy-structure-output">Copy sequence and dot-bracket</button></span></div>' +
+        '<p class="structure-output-header">' + escape(structureOutputHeader(result)) + "</p>" + renderAlignedSequence(result.sequence, result.dotBracket, selectedNucleotide, "structure-output-code", result.cutpoint) +
+        '<p class="card-note">' + escape(structureCijNote(result)) + "</p></section>",
+      '<details class="base-pair-details"><summary>Base-pair list (' + format(pairs.length) + ")</summary>" + (pairs.length ? '<div class="base-pair-actions"><span class="card-note">' + (pairCij ? "Each pair's i, j and Cij, tab-separated." : "Each pair's i and j, tab-separated.") +
+        '</span><button class="button button-secondary button-compact" type="button" data-feature-action="copy-structure-pair-cij">Copy pair list</button><button class="button button-secondary button-compact" type="button" data-feature-action="download-structure-pair-cij">Download pair list</button></div>' +
+        '<ol class="base-pair-list">' + pairs.slice(0, BASE_PAIR_LIST_LIMIT).map(function (pair, index) {
         const isHardConstraint = requestedPairs.has(pair.left + ":" + pair.right);
-        const evidenceLabel = rawCounts ? " · raw count " + format(rawCounts[index]) + " · bonus " + formatEvidence(pair.bonusSupport) :
-          (guided || cplfold) && Number(pair.evidenceSupport) > 0 ? " · evidence " + formatEvidence(pair.evidenceSupport) : "";
+        const evidenceLabel = pairCij ? " · Cij " + format(pairCij[index]) + (rawCounts ? " · bonus " + formatEvidence(pair.bonusSupport) : "") :
+          cplfold && Number(pair.evidenceSupport) > 0 ? " · evidence " + formatEvidence(pair.evidenceSupport) : "";
         const pairLabel = cplfold ? escape(pair.layer || "primary") : (isHardConstraint ? "Hard pair" : "MFE pair");
         return '<li' + (isHardConstraint ? ' class="hard-constraint-pair"' : "") + "><span>" + format(pair.left) + " " + escape(pair.leftBase) + "</span><span>" + escape(pair.type) + "</span><span>" + format(pair.right) + " " + escape(pair.rightBase) + "</span><span>" + pairLabel + evidenceLabel + "</span></li>";
-      }).join("") + "</ol>" + (pairs.length > BASE_PAIR_LIST_LIMIT ? '<p class="table-note">Showing the first ' + format(BASE_PAIR_LIST_LIMIT) + " of " + format(pairs.length) + " base pairs. Copy the dot-bracket or use Export for all of them.</p>" : "") : '<p class="empty-inline">The selected predictor did not place any base pairs.</p>') + "</details>",
+      }).join("") + "</ol>" + (pairs.length > BASE_PAIR_LIST_LIMIT ? '<p class="table-note">Showing the first ' + format(BASE_PAIR_LIST_LIMIT) + " of " + format(pairs.length) + " base pairs. Copy or download the pair list for all of them.</p>" : "") : '<p class="empty-inline">The selected predictor did not place any base pairs.</p>') + "</details>",
       "</section>"
     ].join("");
+  }
+
+  // Each base pair's Cij, aligned with result.pairs, or null when it was
+  // not recorded. Cij is the chimeras supporting the pair: the raw count a
+  // CPLfold candidate's COMRADES score sums.
+  function structurePairCij(result) {
+    const pairs = result.pairs || [];
+    return isCplfoldResult(result) && Array.isArray(result.comradesPairCounts) && result.comradesPairCounts.length === pairs.length
+      ? result.comradesPairCounts : null;
+  }
+
+  // The output's header line, as the desktop's: the label (as the .dbn's),
+  // ΔG, then the pairs' Cij added up and the COMRADES score when recorded.
+  function structureOutputHeader(result) {
+    const energy = result.energy == null ? NaN : Number(result.energy);
+    const cij = structurePairCij(result);
+    const score = result.comradesScore == null ? NaN : Number(result.comradesScore);
+    return ">" + (result.label || ("HYB2_Web_" + (result.engine || "ViennaRNA_MFE"))) +
+      (Number.isFinite(energy) ? "  dG " + energy.toFixed(2) + " kcal/mol" : "") +
+      (cij ? "  Cij sum " + format(cij.reduce(function (sum, count) { return sum + Number(count); }, 0)) +
+        (Number.isFinite(score) ? "  COMRADES score " + format(score) : "") : "");
+  }
+
+  // What the output's Cij numbers are, or why there are none.
+  function structureCijNote(result) {
+    if (structurePairCij(result)) {
+      return "Cij is the number of chimeras supporting a base pair. Cij sum adds it once per pair; the COMRADES score adds it at both ends of each pair, up to 1,000,000 per end.";
+    }
+    if (isCplfoldResult(result) && result.evidence && result.evidence.source === "hyb-block-intervals") {
+      return "Cij was not recorded for this prediction. Run it again to see each pair's Cij.";
+    }
+    return "No Cij: this structure was folded from the sequence alone.";
   }
 
   // E10: sequence with its dot-bracket underneath, 50 a line in groups of
@@ -2015,16 +1890,12 @@
     return '<code class="' + className + ' sequence-blocks' + (pairsText ? " sequence-aligned" : "") + '" style="--seq-pos-ch:' + String(Math.max(1, text.length)).length + '">' + lines.join("") + "</code>";
   }
 
-  // "How this was computed ▸": the pipeline steps, the bonus matrix, the
-  // COMRADES ensemble and stem tables, and the method's scope.
-  function renderStructureComputed(result, cplfold, guided) {
-    const body = guided ? renderComradesResult(result) : (cplfold ? renderCplfoldStages(result) : "");
-    const scope = result.engine === "IRIS" ? result.model + ". " + (result.warnings || []).join(" ") : cplfold
+  // "How this was computed ▸": the pipeline steps, the bonus matrix and the
+  // method's scope.
+  function renderStructureComputed(result, cplfold) {
+    const body = cplfold ? renderCplfoldStages(result) : "";
+    const scope = cplfold
       ? "CPLfold ran in this browser without its compiled core; see About this method in the setup for the limits and the local run."
-      : guided
-      ? (window.Hyb2Comrades.evidenceModel(result) === "RNAduplex"
-        ? "HYB2 COMRADES variant: RNAduplex evidence supplies ranked F-stem constraints and support scores; ViennaRNA fits the final structure. It does not reproduce the original RNAcofold evidence model."
-        : "This reproduces the ViennaRNA path after a HYB file: RNAcofold evidence, ranked F-stem constraints, iterative compatibility fitting, seeded randomised folds, COMRADES scoring, and evidence colouring.")
       : result.algorithm === "RNAcofold"
       ? "ViennaRNA RNAcofold fold of strands A and B in a local WebAssembly worker, as RNAcofold --noconv --noPS: the sequence only, no HYB evidence."
       : "ViennaRNA minimum-free-energy fold in a local WebAssembly worker" + (Number(result.constraintCount) > 0 ? ", with the hard pairs you entered." : ", without base-pair constraints.");
@@ -2032,43 +1903,42 @@
   }
 
   function structureViewMode(value) {
-    return ["folded", "arc", "radial", "circular", "matrix"].indexOf(value) > -1 ? value : "folded";
+    return ["varna", "folded", "arc", "matrix"].indexOf(value) > -1 ? value : "varna";
   }
 
-  function structureViewCopy(viewMode, cplfold, allowPseudoknot, guided, manualConstrained, algorithm) {
+  function structureViewCopy(viewMode, cplfold, allowPseudoknot, manualConstrained, algorithm, counted) {
     const descriptions = {
+      varna: "A VARNA-style drawing in the radiate layout. " + (counted
+        ? "Each paired base is coloured by log2(count + 1) of the chimeras supporting its pair, on Lau's VARNA colour scale; white bases have none."
+        : "This result has no chimera counts, so its bases are not coloured by support."),
       folded: "The RNA backbone is laid out as a folded molecule: paired bases form stem rungs while unpaired bases open into hairpin and internal loops.",
       arc: cplfold
         ? (allowPseudoknot ? "Arc layers distinguish nested phase-1 pairs from crossing pseudoknot pairs; opacity reflects pair support when enabled." : "The arc diagram shows the pseudoknot-free Phase-1 candidate; opacity reflects pair support when enabled.")
-        : (guided ? "Arc colour intensity shows aggregated arm-pair evidence; fitted constraint arcs are thicker." : (manualConstrained ? "Manual hard-pair arcs are thicker and marked in the base-pair list; all other arcs minimise free energy around them." : (algorithm === "RNAcofold" ? "Each arc represents an RNAcofold MFE base pair; A | B marks where strand A ends." : "Each arc represents a ViennaRNA MFE base pair."))),
-      radial: "Pairs are drawn from the sequence perimeter toward the centre so long-range contacts and nested depth can be compared at a glance.",
-      circular: "The sequence runs around a circular backbone; chords make long-range and crossing contacts easy to scan.",
+        : (manualConstrained ? "Manual hard-pair arcs are thicker and marked in the base-pair list; all other arcs minimise free energy around them." : (algorithm === "RNAcofold" ? "Each arc represents an RNAcofold MFE base pair; A | B marks where strand A ends." : "Each arc represents a ViennaRNA MFE base pair.")),
       matrix: "The symmetric contact matrix places each base pair at its two sequence coordinates; mirrored points preserve the full interaction map."
     };
     return descriptions[structureViewMode(viewMode)];
   }
 
-  function renderStructureDiagramPanel(result, viewMode, cplfold, allowPseudoknot, guided, manualConstrained, inspectorInstruction, editing) {
+  function renderStructureDiagramPanel(result, viewMode, cplfold, allowPseudoknot, manualConstrained, inspectorInstruction, editing) {
     const activeView = result.cutpoint ? (viewMode === "matrix" ? "matrix" : "arc") : structureViewMode(viewMode);
     const titles = {
+      varna: "VARNA drawing",
       folded: "Folded RNA structure",
       arc: "Arc diagram",
-      radial: "Radial diagram",
-      circular: "Circular contact view",
       matrix: "Base-pair matrix"
     };
     const labels = {
+      varna: "VARNA-style RNA secondary-structure drawing",
       folded: "Folded RNA secondary-structure diagram",
       arc: "RNA secondary-structure arc diagram",
-      radial: "RNA secondary-structure radial diagram",
-      circular: "RNA secondary-structure circular diagram",
       matrix: "RNA secondary-structure base-pair matrix"
     };
+    const counted = activeView === "varna" && window.Hyb2StructureEditor && window.Hyb2StructureEditor.evidenceFor(result);
     const options = [
+      ["varna", "VARNA"],
       ["folded", "Folded"],
       ["arc", "Arc"],
-      ["radial", "Radial"],
-      ["circular", "Circular"],
       ["matrix", "Matrix"]
     ].filter(function (option) { return !result.cutpoint || option[0] === "arc" || option[0] === "matrix"; });
     if (result.cutpoint) editing = false;
@@ -2076,7 +1946,7 @@
     return '<section class="structure-diagram-panel"><div class="structure-diagram-heading"><div class="structure-diagram-title"><h3>' + (editing ? "Drawing editor" : titles[activeView]) + '</h3></div><div class="structure-view-toolbar"><span class="structure-view-label">View</span><div class="structure-view-options" role="group" aria-label="RNA structure visualization view">' + options.map(function (option) {
       const active = option[0] === activeView && !editing;
       return '<button class="structure-view-option' + (active ? " is-active" : '') + '" type="button" data-feature-action="set-structure-view" data-view-mode="' + option[0] + '" aria-pressed="' + (active ? "true" : "false") + '">' + option[1] + "</button>";
-    }).join("") + (window.Hyb2StructureEditor ? '<button class="structure-view-option' + (editing ? " is-active" : "") + '" type="button" data-feature-action="toggle-structure-editor" aria-pressed="' + (editing ? "true" : "false") + '">' + (editing ? "Close editor" : "Edit drawing") + '</button>' : '') + '</div></div><p class="structure-diagram-copy"><span class="method-badge">' + escape(result.algorithm || (cplfold ? "CPLfold" : "ViennaRNA MFE")) + '</span> ' + (editing ? "Edit a copy of this prediction: layout, colours, labels and pairs. The prediction and its exports stay unchanged." : structureViewCopy(activeView, cplfold, allowPseudoknot, guided, manualConstrained, result.algorithm) + " " + inspectorInstruction) + '</p></div><div class="structure-diagram" role="group" data-structure-diagram data-view-mode="' + activeView + '" aria-label="' + labels[activeView] + '"></div></section>';
+    }).join("") + (window.Hyb2StructureEditor ? '<button class="structure-view-option' + (editing ? " is-active" : "") + '" type="button" data-feature-action="toggle-structure-editor" aria-pressed="' + (editing ? "true" : "false") + '">' + (editing ? "Close editor" : "Edit drawing") + '</button>' : '') + '</div></div><p class="structure-diagram-copy"><span class="method-badge">' + escape(result.algorithm || (cplfold ? "CPLfold" : "ViennaRNA MFE")) + '</span> ' + (editing ? "Edit a copy of this prediction: layout, colours, labels and pairs. The prediction and its exports stay unchanged." : structureViewCopy(activeView, cplfold, allowPseudoknot, manualConstrained, result.algorithm, counted) + " " + inspectorInstruction) + '</p></div><div class="structure-diagram" role="group" data-structure-diagram data-view-mode="' + activeView + '" aria-label="' + labels[activeView] + '"></div></section>';
   }
 
   // E9: five columns that fit the side column; the dot-bracket is the row's
@@ -2165,81 +2035,31 @@
     return '<div class="cplfold-bonus-visual"><div class="cplfold-bonus-label"><span class="drawer-kicker">HYB-derived CPLfold bonus matrix</span><p>Upper triangle · prepared-sequence coordinates · colour intensity is ' + scale + '.</p></div><svg viewBox="0 0 ' + size + " " + size + '" role="img" aria-label="CPLfold HYB bonus matrix"><line x1="' + inset + '" y1="' + inset + '" x2="' + (inset + span) + '" y2="' + (inset + span) + '" stroke="currentColor" opacity="0.18"/><g>' + marks + '</g><text x="' + inset + '" y="14">1</text><text x="' + (inset + span) + '" y="14" text-anchor="end">' + length + '</text><text x="4" y="' + (inset + span) + '">' + length + "</text></svg>" + legend + "</div>";
   }
 
-  function renderComradesResult(result) {
-    const evidence = result.evidence || {};
-    const pairModel = escape(window.Hyb2Comrades.evidenceModel(result));
-    const randomisation = result.randomisation || {};
-    const constraints = result.acceptedStemConstraints || [];
-    const structures = (randomisation.structures || []).slice().sort(function (left, right) {
-      return right.comradesScore - left.comradesScore || left.energy - right.energy || left.run - right.run;
-    });
-    const maximumScore = structures.length ? Math.max(1, structures[0].comradesScore) : 1;
-    return [
-      '<section class="comrades-result" aria-label="HYB-guided evidence workflow result">',
-      '<div class="comrades-stage-grid">',
-      '<div><span>1 · ' + pairModel + ' evidence</span><strong>' + countLabel(evidence.uniqueBasePairs, "unique pair") + '</strong><small>' + countLabel(evidence.inputRecords, "eligible HYB row") + "; one observation per row</small></div>",
-      '<div><span>2 · Ranked stems</span><strong>' + countLabel((evidence.rankedStems || []).length, "stem") + '</strong><small>Top ' + format(evidence.requestedStemConstraints || 0) + " sent to compatibility fitting</small></div>",
-      '<div><span>3 · Accepted constraints</span><strong>' + countLabel(constraints.length, "stem") + '</strong><small>' + countLabel(result.constraintCount, "enforced base pair") + "</small></div>",
-      '<div><span>4 · Structure ensemble</span><strong>' + countLabel((randomisation.completedFolds || 0) + 1, "structure") + '</strong><small>ranked fold + ' + countLabel(randomisation.completedFolds, "seeded random order") + "</small></div>",
-      "</div>",
-      structures.length ? '<div class="ensemble-bars" aria-label="Top COMRADES structure scores">' + structures.slice(0, 12).map(function (entry, index) {
-        const width = Math.max(2, (entry.comradesScore / maximumScore) * 100);
-        return '<div class="ensemble-bar-row"' + (entry.run === randomisation.selectedRun ? ' data-selected="true"' : "") + '><span>#' + (index + 1) + " · " + (entry.randomised ? "random " + entry.run : "ranked") + '</span><span class="ensemble-bar-track"><span style="width:' + width.toFixed(2) + '%"></span></span><strong>' + format(entry.comradesScore) + "</strong></div>";
-      }).join("") + "</div>" : "",
-      '<details class="base-pair-details"><summary>Accepted stem constraints (' + format(constraints.length) + ")</summary>" + (constraints.length ? '<div class="data-table-wrap"><table class="data-table compact-table"><thead><tr><th>Rank</th><th>F constraint</th><th>Length</th><th>Evidence support</th></tr></thead><tbody>' + constraints.slice(0, 75).map(function (constraint) {
-        return "<tr><td>" + format(constraint.rank) + "</td><td><code>F " + format(constraint.left) + " " + format(constraint.right) + " " + format(constraint.length) + "</code></td><td>" + format(constraint.length) + "</td><td>" + format(constraint.support) + "</td></tr>";
-      }).join("") + "</tbody></table></div>" : '<p class="empty-inline">No evidence stem was compatible with this sequence.</p>') + "</details>",
-      Array.isArray(evidence.scoredEvidencePairs) ? '<p class="card-note">Scores use all ' + format(evidence.scoredEvidencePairs.length) + ' distinct pairs (both arm orientations combined). Only the constraint shortlist is used to build stems.</p>' : '<p class="card-note">The complete scored evidence set was not recorded in this result.</p>',
-      '<details class="base-pair-details"><summary>' + pairModel + ' constraint shortlist (' + format((evidence.selectedBasePairs || []).length) + ")</summary>" + ((evidence.selectedBasePairs || []).length ? '<div class="data-table-wrap"><table class="data-table compact-table"><thead><tr><th>Prepared arm 1</th><th>Prepared arm 2</th><th>HYB-row observations</th></tr></thead><tbody>' + evidence.selectedBasePairs.slice(0, 100).map(function (pair) {
-        return "<tr><td>" + format(pair.one) + "</td><td>" + format(pair.two) + "</td><td>" + format(pair.count) + "</td></tr>";
-      }).join("") + "</tbody></table></div>" : '<p class="empty-inline">No ' + pairModel + ' evidence pairs were retained.</p>') + "</details>",
-      "</section>"
-    ].join("");
-  }
-
   function renderNucleotideInspector(result, selectedNucleotide, activeView) {
     const cplfold = isCplfoldResult(result);
     const position = Number(selectedNucleotide);
     if (!Number.isInteger(position) || position < 1 || position > result.sequence.length) {
-      // the folded drawing is dragged and zoomed; its bases cannot be picked
-      if (activeView === "folded") {
-        return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide inspector</span><p>To inspect a base and its pairing partner, switch to the Arc, Radial, Circular or Matrix view and click a marker there.</p></section>';
+      // the folded and VARNA drawings have no markers to pick
+      if (activeView === "folded" || activeView === "varna") {
+        return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide inspector</span><p>To inspect a base and its pairing partner, switch to the Arc or Matrix view and click a marker there.</p></section>';
       }
-      return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide inspector</span><p>' + (result.sequence.length <= 700 ? "Select a marker" : "Select a point or use the arrow keys along the sequence baseline") + ' to inspect a base and its ' + (result.engine === "IRIS" || cplfold ? "selected-candidate" : "MFE") + ' pairing partner.</p></section>';
+      return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide inspector</span><p>' + (result.sequence.length <= 700 ? "Select a marker" : "Select a point or use the arrow keys along the sequence baseline") + ' to inspect a base and its ' + (cplfold ? "selected-candidate" : "MFE") + ' pairing partner.</p></section>';
     }
     const pair = (result.pairs || []).find(function (entry) { return entry.left === position || entry.right === position; });
     const base = result.sequence.charAt(position - 1);
     if (!pair) {
-      return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide ' + format(position) + '</span><strong>' + escape(base) + '</strong><p>Unpaired in this ' + (result.engine === "IRIS" ? "IRIS ensemble member" : cplfold ? "CPLfold candidate" : result.algorithm === "RNAcofold" ? "RNAcofold structure" : "ViennaRNA MFE structure") + '.</p></section>';
+      return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide ' + format(position) + '</span><strong>' + escape(base) + '</strong><p>Unpaired in this ' + (cplfold ? "CPLfold candidate" : result.algorithm === "RNAcofold" ? "RNAcofold structure" : "ViennaRNA MFE structure") + '.</p></section>';
     }
     const partner = pair.left === position ? pair.right : pair.left;
     const partnerBase = pair.left === position ? pair.rightBase : pair.leftBase;
     return '<section class="structure-nucleotide-inspector"><span class="drawer-kicker">Nucleotide ' + format(position) + '</span><strong>' + escape(base) + '</strong><p>Paired with ' + format(partner) + " " + escape(partnerBase) + " · " + escape(pair.type) + (cplfold ? " · " + escape(pair.layer || "primary") + " layer" : "") + "</p></section>";
   }
 
-  // The checks of a preset's two regions, for each algorithm that folds
-  // them. Coordinates are compared once both regions are ranges (blank or
-  // reversed bounds are left to the range checks).
-  function workflowRegionIssue(structure) {
-    const workflow = structure.workflow;
-    if (workflow === "intermolecular" && structure.rna === structure.secondRna) {
-      return "Choose different RNAs for the intermolecular preset, or use the two-regions-of-the-same-RNA preset.";
-    }
-    if ((workflow === "long-intramolecular" || workflow === "homodimer") && structure.rna !== structure.secondRna) {
-      return "This preset requires two regions of the same RNA; choose Custom for different RNAs.";
-    }
-    if (workflow === "homodimer" &&
-        (Number(structure.start) !== Number(structure.secondStart) || Number(structure.end) !== Number(structure.secondEnd))) {
-      return "The homodimer preset requires two copies of the same region; choose Custom for different coordinates.";
-    }
-    const [start, end, secondStart, secondEnd] = [structure.start, structure.end, structure.secondStart, structure.secondEnd]
-      .map(function (value) { return String(value ?? "").trim() === "" ? NaN : Number(value); });
-    // one molecule cannot hold the shared positions in both strands
-    if (workflow === "long-intramolecular" && start <= end && secondStart <= secondEnd &&
-        Math.max(start, secondStart) <= Math.min(end, secondEnd)) {
-      return "This preset requires two regions that do not overlap; choose Custom for overlapping regions.";
-    }
-    return "";
+  // Guided CPLcofold of two reference regions on one RNA offers the
+  // homodimer filter (structure.homodimerOnly).
+  function cplcofoldHomodimerChoice(structure) {
+    return structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks" && structure.cplfoldMode === "cofold" &&
+      structure.source === "reference" && !!structure.rna && structure.rna === structure.secondRna;
   }
 
   // Two regions as strands A and B: CPLcofold (guided by the HYB rows) or
@@ -2253,8 +2073,6 @@
       let first, second, assembly = null, label = "Pasted RNA A + RNA B";
       if (structure.source === "reference") {
         if (!state.reference) throw new Error("Reference FASTA required for two RNA regions.");
-        const presetIssue = workflowRegionIssue(structure);
-        if (presetIssue) throw new Error(presetIssue);
         const evidence = state.view && state.view.structureEvidence;
         if (!evidence || evidence.guided !== guided || [structure.rna, structure.secondRna].some(function (rna) { return rna && (evidence.rnas || []).indexOf(rna) === -1; })) {
           return { sequence: "", label: "", error: "Loading both reference RNA sequences and HYB evidence…", loading: true };
@@ -2270,7 +2088,7 @@
           regions: [{ rna: structure.rna, start: structure.start, end: structure.end },
             { rna: structure.secondRna, start: structure.secondStart, end: structure.secondEnd }],
           cofold: true,
-          homodimerOnly: guided && structure.workflow === "homodimer" && !!structure.homodimerOnly
+          homodimerOnly: cplcofoldHomodimerChoice(structure) && !!structure.homodimerOnly
         });
         first = assembly.sequence.slice(0, assembly.segments[0].preparedEnd);
         second = assembly.sequence.slice(assembly.segments[1].preparedStart - 1);
@@ -2363,7 +2181,7 @@
 
   function getStructureSequence(state) {
     const structure = state.structure;
-    const cplfoldGuided = structure.engine === "iris" || (structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks");
+    const cplfoldGuided = structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks";
     if (structure.status === "running" && structure.runningSequenceInfo) {
       return structure.runningSequenceInfo;
     }
@@ -2375,13 +2193,11 @@
       if (!state.reference) {
         return { sequence: "", label: "", error: "No reference FASTA is loaded: add one in the Data panel" + (steps.evidence === "guided" ? ", or set Evidence to Sequence only to fold a HYB record or a pasted sequence." : ", or set Sequence source to a HYB record or a pasted sequence.") };
       }
-      // Reference sequences (DataProvider.getSequence) and, for HYB-guided
-      // modes, every row's arms (DataProvider.getArms) are prefetched by
+      // Reference sequences (DataProvider.getSequence) and, for CPLfold,
+      // every row's arms (DataProvider.getArms) are prefetched by
       // page-data.js into state.view.structureEvidence.
-      const guidedEvidence = (structure.engine !== "cplfold" && structure.constraintMode === "hyb-guided") || cplfoldGuided;
       const evidence = state.view && state.view.structureEvidence;
-      const neededRnas = [structure.rna].concat(!cplfoldGuided && structure.evidenceLayout === "paired" ? [structure.secondRna] : []);
-      if (!evidence || evidence.guided !== guidedEvidence || neededRnas.some(function (rna) { return rna && (evidence.rnas || []).indexOf(rna) === -1; })) {
+      if (!evidence || evidence.guided !== cplfoldGuided || (structure.rna && (evidence.rnas || []).indexOf(structure.rna) === -1)) {
         return { sequence: "", label: "", error: "Loading the reference sequence and HYB evidence…", loading: true };
       }
       if (evidence.error) {
@@ -2390,35 +2206,20 @@
       const referenceFasta = evidence.fasta || { sequences: [], mapping: Object.create(null) };
       // Typed coordinates are checked first, with the Region and Viewpoint
       // pages' wording; plain folding may leave Start or End blank.
-      const twoRegions = !cplfoldGuided && guidedEvidence && structure.evidenceLayout === "paired";
       const rangeIssue = structureRegionIssue(referenceFasta, [
         { rna: structure.rna, start: structure.start, end: structure.end, startName: "Start", endName: "End" }
-      ].concat(twoRegions ? [
-        { rna: structure.secondRna, start: structure.secondStart, end: structure.secondEnd, startName: "Region 2 start", endName: "Region 2 end" }
-      ] : []), guidedEvidence);
+      ], cplfoldGuided);
       if (rangeIssue) {
         return { sequence: "", label: "", error: rangeIssue };
       }
-      if (guidedEvidence) {
+      if (cplfoldGuided) {
         if (!window.Hyb2Comrades) {
           return { sequence: "", label: "", error: "The HYB-guided evidence module is unavailable." };
         }
         try {
-          // COMRADES of a preset's two regions keeps the preset's checks
-          const presetIssue = twoRegions ? workflowRegionIssue(structure) : "";
-          if (presetIssue) throw new Error(presetIssue);
-          const regions = [{ rna: structure.rna, start: structure.start, end: structure.end }];
-          if (!cplfoldGuided && structure.evidenceLayout === "paired") {
-            regions.push({ rna: structure.secondRna, start: structure.secondStart, end: structure.secondEnd });
-          }
           const assembly = window.Hyb2Comrades.prepareReferenceAssembly(evidence.records || [], referenceFasta, {
-            regions: regions,
-            homodimerOnly: !cplfoldGuided && structure.evidenceLayout === "paired" && !!structure.homodimerOnly
+            regions: [{ rna: structure.rna, start: structure.start, end: structure.end }]
           });
-          const irisDiagnostics = structure.engine === "iris" ? window.Hyb2Comrades.diagnoseIrisRegion(
-            evidence.records || [], regions[0],
-            globalThis.Hyb2FoldText.reference(globalThis.Hyb2FoldText.findFastaEntry(referenceFasta, structure.rna)).length
-          ) : null;
           return {
             sequence: assembly.sequence,
             label: assembly.label,
@@ -2427,15 +2228,12 @@
             sourceEnd: assembly.segments[0].referenceEnd,
             sourceSegments: assembly.segments,
             assembly: assembly,
-            irisDiagnostics: irisDiagnostics,
             evidenceDatasets: evidence.datasets || [],
             evidenceDatasetIds: evidence.datasetIds || [],
-            error: assembly.evidenceArms.length
-              ? ""
-              : (irisDiagnostics && irisDiagnostics.message || "No forward-strand HYB rows are fully contained in the selected region layout.")
+            error: assembly.evidenceArms.length ? "" : "No forward-strand HYB rows are fully contained in the selected region layout."
           };
         } catch (error) {
-          return { sequence: "", label: "", error: error && error.message ? error.message : (cplfoldGuided ? "The CPLfold HYB reference region is invalid." : "The HYB-guided reference layout is invalid.") };
+          return { sequence: "", label: "", error: error && error.message ? error.message : "The CPLfold HYB reference region is invalid." };
         }
       }
       const entry = window.Hyb2Data.findFastaEntry(referenceFasta, structure.rna);
@@ -2619,9 +2417,19 @@
     return window.Hyb2OpenSections && window.Hyb2OpenSections[key] ? " open" : "";
   }
 
+  // A long list's search field lists at most this many of the options
+  // matching its text (see searchMatches).
+  const SEARCH_SHOWN = 200;
+  // The long lists drawn as search fields, by the id of their datalist: the
+  // options, the value chosen and the text typed but not chosen yet.
+  const searchFields = new Map();
+
   // K8: extra is optional, e.g. { wide: true } to span two grid columns.
-  // The select (or datalist input) carries the current choice's full text
+  // The select (or search field) carries the current choice's full text
   // as its title, so a label cut off by the field width can still be read.
+  // A long list, such as a reference's RNAs, is a search field: typing part
+  // of a name lists the options matching it (searchFieldInput), and a
+  // change chooses the one it names (searchFieldChange).
   function renderSelectControl(label, key, value, options, feature, extra) {
     const available = options || [];
     const fieldClass = "control-field" + (extra && extra.wide ? " control-field--wide" : "");
@@ -2629,18 +2437,29 @@
       const selected = available.find(function (option) {
         return String(option.value) === String(value);
       });
-      const suggestions = available.slice(0, 750);
-      if (selected && !suggestions.some(function (option) { return String(option.value) === String(selected.value); })) {
-        suggestions.push(selected);
-      }
+      // an option without a value, as "All RNAs", is an empty field
+      const none = available.find(function (option) { return String(option.value) === ""; }) || null;
       const listId = "options-" + String(feature + "-" + key).replace(/[^a-z0-9_-]/gi, "-");
+      const before = searchFields.get(listId);
+      const field = {
+        listId: listId, options: available, chosen: selected || null, none: none, value: String(value),
+        text: selected && selected !== none ? String(selected.label) : String(value),
+        // text typed but not chosen yet is kept through a redraw
+        typed: before && before.value === String(value) ? before.typed : null,
+        lower: null
+      };
+      // the fields of the page shown are kept; older ones are let go
+      searchFields.delete(listId);
+      searchFields.set(listId, field);
+      if (searchFields.size > 4) {
+        searchFields.delete(searchFields.keys().next().value);
+      }
+      const found = searchMatches(field, field.typed);
       return [
         '<label class="' + fieldClass + '"><span>' + escape(label) + "</span>",
-        '<input type="search" list="' + attribute(listId) + '" value="' + attribute(value) + '"' + (selected ? ' title="' + attribute(selected.label) + '"' : "") + ' data-feature="' + attribute(feature) + '" data-key="' + attribute(key) + '" autocomplete="off">',
-        '<datalist id="' + attribute(listId) + '">' + suggestions.map(function (option) {
-          return '<option value="' + attribute(option.value) + '">' + escape(option.label) + "</option>";
-        }).join("") + "</datalist>",
-        '<small>Type an exact value. Showing ' + format(suggestions.length) + " of " + format(available.length) + " suggestions.</small></label>"
+        '<input type="search" list="' + attribute(listId) + '" value="' + attribute(field.text) + '"' + (selected ? ' title="' + attribute(selected.label) + '"' : "") + ' placeholder="' + attribute(none ? none.label : "Type part of a name") + '" aria-describedby="' + attribute(listId + "-hint") + '" data-feature="' + attribute(feature) + '" data-key="' + attribute(key) + '" autocomplete="off">',
+        '<datalist id="' + attribute(listId) + '">' + searchOptions(found.shown) + "</datalist>",
+        '<small id="' + attribute(listId + "-hint") + '" aria-live="polite">' + escape(searchHint(field, found)) + "</small></label>"
       ].join("");
     }
     const current = available.find(function (option) {
@@ -2654,6 +2473,133 @@
       }).join(""),
       "</select></label>"
     ].join("");
+  }
+
+  // The options of a long list whose label holds text, ignoring case: those
+  // equal to it first, then those starting with it, then the others. Returns
+  // at most SEARCH_SHOWN of them, those equal to it and how many match. With
+  // no text typed (null) the list holds the choice and the first options.
+  function searchMatches(field, text) {
+    if (text === null) {
+      const first = field.options.slice(0, SEARCH_SHOWN).filter(function (option) { return option !== field.chosen; });
+      return { shown: (field.chosen && field.chosen !== field.none ? [field.chosen] : []).concat(first), exact: [], total: 0 };
+    }
+    const query = String(text).trim().toLowerCase();
+    if (!field.lower) {
+      field.lower = field.options.map(function (option) { return String(option.label).toLowerCase(); });
+    }
+    const exact = [], starts = [], contains = [];
+    let total = 0;
+    for (let index = 0; index < field.lower.length; index += 1) {
+      const at = field.lower[index].indexOf(query);
+      if (at === -1) {
+        continue;
+      }
+      total += 1;
+      if (field.lower[index] === query) {
+        exact.push(field.options[index]);
+      } else if (at === 0) {
+        if (starts.length < SEARCH_SHOWN) starts.push(field.options[index]);
+      } else if (contains.length < SEARCH_SHOWN) {
+        contains.push(field.options[index]);
+      }
+    }
+    return { shown: exact.concat(starts, contains).slice(0, SEARCH_SHOWN), exact: exact, total: total };
+  }
+
+  function searchOptions(options) {
+    return options.map(function (option) {
+      return '<option value="' + attribute(option.label) + '"></option>';
+    }).join("");
+  }
+
+  // The line under a long list's search field, short enough for one line
+  // (analysis.css) so that the field stays put as it changes while typing.
+  function searchHint(field, found) {
+    const query = field.typed === null ? "" : field.typed.trim();
+    if (!query) {
+      return "Type to search " + format(field.options.length - (field.none ? 1 : 0)) + " RNAs.";
+    }
+    if (found.total === 0) {
+      return "No RNA matches.";
+    }
+    if (found.total > found.shown.length) {
+      return format(found.total) + " match; " + format(found.shown.length) + " shown.";
+    }
+    return found.total === 1 ? "1 RNA matches." : format(found.total) + " RNAs match.";
+  }
+
+  // The long list a search field shows, or null for any other field.
+  function searchField(element) {
+    const id = element && typeof element.getAttribute === "function" ? element.getAttribute("list") : null;
+    return id && searchFields.get(id) || null;
+  }
+
+  // Puts the options found in the field's list, and note (or the count) in
+  // the line under it.
+  function showSearchMatches(field, found, note) {
+    const list = typeof document === "undefined" ? null : document.getElementById(field.listId);
+    if (list) {
+      list.innerHTML = searchOptions(found.shown);
+    }
+    const hint = typeof document === "undefined" ? null : document.getElementById(field.listId + "-hint");
+    if (hint) {
+      hint.textContent = note || searchHint(field, found);
+    }
+  }
+
+  // Typing in a long list's search field lists the options matching the
+  // text; the text is chosen only by the field's change (searchFieldChange).
+  // A suggestion picked from the list is chosen at once: browsers send it as
+  // an input that replaces the text, not as typing. Returns false for any
+  // other field.
+  function searchFieldInput(element, event) {
+    const field = searchField(element);
+    if (!field) {
+      return false;
+    }
+    field.typed = String(element.value);
+    const found = searchMatches(field, field.typed);
+    showSearchMatches(field, found);
+    const picked = !!event && (event.inputType === undefined || event.inputType === "insertReplacementText") &&
+      found.exact.some(function (option) { return String(option.label) === field.typed; });
+    if (picked && typeof element.dispatchEvent === "function") {
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return true;
+  }
+
+  // A long list's search field changed: Enter, a suggestion picked or focus
+  // leaving it. Its text chooses the option of that name, ignoring case, or
+  // the only option it is part of; an empty field chooses the option without
+  // a value, as "All RNAs". The field then holds the option's value for the
+  // page to apply, and false is returned. Otherwise the field shows the
+  // choice again, the line under it says why, and true is returned: there is
+  // nothing to apply. Returns false for any other field.
+  function searchFieldChange(element) {
+    const field = searchField(element);
+    if (!field) {
+      return false;
+    }
+    const text = String(element.value).trim();
+    const found = searchMatches(field, text);
+    const named = found.exact.find(function (option) { return String(option.label) === text; }) ||
+      (found.exact.length === 1 ? found.exact[0] : null);
+    const option = text === "" ? field.none : named || (found.total === 1 ? found.shown[0] : null);
+    field.typed = null;
+    if (option && String(option.value) !== field.value) {
+      field.chosen = option;
+      field.value = String(option.value);
+      field.text = option === field.none ? "" : String(option.label);
+      element.value = field.value;
+      return false;
+    }
+    element.value = field.text;
+    const note = option || !text ? null
+      : found.total === 0 ? "No RNA matches “" + text + "”."
+        : format(found.total) + " RNAs match “" + text + "”.";
+    showSearchMatches(field, searchMatches(field, null), note);
+    return true;
   }
 
   function renderTextControl(label, key, value, placeholder, feature, type, options) {
@@ -2732,19 +2678,6 @@
   }
 
   function cplfoldCapacity(structure) {
-    if (cplfoldNativeAvailable(structure)) {
-      return {
-        status: "native",
-        mode: "desktop-native",
-        baselineLength: 0,
-        hardCeiling: cplfoldNativeMaxLength(),
-        recommendedLength: cplfoldNativeMaxLength(),
-        probeLength: 0,
-        foldElapsedMs: null,
-        profileKey: "desktop-native",
-        message: "Using the desktop bundled NumPy/CPLfold runtime. Browser capacity measurement is not required."
-      };
-    }
     const raw = structure && structure.cplfoldCapacity && typeof structure.cplfoldCapacity === "object"
       ? structure.cplfoldCapacity
       : {};
@@ -2765,18 +2698,6 @@
   function positiveInteger(value, fallback) {
     const parsed = Number(value);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-  }
-
-  function cplfoldNativeAvailable(structure) {
-    return !!(window.Hyb2Desktop && window.Hyb2Desktop.enabled && window.Hyb2Desktop.capabilities && window.Hyb2Desktop.capabilities.cplfoldNative === true &&
-      (!(structure && structure.cplfoldMode === "cofold") || window.Hyb2Desktop.capabilities.cplcofoldNative === true));
-  }
-
-  // Native ceiling from the desktop runtime detector; 500 nt (the browser
-  // ceiling) when the detector did not report one.
-  function cplfoldNativeMaxLength() {
-    const limits = window.Hyb2Desktop && window.Hyb2Desktop.limits;
-    return positiveInteger(limits && limits.cplfoldMaxLength, 500);
   }
 
   function isCplfoldResult(result) {
@@ -2841,8 +2762,7 @@
   // edits) is kept within what browser CPLfold can fold now, so the default
   // setup runs; it grows back towards its default end when capacity allows.
   function capDefaultStructureRegion(structure) {
-    if (!structure || structure.defaultRegionEnd == null || structure.engine !== "cplfold" || structure.cplfoldMode === "cofold" ||
-        cplfoldNativeAvailable(structure)) {
+    if (!structure || structure.defaultRegionEnd == null || structure.engine !== "cplfold" || structure.cplfoldMode === "cofold") {
       return;
     }
     const start = Number(structure.start);
@@ -2930,7 +2850,7 @@
   }
 
   function syncStoredCplfoldCapacity(structure) {
-    if (!structure || cplfoldNativeAvailable(structure)) {
+    if (!structure) {
       return;
     }
     if (!structure.cplfoldCapacity || typeof structure.cplfoldCapacity !== "object") {
@@ -2974,9 +2894,6 @@
   }
 
   function cplfoldCannotRun(length, structure) {
-    if (cplfoldNativeAvailable(structure)) {
-      return length > cplfoldNativeMaxLength();
-    }
     const capacity = cplfoldCapacity(structure);
     if (length > capacity.hardCeiling || length <= capacity.baselineLength) {
       return length > capacity.hardCeiling;
@@ -2998,14 +2915,7 @@
   }
 
   function structureLengthNotice(length, allowLarge, engine, structure, cutpoint) {
-    if (engine === "iris") return "IRIS uses one reference region with HYB evidence (up to 300 nt).";
     if (engine === "cplfold") {
-      if (cplfoldNativeAvailable(structure)) {
-        if (length > cplfoldNativeMaxLength()) {
-          return "Desktop CPLfold is limited to " + format(cplfoldNativeMaxLength()) + " nt by the bundled runtime. Select a shorter region.";
-        }
-        return "Using the desktop bundled NumPy/CPLfold runtime (up to " + format(cplfoldNativeMaxLength()) + " nt); no browser capacity test is required.";
-      }
       const capacity = cplfoldCapacity(structure);
       if (length > capacity.hardCeiling) {
         return "This " + format(length) + " nt sequence is too long for the browser, which folds " + cplfoldLimitSentence(capacity) + ". Select a shorter region or run CPLfold locally.";
@@ -3126,12 +3036,16 @@
     renderStructure: renderStructure,
     renderStructureResult: renderStructureResult,
     renderStructureExportMenu: renderStructureExportMenu,
+    structurePairCij: structurePairCij,
+    structureOutputHeader: structureOutputHeader,
     renderVirtualRows: renderVirtualRows,
     getStructureSequence: getStructureSequence,
     cplfoldLocalCommand: cplfoldLocalCommand,
     cplfoldBonusKind: cplfoldBonusKind,
     getFilesDialogBody: getFilesDialogBody,
     findRecord: findRecord,
+    searchFieldInput: searchFieldInput,
+    searchFieldChange: searchFieldChange,
     hasMappedReference: hasMappedReference,
     regionReference: regionReference,
     getRegionPartner: getRegionPartner,

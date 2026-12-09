@@ -162,7 +162,8 @@ state.interactions = arc.parseInteractions(["x\ty\tlog2FoldChange\tpadj",
   assert.equal(placed.jobs.length, 1);
   assert.equal(placed.unplaced, 1, "B 1510 is past every aligned base");
   assert.equal(placed.skipped, 0);
-  assert.match(fe.renderCard(onB, rp.defaultState(), fe.defaultState()), /1 skipped \(could not be placed on A by alignment\)/);
+  // (before its energies are calculated the card is folded; Show opens it)
+  assert.match(fe.renderCard(onB, rp.defaultState(), Object.assign(fe.defaultState(), { cardOpen: true })), /1 skipped \(could not be placed on A by alignment\)/);
   // no sequences
   const bare = arc.defaultState();
   bare.interactions = state.interactions;
@@ -170,8 +171,8 @@ state.interactions = arc.parseInteractions(["x\ty\tlog2FoldChange\tpadj",
   // ... unless FASTA references are given
   const withFasta = Object.assign(rp.defaultState(), { fastaA: rp.parseFasta(">a\n" + seqA), fastaB: rp.parseFasta(">b\n" + seqB) });
   assert.equal(fe.buildJobs(bare, withFasta, fe.defaultState()).jobs.length, 5);
-  // card before folding
-  const html = fe.renderCard(state, rp.defaultState(), Object.assign(fe.defaultState(), { engine: "rnacofold" }));
+  // card before folding (after Show)
+  const html = fe.renderCard(state, rp.defaultState(), Object.assign(fe.defaultState(), { engine: "rnacofold", cardOpen: true }));
   assert.match(html, /F, G · Folding energy/);
   assert.match(html, /data-feature-action="energy-run"/);
   assert.match(html, /7 interactions with padj &lt; 0\.01; 5 to fold \(10 RNAcofold runs\); 2 skipped/);
@@ -222,7 +223,7 @@ state.interactions = arc.parseInteractions(["x\ty\tlog2FoldChange\tpadj",
   const current = fe.defaultState(), legacy = {...current, engine: "rnacofold"};
   assert.equal(current.engine, "rnaduplex");
   assert.notEqual(fe.buildJobs(state, rp.defaultState(), current).key, fe.buildJobs(state, rp.defaultState(), legacy).key);
-  assert.match(fe.renderCard(state, rp.defaultState(), current), /5 to fold \(10 RNAduplex runs\)/);
+  assert.match(fe.renderCard(state, rp.defaultState(), {...current, cardOpen: true}), /5 to fold \(10 RNAduplex runs\)/);
   const jobs = [1,2,3,4].map(x => ({side: "enriched_in_one", x, y: 50, padj: 0.001, log2FoldChange: 2}));
   const rows = fe.attach(jobs, [-5.8, NaN, -5.8, -5.8, NaN, -4, NaN, NaN]);
   assert.deepEqual(JSON.parse(JSON.stringify(rows.map(r => [r.dG_one,r.dG_two]))), [[-5.8,null],[-5.8,-5.8],[null,-4],[null,null]]);
@@ -240,6 +241,66 @@ state.interactions = arc.parseInteractions(["x\ty\tlog2FoldChange\tpadj",
   assert.equal(fe.summarise(empty.rows)[0].n, 0);
   assert.match(fe.svg(empty, labels), /No paired RNAduplex energies available/);
   assert.doesNotMatch(fe.svg(empty, labels), /NaN|Infinity/);
+}
+
+// ---- before its energies are calculated, or without the interactions or the
+// sequences, the card folds to its title, why it is empty and Show (as HYB2
+// Desktop's compare cards); a run, its error or the energies keep it open,
+// Export before Hide at the end of the title row. Show or Hide, once pressed,
+// holds whatever the card then has.
+{
+  const ui = { arcMap: arc.defaultState(), regionPanels: rp.defaultState(), foldingEnergy: fe.defaultState() };
+  const downloads = [];
+  let renders = 0;
+  const api = { render: function () { renders += 1; }, download: function (name, text) { downloads.push([name, text]); } };
+  const card = function () { return fe.renderCard(ui.arcMap, ui.regionPanels, ui.foldingEnergy); };
+  const fresh = function (arcMap, rpState, feState) { return fe.renderCard(arcMap, rpState || rp.defaultState(), Object.assign(fe.defaultState(), feState)); };
+  // a press on the Show / Hide button as rendered
+  const press = function (html) {
+    const expanded = (html.match(/ aria-expanded="(true|false)" data-feature-action="energy-fold"/) || [])[1];
+    assert.ok(expanded, "the card has a Show / Hide button");
+    const element = { dataset: { featureAction: "energy-fold" }, getAttribute: function (name) { return name === "aria-expanded" ? expanded : null; } };
+    const handled = fe.handleAction(ui, element, api);
+    assert.deepEqual([handled, ui.foldingEnergy.cardOpen], [true, expanded !== "true"], "the choice is kept in the card's state");
+  };
+  const folded = function (reason) {
+    return new RegExp('^<section class="data-card folding-energy-card is-folded" id="folding-energy-card"><div class="card-title-row card-fold-row"><h2>F, G · Folding energy</h2>' +
+      (reason ? '<span class="card-fold-reason" title="' + reason + '">' + reason + "</span>" : "") +
+      '<div class="inline-actions card-fold-actions"><button class="button button-secondary card-fold-toggle" type="button" aria-expanded="false" data-feature-action="energy-fold">Show<span class="visually-hidden"> folding energy</span></button></div></div></section>$');
+  };
+  const title = '^<section class="data-card folding-energy-card" id="folding-energy-card"><div class="card-title-row card-fold-row"><div><h2>F, G · Folding energy</h2>.*?</div>';
+  const hide = '<div class="inline-actions card-fold-actions">(<details class="export-menu card-export-menu">.*?data-feature-action="energy-download-stats">Download t-tests TSV</button></div></details>)?' +
+    '<button class="button button-secondary card-fold-toggle" type="button" aria-expanded="true" data-feature-action="energy-fold">Hide<span class="visually-hidden"> folding energy</span></button></div></div>';
+  assert.match(card(), folded("Needs differential interactions \\(panel A, or a TSV in the Arc map card\\)\\."));
+  ui.arcMap.interactions = state.interactions;
+  assert.match(card(), folded("Needs the full sequence of each lineage \\(structures A and B, or FASTA files\\)\\."));
+  ui.arcMap = state;
+  assert.match(card(), folded("Not calculated for these interactions yet\\."), "ready to fold: folded until calculated");
+  assert.match(fresh(state, null, { padj: "1e-9" }), folded("No interaction to fold at padj &lt; 1e-9\\."));
+  // a run shows its progress, an error or a FASTA file that could not be read stays
+  assert.match(fresh(state, null, { running: true, done: 2, total: 10 }), new RegExp(title + hide + "[\\s\\S]*data-energy-bar[\\s\\S]*Folding 2 of 10"));
+  assert.match(fresh(state, null, { error: "Folding failed. Check the padj cutoff." }), new RegExp(title + hide + '[\\s\\S]*<p class="notice notice-error">Folding failed'));
+  assert.match(fresh(Object.assign(arc.defaultState(), { interactions: state.interactions }), Object.assign(rp.defaultState(), { errors: { fastaB: "no sequence found in b.fa" } })),
+    new RegExp(title + hide + "[\\s\\S]*Could not read this file: no sequence found in b\\.fa"));
+  // Show brings back the settings and the Fold button, and holds
+  press(card());
+  assert.match(card(), new RegExp(title + hide + '<div class="comparison-control-grid">[\\s\\S]*data-feature-action="energy-run"[^>]*>Fold with RNAduplex<'));
+  // calculated: open by default, its Export menu then Hide
+  const plan = fe.buildJobs(state, rp.defaultState(), fe.defaultState());
+  const energies = [];
+  plan.jobs.forEach(function (job, k) { energies.push(-10 - k, -9 - (k * k) % 3); });
+  const results = { engine: plan.engine, rows: fe.attach(plan.jobs, energies), length: plan.length, cutoff: plan.cutoff, key: plan.key, version: "2.7.2" };
+  const open = new RegExp(title + hide.replace(")?<button", ")<button") + "[\\s\\S]*data-energy-figure");
+  assert.match(fresh(state, null, { results: results }), open, "calculated energies open the card");
+  // Hide holds with the energies; the files the card exports are as they were
+  ui.foldingEnergy.results = results;
+  assert.match(card(), open);
+  press(card());
+  assert.match(card(), folded(""), "hidden with energies: folded, without a reason");
+  fe.handleAction(ui, { dataset: { featureAction: "energy-download-tsv" } }, api);
+  assert.deepEqual([ui.foldingEnergy.cardOpen, downloads], [false, [["folding-energy.tsv", fe.toTsv(results)]]],
+    "Hide is kept in the card's state, and the hidden card still exports the same energies");
+  assert.equal(renders, 2);
 }
 
 // ---- stop (exported for app.js): terminates the worker, tolerates no state

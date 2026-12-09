@@ -166,6 +166,7 @@ type dataPage struct {
 	edit       dataEditDialog
 	rename     dataRenameDialog
 	setRef     dataSetRefDialog
+	setCond    dataSetConditionDialog
 	removeOpen bool
 	removeIDs  []string
 	allChecked bool
@@ -584,6 +585,7 @@ func (p *dataPage) View(c *ui.Context) {
 	p.addDialog(c)
 	p.editDialog(c)
 	p.setRefDialog(c)
+	p.setConditionDialog(c)
 	p.renameDialog(c)
 	p.removeDialog(c)
 	p.matchingDialog(c)
@@ -819,7 +821,7 @@ func (p *dataPage) samplesCard(c *ui.Context) {
 		}
 	}
 	Card(c.Key("data-samples"), "", func() {
-		ui.Row(c).Gap(Space2).Children(func() {
+		ui.Row(c).Gap(Space2).Wrap().Justify(ui.End).Children(func() {
 			ui.Text(c, fmt.Sprintf("Samples (%d)", len(samples))).FontSize(FontTitle).Bold()
 			if len(samples) > 0 {
 				all := len(selected) == len(samples)
@@ -840,6 +842,15 @@ func (p *dataPage) samplesCard(c *ui.Context) {
 				if ui.Button(c, fmt.Sprintf("Set reference (%d)…", len(noRef))).
 					Tooltip("Choose one reference for the samples that have none").Clicked() {
 					p.openSetRef(noRef)
+				}
+			}
+			if targets := conditionTargets(samples, selected); len(targets) > 0 {
+				tip := "Choose one condition for the samples that have none"
+				if len(selected) > 0 {
+					tip = "Choose one condition for the selected samples"
+				}
+				if ui.Button(c, fmt.Sprintf("Set condition (%d)…", len(targets))).Tooltip(tip).Clicked() {
+					p.openSetCondition(targets)
 				}
 			}
 			// Shown once samples are selected (as the run button names them).
@@ -964,7 +975,15 @@ func (p *dataPage) sampleRows(c *ui.Context, samples []model.Sample, cols []ui.T
 				}
 			})
 		case 2:
-			ui.Text(c, nameOr(s.Condition, "—")).SingleLine()
+			if s.Condition == "" {
+				id := s.ID
+				if ui.Link(c, "Set condition…", "").FontSize(11).
+					Tooltip("Choose the condition of " + s.Label() + ": samples with the same one are replicates").Clicked() {
+					p.openEdit(id)
+				}
+			} else {
+				ui.Text(c, s.Condition).SingleLine()
+			}
 		case 3:
 			ui.Text(c, dataReplicate(s.Replicate))
 		case 4:
@@ -977,13 +996,25 @@ func (p *dataPage) sampleRows(c *ui.Context, samples []model.Sample, cols []ui.T
 			stage, bad := p.problem(s)
 			reason := p.failReason(stage)
 			ui.Column(c).Gap(2).Children(func() {
-				ui.Row(c).Gap(Space1).Wrap().Children(func() {
+				ui.Row(c).Gap(Space1).Wrap().AlignItems(ui.Center).Children(func() {
 					for _, name := range dataStages {
 						status := dataStage(s, name).Status
 						if (status == "running" || status == "queued") && bad {
 							status = "interrupted"
 						}
 						dataStageChip(c, name, status)
+					}
+					// The hybrids called from the sample's reads (an imported .hyb is the
+					// user's own file), after the chips: the row keeps its height.
+					if s.Outputs.Hyb != "" && s.Reads.Format != "hyb" {
+						hyb := filepath.FromSlash(s.Outputs.Hyb)
+						if !filepath.IsAbs(hyb) {
+							hyb = filepath.Join(p.a.Project.Path, hyb)
+						}
+						if ui.Link(c, "Save .hyb…", "").FontSize(11).Label("Save " + s.Label() + "'s .hyb file").
+							Tooltip("Save a copy of the hybrids called from " + s.Label() + "'s reads").Clicked() {
+							saveCopy(p.a, "Save "+s.Label()+"'s hybrids", filepath.Base(hyb), hyb)
+						}
 					}
 				})
 				if p.needsReference(s) {
@@ -1072,8 +1103,7 @@ func (p *dataPage) rowAction(c *ui.Context, s model.Sample, task model.Task, act
 				p.runSamples([]model.Sample{s})
 			}
 		} else if ui.Button(c, "Explore").Clicked() {
-			a.Selected.Key = "s:" + id
-			a.Navigate("explore", nil)
+			a.exploreSample(id)
 		}
 	}
 }
@@ -1499,7 +1529,7 @@ func (p *dataPage) editDialog(c *ui.Context) {
 			ui.Row(c).Gap(Space3).Children(func() {
 				ui.Column(c).Grow(1).Children(func() {
 					Field(c, "Condition", func() {
-						ui.TextInput(c.Key("edit-condition"), &d.condition).Placeholder("e.g. AFR").Label("Condition")
+						conditionField(c.Key("edit-condition"), &d.condition, p.knownConditions()).Placeholder("e.g. AFR").Label("Condition")
 					})
 				})
 				ui.Column(c).Width(110).Children(func() {
@@ -1520,7 +1550,7 @@ func (p *dataPage) editDialog(c *ui.Context) {
 				d.gene = "—"
 			}
 			Field(c, "Gene", func() {
-				ui.Select(c.Key("edit-gene"), &d.gene, p.geneOptions(d.reference, d.gene, "—")).Label("Gene")
+				rnaPicker(c.Key("edit-gene"), &d.gene, p.geneOptions(d.reference, d.gene, "—"), "Gene", nil)
 			})
 			ui.Text(c, s.Reads.Path).FontSize(FontSmall).TextColor(t.TextMuted)
 			if d.status != "" {
@@ -1739,7 +1769,7 @@ func (p *dataPage) addDialog(c *ui.Context) {
 			ui.Row(c).Gap(Space3).Children(func() {
 				ui.Column(c).Grow(1).Children(func() {
 					Field(c, "Condition", func() {
-						ui.TextInput(c.Key("add-condition"), &d.condition).Placeholder("e.g. AFR").Label("Condition")
+						conditionField(c.Key("add-condition"), &d.condition, p.knownConditions()).Placeholder("e.g. AFR").Label("Condition")
 					})
 				})
 				ui.Column(c).Width(130).Children(func() {
@@ -1754,7 +1784,7 @@ func (p *dataPage) addDialog(c *ui.Context) {
 						d.gene = "Reference default"
 					}
 					Field(c, "Gene", func() {
-						ui.Select(c.Key("add-gene"), &d.gene, p.geneOptions(d.reference, d.gene, "Reference default")).Label("Gene")
+						rnaPicker(c.Key("add-gene"), &d.gene, p.geneOptions(d.reference, d.gene, "Reference default"), "Gene", nil)
 					})
 				})
 				ui.Column(c).Grow(1).Basis(0).Children(func() {

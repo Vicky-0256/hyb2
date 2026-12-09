@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"hyb2desktop/model"
 )
 
 // The contact map draws the selection's datasets merged by default, as the
@@ -20,9 +24,6 @@ func TestContactMapDatasets(t *testing.T) {
 			t.Fatalf("no %q: %q", text, tt.Texts())
 		}
 	}
-	if got := fmt.Sprint(p.contactDatasetJSON(p.cm.data)); !strings.HasPrefix(got, "map[datasets:[map[fileName:SUB_REP1.hyb id:SUB_REP1") || !strings.Contains(got, "merged:true") {
-		t.Fatalf("merged parameters dataset %s", got)
-	}
 	p.cm.dataset = "AFR_REP1" // another analysed sample, outside the selection
 	settle(a, tt)
 	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[AFR_REP1]" || p.contactMerged() || !tt.HasText("Map data: AFR_REP1 only") {
@@ -32,12 +33,19 @@ func TestContactMapDatasets(t *testing.T) {
 	if fmt.Sprint(d.ids) != "[AFR_REP1]" {
 		t.Fatalf("map of %v", d.ids)
 	}
-	if got := fmt.Sprint(p.contactDatasetJSON(d)); got != "map[fileName: id:AFR_REP1 label:AFR_REP1]" {
-		t.Fatalf("parameters dataset %s", got)
+	// the folds of a cell are guided by the map's dataset
+	sel := [2]int{d.x[0], d.y[0]}
+	for name, fold := range map[string]func(*contactData, [2]int){"Fold this region": p.foldCell, "Fold both arms": p.cofoldCell} {
+		p.pinned = nil
+		fold(d, sel)
+		if got := fmt.Sprint(structureOptions(a)["prefill"].(map[string]any)["sampleIds"]); got != "[AFR_REP1]" {
+			t.Fatalf("%s guided by %s", name, got)
+		}
 	}
+	a.Navigate("explore", nil)
+	settle(a, tt)
 	// the other samples of the selection do not matter to the map
 	n := f.count("analysis_contact_bins")
-	sel := [2]int{d.x[0], d.y[0]}
 	p.cm.cmap.Selection = &sel
 	p.exploreCellRegion(d, sel)
 	settle(a, tt)
@@ -47,12 +55,163 @@ func TestContactMapDatasets(t *testing.T) {
 	if f.count("analysis_contact_bins") != n || p.cm.cmap.Selection == nil {
 		t.Fatal("pinning the map's dataset reloaded the map")
 	}
-	// one sample selected: no merged option, and that sample is the map's
-	p.pinned, p.cm.dataset, p.tab = nil, "", tabContact
-	a.Selected.Key = "s:SUB_REP2"
+	// another selection in the top bar: the map follows it, not the dataset
+	// chosen on it; one sample selected has no merged option
+	p.tab = tabContact
+	a.selectKey("s:SUB_REP2")
 	settle(a, tt)
 	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP2]" || tt.HasText("All 2 datasets in scope merged") || !tt.HasText("Map data: SUB_REP2 only") {
 		t.Fatalf("one-sample selection: %s %q", got, tt.Texts())
+	}
+}
+
+// Data's Explore shows the sample on the contact map: a dataset chosen on
+// the map before gives way, and so does an RNA the app chose that the
+// sample has no hybrid on (one the user picked stays,
+// TestExplorePickedReferenceStays).
+func TestDataExploreShowsTheSample(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	const decoy = "AAA_decoy_RNA"
+	ref := &a.Project.References[0]
+	ref.Sequences = append([]model.Sequence{{Name: decoy, Length: 500}}, ref.Sequences...)
+	p.cm.dataset = "AFR_REP1"
+	settle(a, tt)
+	a.Navigate("data", nil)
+	a.Selected.Gene = ""
+	a.normalizeSelection() // the reference's first RNA, the decoy, as the app's choice
+	if a.Selected.Gene != decoy || a.autoGene != decoy {
+		t.Fatalf("default %q auto %q", a.Selected.Gene, a.autoGene)
+	}
+	tt.Frame()
+	if err := tt.Click("Explore"); err != nil { // the first sample's, SUB_REP1
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	sent := f.mapQuery()
+	if a.Selected.Key != "s:SUB_REP1" || fmt.Sprint(sent["sample_ids"]) != "[SUB_REP1]" || sent["gene"] != zikvGene ||
+		!tt.HasText("Map data: SUB_REP1 only") {
+		t.Fatalf("selection %q, map of %v on %v: %q", a.Selected.Key, sent["sample_ids"], sent["gene"], tt.Texts())
+	}
+}
+
+// Another page asking for samples or for the list starts what was filtered
+// on before over: QC's View interactions lists every hybrid, not a contact
+// cell's; Data's Explore drops an RNA filter; Compare's cell is drawn as its
+// test counted it, whatever chimera pattern the map had.
+func TestExploreNavigationStartsFiltersOver(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	tt.SetSize(1400, 1400)
+	settle(a, tt)
+	d := p.cm.data
+	p.showCellHybrids(d, d.x[0], d.x[0]+d.bin-1, d.y[0], d.y[0]+d.bin-1)
+	settle(a, tt)
+	f.queries["analysis_overview"] = fixture(t, "qc_analysis_overview.json")["result"]
+	a.Navigate("qc", nil)
+	settle(a, tt)
+	if err := tt.Click("View interactions"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	if filters := f.last("analysis_hybrids")["filters"].(map[string]any); p.tab != tabInteractions || filters["region"] != nil || filters["gene1"] != nil {
+		t.Fatalf("View interactions kept the cell's filters %v", filters)
+	}
+
+	p.ix.apply(ixFilters{gene1: zikvGene, minReads: 1, minSupport: 1, typ: allTypes})
+	a.Navigate("data", nil)
+	tt.Frame()
+	if err := tt.Click("Explore"); err != nil { // SUB_REP1's
+		t.Fatal(err)
+	}
+	p.tab = tabInteractions
+	settle(a, tt)
+	if sent := f.last("analysis_hybrids"); fmt.Sprint(sent["sample_ids"]) != "[SUB_REP1]" || sent["filters"].(map[string]any)["gene"] != nil {
+		t.Fatalf("Data's Explore sent %v", sent)
+	}
+
+	p.cm.typ = "Different RNAs" // chosen on the map before
+	a.Navigate("explore", map[string]any{"view": "contact-map", "sampleIds": []string{"SUB_REP1", "SUB_REP2"}, "binSize": 10, "x": 100, "y": 200})
+	settle(a, tt)
+	if sent := f.mapQuery(); sent["types"] != nil || p.cm.cmap.Selection == nil {
+		t.Fatalf("Compare's cell drawn with %v", sent)
+	}
+}
+
+// The keys and the palette go to Explore's tabs as its tab bar does: the
+// Interactions filters stay.
+func TestExploreTabKeysKeepFilters(t *testing.T) {
+	a, f, p, tt := openInteractions(t)
+	p.ix.minReads = "5"
+	if err := tt.Click("Apply"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	palette := func(title string) func() {
+		for _, cmd := range a.commands() {
+			if cmd.title == title {
+				return cmd.run
+			}
+		}
+		t.Fatalf("no command %q", title)
+		return nil
+	}
+	for _, step := range []struct {
+		name string
+		keys []ui.Key
+		run  func()
+	}{
+		{"g c, g i", []ui.Key{ui.KeyG, ui.KeyC, ui.KeyG, ui.KeyI}, nil},
+		{"], [", []ui.Key{ui.KeyBracketRight, ui.KeyBracketLeft}, nil},
+		{"palette", nil, func() { a.Navigate("qc", nil); palette("Explore \u203a Interactions")() }},
+	} {
+		for _, key := range step.keys {
+			tt.Key(0, key)
+			tt.Frame()
+		}
+		if step.run != nil {
+			step.run()
+		}
+		settle(a, tt)
+		sent := f.last("analysis_hybrids")["filters"].(map[string]any)
+		if a.Page != "explore" || p.tab != tabInteractions || p.ix.minReads != "5" || fmt.Sprint(sent["min_reads"]) != "5" {
+			t.Fatalf("%s: page %q tab %d minimum reads %q, sent %v", step.name, a.Page, p.tab, p.ix.minReads, sent)
+		}
+	}
+}
+
+// Another selection in the top bar drops the filters naming an RNA its
+// samples have no hybrid on (the web's carryScopeSettings); others stay.
+func TestExploreDropsFiltersOfAbsentRNAs(t *testing.T) {
+	a, _, p, tt := openExplore(t)
+	const other = "RNA_OF_OTHER_SAMPLES"
+	p.ix.apply(ixFilters{gene1: zikvGene, gene2: other, minReads: 1, minSupport: 1, typ: allTypes})
+	p.vp.partner = other
+	p.rg.setPartner(other, 0, 0)
+	a.selectKey("s:SUB_REP2")
+	settle(a, tt)
+	if f := p.ix.applied; f.gene1 != zikvGene || f.gene2 != "" || p.vp.partner != allPartners || p.rg.applied.partner != "" {
+		t.Fatalf("filters %+v, viewpoint partner %q, region partner %q", f, p.vp.partner, p.rg.applied.partner)
+	}
+}
+
+// A project opened, here the same one again, starts Explore over: samples
+// pinned, filters and the map's dataset are the project's before.
+func TestExploreStartsOverForAnotherProject(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	a.Navigate("explore", map[string]any{"sampleIds": []string{"AFR_REP1"}}) // as Compare's group
+	p.ix.apply(ixFilters{gene1: zikvGene, minReads: 1, minSupport: 1, typ: allTypes})
+	p.cm.dataset = "SUB_REP2"
+	settle(a, tt)
+	key := a.Selected.Key
+	a.Close()
+	a.Open("/projects/zikv.hyb2proj")
+	waitFlush(a)
+	a.Navigate("explore", nil)
+	settle(a, tt)
+	if a.Selected.Key != key || p.pinned != nil || p.ix.applied.gene1 != "" || p.cm.dataset != "" {
+		t.Fatalf("selection %q (was %q): pinned %v, RNA filter %q, map dataset %q", a.Selected.Key, key, p.pinned, p.ix.applied.gene1, p.cm.dataset)
+	}
+	if got, want := fmt.Sprint(f.mapQuery()["sample_ids"]), fmt.Sprint(a.SelectionIDs(key)); got != want {
+		t.Fatalf("map of %s, want the selection's %s", got, want)
 	}
 }
 
@@ -100,6 +259,7 @@ func TestRegionRecordsShortAgainForANewRegion(t *testing.T) {
 // is missing.
 func TestBindingEnergiesWithoutAnRNA(t *testing.T) {
 	a, _, p, tt := openExplore(t)
+	importedHyb(a)
 	a.Selected.Gene = ""
 	p.tab = tabEnergies
 	settle(a, tt)
@@ -116,6 +276,7 @@ func TestBindingEnergiesWithoutAnRNA(t *testing.T) {
 // Both ViennaRNA run-time estimates and the missing-reference state.
 func TestBindingEnergiesEstimateAndReference(t *testing.T) {
 	a, _, p, tt := openExplore(t)
+	importedHyb(a)
 	a.Navigate("explore", map[string]any{"tab": "energies"})
 	settle(a, tt)
 	p.be.engine = batchEngines[1][1] // RNAcofold

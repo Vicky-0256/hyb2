@@ -11,7 +11,7 @@ from pathlib import Path
 
 from desktop.runtime import samples
 from desktop.runtime.bridge import handle
-from desktop.runtime.project import import_input, load_manifest, new_project, validate_manifest, validate_project_directory
+from desktop.runtime.project import load_manifest, new_project, validate_manifest, validate_project_directory
 
 
 def _is_readable_file(path: Path) -> bool:
@@ -123,7 +123,13 @@ class MigrationTests(ProjectTestCase):
         self.assertEqual(validate_manifest(manifest), [])
 
     def test_open_migrates_1_0_in_memory_and_keeps_inputs(self):
-        item = import_input(self.project, self.reads("legacy.sam", "@HD\tVN:1.0\n"), role="sam")
+        legacy = self.project / "inputs" / "legacy.sam"  # a 1.x project's copied input
+        legacy.write_text("@HD\tVN:1.0\n", encoding="utf-8")
+        item = {"id": "input-legacy", "role": "sam", "path": "inputs/legacy.sam", "format": "sam",
+                "sha256": hashlib.sha256(legacy.read_bytes()).hexdigest(), "size_bytes": legacy.stat().st_size}
+        manifest = self.manifest()
+        manifest["inputs"].append(item)
+        (self.project / "project.json").write_text(json.dumps(manifest), encoding="utf-8")
         self.downgrade()
         response = self.call("open_project", check_files=True)
         self.assertTrue(response["ok"], response)
@@ -206,14 +212,6 @@ class FileRecordTests(ProjectTestCase):
             samples.detect_read_format(Path("a.bam"))
         self.assertEqual(samples.read_stem(Path("Aag-1.assembled.collapse.fasta.gz")), "Aag-1.assembled.collapse")
 
-    def test_import_input_detects_gz_and_leaves_no_temp_files(self):
-        item = import_input(self.project, self.reads("x.fastq.gz"), role="fastq")
-        self.assertEqual(item["format"], "fastq.gz")
-        self.assertEqual(item["sha256"], hashlib.sha256((self.project / item["path"]).read_bytes()).hexdigest())
-        again = import_input(self.project, self.reads("x.fastq.gz"), role="fastq")
-        self.assertEqual(again["id"], item["id"])
-        self.assertEqual(sorted(p.name for p in (self.project / "inputs").iterdir()), ["x.fastq.gz"])
-
     def test_reference_sequences_and_dedup(self):
         fasta = self.data / "multi.fa.gz"
         _write_gz(fasta, "\ufeff>one desc\rac\u0085gt\rac\r>two\rACGUACGUß\x1c\r")
@@ -284,21 +282,6 @@ class FileRecordTests(ProjectTestCase):
         self.assertEqual(record["sha256"], hashlib.sha256(reads.read_bytes()).hexdigest())
         self.assertEqual(validate_project_directory(self.project, check_files=True), [])
         self.assertFalse([p for p in (self.project / "inputs").iterdir() if p.name.startswith(".")])
-
-    def test_hash_inputs_task_writes_progress_and_result(self):
-        reads = self.reads("h.fastq")
-        sample = self.call("add_sample", source=str(reads), reference=str(self.reference()))["sample"]
-        run_dir = self.project / "runs" / "hash-1"
-        run_dir.mkdir()
-        result = self.call("hash_inputs", task_id="hash-1", run_dir=str(run_dir))
-        self.assertTrue(result["ok"], result)
-        hashed = {item["id"]: item["sha256"] for item in result["hashed"]}
-        self.assertEqual(hashed[sample["id"]], hashlib.sha256(reads.read_bytes()).hexdigest())
-        stored = self.manifest()["samples"][0]["reads"]["sha256"]
-        self.assertEqual(stored, hashed[sample["id"]])
-        self.assertEqual(json.loads((run_dir / "progress.json").read_text())["stage"], "done")
-        self.assertTrue(json.loads((run_dir / "result.json").read_text())["ok"])
-        self.assertEqual(self.call("hash_inputs")["hashed"], [], "already hashed files are skipped")
 
     def test_update_and_remove_sample(self):
         sample = self.call("add_sample", source=str(self.reads()), reference=str(self.reference()))["sample"]

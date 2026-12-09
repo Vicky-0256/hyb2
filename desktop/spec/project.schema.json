@@ -607,7 +607,7 @@
               "type": "null"
             }
           ],
-          "description": "Full SHA-256, null until computed by hash_inputs (copies are hashed while copying)."
+          "description": "Full SHA-256 of a copied file, hashed while copying; null for linked files."
         },
         "sequences": {
           "type": "array",
@@ -812,7 +812,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Full SHA-256, null until computed by hash_inputs (copies are hashed while copying)."
+              "description": "Full SHA-256 of a copied file, hashed while copying; null for linked files."
             },
             "format": {
               "enum": [
@@ -1007,6 +1007,31 @@
               "string",
               "null"
             ]
+          }
+        },
+        "read_counts": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Raw reads the last pipeline run mapped (hyb2pipe Result.counts): mapped_reads = single_reads + chimeric_reads, chimeric reads counted as the hybrids are called. Absent for imported .hyb files and samples analysed before it was recorded.",
+          "properties": {
+            "mapped_reads": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "single_reads": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "chimeric_reads": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "created_at": {

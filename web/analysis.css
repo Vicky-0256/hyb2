@@ -123,6 +123,14 @@
   font-size: var(--text-label);
 }
 
+/* a long list's search field (renderSelectControl): the count under it
+   keeps one line, so the field does not move as it changes while typing */
+.control-field input[list] ~ small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .advanced-filters {
   margin-top: var(--space-4);
   border-top: 1px solid var(--line);
@@ -425,21 +433,13 @@
   font-size: var(--text-sm);
 }
 
-.heatmap-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(264px, 330px);
-  gap: var(--space-4);
-  align-items: start;
-}
-
 .heatmap-card {
   min-width: 0;
 }
 
 .heatmap-topline,
 .heatmap-footer,
-.heatmap-axis,
-.profile-axis {
+.heatmap-axis {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -563,8 +563,7 @@
   line-height: 1.5;
 }
 
-.heatmap-axis,
-.profile-axis {
+.heatmap-axis {
   padding: var(--space-2) 1px 0;
   color: var(--muted);
   font-family: var(--font-mono);
@@ -902,11 +901,6 @@
   font-size: var(--text-sm);
 }
 
-.fold-status-unavailable {
-  border-color: color-mix(in srgb, var(--warning) 32%, var(--line));
-  background: var(--warning-soft);
-}
-
 .fold-status strong {
   color: var(--warning);
   font-size: var(--text-sm);
@@ -953,27 +947,6 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-4);
-}
-
-.method-limit {
-  display: grid;
-  gap: var(--space-1);
-  margin-top: auto;
-  padding: var(--space-4) 0 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-
-.method-limit strong {
-  color: var(--muted-strong);
-  font-size: var(--text-sm);
-}
-
-.files-dialog {
-  width: min(100%, 720px);
-  max-height: min(780px, calc(100vh - 40px));
-  overflow: auto;
 }
 
 .files-section {
@@ -1109,14 +1082,6 @@
   font-size: var(--text-md);
 }
 
-.tweaks-choice {
-  width: 100%;
-  min-height: 38px;
-  border-color: var(--line-strong);
-  background: var(--surface-subtle);
-  text-align: left;
-}
-
 [data-density="compact"] .metric-card,
 [data-density="compact"] .data-card,
 [data-density="compact"] .analysis-controls {
@@ -1161,7 +1126,6 @@
 }
 
 @media (max-width: 900px) {
-  .heatmap-layout,
   .viewpoint-layout,
   .comparison-map-grid {
     grid-template-columns: 1fr;
@@ -1394,29 +1358,11 @@
   text-transform: none;
 }
 
-/* The plain statement first; the engine details folded under it. */
-.method-limit-details {
-  grid-column: 1 / -1;
-  margin-top: var(--space-2);
-  font-size: var(--text-sm);
-}
-
-.method-limit-details summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-
 /* folded sections: hover says the summary opens them */
 .advanced-filters summary:hover,
 .comparison-note-details summary:hover,
-.structure-advanced summary:hover,
-.method-limit-details summary:hover {
+.structure-advanced summary:hover {
   color: var(--primary-ink);
-}
-
-.method-limit-details span {
-  display: block;
-  margin-top: var(--space-2);
 }
 
 /* Arc map (arc-map.js) */

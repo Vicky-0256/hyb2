@@ -59,8 +59,8 @@ function harness() {
       if (!value || !appState) return;
       const add = (tag, type, dataset, fieldValue, id) => this.controls.push(new Control(this, tag, type, dataset, fieldValue, id));
       for (const key of ["start", "end"]) add("input", "number", {feature: "structure-control", key}, appState.structure[key]);
-      add("select", "select-one", {feature: "structure-control", key: "workflow"}, appState.structure.workflow);
-      // the Algorithm step: a control, not a form field (analysis-data.js structureSteps)
+      // the Regions and Algorithm steps: controls, not form fields (analysis-data.js structureSteps)
+      add("select", "select-one", {feature: "structure-control", key: "stepRegions"}, context.Hyb2Data.structureSteps(appState.structure).regions);
       add("select", "select-one", {feature: "structure-control", key: "stepAlgorithm"}, context.Hyb2Data.structureSteps(appState.structure).algorithm);
       add("button", "button", {featureAction: "test-action"});
       add("summary", "", {});
@@ -83,17 +83,25 @@ function harness() {
       for (const listener of [...(this.listeners.get(type) || [])]) listener({type, target, preventDefault() {}, ...extra});
     }
   }
-  const host = new Host();
+  const host = new Host(), windowListeners = new Map(), downloads = [];
   context = {
-    console, Intl, URLSearchParams, File, Blob, TextEncoder, crypto: globalThis.crypto, navigator: {}, HYB2_AUTO_MOUNT: false,
+    console, Intl, URLSearchParams, File, Blob, TextEncoder, crypto: globalThis.crypto, navigator: {},
     setTimeout(callback) { const id = ++nextTimer; timers.set(id, callback); return id; },
-    clearTimeout(id) { timers.delete(id); }, addEventListener() {}, removeEventListener() {},
+    clearTimeout(id) { timers.delete(id); }, scrollTo() {},
+    addEventListener(type, listener) { windowListeners.set(type, [...(windowListeners.get(type) || []), listener]); },
+    removeEventListener(type, listener) { windowListeners.set(type, (windowListeners.get(type) || []).filter(item => item !== listener)); },
+    location: {hash: "", pathname: "/", search: ""},
+    history: {replaceState(_, __, url) { context.location.hash = String(url).startsWith("#") ? url : ""; }},
+    // the browser download path (app.js browserDownloadBlob): the anchor's
+    // click is the saved file
+    URL: {createObjectURL(blob) { return {blob}; }, revokeObjectURL() {}},
     document: {
-      activeElement: null, documentElement: {dataset: {}},
+      activeElement: null, documentElement: {dataset: {}}, body: {appendChild() {}},
+      createElement() { return {click() { downloads.push({name: this.download, blob: this.href.blob}); }, remove() {}}; },
       getElementById(id) { return host.get(id) || null; }, querySelector() { return null; },
       querySelectorAll(selector) { return host.controls.filter(control => control.matches(selector)); }
     },
-    Hyb2Provider: {implementsProvider() { return true; }},
+    Hyb2Provider: {BrowserProvider: function () {}},
     Hyb2PageData: {
       freshView() { return {}; },
       createController(settings) {
@@ -118,8 +126,18 @@ function harness() {
     return handleAction(state, element, api);
   };
   vm.runInContext(fs.readFileSync(appFile, "utf8"), context, {filename: appFile});
-  const mount = () => context.Hyb2Web.mount(host, {provider: {}, shell: false, page: "structure"});
-  const controller = mount(); host.renders = 0;
+  // a page of the website, as after Enter analysis: its address and hashchange
+  function go(page) {
+    context.location.hash = "#/workspace/" + page;
+    for (const listener of windowListeners.get("hashchange") || []) listener({});
+  }
+  // The website on a stand-in host, on the RNA Structure page with data loaded.
+  function mount() {
+    context.Hyb2Web.mount(host);
+    appState.analysisEntered = true; go("structure");
+    assert.equal(appState.activePage, "structure");
+  }
+  mount(); host.renders = 0;
   function flush() {
     let iterations = 0;
     while (timers.size) {
@@ -132,23 +150,24 @@ function harness() {
     assert.equal(appState.structure.start, "4"); assert.equal(host.renders, 0); return input;
   }
   function openFromDirty() {
-    const input = dirty(), select = host.get("workflow");
+    const input = dirty(), select = host.get("stepRegions");
     host.emit("pointerdown", select); host.emit("change", input);
     select.focus(); host.emit("click", select); flush();
     assert.equal(host.renders, 0, "opening select after numeric commit must not replace its DOM node");
     assert.equal(select.isConnected, true); return select;
   }
-  return {host, context, state: () => appState, controller, mount, flush, dirty, openFromDirty, actions, fileClicks, data};
+  return {host, context, state: () => appState, go, mount, flush, dirty, openFromDirty, actions, fileClicks, data, downloads};
 }
+const regions = h => h.context.Hyb2Data.structureSteps(h.state().structure).regions;
 
-// Opening click is not a committed choice; change must apply the workflow
-// once, cancelling any older render from the numeric/text field.
+// Opening click is not a committed choice; change must apply the Regions
+// step once, cancelling any older render from the numeric/text field.
 {
-  const h = harness(), select = h.openFromDirty(); select.value = "long-intramolecular";
+  const h = harness(), select = h.openFromDirty(); select.value = "two";
   h.host.emit("input", select);
-  assert.equal(h.state().structure.workflow, "custom", "select input is not a second change handler");
+  assert.equal(regions(h), "one", "select input is not a second change handler");
   h.host.emit("change", select);
-  assert.equal(h.state().structure.workflow, "long-intramolecular");
+  assert.equal(regions(h), "two");
   assert.equal(h.state().structure.cplfoldMode, "cofold"); assert.equal(h.host.renders, 1);
   h.flush(); assert.equal(h.host.renders, 1, "no stale numeric render after select change");
   assert.equal(h.state().pendingCommittedInputRender, false);
@@ -158,30 +177,30 @@ function harness() {
   const h = harness(), select = h.openFromDirty(), next = h.host.get("end");
   h.host.emit("keydown", select, {key: "Escape"});
   h.host.emit("focusout", select, {relatedTarget: next}); next.focus(); h.flush();
-  assert.equal(h.host.renders, 1); assert.equal(h.state().structure.workflow, "custom");
+  assert.equal(h.host.renders, 1); assert.equal(regions(h), "one");
   assert.equal(h.context.document.activeElement.dataset.key, "end");
   assert.equal(h.state().pendingCommittedInputRender, false);
 }
 // A select pressed with the mouse, or given a key, after a callback is
 // already queued is in use: its list may be open, so it is not replaced.
 for (const pointer of [false, true]) {
-  const h = harness(), input = h.dirty(), select = h.host.get("workflow");
+  const h = harness(), input = h.dirty(), select = h.host.get("stepRegions");
   h.host.emit("change", input); if (pointer) h.host.emit("pointerdown", select);
   select.focus(); if (!pointer) h.host.emit("keydown", select, {key: "ArrowDown"});
   h.flush(); assert.equal(h.host.renders, 0, "queued commit must respect a select in use");
-  select.value = "short-intramolecular"; h.host.emit("change", select); h.flush();
-  assert.equal(h.state().structure.workflow, "short-intramolecular"); assert.equal(h.host.renders, 1);
+  select.value = "two"; h.host.emit("change", select); h.flush();
+  assert.equal(regions(h), "two"); assert.equal(h.host.renders, 1);
 }
 // A select that focus only passed to with Tab is not in use: the page is
 // redrawn with the committed value and the select keeps focus.
 {
-  const h = harness(), input = h.dirty(), select = h.host.get("workflow");
+  const h = harness(), input = h.dirty(), select = h.host.get("stepRegions");
   h.host.emit("change", input); h.host.emit("keydown", input, {key: "Tab"}); select.focus(); h.flush();
   assert.equal(h.host.renders, 1, "Tab to a select must not hold back the committed redraw");
   const current = h.context.document.activeElement;
-  assert.equal(current.dataset.key, "workflow"); assert.equal(current.isConnected, true);
-  current.value = "short-intramolecular"; h.host.emit("change", current); h.flush();
-  assert.equal(h.state().structure.workflow, "short-intramolecular"); assert.equal(h.host.renders, 2);
+  assert.equal(current.dataset.key, "stepRegions"); assert.equal(current.isConnected, true);
+  current.value = "two"; h.host.emit("change", current); h.flush();
+  assert.equal(regions(h), "two"); assert.equal(h.host.renders, 2);
   assert.equal(h.state().pendingCommittedInputRender, false);
 }
 // Typing goes on in the next field while the committed redraw runs: that
@@ -222,12 +241,12 @@ for (const changed of [false, true]) {
 }
 // A select changed from the keyboard keeps focus through its own redraw.
 {
-  const h = harness(), select = h.host.get("workflow");
-  select.focus(); h.host.emit("keydown", select, {key: "l"}); select.value = "long-intramolecular";
+  const h = harness(), select = h.host.get("stepRegions");
+  select.focus(); h.host.emit("keydown", select, {key: "t"}); select.value = "two";
   h.host.emit("change", select); assert.equal(h.host.renders, 1);
   const current = h.context.document.activeElement;
   assert.ok(current && current !== select, "the redraw replaced the select");
-  assert.equal(current.dataset.key, "workflow"); assert.equal(current.isConnected, true);
+  assert.equal(current.dataset.key, "stepRegions"); assert.equal(current.isConnected, true);
 }
 // A press on a section's summary commits the field and ends in a click that
 // toggles the section: the redraw waits for that click.
@@ -240,8 +259,8 @@ for (const changed of [false, true]) {
 }
 // A quick keyboard selection can commit before the older task even starts.
 {
-  const h = harness(), input = h.dirty(), select = h.host.get("workflow");
-  h.host.emit("change", input); select.focus(); select.value = "long-intramolecular";
+  const h = harness(), input = h.dirty(), select = h.host.get("stepRegions");
+  h.host.emit("change", input); select.focus(); select.value = "two";
   h.host.emit("change", select); assert.equal(h.host.renders, 1);
   h.flush(); assert.equal(h.host.renders, 1, "select commit cancels an already queued numeric callback");
 }
@@ -253,8 +272,9 @@ for (const pointer of [false, true]) {
   h.host.emit("focusout", select, {relatedTarget: next}); next.focus();
   if (!pointer) h.host.emit("keydown", next, {key: " "});
   h.flush(); assert.equal(h.host.renders, 0);
+  // COMRADES is not offered in the browser: the steps keep CPLfold
   next.value = "comrades"; h.host.emit("change", next); h.flush();
-  assert.deepEqual([h.state().structure.engine, h.state().structure.constraintMode], ["viennarna", "hyb-guided"]);
+  assert.deepEqual([h.state().structure.engine, h.state().structure.constraintMode], ["cplfold", "none"]);
   assert.equal(h.host.renders, 1);
 }
 // Ordinary actions receive the edited value before a deferred redraw.
@@ -283,15 +303,17 @@ for (const [action, id] of [["choose-hyb", "hyb-file-input"], ["choose-fasta", "
     assert.deepEqual(h.fileClicks, [id]); assert.equal(h.state().pendingCommittedInputRender, false);
   }
 }
-// Destroy cancels queued work and removes every listener; remount is clean.
+// A second mount replaces the first: it cancels queued work and leaves one
+// set of listeners.
 {
   const h = harness(), input = h.dirty(); h.host.emit("change", input);
-  assert.equal(h.host.listeners.get("focusout").length, 1); h.controller.destroy();
-  assert.ok([...h.host.listeners.values()].every(listeners => listeners.length === 0));
-  const fresh = h.mount(), renders = h.host.renders;
-  h.flush(); assert.equal(h.host.renders, renders, "old commit must not redraw a remounted host");
+  const listeners = () => JSON.stringify([...h.host.listeners].map(([type, list]) => [type, list.length]));
+  const mounted = listeners();
   assert.equal(h.host.listeners.get("focusout").length, 1);
-  fresh.destroy(); assert.ok([...h.host.listeners.values()].every(listeners => listeners.length === 0));
+  h.mount(); const renders = h.host.renders;
+  h.flush(); assert.equal(h.host.renders, renders, "old commit must not redraw a remounted host");
+  assert.equal(listeners(), mounted, "a remount leaves one set of listeners");
+  assert.equal(h.host.listeners.get("focusout").length, 1);
 }
 // Focus survives a press that redraws the page: a button replaced by another
 // (Run → Running…, Predict ↔ Cancel) shares data-focus-key with it, the
@@ -313,7 +335,7 @@ for (const [action, id] of [["choose-hyb", "hyb-file-input"], ["choose-fasta", "
 // its focusout. Without a select in use the redraw happens at once.
 (async function () {
   for (const used of [false, true]) {
-    const h = harness(), input = h.dirty(), select = h.host.get("workflow");
+    const h = harness(), input = h.dirty(), select = h.host.get("stepRegions");
     let arrive; h.data.pending = new Promise(resolve => { arrive = resolve; });
     h.host.emit("change", input); h.host.emit("keydown", input, {key: "Tab"}); select.focus(); h.flush();
     assert.equal(h.host.renders, 0, "the page stays on screen while its data loads");
@@ -380,7 +402,8 @@ for (const [action, id] of [["choose-hyb", "hyb-file-input"], ["choose-fasta", "
   }
   // An open export panel does not pin the report to the candidate that was
   // selected when it opened. Exercise mounted app listeners, real result
-  // serialization and real ZIP bytes; only the provider and save sink stand in.
+  // serialization and real ZIP bytes; only the provider and the browser's
+  // download link stand in.
   const waitFor = async predicate => {
     const deadline = Date.now() + 5000;
     while (!predicate()) {
@@ -400,14 +423,13 @@ for (const [action, id] of [["choose-hyb", "hyb-file-input"], ["choose-fasta", "
     }
     return files;
   };
-  for (const audience of ["ai", "analysis"]) {
-    const h = harness(), state = h.state(), downloads = [], copies = [];
-    const excludedFile = audience === "ai" ? "report.md" : "tables/top_rnas.tsv";
+  {
+    const h = harness(), state = h.state(), downloads = h.downloads;
+    // one file of each former package left out: report.md and a table
+    const leftOut = ["report.md", "tables/top_rnas.tsv"];
     for (const file of ["analysis-pages.js", "structure-ui.js", "results.js", "report-page.js"]) {
       vm.runInContext(fs.readFileSync(path.join(root, "web", file), "utf8"), h.context, {filename: file});
     }
-    h.context.Hyb2Desktop = {enabled: true, saveFile(name, blob) { downloads.push({name, blob}); return Promise.resolve(true); }};
-    h.context.navigator.clipboard = {writeText(text) { copies.push(text); return Promise.resolve(); }};
     state.summary = {fileName: "candidates.hyb", rnaNames: ["A", "B"], validRecords: 0, invalidRecords: 0};
     state.view = {report: {filteredTotal: 0, filteredSample: [], partnerCounts: []}};
     const pair = (left, right) => ({left, right, leftBase: "G", rightBase: "C", type: "G–C", layer: "primary"});
@@ -424,48 +446,46 @@ for (const [action, id] of [["choose-hyb", "hyb-file-input"], ["choose-fasta", "
       const before = downloads.length; click(dataset); await waitFor(() => downloads.length > before); return downloads.at(-1).blob;
     };
     const select = index => {
-      h.controller.navigate("structure");
+      h.go("structure");
       click({featureAction: "select-cplfold-candidate", candidateIndex: String(index)});
-      h.controller.navigate("report");
+      h.go("report");
       assert.match(h.host.html, new RegExp('data-result="R38">-' + (index + 1) + '\\.00<'), "report page uses the selected energy");
     };
     const assertCandidate = (text, index) => {
       const result = JSON.parse(text);
-      assert.deepEqual([result.selectedCandidate, result.energy], [index + 1, -(index + 1)], audience + ": download agrees with the selected candidate");
+      assert.deepEqual([result.selectedCandidate, result.energy], [index + 1, -(index + 1)], "download agrees with the selected candidate");
     };
-    h.controller.navigate("report");
-    click({action: "report-export", audience}); await waitFor(() => state.reportExport?.status === "ready");
-    click({action: "report-export-toggle", path: excludedFile});
+    h.go("report");
+    click({action: "report-export", audience: "package"}); await waitFor(() => state.reportExport?.status === "ready");
+    for (const path of leftOut) click({action: "report-export-toggle", path});
     select(1);
     // Each export route must be first after a switch: another route must
     // not repair its stale cache and hide a regression.
-    assertCandidate(await (await save({action: "report-export-file", audience, path: "results/structure_prediction.json"})).text(), 1);
     for (const index of [0, 1]) {
-      select(index); // ZIP is first after each switch: no file download to repair a stale cache.
+      select(index); // the ZIP is first after each switch
       const files = await unzip(await save({action: "report-export-zip"}));
+      assert.equal(downloads.at(-1).name, "hyb2-result.zip");
       assertCandidate(files["results/structure_prediction.json"], index);
       assert.equal(JSON.parse(files["summary.json"]).results.find(result => result.id === "R38").value, -(index + 1));
-      assert.equal(files[excludedFile], undefined);
-      assert.deepEqual(JSON.parse(files["manifest.json"]).leftOutByResearcher, [excludedFile], "the user's exclusions survive refreshed exports");
-      assert.equal(state.reportExport.list.find(file => file.path === excludedFile).excluded, true);
-    }
-    if (audience === "ai") {
-      select(0);
-      click({action: "report-export-copy"}); await waitFor(() => copies.length > 0);
-      assert.match(copies.at(-1), /\| R38 \| S12 \| Predicted free energy \| -1\.00 \|/, "the copied AI summary is current too");
+      for (const path of leftOut) assert.equal(files[path], undefined, path + " is left out");
+      assert.ok(files["evidence.json"] && files["tables/interactions.tsv"] && files["results/structure_prediction.dbn"], "one package: evidence, every filtered record and the structures");
+      assert.ok(!Object.keys(files).some(name => /interactions_top/.test(name)), "no bounded interactions_top.tsv");
+      assert.deepEqual(JSON.parse(files["manifest.json"]).leftOutByResearcher, leftOut, "the user's exclusions survive refreshed exports");
+      for (const path of leftOut) assert.equal(state.reportExport.list.find(file => file.path === path).excluded, true);
     }
     h.data.queryError = new Error("Synthetic report refresh failure");
-    for (const action of ["report-export-file", "report-export-zip", ...(audience === "ai" ? ["report-export-copy"] : [])]) {
-      const beforeFailure = [downloads.length, copies.length];
-      state.toastMessage = "";
-      click(action === "report-export-file" ? {action, audience, path: "results/structure_prediction.json"} : {action});
-      await waitFor(() => state.toastMessage === "Synthetic report refresh failure" || downloads.length > beforeFailure[0] || copies.length > beforeFailure[1]);
-      assert.deepEqual([downloads.length, copies.length], beforeFailure, action + ": failed refresh must not export a cached candidate");
-    }
+    const beforeFailure = downloads.length;
+    state.toastMessage = "";
+    click({action: "report-export-zip"});
+    await waitFor(() => state.toastMessage === "Synthetic report refresh failure" || downloads.length > beforeFailure);
+    assert.equal(downloads.length, beforeFailure, "a failed refresh must not export a cached candidate");
     h.data.queryError = null;
-    click({action: "report-export-close"}); select(0);
-    assertCandidate(await (await save({action: "report-export-file", audience: "analysis", path: "results/structure_prediction.json"})).text(), 0);
-    h.controller.destroy();
+    click({action: "report-export-close"});
+    // a selected-results package says so in its name
+    click({action: "report-select", step: "viewpoint"});
+    click({action: "report-export", audience: "package"}); await waitFor(() => state.reportExport?.status === "ready");
+    await save({action: "report-export-zip"});
+    assert.equal(downloads.at(-1).name, "hyb2-result-selected.zip");
   }
-  console.log("input-select-event-contract: ok (FASTA append and current-candidate report file/ZIP exports)");
+  console.log("input-select-event-contract: ok (FASTA append and current-candidate report ZIP exports)");
 })().catch(error => { console.error(error); process.exit(1); });

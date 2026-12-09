@@ -21,8 +21,10 @@
   const LINKER = 3;
   const CANDIDATES_SHOWN = 40;
 
+  // cardOpen: the user's Show / Hide on the card for this session; null
+  // follows whether the card has something to show (renderCard)
   function defaultState() {
-    return { padj: "0.01", reach: "50", flank: "15", pickOne: "auto", pickTwo: "auto", pickFor: null, fastaA: null, fastaB: null, errors: {} };
+    return { padj: "0.01", reach: "50", flank: "15", pickOne: "auto", pickTwo: "auto", pickFor: null, fastaA: null, fastaB: null, errors: {}, cardOpen: null };
   }
 
   // manual picks are ranks in one interaction table on one pair of
@@ -709,14 +711,35 @@
         "</div>" + (r.errors && r.errors[key] ? '<p class="notice notice-error">Could not read this file: ' + esc(r.errors[key]) +
           '. Choose a FASTA file: a line starting with ">" and a name, then the sequence (A, C, G, U or T) on the lines after it.</p>' : "") + "</div>";
     };
+    // the FASTA references are offered when a structure has no sequence
+    const fastaShown = (s.a && s.b && (!s.a.sequence || !s.b.sequence)) || r.fastaA || r.fastaB;
+    // Without both structures or the interactions the card folds to its title
+    // line and says why, as HYB2 Desktop's compare cards; a FASTA file that
+    // could not be read keeps it open (as does an alignment that failed).
+    // Open, the Export menu and then Hide end the title row.
+    const empty = !s.a || !s.b ? "Needs structures A and B (Arc map card)."
+      : fastaShown && r.errors && (r.errors.fastaA || r.errors.fastaB) ? ""
+      : !s.interactions ? "Needs differential interactions (panel A, or a TSV in the Arc map card)." : "";
+    const open = typeof r.cardOpen === "boolean" ? r.cardOpen : !empty;
+    const model = !open ? null : arcApi() ? select(s, r) : { ready: false, reason: "The arc map module is not loaded." };
+    // K2: the card's downloads sit in one Export menu
+    const actions = '<div class="inline-actions card-fold-actions">' + (model && model.ready
+      ? '<details class="export-menu card-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu">' +
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="regions-download-svg">Download region SVG</button>' +
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="regions-download-tsv">Download regions TSV</button>' +
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="regions-download-layout">Download layout TSV</button></div></details>'
+      : "") + '<button class="button button-secondary card-fold-toggle" type="button" aria-expanded="' + open + '" data-feature-action="regions-fold">' +
+      (open ? "Hide" : "Show") + '<span class="visually-hidden"> region structures</span></button></div>';
+    if (!open) {
+      return '<section class="data-card region-panels-card is-folded" id="region-panels-card"><div class="card-title-row card-fold-row"><h2>D, E · Region structures</h2>' +
+        (empty ? '<span class="card-fold-reason" title="' + esc(empty) + '">' + esc(empty) + "</span>" : "") + actions + "</div></section>";
+    }
     const out = ['<section class="data-card region-panels-card" id="region-panels-card">',
-      '<div class="card-title-row"><div><h2>D, E · Region structures</h2><span class="card-note">For each direction, the most significant interaction that the enriched lineage\'s own structure forms (a predicted pair within reach of both arms), cut from both structures loaded in the Arc map card. Structure A is condition one\'s lineage, B is condition two\'s.</span></div></div>',
+      '<div class="card-title-row card-fold-row"><div><h2>D, E · Region structures</h2><span class="card-note">For each direction, the most significant interaction that the enriched lineage\'s own structure forms (a predicted pair within reach of both arms), cut from both structures loaded in the Arc map card. Structure A is condition one\'s lineage, B is condition two\'s.</span></div>' + actions + "</div>",
       '<div class="comparison-control-grid">', control("padj <", "padj", r.padj, "e.g. 0.01…", "decimal"), control("Reach (nt)", "reach", r.reach, "e.g. 50…", "numeric"), control("Flank (nt)", "flank", r.flank, "e.g. 15…", "numeric"), "</div>"];
-    const needsFasta = s.a && s.b && (!s.a.sequence || !s.b.sequence);
-    if (needsFasta || r.fastaA || r.fastaB) {
+    if (fastaShown) {
       out.push('<div class="arcmap-files">', fasta("fastaA", "Reference of A (FASTA)", r.fastaA), fasta("fastaB", "Reference of B (FASTA)", r.fastaB), "</div>");
     }
-    const model = arcApi() ? select(s, r) : { ready: false, reason: "The arc map module is not loaded." };
     if (!model.ready) {
       out.push('<p class="card-note">' + esc(model.reason) + "</p></section>");
       return out.join("");
@@ -763,11 +786,6 @@
     });
     out.push("</div>");
     out.push('<div class="region-figure" data-regions-figure>' + svg(model) + "</div>");
-    // K2: the card's downloads sit in one Export menu
-    out.push('<div class="inline-actions"><details class="export-menu card-export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu">' +
-      '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="regions-download-svg">Download region SVG</button>' +
-      '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="regions-download-tsv">Download regions TSV</button>' +
-      '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="regions-download-layout">Download layout TSV</button></div></details></div>');
     out.push("</section>");
     return out.join("");
   }
@@ -843,6 +861,12 @@
       return false;
     }
     const rp = ensure(state);
+    // Show / Hide as pressed: the choice holds for this session
+    if (action === "regions-fold") {
+      rp.cardOpen = element.getAttribute("aria-expanded") !== "true";
+      api.render();
+      return true;
+    }
     if (action === "regions-fasta-clear") {
       nextFastaToken(rp, element.dataset.key);
       rp[element.dataset.key] = null;

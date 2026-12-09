@@ -20,10 +20,8 @@ For one region of one RNA:
    weights; the subset maximising -E/RT + lambda * mean support wins and
    its members are sorted by weight.
 
-The Gaussian matrix uses the shared CPLfold float64 kernel; browser IRIS
-evaluates the same formula in JavaScript without loading Pyodide. The web's
-browser limits (300 nt, 2,000 evidence rows) are raised for the desktop;
-the fold and ensemble guards keep the web's values (constants below).
+The Gaussian matrix uses the shared CPLfold float64 kernel. The region,
+evidence, fold and ensemble limits are the constants below.
 """
 from __future__ import annotations
 
@@ -37,19 +35,18 @@ from .fold_text import checked_fold_text, unsupported_bases
 from .iris_parameters import IRIS_DEFAULTS as DEFAULTS, parameters
 
 ENGINE_VERSION = "1.0-desktop.1"
-# Desktop limits. The web's 300 nt / 2,000 rows are browser limits. Here the
-# support matrix (n x n float64, 8 MB at 1,000 nt) and stem enumeration are
-# cheap; the cost is the ViennaRNA folds, one per stem and stem pair. The
-# web stops at 1,000; here the bound follows the region's length
+# Region and evidence limits. The support matrix (n x n float64, 8 MB at
+# 1,000 nt) and stem enumeration are cheap; the cost is the ViennaRNA folds,
+# one per stem and stem pair. Their bound follows the region's length
 # (max_folds), so that the folds take about FOLD_BUDGET_S at most: 1,000 at
 # 1,000 nt (0.8 s a fold) up to MAX_FOLDS_CAP (6,000) at 500 nt and below.
 # Evidence rows share COMRADES(ViennaRNA)'s bound: duplicates are merged
 # before the outer products.
 MAX_IRIS_NT = 1000
 MAX_EVIDENCE_ROWS = 50_000
-# The web's guards, kept: constrained folds per run, the candidate count C
-# (C <= 50 makes the upstream LASSO prefilter unnecessary) and the K-subsets
-# scored by exact NNLS.
+# Guards: constrained folds per run (at least MAX_FOLDS), the candidate
+# count C (C <= 50 makes the upstream LASSO prefilter unnecessary) and the
+# K-subsets scored by exact NNLS.
 MAX_FOLDS = 1000
 MAX_FOLDS_CAP = 6000
 FOLD_BUDGET_S = 900.0
@@ -61,7 +58,7 @@ TEMPERATURE = 37.0
 MIN_LOOP = 3
 RT = 0.00198717 * 310.15
 VALID = {"AU", "UA", "GC", "CG", "GU", "UG"}
-WARNING = ("Desktop adaptation of the web's browser IRIS: HYB arms replace BAM input; C ≤ 50, so the upstream "
+WARNING = ("IRIS adapted to HYB data: HYB arms replace BAM input; C ≤ 50, so the upstream "
            "LASSO prefilter is not needed. Tie-breaking can differ from scikit-learn.")
 MODEL = ("IRIS desktop adaptation; Gaussian HYB support, constrained ViennaRNA candidates, average-linkage "
          "clustering and Bayesian ensemble selection")
@@ -98,7 +95,7 @@ def support_matrix(n: int, arms: Sequence[Dict[str, int]]):
 
 
 def _quantile(values, q: float) -> float:
-    """iris-core.js quantile: linear interpolation in the sorted values."""
+    """The quantile by linear interpolation in the sorted values."""
     import numpy as np
 
     a = np.sort(np.asarray(values, dtype=np.float64))
@@ -134,7 +131,7 @@ def collect_stems(sequence: str, support, params: Dict[str, Any]) -> List[Dict[s
         valid &= np.triu(np.ones((m, m), dtype=bool), k + 4)  # r >= l + k + 4
         if not valid.any():
             continue
-        # block sums in the web's order: rows i, then columns j
+        # block sums in a fixed order, rows i then columns j, which fixes the rounding
         sums = np.zeros((m, m), dtype=np.float64)
         for a in range(k):
             for b in range(k):
@@ -177,7 +174,7 @@ def fold_seconds(n: int) -> float:
 
 def max_folds(n: int) -> int:
     """The constrained folds allowed for a region of n nt: FOLD_BUDGET_S of
-    folding, between the web's MAX_FOLDS and MAX_FOLDS_CAP (the clustering
+    folding, between MAX_FOLDS and MAX_FOLDS_CAP (the clustering
     holds an n x n distance matrix of the candidates)."""
     return int(min(MAX_FOLDS_CAP, max(MAX_FOLDS, FOLD_BUDGET_S // fold_seconds(n))))
 
@@ -243,7 +240,7 @@ class Folder:
 
 
 # ---------------------------------------------------------------------------
-# clustering and the ensemble (iris-core.js cluster, solve, nnls, pick)
+# clustering and the ensemble (cluster, solve, nnls, pick)
 # ---------------------------------------------------------------------------
 
 def _distances(candidates: List[Dict[str, Any]]):
@@ -269,10 +266,11 @@ def cluster(candidates: List[Dict[str, Any]], C: int) -> List[Dict[str, Any]]:
     """Average-linkage clustering down to C clusters; each cluster's lowest
     energy candidate, in the order of the clusters' first members.
 
-    iris-core.js merges, each step, the first (i, j), i < j, in row-major
-    order with the smallest distance. Each row keeps its nearest later
+    Each step merges the first (i, j), i < j, in row-major order with the
+    smallest distance. Each row keeps its nearest later
     neighbour (the first one at the smallest distance), so a step looks at
-    n row minima rather than the n x n matrix: the same merges, in O(n^2)."""
+    n row minima rather than the n x n matrix: the same merges as a full
+    scan, in O(n^2)."""
     import numpy as np
 
     if len(candidates) <= C:
@@ -429,8 +427,8 @@ def pick(candidates: List[Dict[str, Any]], support, n: int, K: int, max_ensemble
 def run(sequence: str, arms: Sequence[Dict[str, int]], raw_params: Any,
         progress: Optional[Callable[[str, int], None]] = None,
         fold: Optional[Callable[[str, Sequence[Tuple[int, int]]], Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """iris-core.js run: the weighted ensemble of one region (members best
-    weight first, positions 1-based on the region)."""
+    """The weighted ensemble of one region (members best weight first,
+    positions 1-based on the region)."""
     sequence = checked_fold_text(sequence)
     if not sequence or len(sequence) > MAX_IRIS_NT:
         raise ValueError(f"IRIS requires 1–{_fmt(MAX_IRIS_NT)} canonical RNA nucleotides.")
@@ -470,14 +468,14 @@ def run(sequence: str, arms: Sequence[Dict[str, int]], raw_params: Any,
 
 
 # ---------------------------------------------------------------------------
-# evidence rows of a region, and why there are none (diagnoseIrisRegion)
+# evidence rows of a region, and why there are none
 # ---------------------------------------------------------------------------
 
 def diagnose(rows: Iterable[Tuple[str, int, int, str, int, int]], total: int, gene: str, start: int, end: int,
              reference_length: int, window: int = SUGGESTION_WINDOW) -> Dict[str, Any]:
-    """The web's diagnoseIrisRegion over (gene1, start1, end1, gene2,
-    start2, end2) rows: counts, a ``window``-nt suggestion centred on the
-    nearest complete forward row, and the message when none is inside."""
+    """The region diagnosis over (gene1, start1, end1, gene2, start2, end2)
+    rows: counts, a ``window``-nt suggestion centred on the nearest complete
+    forward row, and the message when none is inside."""
     counts = {"total": total, "sameRna": 0, "forward": 0, "contained": 0, "tooWide": 0}
     suggestion = None
     best = math.inf

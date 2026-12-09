@@ -1,8 +1,9 @@
 package views
 
-// ⑤ Structure: the web app's other views of structure A — circular,
-// radial, base-pair matrix and folded (ViennaRNA's naview layout, from
-// structure_layout) — next to the arc diagram, with an SVG export of each.
+// ⑤ Structure: the web app's other views of structure A — base-pair
+// matrix and folded (ViennaRNA's naview layout, from structure_layout) —
+// next to the arc diagram, with an SVG export of each, and VARNA's drawing
+// (varna.go), which the web app cannot run.
 // A alone is drawn as the web's: pairs styled by engine
 // (structurePairStyle), its legend, nucleotide markers filled by evidence,
 // the pair and nucleotide readouts, and the folded view's zoom.
@@ -20,12 +21,10 @@ import (
 )
 
 var (
-	stViewLabels = []string{"Arc", "Circular", "Radial", "Matrix", "Folded"}
-	stViewModes  = map[string]widgets.StructMode{"Circular": widgets.ModeCircular, "Radial": widgets.ModeRadial,
-		"Matrix": widgets.ModeMatrix, "Folded": widgets.ModeFolded}
+	stViewLabels = []string{"Arc", "Matrix", "Folded", "VARNA"}
+	stViewModes  = map[string]widgets.StructMode{"Matrix": widgets.ModeMatrix, "Folded": widgets.ModeFolded}
 	// stViewTitles are the web's diagram titles.
-	stViewTitles = map[widgets.StructMode]string{widgets.ModeCircular: "Circular contact view", widgets.ModeRadial: "Radial diagram",
-		widgets.ModeMatrix: "Base-pair matrix", widgets.ModeFolded: "Folded RNA structure"}
+	stViewTitles = map[widgets.StructMode]string{widgets.ModeMatrix: "Base-pair matrix", widgets.ModeFolded: "Folded RNA structure"}
 )
 
 // The web's folded-view hints (forna's, without its name: the desktop
@@ -79,24 +78,25 @@ func stTwoStrand(a *structureResult) bool {
 	return false
 }
 
-// stViewChoices are the views offered for A alone: Arc and Matrix for two
-// strands, as the web.
+// stViewChoices are the views offered for A alone: Arc, Matrix and VARNA
+// for two strands, which the web shows as Arc or Matrix only.
 func stViewChoices(a *structureResult) []string {
 	if stTwoStrand(a) {
-		return []string{"Arc", "Matrix"}
+		return []string{"Arc", "Matrix", "VARNA"}
 	}
 	return stViewLabels
 }
 
-// defaultView shows a new result A as the web does: folded for one
-// strand (one window the folded view can lay out), arcs for two strands
-// or several windows; a view not offered falls back to arcs.
+// defaultView shows a new result A as the original Hyb2 drew it: VARNA's
+// drawing for one strand (one window VARNA draws here; the web, which
+// cannot run VARNA, shows it folded), arcs for two strands or several
+// windows; a view not offered falls back to arcs.
 func (p *structurePage) defaultView(a *structureResult) {
 	if p.sv.defaultFor != p.viewA {
 		p.sv.defaultFor, p.sv.expanded = p.viewA, false
 		p.view = "Arc"
 		if records := stPickRecords(a.Records, p.record); !stTwoStrand(a) && len(records) == 1 && len(records[0].Sequence) <= stFoldedMax {
-			p.view = "Folded"
+			p.view = "VARNA"
 		}
 	}
 	if !slices.Contains(stViewChoices(a), p.view) {
@@ -169,7 +169,7 @@ func stNestedDBN(pairs []widgets.LayeredPair, start, length int) string {
 	return string(b)
 }
 
-// stComradesResult: a COMRADES(ViennaRNA) result (the web's "hyb-guided").
+// stComradesResult: a COMRADES(ViennaRNA) result.
 func stComradesResult(a *structureResult) bool { return stIsComrades(stEngine(a)) }
 
 // stEvidenceColor is the web's evidenceColor: high evidence (at least 0.55
@@ -287,7 +287,7 @@ func stLegendItems(a *structureResult, t *ui.Theme) []widgets.LegendItem {
 }
 
 // stViewMarks fill the nucleotide markers of view positions start… (length
-// of them) by evidence, as the web's for evidence-driven results: COMRADES
+// of them) by evidence for evidence-driven results: COMRADES
 // by log2(count + 1) of the pair a base forms, CPLfold with HYB
 // evidence by the base's strongest log1p bonus (its bonus matrix row
 // maximum); nil for the others (plain markers).
@@ -421,6 +421,10 @@ func (p *structurePage) stStructView(c *ui.Context, a *structureResult, mode wid
 // otherView draws A in the chosen view; false for Arcs (the caller draws
 // those).
 func (p *structurePage) otherView(c *ui.Context, a *structureResult) bool {
+	if p.view == "VARNA" {
+		p.varnaView(c, a)
+		return true
+	}
 	mode, ok := stViewModes[p.view]
 	if !ok {
 		return false
@@ -459,15 +463,11 @@ func (p *structurePage) otherView(c *ui.Context, a *structureResult) bool {
 }
 
 // stViewCopy is the web's structureViewCopy: what the view ("folded",
-// "arc", "radial", "circular" or "matrix") shows of the result.
+// "arc" or "matrix") shows of the result.
 func stViewCopy(a *structureResult, view string) string {
 	switch view {
 	case "folded":
 		return "The RNA backbone is laid out as a folded molecule: paired bases form stem rungs while unpaired bases open into hairpin and internal loops."
-	case "radial":
-		return "Pairs are drawn from the sequence perimeter toward the centre so long-range contacts and nested depth can be compared at a glance."
-	case "circular":
-		return "The sequence runs around a circular backbone; chords make long-range and crossing contacts easy to scan."
 	case "matrix":
 		return "The symmetric contact matrix places each base pair at its two sequence coordinates; mirrored points preserve the full interaction map."
 	}
@@ -503,8 +503,6 @@ func (p *structurePage) viewEvent(c *ui.Context, a *structureResult, v *widgets.
 		info = "Click a nucleotide to inspect it."
 	case v.Length > widgets.MarkerMax && v.Mode == widgets.ModeMatrix:
 		info = "Click along the track under the matrix, or focus it and use the arrow keys, to inspect a nucleotide."
-	case v.Length > widgets.MarkerMax:
-		info = "Click along the ring, or focus it and use the arrow keys, to inspect a nucleotide."
 	}
 	switch {
 	case ev.Hover.Position > 0:

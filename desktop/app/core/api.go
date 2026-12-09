@@ -35,10 +35,7 @@ type TaskStartRequest struct {
 	Kind        string   `json:"kind"`
 	TaskID      *string  `json:"task_id,omitempty"`
 	Sequence    *string  `json:"sequence,omitempty"`
-	BonusMatrix *string  `json:"bonus_matrix,omitempty"`
 	Parameters  any      `json:"parameters,omitempty"`
-	Input       *string  `json:"input,omitempty"`
-	Reference   *string  `json:"reference,omitempty"`
 	SampleID    *string  `json:"sample_id,omitempty"`
 	SampleIDs   []string `json:"sample_ids,omitempty"`
 	GeneID      *string  `json:"gene_id,omitempty"`
@@ -83,22 +80,12 @@ type Backend interface {
 
 	// project_create: creates the project directory and returns the bridge result.
 	CreateProject(path, name, description string) (Obj, error)
-	// project_validate.
-	ValidateProject(path string, checkFiles bool) (Obj, error)
 	// project_open: validates and opens a project; the result carries the
 	// canonical "path" and the "manifest". (Tasks open their project
 	// themselves, as task_start does.)
 	OpenProject(path string) (Obj, error)
-	// project_import_input_dialog after the dialog: imports source (a path
-	// the view picked with mygo.Dialog) into the project's inputs with a
-	// role ("" means "other") and label.
-	ImportInput(path, source, role, label string) (Obj, error)
 	// project_update_ui_state.
 	UpdateUIState(path string, uiState Obj) (Obj, error)
-	// project_save_analysis_run.
-	SaveAnalysisRun(path string, result Obj) (Obj, error)
-	// project_read_input.
-	ReadInput(path, relative string) (Obj, error)
 
 	// The expected time of running these samples' pipelines (perf.go).
 	EstimatePipelines(inputs []PipelineInput) PipelineEstimate
@@ -117,8 +104,6 @@ type Backend interface {
 	// analysis_query: an allowlisted analysis operation on the compute lane;
 	// returns the bridge's `result` field (as the Tauri command does).
 	Query(projectPath, operation string, payload Obj) (any, error)
-	// cplfold_predict (compute lane).
-	CplfoldPredict(sequence string, evidenceMode string, evidenceArms any, parameters Obj) (Obj, error)
 
 	// task_start / task_resume / task_status / task_cancel / task_list:
 	// task snapshots as the Tauri scheduler returns them
@@ -133,27 +118,29 @@ type Backend interface {
 	Preferences() (Obj, error)
 	SetPreferences(patch Obj) (Obj, error)
 
-	// External evidence (desktop/spec/EVIDENCE.md), served by a separate
-	// evidence worker that Go starts on demand. Every worker call fails
-	// with ErrExternalLookupOff, before the worker starts, while the
-	// external_lookup preference is off. There is deliberately no generic
-	// tool/arguments entry: only these fixed operations exist.
+	// External evidence (desktop/spec/EVIDENCE.md): requests to
+	// RNAcentral's REST API. Every lookup fails with ErrExternalLookupOff,
+	// before any request, while the external_lookup preference is off.
+	// There is deliberately no generic URL or query entry: only these
+	// fixed operations exist.
 
-	// EvidenceStatus is the worker's versions and allowed tools; connect
-	// starts the RNAcentral MCP server (the Preferences connection test).
+	// EvidenceStatus is whether lookups are on; connect asks RNAcentral's
+	// API for its index, with no identifier (the Preferences connection
+	// test).
 	EvidenceStatus(connect bool) (model.EvidenceStatus, error)
 	// DescribeRNA reads RNAcentral's existing literature summary for a
-	// public identifier (get_rna_description). Only rnaID and taxon (may be
-	// empty) leave the machine. Without confirmed (the user confirmed the
+	// public identifier (get_rna_description). Only rnaID leaves the
+	// machine; the taxon (may be empty) is checked by the name and
+	// recorded, never sent. Without confirmed (the user confirmed the
 	// identifier and species) it answers an identity_unconfirmed card
-	// without network. force bypasses the worker's cache. Timeouts and
-	// cancellation answer timeout / cancelled cards.
+	// without network. force bypasses the answers kept in memory.
+	// Timeouts and cancellation answer timeout / cancelled cards.
 	DescribeRNA(projectPath, rnaID, taxon string, confirmed, force bool) (model.EvidenceCard, error)
-	// MapRNAID checks an external identifier within a taxon (map_rna_id);
-	// the mapping is advisory and never decides identity.
+	// MapRNAID checks an external identifier within a taxon, an NCBI
+	// taxonomy id (map_rna_id); the mapping is advisory and never decides
+	// identity.
 	MapRNAID(identifier, taxon string) (model.EvidenceCard, error)
-	// CancelEvidence cancels the running lookup by killing the worker and
-	// its MCP child; the next call starts them again.
+	// CancelEvidence cancels the running lookup.
 	CancelEvidence()
 	// ListEvidence is the project's saved cards (<project>/evidence/),
 	// newest first.
@@ -167,7 +154,7 @@ type Backend interface {
 	UpdateEvidence(projectPath, id string, update model.EvidenceUpdate) (model.EvidenceCard, error)
 	// DeleteEvidence removes a saved card and its raw text.
 	DeleteEvidence(projectPath, id string) error
-	// ClearEvidenceCache empties the worker's response cache.
+	// ClearEvidenceCache forgets the RNAcentral answers kept in memory.
 	ClearEvidenceCache() error
 
 	// Shutdown marks running tasks interrupted, stops the sidecars and

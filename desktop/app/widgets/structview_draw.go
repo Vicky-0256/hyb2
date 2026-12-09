@@ -209,8 +209,8 @@ func (v *StructView) Show(c *ui.Context, maxSide float32, colors StructColors, l
 }
 
 // hit is what lies at (x, y) of a side×side view: the topmost marker or
-// pair there, or along the ring or the matrix's track of a long RNA, the
-// nucleotide at that angle or column.
+// pair there, or along the matrix's track of a long RNA, the nucleotide at
+// that column.
 func (v *StructView) hit(side float64, colors StructColors, x, y float64) StructHit {
 	s, tx, ty := v.Zoom.transform(side)
 	qx, qy := (x-tx)/s, (y-ty)/s
@@ -231,31 +231,13 @@ func (v *StructView) hit(side float64, colors StructColors, x, y float64) Struct
 			if segmentDistance(qx, qy, sh.x0, sh.y0, sh.x1, sh.y1) <= sh.width/2+slack/2 {
 				return StructHit{Pair: sh.pair - 1}
 			}
-		case sh.kind == shapeQuad && sh.pair > 0:
-			pts := quadPoints(sh, 16)
-			for k := 1; k < len(pts); k++ {
-				if segmentDistance(qx, qy, pts[k-1][0], pts[k-1][1], pts[k][0], pts[k][1]) <= sh.width/2+slack/2 {
-					return StructHit{Pair: sh.pair - 1}
-				}
-			}
 		}
 	}
 	n := max(v.Length, 1)
 	if !v.Markers || n <= MarkerMax {
 		return StructHit{Pair: -1}
 	}
-	switch v.Mode {
-	case ModeCircular, ModeRadial:
-		cx, cy, r := ringGeometry(side)
-		if math.Abs(math.Hypot(qx-cx, qy-cy)-r) <= 14 {
-			a := math.Atan2(qy-cy, qx-cx) + math.Pi/2
-			if a < 0 {
-				a += 2 * math.Pi
-			}
-			pos := v.Start + int(math.Round(a/(2*math.Pi)*float64(n)))%n
-			return StructHit{Position: pos, Pair: -1}
-		}
-	case ModeMatrix:
+	if v.Mode == ModeMatrix {
 		left, _, plot, track := matrixGeometry(side)
 		if math.Abs(qy-track) <= 14 && qx >= left-6 && qx <= left+plot+6 {
 			pos := v.Start + int(math.Round(math.Max(0, math.Min(1, (qx-left)/plot))*float64(n-1)))
@@ -272,17 +254,6 @@ func segmentDistance(x, y, x0, y0, x1, y1 float64) float64 {
 		t = math.Max(0, math.Min(1, ((x-x0)*dx+(y-y0)*dy)/l))
 	}
 	return math.Hypot(x-(x0+t*dx), y-(y0+t*dy))
-}
-
-// quadPoints are n+1 points along a quad shape.
-func quadPoints(s shape, n int) [][2]float64 {
-	out := make([][2]float64, n+1)
-	for k := 0; k <= n; k++ {
-		t := float64(k) / float64(n)
-		u := 1 - t
-		out[k] = [2]float64{u*u*s.x0 + 2*u*t*s.cx + t*t*s.x1, u*u*s.y0 + 2*u*t*s.cy + t*t*s.y1}
-	}
-	return out
 }
 
 // dashed adds the dashes (on, off long) of the polyline pts to path.
@@ -311,9 +282,9 @@ func dashed(path *ui.Path, pts [][2]float64, on, off float64) {
 }
 
 // strokeKey groups strokes painted as one path: one mask the painter keeps
-// across frames, where thousands of long curves, one mask each, overflow
-// its cache and are rasterized again every frame. Opacity is grouped in
-// 1/32 steps (shaded pairs vary continuously).
+// across frames, where thousands of strokes, one mask each, overflow its
+// cache and are rasterized again every frame. Opacity is grouped in 1/32
+// steps (shaded pairs vary continuously).
 type strokeKey struct {
 	width float64
 	color ui.Color
@@ -328,11 +299,11 @@ func (v *StructView) paint(p *ui.Painter, r ui.Rect, colors StructColors) {
 		return float64(r.X) + x*scale + tx, float64(r.Y) + y*scale + ty
 	}
 	for i := 0; i < len(shapes); {
-		if k := shapes[i].kind; k == shapeLine || k == shapeQuad {
+		if shapes[i].kind == shapeLine {
 			// A run of strokes (nothing painted between them to keep
 			// above or below), grouped by look in order of appearance.
 			end := i
-			for end < len(shapes) && (shapes[end].kind == shapeLine || shapes[end].kind == shapeQuad) {
+			for end < len(shapes) && shapes[end].kind == shapeLine {
 				end++
 			}
 			paths := map[strokeKey]*ui.Path{}
@@ -347,19 +318,9 @@ func (v *StructView) paint(p *ui.Painter, r ui.Rect, colors StructColors) {
 				}
 				x0, y0 := at(s.x0, s.y0)
 				x1, y1 := at(s.x1, s.y1)
-				switch {
-				case s.dash && s.kind == shapeQuad:
-					pts := quadPoints(s, 24)
-					for k := range pts {
-						pts[k][0], pts[k][1] = at(pts[k][0], pts[k][1])
-					}
-					dashed(path, pts, dashOn*scale, dashOff*scale)
-				case s.dash:
+				if s.dash {
 					dashed(path, [][2]float64{{x0, y0}, {x1, y1}}, dashOn*scale, dashOff*scale)
-				case s.kind == shapeQuad:
-					cx, cy := at(s.cx, s.cy)
-					path.MoveTo(float32(x0), float32(y0)).QuadTo(float32(cx), float32(cy), float32(x1), float32(y1))
-				default:
+				} else {
 					path.MoveTo(float32(x0), float32(y0)).LineTo(float32(x1), float32(y1))
 				}
 			}
@@ -383,11 +344,7 @@ func (v *StructView) paint(p *ui.Painter, r ui.Rect, colors StructColors) {
 		case shapeRing:
 			d := float32(math.Max(s.x1*scale, s.min))
 			rect := ui.Rect{X: float32(x) - d, Y: float32(y) - d, W: 2 * d, H: 2 * d}
-			if s.dash {
-				p.StrokeDashed(rect, col, d, float32(s.width))
-			} else {
-				p.Stroke(rect, col, d, float32(s.width*math.Min(scale, 2)))
-			}
+			p.Stroke(rect, col, d, float32(s.width*math.Min(scale, 2)))
 		case shapeText:
 			size := float32(s.size * scale)
 			w := float32(len([]rune(s.text))) * size * 0.55
@@ -458,8 +415,6 @@ func (v *StructView) SVG(side float64, colors StructColors, title string) string
 		switch s.kind {
 		case shapeLine:
 			fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke-width="%.2f" %s stroke-linecap="round"/>`, s.x0, s.y0, s.x1, s.y1, s.width, paint)
-		case shapeQuad:
-			fmt.Fprintf(&b, `<path d="M%.1f %.1fQ%.1f %.1f %.1f %.1f" fill="none" stroke-width="%.2f" %s stroke-linecap="round"/>`, s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, s.width, paint)
 		case shapeCircle:
 			fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="%.2f" fill="%s" fill-opacity="%.2f"/>`, s.x0, s.y0, math.Max(s.x1, s.min), hex(s.color), s.alpha)
 		case shapeRing:

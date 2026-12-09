@@ -138,7 +138,7 @@ func TestStructureViewCopyAsTheWeb(t *testing.T) {
 	}{
 		{vr, "arc", "Each arc represents a ViennaRNA MFE base pair."},
 		{cpl, "arc", "Arc layers distinguish nested phase-1 pairs from crossing pseudoknot pairs; opacity reflects HYB bonus support when enabled."},
-		{vr, "circular", "The sequence runs around a circular backbone; chords make long-range and crossing contacts easy to scan."},
+		{vr, "matrix", "The symmetric contact matrix places each base pair at its two sequence coordinates; mirrored points preserve the full interaction map."},
 		{vr, "folded", "The RNA backbone is laid out as a folded molecule: paired bases form stem rungs while unpaired bases open into hairpin and internal loops."},
 	} {
 		if got := stViewCopy(c.a, c.view); got != c.want {

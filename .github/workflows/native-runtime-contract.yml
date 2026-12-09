@@ -5,6 +5,7 @@ on:
     paths:
       - ".gitattributes"
       - "desktop/scripts/acquire-native-runtime.py"
+      - "desktop/scripts/acquire-java.py"
       - "desktop/scripts/stage-native.py"
       - "scripts/build/bundle_sources.py"
       - "desktop/scripts/verify-native-release.py"
@@ -30,8 +31,6 @@ jobs:
             target: linux-x86_64
           - os: windows-2022
             target: windows-x86_64
-          - os: macos-15-intel
-            target: macos-x86_64
           - os: macos-15
             target: macos-aarch64
     runs-on: ${{ matrix.os }}
@@ -45,8 +44,9 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          python -m py_compile scripts/build/bundle_sources.py desktop/scripts/acquire-native-runtime.py desktop/scripts/stage-native.py desktop/scripts/verify-native-release.py
+          python -m py_compile scripts/build/bundle_sources.py desktop/scripts/acquire-native-runtime.py desktop/scripts/acquire-java.py desktop/scripts/stage-native.py desktop/scripts/verify-native-release.py
           python desktop/scripts/acquire-native-runtime.py --help > /dev/null
+          python desktop/scripts/acquire-java.py --help > /dev/null
           python - <<'PYTHON'
           import os, platform
           system = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[platform.system()]

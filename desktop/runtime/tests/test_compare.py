@@ -92,6 +92,9 @@ class CompareRunTests(unittest.TestCase):
         self.assertIn("999999", stale.read_text())  # do not overwrite the old output
         summary = json.loads((out / "summary.json").read_text())
         self.assertEqual(summary["label_one"], "A")
+        # target-RNA library sizes: each sample's records (the appended comment is not one)
+        self.assertEqual((summary["normalization"], summary["library_sizes"]),
+                         ("hyb-target-rna", [3300, 3280, 3320, 3000, 3000]))
         self.assertGreater(summary["significant_up"], 0)
         self.assertGreater(summary["interactions_up"], 0)
         interactions = (out / "interactions.tsv").read_text().splitlines()
@@ -121,6 +124,12 @@ class CompareRunTests(unittest.TestCase):
         self.assertEqual(len(read["interactions"]), summary["interactions"])
         self.assertEqual(len(read["similarity"]["x"]), min(5, summary["similarity_cells"]))
         self.assertEqual(read["similarity"]["count"], sorted(read["similarity"]["count"], reverse=True))
+        self.assertEqual(read["summary"]["normalization"], "hyb-target-rna")
+        # earlier builds wrote the normalization as {"method": ...}
+        (out / "summary.json").write_text(json.dumps(
+            {**summary, "normalization": {"method": "median_of_ratios", "library_sizes": None}}))
+        legacy = handle({"operation": "read_comparison", "path": str(self.project), "comparison_id": "cmp1"})["summary"]
+        self.assertEqual((legacy["normalization"], legacy["library_sizes"]), ("median-of-ratios", None))
         with self.assertRaisesRegex(ValueError, "does not exist"):
             handle({"operation": "read_comparison", "path": str(self.project), "comparison_id": "nope"})
 
@@ -407,13 +416,17 @@ class InterRnaCompareTests(unittest.TestCase):
         self.assertEqual(len(contacts), 4)
         self.assertTrue(all(f"{GENE_X}__{GENE_Y}" in path.name for path in contacts))
         self.assertTrue(all(item["records"] == 1500 + extra for item, extra in zip(summary["inputs"], (260, 240, 0, 0))))
+        # library sizes count all of RNA X's records: x1 (X x X) too, not the rejected rows
+        self.assertEqual(summary["library_sizes"], [1500 + extra + 1 for extra in (260, 240, 0, 0)])
         counts = (out / "counts.table.txt").read_text().splitlines()
         self.assertEqual(counts[0], "feature_id\t" + "\t".join(self.ids))
         self.assertEqual(len(counts) - 1, summary["cells_total"])
         self.assertEqual((out / "names.table").read_text(), "".join(
             f"{i}\t{'condition_one' if k < 2 else 'condition_two'}\n" for k, i in enumerate(self.ids)))
-        self.assertTrue((out / "sample_metadata.tsv").read_text().startswith(
-            "sample_id\tcondition\tcondition_label\tfile_name\n" + f"{self.ids[0]}\tcondition_one\tA\ta1.hyb"))
+        # the results and the web's exports, nothing else
+        self.assertEqual(sorted(path.name for path in out.iterdir()),
+                         ["contacts", "counts.table.txt", "interactions.tsv", "names.table", "results.tsv",
+                          "significant.tsv", "similarity.tsv", "summary.json", "top_maps.json"])
         maps = json.loads((out / "top_maps.json").read_text())
         self.assertEqual([r["direction"] for r in maps["regions"]].count("up"), min(10, summary["interactions_up"]))
         self.assertEqual(maps["samples"][0]["rna_y"], GENE_Y)
@@ -422,13 +435,13 @@ class InterRnaCompareTests(unittest.TestCase):
         self.assertEqual(json.loads((Path(self.project) / "runs" / "pair1" / "result.json").read_text())
                          ["comparison"]["parameters"]["gene2"], GENE_Y)
 
-    def test_sample_without_pair_records_is_rejected(self):
+    def test_no_pair_cells_in_any_sample_is_rejected(self):
         request = {"operation": "compare_run", "project_path": str(self.project), "task_id": "pair2",
                    "samples_one": self.ids[:2], "samples_two": self.ids[2:],
                    "parameters": {"gene2": "TEST_missing"}}
         result = handle(request, repo_root=ROOT)
         self.assertFalse(result["ok"])
-        self.assertIn("size factors cannot be computed", result["error"])
+        self.assertIn("fewer than two cells", result["error"])
 
     @unittest.skipUnless(NODE, "node runs the web app's own code")
     def test_matches_the_web(self):
@@ -465,13 +478,13 @@ class InterRnaCompareTests(unittest.TestCase):
         # the same export files, byte for byte
         self.assertEqual((out / "counts.table.txt").read_text(), web["counts"])
         self.assertEqual((out / "names.table").read_text(), web["names"])
-        self.assertEqual((out / "sample_metadata.tsv").read_text(), web["metadata"])
         # the same test result
         s = web["summary"]
         for key, web_key in (("cells_total", "cellsTotal"), ("cells_tested", "cellsTested"), ("significant", "significant"),
                              ("significant_up", "significantUp"), ("interactions_up", "interactionsUp"),
                              ("interactions_down", "interactionsDown")):
             self.assertEqual(summary[key], s[web_key], key)
+        self.assertEqual(summary["library_sizes"], s["librarySizes"])
         rows =[line.split("\t") for line in (out / "interactions.tsv").read_text().splitlines()[1:]]
         self.assertEqual([(r[0], int(r[1]), int(r[2])) for r in rows],
                          [(r["direction"], r["x"], r["y"]) for r in web["interactions"]])
@@ -493,8 +506,9 @@ class InterRnaCompareTests(unittest.TestCase):
             for old in TOP_MAPS_GOLDEN.glob("*"):
                 old.unlink()
             for name, text in golden.items():
-                (TOP_MAPS_GOLDEN / name).write_text(text)
-            (TOP_MAPS_GOLDEN / "top_maps.json").write_text(json.dumps(request["topMaps"], indent=1))
+                (TOP_MAPS_GOLDEN / name).write_text(text, encoding="utf-8", newline="\n")
+            (TOP_MAPS_GOLDEN / "top_maps.json").write_text(json.dumps(request["topMaps"], indent=1),
+                                                       encoding="utf-8", newline="\n")
             stored = golden
         self.assertEqual(stored, golden)
 

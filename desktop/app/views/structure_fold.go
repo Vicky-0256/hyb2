@@ -186,7 +186,6 @@ func (p *structurePage) plan() foldPlan {
 			pl.problems = append(pl.problems, msg)
 		}
 	}
-	p.workflowProblems(&pl)
 	if p.engine == engineCPLcofold || p.engine == engineRNAcofold {
 		p.cofoldPlan(&pl)
 		p.checkBudget(&pl)
@@ -353,6 +352,9 @@ func (p *structurePage) cofoldPlan(pl *foldPlan) {
 	}
 	pl.limits = append(pl.limits, "Chimeras with one arm in each region join the strands; chimeras with both arms in one region are evidence within it.",
 		stReadSupport)
+	if p.cplcofoldHomodimerChoice() && p.homodimerOnly {
+		pl.limits = append(pl.limits, "Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute.")
+	}
 	if !p.pseudoknot {
 		pl.limits = append(pl.limits, "Pseudoknots are off: crossing pairs are not predicted.")
 	}
@@ -380,11 +382,17 @@ func (p *structurePage) cplParameters(pl *foldPlan, pk bool) map[string]any {
 	params := map[string]any{"alpha": p.alpha, "beam": int(p.beam), "max_phase1": int(p.phase1),
 		"energy_delta": p.delta, "beta": p.beta, "energy_model": p.model, "allow_pseudoknot": pk,
 		"support_kernel": stKernels.DefaultKernel}
-	// as the web, CPLcofold reads only the homodimer proxies under the homodimer preset
-	if p.engine == engineCPLcofold && p.workflow() == stWorkflowHomodimer && p.homodimerOnly {
+	if p.cplcofoldHomodimerChoice() && p.homodimerOnly {
 		params["homodimer_only"] = true
 	}
 	return params
+}
+
+// cplcofoldHomodimerChoice: CPLcofold of two regions of one RNA offers the
+// homodimer filter, as the web's cplcofoldHomodimerChoice (COMRADES offers
+// it under its settings).
+func (p *structurePage) cplcofoldHomodimerChoice() bool {
+	return p.engine == engineCPLcofold && p.src.kind == stSourceReference && p.gene != "" && nameOr(p.gene2, p.gene) == p.gene
 }
 
 // ---- the sequence source
@@ -761,7 +769,6 @@ func (pl foldPlan) span() string {
 // in one line, as it does when a fold started here arrives.
 func (p *structurePage) setupCard(c *ui.Context) {
 	t := c.Theme()
-	p.syncWorkflow()
 	foldable, open := p.viewA != "", p.setupOpen()
 	card := Card(c, "", func() {
 		ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
@@ -827,7 +834,6 @@ func (p *structurePage) form(c *ui.Context) {
 		}
 		method := func() {
 			stColumnTitle(c, "Method")
-			p.workflowField(c)
 			p.stepFields(c)
 			p.samplesField(c, pl)
 		}
@@ -946,8 +952,8 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 	width, _ := a.ContentSize()
 	column := stSetupColumn(width)
 	Field(c, first, func() {
-		ui.Select(c.Key("st-gene"), &current, geneLabels).FillWidth().Label("RNA to fold").Tooltip(current).
-			OnChange(func() { p.gene, p.referenceID = names[current].name, names[current].reference })
+		rnaPicker(c.Key("st-gene"), &current, geneLabels, "RNA to fold",
+			func() { p.gene, p.referenceID = names[current].name, names[current].reference }).FillWidth().Tooltip(current)
 		stFullName(c, current, column)
 		if twoRegions {
 			ui.TextInput(c.Key("st-region1"), &p.region1).Placeholder("start-end, e.g. 1-45").Label("Region 1")
@@ -955,13 +961,19 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 	})
 	region2 := func(label string) {
 		Field(c, label, func() {
-			ui.Select(c.Key("st-gene2"), &second, geneLabels).FillWidth().Label("Region 2 RNA").Tooltip(second).
-				OnChange(func() { p.gene2, p.referenceID2 = names[second].name, names[second].reference })
+			rnaPicker(c.Key("st-gene2"), &second, geneLabels, "Region 2 RNA",
+				func() { p.gene2, p.referenceID2 = names[second].name, names[second].reference }).FillWidth().Tooltip(second)
 			stFullName(c, second, column)
 			ui.TextInput(c.Key("st-region2"), &p.region2).Placeholder("start-end, e.g. 1086-1134").Label("Region 2")
+			if p.cplcofoldHomodimerChoice() {
+				ui.Checkbox(c.Key("st-cofold-homodimer"), &p.homodimerOnly, "Homodimer proxies only (both arms on one RNA, overlap ≥ 5)")
+			}
 			note := "The same RNA as region 1: an intramolecular interaction. Another RNA: an intermolecular one."
-			if p.engine == engineComrades {
+			switch p.engine {
+			case engineComrades:
 				note += " The same region twice, with homodimer proxies only (COMRADES settings): a homodimer."
+			case engineCPLcofold:
+				note += " The same region twice, with homodimer proxies only: a homodimer."
 			}
 			if len(pl.lengths) == 2 {
 				note = pl.span() + " · " + note
@@ -976,12 +988,12 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 	}
 }
 
-// stFullName shows label in full under its select, width w, when the
-// select cuts it.
+// stFullName shows label in full under its picker, width w, when the
+// picker cuts it.
 func stFullName(c *ui.Context, label string, w float32) {
 	t := c.Theme()
-	// the select's padding, gap and chevron (mygo's styleButton and chevron)
-	chrome := 2*t.Space(3.5) + t.Space(1.5) + t.Space(2.5) + 2
+	// the picker's padding, gap and arrow (rnaPicker)
+	chrome := 2*t.Space(2.5) + t.Space(1.5) + t.Space(2.5) + 2
 	if tw, _ := c.MeasureText(0, ui.Span{Text: label, Size: t.FontSize}); label != "" && tw+chrome > w {
 		ui.Text(c, label).FontSize(FontSmall).TextColor(t.TextMuted)
 	}
@@ -1116,7 +1128,7 @@ var stAlgorithmLabels = map[string]string{
 var stAlgorithmNotes = map[string]string{
 	engineCPLfold:   "Hyb2's fold: the chimeras become a bonus matrix that guides a beam search of Turner energies; pseudoknots are optional.",
 	engineCPLcofold: "Hyb2's fold of two strands: chimeras with one arm in each region join them.",
-	engineComrades:  "HYB2 COMRADES variant: RNAduplex arm-pair stems, fitted as hard pairs with ViennaRNA or mfold (COMRADES settings); two regions are joined by the original 100-nt spacer.",
+	engineComrades:  "HYB2 COMRADES variant: RNAduplex arm-pair stems, fitted as hard pairs with ViennaRNA, or with mfold on macOS and Linux (COMRADES settings); two regions are joined by the original 100-nt spacer.",
 	engineIRIS:      "A weighted ensemble of one to three structures built from the stems the chimeras support.",
 	engineVienna:    "The minimum-free-energy structure of the sequence alone, with optional hard pairs.",
 	engineRNAcofold: "The minimum-free-energy structure of the two strands, from their sequences alone.",
@@ -1124,6 +1136,9 @@ var stAlgorithmNotes = map[string]string{
 
 // stGuidedEngine: the algorithm folds with the samples' chimeras.
 func stGuidedEngine(engine string) bool { return engine != engineVienna && engine != engineRNAcofold }
+
+// stCPL: CPLfold or CPLcofold, the web's "CPLfold" engine.
+func stCPL(engine string) bool { return engine == engineCPLfold || engine == engineCPLcofold }
 
 // twoRegionsForm: the form folds two regions (or two pasted strands).
 func (p *structurePage) twoRegionsForm() bool {
@@ -1151,16 +1166,25 @@ func (p *structurePage) stepFields(c *ui.Context) {
 	t := c.Theme()
 	guided, two := stGuidedEngine(p.engine), p.twoRegionsForm()
 	evidence, regions := map[bool]string{true: "guided", false: "sequence"}[guided], map[bool]string{true: "two", false: "one"}[two]
+	// As the web, the homodimer filter belongs to the evidence and the
+	// regions: a step change drops it, another algorithm for them keeps it
+	// (COMRADES then compares on the same rows).
+	step := func(guided, two bool) func() {
+		return func() {
+			p.homodimerOnly = false
+			p.setSteps(guided, two)
+		}
+	}
 	Field(c, "Evidence", func() {
 		ui.RadioGroup(c.Key("st-step-evidence"), func() {
-			ui.Radio(c, &evidence, "guided", "Guided by HYB chimeras").OnChange(func() { p.setSteps(true, two) })
-			ui.Radio(c, &evidence, "sequence", "Sequence only").OnChange(func() { p.setSteps(false, two) })
+			ui.Radio(c, &evidence, "guided", "Guided by HYB chimeras").OnChange(step(true, two))
+			ui.Radio(c, &evidence, "sequence", "Sequence only").OnChange(step(false, two))
 		}).Label("Evidence")
 	})
 	Field(c, "Regions", func() {
 		ui.RadioGroup(c.Key("st-step-regions"), func() {
-			ui.Radio(c, &regions, "one", "One region").OnChange(func() { p.setSteps(guided, false) })
-			ui.Radio(c, &regions, "two", "Two regions").OnChange(func() { p.setSteps(guided, true) })
+			ui.Radio(c, &regions, "one", "One region").OnChange(step(guided, false))
+			ui.Radio(c, &regions, "two", "Two regions").OnChange(step(guided, true))
 		}).Label("Regions")
 		ui.Text(c, "One region: the whole RNA or windows of it. Two regions: of one RNA or of two RNAs.").
 			FontSize(FontSmall).TextColor(t.TextMuted)

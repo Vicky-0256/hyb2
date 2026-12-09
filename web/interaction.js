@@ -1,12 +1,12 @@
 /*
  * HYB2 Web Lite interaction layer.
  *
- * Keyboard and pointer affordances that sit on top of app.js without
- * touching its state: a command palette (⌘K / Ctrl+K or "/"), go-to chords
- * ("g" then a letter), a crosshair and floating readout on analysis canvases,
- * press ripples, card spotlights, a scroll-progress rail, and dialog focus
- * handling. Everything acts through the app's own buttons, so behaviour stays
- * identical to clicking.
+ * Keyboard affordances that sit on top of app.js without touching its
+ * state: a command palette (⌘K / Ctrl+K or "/"), go-to chords ("g" then a
+ * letter, hinted in the sidebar), "[" / "]" page stepping, the skip link,
+ * and focus handling for dialogs and the record drawer (Tab stays inside,
+ * Escape closes, focus returns to the opener). Everything acts through the
+ * app's own buttons, so behaviour stays identical to clicking.
  */
 (function () {
   "use strict";
@@ -47,7 +47,7 @@
   let app = null;
 
   function motionReduced() {
-    return root.dataset.motion === "reduced" || (root.dataset.motion !== "full" && !!(reduceQuery && reduceQuery.matches));
+    return !!(reduceQuery && reduceQuery.matches);
   }
 
   function isTyping(target) {
@@ -288,13 +288,6 @@
         icon: "theme",
         run: function () { toggleTheme(); }
       });
-      out.push({
-        group: "General",
-        label: root.dataset.motion === "reduced" ? "Turn motion on" : "Reduce motion",
-        hint: "",
-        icon: "motion",
-        run: function () { toggleMotion(); }
-      });
       return out;
     }
 
@@ -340,8 +333,7 @@
       page: '<svg viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><path d="M3.5 8h13"/></svg>',
       action: '<svg viewBox="0 0 20 20"><path d="M7 4.5l7 5.5-7 5.5z"/></svg>',
       download: '<svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg>',
-      theme: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6"/><path d="M10 4a6 6 0 0 1 0 12z" fill="currentColor"/></svg>',
-      motion: '<svg viewBox="0 0 20 20"><path d="M3 13c2.5 0 2.5-6 5-6s2.5 6 5 6 2.5-6 4-6"/></svg>'
+      theme: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6"/><path d="M10 4a6 6 0 0 1 0 12z" fill="currentColor"/></svg>'
     };
 
     function renderList() {
@@ -464,7 +456,6 @@
       }
       openState = true;
       returnFocus = document.activeElement;
-      hideLens();
       items = collect();
       input.value = prefill || "";
       activeIndex = 0;
@@ -494,8 +485,9 @@
       if (motionReduced()) {
         finish();
       } else {
+        // the exit transition in interaction.css (.cmdk.is-leaving)
         layer.classList.add("is-leaving");
-        window.setTimeout(finish, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dur-exit")) || 200);
+        window.setTimeout(finish, 200);
       }
       if (!skipFocus && returnFocus && returnFocus.isConnected) {
         returnFocus.focus({ preventScroll: true });
@@ -513,9 +505,7 @@
   // app.js switches the theme on a [data-action="toggle-theme"] click inside
   // #app, and the only such control sits in the Display panel. Opening the
   // panel to press it left the panel open over the page, so the palette
-  // presses a proxy instead. motion.js grows its reveal from the pressed
-  // control and presses it again a frame later: the proxy sits on the
-  // header's Display button and stays until the redraw removes it. It goes
+  // presses a hidden proxy instead, for the length of the click. It goes
   // inside the page root, which the render observers on #app do not watch.
   function toggleTheme() {
     if (!app || clickAction('[data-action="toggle-theme"]')) {
@@ -523,31 +513,9 @@
     }
     const proxy = document.createElement("button");
     proxy.type = "button";
-    proxy.className = "theme-proxy";
-    proxy.tabIndex = -1;
-    proxy.setAttribute("aria-hidden", "true");
-    proxy.setAttribute("data-action", "toggle-theme");
-    const origin = app.querySelector('[data-action="open-display"]');
-    if (origin) {
-      const rect = origin.getBoundingClientRect();
-      proxy.style.left = rect.left + rect.width / 2 + "px";
-      proxy.style.top = rect.top + rect.height / 2 + "px";
-    }
-    (app.firstElementChild || app).appendChild(proxy);
-    proxy.click();
-  }
-
-  function toggleMotion() {
-    const toggle = document.querySelector("[data-motion-toggle]");
-    if (toggle) {
-      toggle.click();
-      return;
-    }
-    // motion.js listens for clicks on [data-motion-toggle]; use a detached proxy.
-    const proxy = document.createElement("button");
-    proxy.setAttribute("data-motion-toggle", "");
     proxy.hidden = true;
-    document.body.appendChild(proxy);
+    proxy.setAttribute("data-action", "toggle-theme");
+    (app.firstElementChild || app).appendChild(proxy);
     proxy.click();
     proxy.remove();
   }
@@ -693,202 +661,6 @@
   }
 
   // ------------------------------------------------------------------
-  // Canvas lens: crosshair + floating readout that follows the pointer
-  // ------------------------------------------------------------------
-
-  const DEFAULT_READOUT = /^Hover (or tap )?a cell/;
-  const lens = document.createElement("div");
-  lens.className = "canvas-lens";
-  lens.setAttribute("aria-hidden", "true");
-  let lensTarget = { x: 0, y: 0 };
-  let lensPos = null;
-  let lensRaf = 0;
-  let lensCanvas = null;
-  let crosshair = null;
-
-  function readoutFor(canvas) {
-    let text = canvas.getAttribute("title");
-    if (text) {
-      canvas.setAttribute("data-lens-title", text);
-      // Suppress the slow native tooltip; the lens shows the same text.
-      canvas.removeAttribute("title");
-    } else if (canvas.hasAttribute("data-lens-title")) {
-      text = "";
-    }
-    if (!text) {
-      const card = canvas.closest(".data-card, section, .card") || canvas.parentNode;
-      const stage = canvas.getAttribute("data-contact-stage");
-      const tooltip = stage
-        ? document.querySelector('[data-contact-tooltip="' + stage + '"]')
-        : (card && card.querySelector("[data-contact-tooltip]"));
-      if (tooltip && !DEFAULT_READOUT.test(tooltip.textContent)) {
-        text = tooltip.textContent;
-      }
-    }
-    return text || "";
-  }
-
-  function lensMarkup(text) {
-    const parts = text.split(" · ");
-    return '<strong>' + escapeHtml(parts[0]) + "</strong>" + parts.slice(1).map(function (part) {
-      return "<span>" + escapeHtml(part) + "</span>";
-    }).join("");
-  }
-
-  function ensureCrosshair(canvas) {
-    const wrap = canvas.parentNode;
-    if (!wrap) {
-      return null;
-    }
-    let node = wrap.querySelector(":scope > .canvas-crosshair");
-    if (!node) {
-      node = document.createElement("div");
-      node.className = "canvas-crosshair";
-      node.setAttribute("aria-hidden", "true");
-      node.innerHTML = '<span class="canvas-crosshair-x"></span><span class="canvas-crosshair-y"></span>';
-      wrap.appendChild(node);
-    }
-    const twoD = canvas.matches(".contact-canvas, [data-comparison-map], [data-contact-stage]");
-    node.classList.toggle("is-1d", !twoD);
-    return node;
-  }
-
-  function stepLens() {
-    lensRaf = 0;
-    if (!lensPos) {
-      return;
-    }
-    const follow = motionReduced() ? 1 : 0.28;
-    lensPos.x += (lensTarget.x - lensPos.x) * follow;
-    lensPos.y += (lensTarget.y - lensPos.y) * follow;
-    const width = lens.offsetWidth;
-    const flip = lensTarget.x + width + 28 > window.innerWidth;
-    const x = flip ? lensPos.x - width - 18 : lensPos.x + 18;
-    lens.style.transform = "translate3d(" + x.toFixed(1) + "px," + (lensPos.y + 18).toFixed(1) + "px,0)";
-    if (Math.abs(lensTarget.x - lensPos.x) > 0.3 || Math.abs(lensTarget.y - lensPos.y) > 0.3) {
-      lensRaf = requestAnimationFrame(stepLens);
-    }
-  }
-
-  document.addEventListener("pointermove", function (event) {
-    const canvas = event.target && event.target.closest && event.target.closest(".workspace .canvas-wrap canvas, .workspace canvas[data-comparison-map]");
-    if (!canvas || event.pointerType === "touch") {
-      hideLens();
-      return;
-    }
-    if (lensCanvas !== canvas) {
-      hideLens();
-      lensCanvas = canvas;
-      crosshair = ensureCrosshair(canvas);
-    }
-    const wrapRect = canvas.parentNode.getBoundingClientRect();
-    const canvasRect = canvas.getBoundingClientRect();
-    if (crosshair) {
-      crosshair.style.setProperty("--cx", (event.clientX - wrapRect.left) + "px");
-      crosshair.style.setProperty("--cy", (event.clientY - wrapRect.top) + "px");
-      crosshair.style.setProperty("--top", (canvasRect.top - wrapRect.top) + "px");
-      crosshair.style.setProperty("--height", canvasRect.height + "px");
-      crosshair.classList.add("is-on");
-    }
-    // Read after the app's own canvas handler has updated its readout.
-    const text = readoutFor(canvas);
-    if (text) {
-      if (!lens.isConnected) {
-        document.body.appendChild(lens);
-      }
-      if (lens.getAttribute("data-text") !== text) {
-        lens.setAttribute("data-text", text);
-        lens.innerHTML = lensMarkup(text);
-      }
-      lensTarget = { x: event.clientX, y: event.clientY };
-      if (!lensPos) {
-        lensPos = { x: event.clientX, y: event.clientY };
-      }
-      lens.classList.add("is-on");
-      if (!lensRaf) {
-        lensRaf = requestAnimationFrame(stepLens);
-      }
-    } else {
-      lens.classList.remove("is-on");
-    }
-  }, { passive: true });
-
-  function hideLens() {
-    lens.classList.remove("is-on");
-    lensPos = null;
-    if (crosshair) {
-      crosshair.classList.remove("is-on");
-    }
-    if (lensCanvas && lensCanvas.hasAttribute("data-lens-title") && !lensCanvas.hasAttribute("title")) {
-      lensCanvas.removeAttribute("data-lens-title");
-    }
-    lensCanvas = null;
-    crosshair = null;
-  }
-
-  document.addEventListener("pointerleave", hideLens);
-  window.addEventListener("scroll", hideLens, { passive: true });
-
-  // ------------------------------------------------------------------
-  // Press ripple + card spotlight
-  // ------------------------------------------------------------------
-
-  const RIPPLE_TARGETS = ".button, .quiet-button, .text-button, .nav-button, .icon-button, .local-chip, .tweaks-trigger, .cmdk-trigger";
-
-  document.addEventListener("pointerdown", function (event) {
-    if (motionReduced() || event.button !== 0) {
-      return;
-    }
-    const target = event.target.closest && event.target.closest(RIPPLE_TARGETS);
-    if (!target || target.disabled) {
-      return;
-    }
-    const rect = target.getBoundingClientRect();
-    const size = Math.hypot(rect.width, rect.height) * 2;
-    const ripple = document.createElement("span");
-    ripple.className = "press-ripple";
-    ripple.style.width = ripple.style.height = size + "px";
-    ripple.style.left = (event.clientX - rect.left - size / 2) + "px";
-    ripple.style.top = (event.clientY - rect.top - size / 2) + "px";
-    target.appendChild(ripple);
-    ripple.addEventListener("animationend", function () { ripple.remove(); });
-  }, { passive: true });
-
-  const SPOTLIGHT = ".metric-card, .web-capability-card, .file-card-inner, .hero-stage";
-  document.addEventListener("pointermove", function (event) {
-    const card = event.target.closest && event.target.closest(SPOTLIGHT);
-    if (!card) {
-      return;
-    }
-    const rect = card.getBoundingClientRect();
-    card.style.setProperty("--mx", (event.clientX - rect.left) + "px");
-    card.style.setProperty("--my", (event.clientY - rect.top) + "px");
-  }, { passive: true });
-
-  // ------------------------------------------------------------------
-  // Scroll rail + header state
-  // ------------------------------------------------------------------
-
-  const rail = document.createElement("div");
-  rail.className = "scroll-rail";
-  rail.setAttribute("aria-hidden", "true");
-  let railRaf = 0;
-
-  function updateRail() {
-    railRaf = 0;
-    const max = document.documentElement.scrollHeight - window.innerHeight;
-    const progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-    rail.style.transform = "scaleX(" + progress.toFixed(4) + ")";
-    document.body.classList.toggle("is-scrolled", window.scrollY > 6);
-  }
-
-  window.addEventListener("scroll", function () {
-    if (!railRaf) {
-      railRaf = requestAnimationFrame(updateRail);
-    }
-  }, { passive: true });
-
-  // ------------------------------------------------------------------
   // Per-render decoration: palette trigger, nav shortcut hints, dialogs
   // ------------------------------------------------------------------
 
@@ -915,7 +687,7 @@
   }
 
   function openDrawer() {
-    return app && app.querySelector(".record-drawer:not(.is-leaving)");
+    return app && app.querySelector(".record-drawer");
   }
 
   // The drawer covers the table when it spans the middle of the table card
@@ -941,8 +713,7 @@
     });
   }
 
-  // Capture phase: read the clicked control before the render replaces it
-  // (and motion.js strips the old copy for its exit animation).
+  // Capture phase: read the clicked control before the render replaces it.
   document.addEventListener("click", function (event) {
     const control = event.target.closest && event.target.closest('[data-feature-action="open-record"], [data-feature-action="close-record"]');
     if (!control) {
@@ -971,17 +742,6 @@
   }, true);
 
   function decorate() {
-    const workspace = app.querySelector(".workspace");
-    document.body.classList.toggle("has-workspace", !!workspace);
-    if (workspace && !rail.isConnected) {
-      document.body.appendChild(rail);
-    }
-    // read the page height in the next frame, with the scroll updates, not
-    // in the middle of the render's DOM writes; nothing to do without a rail
-    if (workspace && !railRaf) {
-      railRaf = requestAnimationFrame(updateRail);
-    }
-
     const actions = app.querySelector(".workspace-header .toolbar-actions, .landing-header .header-actions");
     if (actions && !actions.querySelector(".cmdk-trigger")) {
       const trigger = document.createElement("button");

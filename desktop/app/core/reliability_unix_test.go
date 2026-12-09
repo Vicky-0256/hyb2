@@ -89,7 +89,7 @@ func exitedZero(v any) bool {
 func TestResumeTwiceIsRefused(t *testing.T) {
 	s := testScheduler(t, 0, 0)
 	project := tempProject(t)
-	request := TaskStartRequest{ProjectPath: project, Kind: "analysis_index", SampleID: ptr("S1")}
+	request := TaskStartRequest{ProjectPath: project, Kind: "validate_project"}
 	prepared, err := s.Prepare(request, project, nil)
 	if err != nil {
 		t.Fatal(err)

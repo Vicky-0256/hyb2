@@ -69,7 +69,7 @@ func openLookupNotice(t *testing.T, fail bool) (*App, *slowPrefsFake, func()) {
 		}
 		mustClick(t, tt, "Test connection")
 		rsSettle(a, tt)
-		mustHave(t, tt, "This does not contact RNAcentral; the first lookup does.")
+		mustHave(t, tt, "RNAcentral answered (HTTP 200 OK) · hyb2-evidence 2.0. No identifier was sent.")
 	}
 }
 
@@ -191,6 +191,9 @@ func (f *scrollPrefsFake) SetPreferences(patch core.Obj) (core.Obj, error) {
 }
 
 func TestPreferencesScrollReachability(t *testing.T) {
+	// The tallest dialog: macOS and Linux add the mfold path, which Windows
+	// does not offer.
+	setGOOS(t, "darwin")
 	for _, size := range [][2]int{{1280, 820}, {900, 600}} {
 		name := fmt.Sprintf("%dx%d", size[0], size[1])
 		t.Run(name, func(t *testing.T) {
@@ -270,7 +273,7 @@ func TestPreferencesScrollReachability(t *testing.T) {
 			}
 			click("Test connection")
 			rsSettle(a, tt)
-			mustHave(t, tt, "This does not contact RNAcentral; the first lookup does.")
+			mustHave(t, tt, "RNAcentral answered (HTTP 200 OK) · hyb2-evidence 2.0. No identifier was sent.")
 			if a.prefs.testErr || a.prefs.testing {
 				t.Fatalf("connection test did not finish: %+v", a.prefs)
 			}

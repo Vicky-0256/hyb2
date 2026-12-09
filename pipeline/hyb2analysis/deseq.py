@@ -6,7 +6,7 @@ alpha=0.01)`` after dropping rows with ``rowSums(counts) <= min``.  This
 module repeats those steps for a design with one two-level factor, following
 DESeq2 1.46 (R/core.R and src/DESeq2.cpp):
 
-- median-of-ratios size factors;
+- supplied size factors or median-of-ratios estimates;
 - gene-wise dispersion with the Cox-Reid adjusted likelihood, maximized by
   the same Armijo line search (grid search when it does not converge);
 - parametric trend ``asymptDisp + extraPois / mean`` (Gamma-identity GLM);
@@ -29,7 +29,7 @@ otherwise (same code, much slower, fine for small tables).
 from __future__ import annotations
 
 import math
-from typing import Dict, Sequence, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -1182,12 +1182,15 @@ def _local_fit(means: np.ndarray, disps: np.ndarray, query: np.ndarray, *, alpha
 # --- the whole test --------------------------------------------------------------
 
 def deseq_two_conditions(counts: np.ndarray, condition_one: Sequence[bool], *, alpha: float = 0.01,
-                         cooks_cutoff: bool = True) -> Dict[str, np.ndarray]:
+                         cooks_cutoff: bool = True,
+                         size_factors: Optional[Sequence[float]] = None) -> Dict[str, np.ndarray]:
     """DESeq() then results(contrast = one vs two, alpha) on an integer matrix.
 
     ``counts`` is rows x samples (already filtered); ``condition_one[j]`` says
     whether sample ``j`` belongs to condition_one.  log2FoldChange is
-    condition_one over condition_two, as in ``DESeq_run.R``.
+    condition_one over condition_two, as in ``DESeq_run.R``. Optional positive
+    ``size_factors`` replace median-of-ratios estimation, in sample order;
+    counts must still be the original integers, not pre-normalized.
     """
     y = np.ascontiguousarray(counts, dtype=np.float64)
     nrow, m = y.shape
@@ -1199,19 +1202,24 @@ def deseq_two_conditions(counts: np.ndarray, condition_one: Sequence[bool], *, a
     x = np.column_stack([np.ones(m), (~one).astype(float)])
     p = 2
 
-    # size factors
-    with np.errstate(divide="ignore"):
-        logy = np.log(y)
-    loggeo = logy.mean(axis=1)
-    sf = np.empty(m)
-    finite = np.isfinite(loggeo)
-    for j in range(m):
-        use = finite & (y[:, j] > 0)
-        sf[j] = math.exp(float(np.median(logy[use, j] - loggeo[use]))) if use.any() else math.nan
-        if not (math.isfinite(sf[j]) and sf[j] > 0):
-            # estimateSizeFactorsForMatrix: "every gene contains at least one zero"
-            raise ValueError("every cell has a zero count in at least one sample, so size factors (log geometric "
-                             "means) cannot be computed; check that every sample has hybrids for this RNA pair")
+    # As DESeq(): only estimate size factors when none were supplied.
+    if size_factors is None:
+        with np.errstate(divide="ignore"):
+            logy = np.log(y)
+        loggeo = logy.mean(axis=1)
+        sf = np.empty(m)
+        finite = np.isfinite(loggeo)
+        for j in range(m):
+            use = finite & (y[:, j] > 0)
+            sf[j] = math.exp(float(np.median(logy[use, j] - loggeo[use]))) if use.any() else math.nan
+            if not (math.isfinite(sf[j]) and sf[j] > 0):
+                # estimateSizeFactorsForMatrix: "every gene contains at least one zero"
+                raise ValueError("every cell has a zero count in at least one sample, so size factors (log geometric "
+                                 "means) cannot be computed; check that every sample has hybrids for this RNA pair")
+    else:
+        sf = np.asarray(size_factors, dtype=float)
+        if sf.shape != (m,) or not np.isfinite(sf).all() or (sf <= 0).any():
+            raise ValueError("size_factors must contain one finite positive value per sample")
     max_disp = max(10.0, m)
     xim = float(np.mean(1.0 / sf))
 

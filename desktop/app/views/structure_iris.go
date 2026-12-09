@@ -1,14 +1,12 @@
 package views
 
-// ⑤ Structure, the IRIS engine of the web RNA Structure page ("IRIS ·
-// evidence-guided ensemble", web/iris-core.js; desktop/runtime/iris.py):
-// its settings, the check of the region before a run (the web's recovery
+// ⑤ Structure, the IRIS engine ("IRIS ·
+// evidence-guided ensemble"; desktop/runtime/iris.py):
+// its settings, the check of the region before a run (the recovery
 // block, from the analysis_iris_region query), the weighted ensemble table
-// (a member shows in every view and the result details), its download and
-// its part of the report JSON.
+// (a member shows in every view and the result details) and its download.
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -23,8 +21,7 @@ import (
 
 const (
 	engineIRIS = "iris"
-	// The desktop limits (desktop/runtime/iris.py). The web's 300 nt and
-	// 2,000 rows are browser limits; the cost here is the ViennaRNA folds,
+	// The limits (desktop/runtime/iris.py): the cost is the ViennaRNA folds,
 	// at most stIrisMaxFoldsFor of them.
 	stIrisMaxNT     = 1000
 	stIrisMaxRows   = 50_000
@@ -66,8 +63,8 @@ func (s *stIrisState) changed() bool {
 	return s.k != d.K || s.c != d.C || s.fraction != d.Fraction || msg != "" || !slices.Equal(stems, defaultStems)
 }
 
-// stIrisDiag is the runtime's diagnosis of a region (iris.diagnose): the web's
-// diagnoseIrisRegion counts, a nearby supported window and the message.
+// stIrisDiag is the runtime's diagnosis of a region (iris.diagnose): the
+// evidence counts, a nearby supported window and the message.
 type stIrisDiag struct {
 	Counts struct {
 		Total     int `json:"total"`
@@ -164,8 +161,8 @@ func stIrisParseStems(text string) ([]int, string) {
 	return slices.Compact(out), ""
 }
 
-// irisPlan: one reference region with its chimeras, the web's IRIS checks
-// and limits (desktop limits), and the region's evidence check.
+// irisPlan: one reference region with its chimeras, the IRIS checks and
+// limits, and the region's evidence check.
 func (p *structurePage) irisPlan(pl *foldPlan) {
 	s := &p.iris
 	if !s.init {
@@ -249,7 +246,7 @@ func (p *structurePage) irisCheck(gene string, ids []string, start, end int) {
 	})
 }
 
-// irisRecovery is the web's recovery block when IRIS cannot run on the
+// irisRecovery is the recovery block when IRIS cannot run on the
 // region: the evidence counts and a nearby supported region to use.
 func (p *structurePage) irisRecovery(c *ui.Context, pl foldPlan) {
 	t := c.Theme()
@@ -290,8 +287,8 @@ func (p *structurePage) irisRecovery(c *ui.Context, pl foldPlan) {
 	})
 }
 
-// useIrisRegion puts the suggested window in the form (the web's "Use
-// nearby HYB-supported region").
+// useIrisRegion puts the suggested window in the form ("Use nearby
+// HYB-supported region").
 func (p *structurePage) useIrisRegion() {
 	d := p.iris.diag
 	if d == nil || d.Suggestion == nil {
@@ -324,12 +321,12 @@ func stIrisFoldSeconds(lengths []int) float64 {
 }
 
 // stIrisMaxFoldsFor is iris.py max_folds: about stIrisBudgetS of folding,
-// from the web's 1,000 up to stIrisFoldsCap.
+// from stIrisMaxFolds (1,000) up to stIrisFoldsCap.
 func stIrisMaxFoldsFor(lengths []int) int {
 	return int(min(stIrisFoldsCap, max(stIrisMaxFolds, math.Floor(stIrisBudgetS/stIrisFoldSeconds(lengths)))))
 }
 
-// irisAdvanced: the web's IRIS options, its note and the source and licence.
+// irisAdvanced: the IRIS options, its note and the source and licence.
 func (p *structurePage) irisAdvanced(c *ui.Context) {
 	t := c.Theme()
 	s := &p.iris
@@ -382,8 +379,8 @@ func (p *structurePage) irisAdvanced(c *ui.Context) {
 	ui.Text(c, summary).FontSize(FontSmall).TextColor(color)
 }
 
-// stIrisExplain explains a failed IRIS run: the runtime's message is the
-// web's, so it says what happened; ok false for other errors.
+// stIrisExplain explains a failed IRIS run: the runtime's message says
+// what happened; ok false for other errors.
 func stIrisExplain(err string) (what, next string, ok bool) {
 	low := strings.ToLower(err)
 	if !strings.Contains(low, "iris") && !strings.HasPrefix(low, "no hyb") && !strings.HasPrefix(low, "all hyb rows") {
@@ -410,7 +407,7 @@ func stIrisExplain(err string) (what, next string, ok bool) {
 
 // ---- the result
 
-// stIrisRows are the web's iris-ensemble.tsv rows.
+// stIrisRows are the iris-ensemble.tsv rows.
 func stIrisRows(ir *stIris, selected int) [][]string {
 	rows := [][]string{{"member", "selected", "weight", "coefficient", "energy_kcal_per_mol", "dot_bracket"}}
 	for i, m := range ir.Members {
@@ -423,7 +420,7 @@ func stIrisRows(ir *stIris, selected int) [][]string {
 	return rows
 }
 
-// irisPanel is the web's "IRIS weighted ensemble": a member shown in every
+// irisPanel is the "IRIS weighted ensemble" panel: a member shown in every
 // view (diagram, statistics, details and exports), the ensemble's numbers,
 // its download and how it was computed.
 func (p *structurePage) irisPanel(c *ui.Context, a *structureResult) {
@@ -498,27 +495,4 @@ func stIrisMetaLine(a *structureResult) string {
 	m := a.Meta.Parameters
 	return fmt.Sprintf("weighted ensemble, K %v, C %v, support quantile %v, stem lengths %v, %v °C, minimum loop %v",
 		m["K"], m["C"], m["fraction"], m["kRange"], m["temperature"], m["min_loop"])
-}
-
-// irisReport is the report JSON's "iris": parameters, ensemble, members,
-// the member shown and the warnings, as the web's report; nil for other engines.
-func (p *structurePage) irisReport(a *structureResult) any {
-	index := p.shownRecord(a)
-	if index < 0 && len(a.Records) > 0 {
-		index = 0
-	}
-	ir := stIrisOf(a, index)
-	if ir == nil {
-		return nil
-	}
-	raw, err := json.Marshal(ir)
-	if err != nil {
-		return nil
-	}
-	var out map[string]any
-	if json.Unmarshal(raw, &out) != nil {
-		return nil
-	}
-	out["selectedMember"] = a.Records[index].SelectedCandidate
-	return out
 }

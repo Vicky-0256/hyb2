@@ -14,22 +14,12 @@ def _overlap(a: float, b: float, c: float, d: float) -> float:
     return 1 + min(b, d) - max(a, c)
 
 
-def mtop_hybrids(blast_lines: Iterable[str], *, blast_threshold: float = 0.1, mode: int = 2,
-                 max_overlap: float = 4, max_hits: int = 10) -> List[str]:
-    """Port of ``get_mtop_hybrids.pl`` with OUTPUT_FORMAT=HYB (header omitted)."""
-    caller = MtopCaller(blast_threshold=blast_threshold, mode=mode, max_overlap=max_overlap, max_hits=max_hits)
-    out: List[str] = []
-    for line in blast_lines:
-        out.extend(caller.feed(line))
-    out.extend(caller.finish())
-    return out
-
-
 class MtopCaller:
-    """``get_mtop_hybrids.pl`` as a streaming state machine.  The script only
-    keeps the alignments of the current read (consecutive lines with the same
-    read ID), so ``feed`` returns the hybrids of the previous read when a new
-    one starts, and ``finish`` those of the last read."""
+    """``get_mtop_hybrids.pl`` (OUTPUT_FORMAT=HYB, header omitted) as a
+    streaming state machine.  The script only keeps the alignments of the
+    current read (consecutive lines with the same read ID), so ``feed``
+    returns the hybrids of the previous read when a new one starts, and
+    ``finish`` those of the last read."""
 
     def __init__(self, *, blast_threshold: float = 0.1, mode: int = 2, max_overlap: float = 4, max_hits: int = 10) -> None:
         self.blast_threshold, self.mode, self.max_overlap, self.max_hits = blast_threshold, mode, max_overlap, max_hits
@@ -103,27 +93,9 @@ def _hyb_format(rows: Sequence[List[str]], max_overlap: float) -> List[str]:
     return out
 
 
-def attach_sequences(hybrid_lines: Sequence[str], sam_lines: Iterable[str]) -> List[str]:
-    """Port of ``getseqs_sam`` + ``txt2hyb.awk``: replace column 2 with the
-    read sequence from the SAM file (the last alignment of a read wins)."""
-    wanted = {awk.field(awk.fields(line), 1) for line in hybrid_lines}
-    seq: Dict[str, str] = {}
-    for line in sam_lines:
-        f = awk.fields(line)
-        key = awk.field(f, 1)
-        if key in wanted:
-            seq[key] = awk.field(f, 10)
-    out = []
-    for line in hybrid_lines:
-        f = awk.fields(line)
-        value = seq.get(awk.field(f, 1), "")
-        if awk.truthy(value):
-            out.append("".join((value if i == 1 else item) + "\t" for i, item in enumerate(f)))
-    return out
-
-
 def attach_sequence(hybrid_line: str, value: str) -> Optional[str]:
-    """``attach_sequences`` for one hybrid whose read's last SAM SEQ is ``value``."""
+    """Port of ``getseqs_sam`` + ``txt2hyb.awk`` for one hybrid: column 2
+    becomes ``value``, the SEQ of the read's last SAM alignment."""
     if not awk.truthy(value):
         return None
     return "".join((value if i == 1 else item) + "\t" for i, item in enumerate(awk.fields(hybrid_line)))
@@ -149,13 +121,9 @@ class _Hybrid:
         return None
 
 
-def remove_duplicate_hybrids(reference_lines: Sequence[str], hybrid_lines: Iterable[str], *, prefer_mim: bool = True) -> List[str]:
-    """Port of ``remove_duplicate_hybrids_hOH5_2.pl``: one hybrid per read."""
-    return list(iter_unique_hybrids(reference_lines, hybrid_lines, prefer_mim=prefer_mim))
-
-
 def iter_unique_hybrids(reference_lines: Sequence[str], hybrid_lines: Iterable[str], *, prefer_mim: bool = True) -> Iterator[str]:
-    """Streaming ``remove_duplicate_hybrids`` (keeps one read's lines at a time)."""
+    """Port of ``remove_duplicate_hybrids_hOH5_2.pl``: one hybrid per read,
+    streamed (keeps one read's lines at a time)."""
     rank: Dict[str, int] = {}
     for number, line in enumerate(reference_lines, 1):
         rank[line.split("\t")[0]] = number

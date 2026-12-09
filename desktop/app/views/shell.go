@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -212,6 +213,9 @@ func (a *App) referencePicker(c *ui.Context) {
 	barPicker(ui.Select(c.Key("reference"), &current, labels).Label("Reference"), width, 220).Tooltip("Reference: " + current).OnChange(func() {
 		a.Selected.ReferenceID = ids[current]
 		a.normalizeSelection()
+		// the user chose the reference, so its RNA too: Explore keeps it
+		// even when the samples have no hybrid on it (missingGeneNote)
+		a.autoGene = ""
 		a.saveUIState()
 		// another reference changes the RNAs: the page takes them in again
 		a.NavOptions = nil
@@ -232,10 +236,10 @@ func (a *App) genePicker(c *ui.Context) {
 	if showLabel {
 		barLabel(c, "RNA")
 	}
-	barPicker(ui.Select(c.Key("gene"), &gene, names).Label("RNA"), width, 420).Grow(2).Tooltip(gene).OnChange(func() {
-		a.Selected.Gene = gene
+	barPicker(rnaPicker(c.Key("gene"), &gene, names, "RNA", func() {
+		a.Selected.Gene, a.autoGene = gene, "" // chosen, not the app's
 		a.saveUIState()
-	})
+	}), width, 420).Grow(2).Tooltip(gene)
 }
 
 func (a *App) selectionPicker(c *ui.Context) {
@@ -358,10 +362,6 @@ func taskView(task model.Task) (label, page string, options map[string]any) {
 		return "View results", "compare", nil
 	case "batch_energy":
 		return "View results", "explore", map[string]any{"tab": "energies"}
-	case "cplfold":
-		return "View structure", "structure", nil
-	case "pipeline":
-		return "View data", "data", nil
 	}
 	return "", "", nil
 }
@@ -391,7 +391,8 @@ func StatusChip(c *ui.Context, status string) {
 
 // ProgressBar shows a task's progress.json: a fraction when known. A sample
 // pipeline's bar covers all its stages (fraction_done), so it moves while
-// a stage that reports no bytes runs.
+// a stage that reports no bytes runs; the step it is running is named
+// above the share done, so a long step does not look stuck.
 func ProgressBar(c *ui.Context, task model.Task) {
 	t := c.Theme()
 	fraction := task.Progress.Fraction()
@@ -400,24 +401,20 @@ func ProgressBar(c *ui.Context, task model.Task) {
 	}
 	ui.Progress(c, fraction).Label(a11yProgress(task))
 	if task.Progress != nil && task.FractionDone != nil {
-		// share done and time left first: the sample table's column is narrow
+		// wrapped, not cut off: the sample table's column is narrow
+		ui.Text(c, progressStep(*task.Progress)).FontSize(FontSmall)
 		detail := fmt.Sprintf("%.0f%% done", fraction*100)
 		at, err := time.Parse(time.RFC3339, task.Progress.UpdatedAt)
 		switch {
 		case task.OverEstimate && err == nil:
-			// the stage's running time keeps changing, so the row shows it is alive
-			detail += " · " + task.Progress.Stage + " " + FormatDuration(time.Since(at).Seconds()) + " so far, longer than estimated"
+			// the step's running time keeps changing, so the row shows it is alive
+			detail += " · " + FormatDuration(time.Since(at).Seconds()) + " on this step, longer than estimated"
 		case task.OverEstimate:
-			detail += " · taking longer than estimated · " + task.Progress.Stage
-		default:
-			if task.SecondsLeft != nil {
-				detail += " · about " + FormatDuration(*task.SecondsLeft) + " left"
-			}
-			if task.Progress.Stage != "" {
-				detail += " · " + task.Progress.Stage
-			}
+			detail += " · taking longer than estimated"
+		case task.SecondsLeft != nil:
+			detail += " · about " + FormatDuration(*task.SecondsLeft) + " left"
 		}
-		ui.Text(c, detail).Tooltip(detail).FontSize(FontSmall).TextColor(t.TextMuted).SingleLine()
+		ui.Text(c, detail).FontSize(FontSmall).TextColor(t.TextMuted)
 	} else if task.Progress != nil {
 		detail := task.Progress.Stage
 		if task.Progress.Detail != "" {
@@ -433,6 +430,19 @@ func ProgressBar(c *ui.Context, task model.Task) {
 	} else if task.Status == "queued" {
 		ui.Text(c, "Waiting for CPU or memory budget").FontSize(FontSmall).TextColor(t.TextMuted)
 	}
+}
+
+// progressStep is the step a sample pipeline is running as its progress
+// describes it ("Mapping reads with Bowtie2"), else its stage.
+func progressStep(p model.Progress) string {
+	step := p.Detail
+	if step == "" {
+		step = p.Stage
+	}
+	if r, size := utf8.DecodeRuneInString(step); size > 0 {
+		step = string(unicode.ToUpper(r)) + step[size:]
+	}
+	return step
 }
 
 func a11yProgress(task model.Task) string {
@@ -518,22 +528,6 @@ func PageHeaderActions(c *ui.Context, title, subtitle string, actions func()) {
 			PageHeader(c, title, subtitle)
 		})
 		ui.Row(c).Gap(Space2).Wrap().AlignItems(ui.Center).Children(actions)
-	})
-}
-
-// ---- placeholder for pages not built yet
-
-type placeholder struct {
-	a    *App
-	info PageInfo
-}
-
-func (p *placeholder) Show() {}
-
-func (p *placeholder) View(c *ui.Context) {
-	PageRoot(c).Children(func() {
-		ui.Text(c, p.info.Title).FontSize(FontPage).Bold()
-		ui.Text(c, "This page is being rebuilt in the native interface.").TextColor(c.Theme().TextMuted)
 	})
 }
 

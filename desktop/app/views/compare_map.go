@@ -174,6 +174,19 @@ func cmpSizeFactors(values []float64, sep string) string {
 	return strings.Join(out, sep)
 }
 
+// cmpNormalization is the web card's normalizationRows: how the size factors
+// were made, and the target-RNA library sizes they came from.
+func cmpNormalization(s comparisonSummary, sep string) [][2]string {
+	sizes := make([]string, len(s.LibrarySizes))
+	for i, v := range s.LibrarySizes {
+		sizes[i] = FormatNumber(int64(math.Round(v)))
+	}
+	return [][2]string{
+		{"Normalization", nameOr(s.Normalization, "median-of-ratios")},
+		{"Target-RNA library sizes", nameOr(strings.Join(sizes, sep), "Not supplied")},
+	}
+}
+
 // cmpSeconds is the web's seconds: "12.3 s".
 func cmpSeconds(s float64) string { return jsFixed(s, 1) + " s" }
 

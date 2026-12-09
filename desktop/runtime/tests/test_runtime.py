@@ -45,19 +45,6 @@ class RuntimeTests(unittest.TestCase):
             result = handle({"operation": "validate_project", "path": str(root)})
             self.assertTrue(result["ok"])
 
-    def test_import_input_is_copied_and_portable(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "sample.hyb2proj"
-            source = Path(tmp) / "reads.hyb"
-            source.write_text("read\t1\n", encoding="utf-8")
-            new_project(root, "Sample")
-            result = handle({"operation": "import_input", "path": str(root), "source": str(source), "role": "hyb"})
-            self.assertTrue(result["ok"])
-            item = result["input"]
-            self.assertTrue((root / item["path"]).is_file())
-            self.assertTrue(item["path"].startswith("inputs/"))
-            self.assertEqual(validate_project_directory(root, check_files=True), [])
-
     def test_ui_state_persists_and_rejects_absolute_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "sample.hyb2proj"

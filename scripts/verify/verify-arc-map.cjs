@@ -257,7 +257,10 @@ const genbank = [
 {
   const state = arc.defaultState();
   state.a = arc.parseStructure(">fixture\n" + "ACGU".repeat(25) + "\n" + "(" + ".".repeat(98) + ")\n", "prediction.dbn");
+  // (with nothing to draw the card is folded; Show opens it)
+  state.cardOpen = true;
   assert.match(arc.renderCard(state), /Structure files alone do not supply HYB interactions/);
+  state.cardOpen = null;
   state.interactions = arc.parseInteractions("x\ty\tpadj\tdirection\n10\t70\t0.001\tup\n20\t80\t0.000001\tdown\n30\t90\t0.5\tup\n", "HYB comparison.tsv");
   const model = arc.build(state);
   const svg = arc.svg(state, model);
@@ -271,6 +274,53 @@ const genbank = [
   state.a = null;
   state.showStructures = false;
   assert.equal(arc.build(state).ready, true, "HYB interactions need no structure file");
+}
+
+// ---- with nothing to draw the card folds to its title, why it is empty and
+// Show (as HYB2 Desktop's compare cards); with a figure, or a file that could
+// not be read, it is open, Export before Hide at the end of the title row.
+// Show or Hide, once pressed (analysis-ui.js handles the card's buttons),
+// holds whatever the card then has.
+{
+  vm.runInContext(fs.readFileSync(path.join(repository, "web", "analysis-ui.js"), "utf8"), context, { filename: "analysis-ui.js" });
+  const ui = { arcMap: arc.defaultState() };
+  let renders = 0;
+  const api = { render: function () { renders += 1; } };
+  // a press on the Show / Hide button as rendered
+  const press = function (html) {
+    const expanded = (html.match(/ aria-expanded="(true|false)" data-feature-action="arcmap-fold"/) || [])[1];
+    assert.ok(expanded, "the card has a Show / Hide button");
+    const element = { dataset: { featureAction: "arcmap-fold" }, getAttribute: function (name) { return name === "aria-expanded" ? expanded : null; } };
+    const handled = context.window.Hyb2UI.handleAction(ui, element, api);
+    assert.deepEqual([handled, ui.arcMap.cardOpen], [true, expanded !== "true"], "analysis-ui.js keeps the choice in the card's state");
+  };
+  const folded = /^<section class="data-card arcmap-card is-folded" id="arcmap-card"><div class="card-title-row card-fold-row"><h2>C · Arc map<\/h2><span class="card-fold-reason" title="Needs differential interactions \(panel A, or a TSV file\)\.">Needs differential interactions \(panel A, or a TSV file\)\.<\/span><div class="inline-actions card-fold-actions"><button class="button button-secondary card-fold-toggle" type="button" aria-expanded="false" data-feature-action="arcmap-fold">Show<span class="visually-hidden"> arc map<\/span><\/button><\/div><\/div><\/section>$/;
+  assert.match(arc.renderCard(ui.arcMap), folded, "nothing loaded: the title, why and Show, nothing else");
+  // the example before its differential test: structures, no interactions
+  ui.arcMap.a = arc.parseStructure(">a\n" + "ACGU".repeat(25) + "\n" + "(" + ".".repeat(98) + ")\n", "a.dbn");
+  assert.match(arc.renderCard(ui.arcMap), folded, "structures alone draw nothing: still folded");
+  // Show brings back the files and settings that fill the card, and holds
+  press(arc.renderCard(ui.arcMap));
+  assert.match(arc.renderCard(ui.arcMap), /^<section class="data-card arcmap-card" id="arcmap-card"><div class="card-title-row card-fold-row"><div><h2>C · Arc map<\/h2>[\s\S]*?<\/div><div class="inline-actions card-fold-actions"><button class="button button-secondary card-fold-toggle" type="button" aria-expanded="true" data-feature-action="arcmap-fold">Hide<span class="visually-hidden"> arc map<\/span><\/button><\/div><\/div><div class="arcmap-files">[\s\S]*data-feature="arcmap-file" data-key="interactions"/);
+  // a figure: open by default, its Export menu then Hide end the title row
+  const interactions = arc.parseInteractions("x\ty\tpadj\tdirection\n10\t70\t0.001\tup\n20\t80\t0.000001\tdown\n", "i.tsv");
+  const filled = Object.assign(arc.defaultState(), { interactions: interactions });
+  const open = /^<section class="data-card arcmap-card" id="arcmap-card"><div class="card-title-row card-fold-row"><div><h2>C · Arc map<\/h2>[\s\S]*?<\/div><div class="inline-actions card-fold-actions"><details class="export-menu card-export-menu">[\s\S]*?data-feature-action="arcmap-download-svg">Download arc map SVG<\/button><\/div><\/details><button class="button button-secondary card-fold-toggle" type="button" aria-expanded="true" data-feature-action="arcmap-fold">Hide<span class="visually-hidden"> arc map<\/span><\/button><\/div><\/div>[\s\S]*data-arcmap-figure/;
+  assert.match(arc.renderCard(filled), open, "a figure opens the card");
+  // a file that could not be read keeps the card open with its error
+  const failed = arc.defaultState();
+  failed.errors.interactions = "no rows in i.tsv";
+  assert.match(arc.renderCard(failed), /aria-expanded="true" data-feature-action="arcmap-fold">Hide[\s\S]*Could not read this file: no rows in i\.tsv/);
+  // the interactions arrive after Show: open; Hide then holds with the figure
+  ui.arcMap.interactions = interactions;
+  assert.match(arc.renderCard(ui.arcMap), open);
+  const cached = arc.cachedModel(ui.arcMap);
+  press(arc.renderCard(ui.arcMap));
+  assert.match(arc.renderCard(ui.arcMap), /^<section class="data-card arcmap-card is-folded" id="arcmap-card"><div class="card-title-row card-fold-row"><h2>C · Arc map<\/h2><div class="inline-actions card-fold-actions"><button class="button button-secondary card-fold-toggle" type="button" aria-expanded="false" data-feature-action="arcmap-fold">Show<span class="visually-hidden"> arc map<\/span><\/button><\/div><\/div><\/section>$/,
+    "hidden with a figure: folded, without a reason");
+  assert.deepEqual([ui.arcMap.cardOpen, arc.cachedModel(ui.arcMap) === cached], [false, true],
+    "Hide is kept in the card's state, and the figure that the result package and the SVG export use is not rebuilt");
+  assert.equal(renders, 2);
 }
 
 // ---- real data (optional)

@@ -102,7 +102,7 @@
   gap: var(--space-2);
 }
 
-/* K2: the three exports sit in one menu next to Print / Save PDF */
+/* K2: the two exports sit in one menu next to Print / Save PDF */
 .report-export-menu .export-menu-list {
   min-width: 300px;
 }
@@ -134,11 +134,6 @@
 .report-export-panel,
 .report-export-menu > summary {
   scroll-margin-top: calc(var(--header-h, 60px) + 12px);
-}
-
-.hyb2-embedded .report-export-panel,
-.hyb2-embedded .report-export-menu > summary {
-  scroll-margin-top: 12px;
 }
 
 .report-export-panel h2:focus-visible {
@@ -189,7 +184,6 @@
   box-shadow: 0 6px 18px -14px color-mix(in srgb, var(--report-ink) 60%, transparent);
 }
 
-.hyb2-embedded .report-contents,
 .report-offline-main .report-contents {
   top: 8px;
 }
@@ -237,7 +231,6 @@
   scroll-margin-top: calc(var(--header-h, 60px) + var(--report-contents-now, var(--report-contents-h, 76px)) + 20px);
 }
 
-.hyb2-embedded .report-part,
 .report-offline-main .report-part {
   scroll-margin-top: calc(var(--report-contents-now, var(--report-contents-h, 76px)) + 20px);
 }

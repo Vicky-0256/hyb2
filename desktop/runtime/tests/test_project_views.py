@@ -9,7 +9,7 @@ from pathlib import Path
 
 from desktop.runtime.bridge import MAX_BONUS_ENTRIES, _dumps_line, cap_bonus_entries, handle
 from desktop.runtime.project import load_manifest, new_project, validate_manifest
-from desktop.runtime.samples import add_reference, add_sample, set_sample_stage, stage_summary
+from desktop.runtime.samples import KEEP_TASK_RUNS, add_reference, add_sample, set_sample_stage, stage_summary
 from desktop.runtime.tests.test_structure import GENE, _hyb_rows, _sequence
 from desktop.runtime.tests.test_samples import hold_owner_lock
 
@@ -210,6 +210,61 @@ class StaleStageTests(unittest.TestCase):
         again = call(operation="open_project", path=str(self.project))
         self.assertEqual(again["normalized"], [])
 
+    def test_open_project_deletes_files_runs_no_longer_need(self):
+        a, b, c = self.ids[:3]
+        set_sample_stage(self.project, a, "hyb", "succeeded", task_id="t1", extra_stages={"map": "succeeded"})
+        set_sample_stage(self.project, b, "map", "failed", task_id="t2")
+        set_sample_stage(self.project, c, "hyb", "interrupted", task_id="t3", extra_stages={"map": "succeeded"})
+        # the index earlier versions built beside each sample's outputs, in any
+        # state, and the reference copy and cutadapt report of a finished run
+        old = [f"samples/{a}/s0.index.1.bt2", f"samples/{a}/s0.index.rev.2.bt2", f"samples/{a}/s0.index.part.3.bt2l",
+               f"samples/{a}/s0.index.sha1", f"samples/{b}/s1.index.4.bt2",
+               f"samples/{a}/s0.reference.hyb.fasta", f"samples/{a}/s0.cutadapt.log"]
+        # the run's other outputs, its analysis index, index files outside
+        # samples/, and the files of runs that did not finish: the report a
+        # failed run's error names, the reference copy of one stopped after mapping
+        kept = [f"samples/{a}/s0.hyb", f"samples/{a}/s0.checkpoint.json",
+                f"samples/{a}/x.hyb2idx", f"samples/{a}/s0.index.txt", "inputs/ref.index.1.bt2",
+                f"samples/{b}/s1.cutadapt.log", f"samples/{c}/s2.reference.hyb.fasta"]
+        for name in old + kept:
+            path = self.project / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        self.assertTrue(call(operation="open_project", path=str(self.project))["ok"])
+        self.assertEqual([name for name in old + kept if (self.project / name).exists()], kept)
+
+    def test_open_project_keeps_only_recent_task_runs(self):
+        runs = self.project / "runs"
+
+        def run(task_id, minute, kind="structure", registration="registered"):
+            run_dir = runs / task_id
+            run_dir.mkdir(parents=True)
+            (run_dir / "status.json").write_text(json.dumps({
+                "task_id": task_id, "kind": kind, "status": "succeeded", "started_at": "2026-12-01T10:%02d:00.000Z" % minute,
+                "log_paths": [str(run_dir / "stdout.log"), str(run_dir / "stderr.log")]}))
+            for name in ("stdout.log", "stderr.log", "result.json"):
+                (run_dir / name).write_text('{"ok": true}')
+            call(operation="register_task_run", path=str(self.project), task_id=task_id)
+            (run_dir / "registration.json").write_text(json.dumps({"status": registration}))
+
+        # older than the newest ones, and kept: the run a sample stage names,
+        # batch energy results, and a run not yet recorded in project.json
+        run("named", 0, kind="sample_pipeline")
+        run("energies", 1, kind="batch_energy")
+        run("unregistered", 2, registration="pending")
+        run("old", 3)
+        newest = ["new%02d" % minute for minute in range(10, 10 + KEEP_TASK_RUNS)]
+        for minute, task_id in enumerate(newest, 10):
+            run(task_id, minute)
+        set_sample_stage(self.project, self.ids[0], "map", "failed", task_id="named")
+        (runs / ".deleted-gone").mkdir()  # a deletion an earlier open did not finish
+        self.assertTrue(call(operation="open_project", path=str(self.project))["ok"])
+        self.assertEqual(sorted(path.name for path in runs.iterdir()), sorted(["named", "energies", "unregistered"] + newest))
+        # the run's record stays, without the files that are gone
+        record = next(r for r in load_manifest(self.project)["runs"] if r["id"] == "old")
+        self.assertEqual((record["status"], record["output_paths"], record["log_paths"]), ("succeeded", [], []))
+        self.assertTrue(call(operation="validate_project", path=str(self.project), check_files=True)["ok"])
+
     def test_list_samples_derives_fields(self):
         a, b, c, d, e = self.ids
         index = self.project / "samples" / a / "x.hyb2idx"
@@ -300,9 +355,9 @@ class AnalysisLengthsTests(unittest.TestCase):
         self.assertEqual(result["a"], result["b"])
         self.assertTrue(all(abs(v) < 1e-9 for v in result["log2ratio"]))
         self.assertEqual(result["a_count"], [2 * c for c in result["b_count"]])
-        alias = call(operation="analysis_compare_bins", project_path=str(self.project), sample_ids_a=[a],
+        fixed = call(operation="compare_bins", project_path=str(self.project), sample_ids_a=[a],
                      sample_ids_b=[b], gene="Zika_virusRNA", bin_size=200, max_cells=50, fixed_bin=True)["result"]
-        self.assertEqual(alias["bin_size"], 200)
+        self.assertEqual(fixed["bin_size"], 200)
         bins = call(operation="analysis_contact_bins", project_path=str(self.project), sample_ids=[a], gene="Zika_virusRNA",
                     gene2="18S_rRNA", bin_size=50, orientation="both", max_cells=10, fixed_bin=True)["result"]
         self.assertEqual((bins["bin_size"], bins["orientation"], bins["fixed_bin"], bins["length"]), (50, "both", True, 10807))

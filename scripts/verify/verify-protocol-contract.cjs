@@ -5,7 +5,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..', '..');
 const specDir = path.join(root, 'desktop', 'spec');
-const files = ['project.schema.json', 'task.schema.json', 'result.schema.json', 'capabilities.schema.json'];
+const files = ['project.schema.json', 'result.schema.json', 'capabilities.schema.json'];
 const schemas = files.map((file) => {
   const value = JSON.parse(fs.readFileSync(path.join(specDir, file), 'utf8'));
   if (!value.$id || !value.$id.includes('hyb2.org/schemas/')) throw new Error(`${file}: missing stable $id`);
@@ -22,17 +22,16 @@ for (const [file, schema] of schemas) {
   }
 }
 
-const task = schemas.find(([file]) => file === 'task.schema.json')[1];
 const result = schemas.find(([file]) => file === 'result.schema.json')[1];
 const capability = schemas.find(([file]) => file === 'capabilities.schema.json')[1];
-for (const [name, schema, field] of [['task', task, 'task_id'], ['result', result, 'result_id'], ['capability', capability, 'capabilities']]) {
+for (const [name, schema, field] of [['result', result, 'result_id'], ['capability', capability, 'capabilities']]) {
   if (!schema.properties[field]) throw new Error(`${name}: missing ${field}`);
 }
 if (result.$defs.provenance.properties.rules.properties.bin_size.const !== 10 ||
     result.$defs.provenance.properties.rules.properties.colour_cap.const !== '95') {
   throw new Error('result provenance no longer pins legacy contact-map semantics');
 }
-const fixtures = [['task.schema.json', 'task.json'], ['result.schema.json', 'result.json'], ['capabilities.schema.json', 'capabilities.json']];
+const fixtures = [['result.schema.json', 'result.json'], ['capabilities.schema.json', 'capabilities.json']];
 for (const [schemaFile, fixtureFile] of fixtures) {
   const schema = JSON.parse(fs.readFileSync(path.join(specDir, schemaFile), 'utf8'));
   const fixture = JSON.parse(fs.readFileSync(path.join(specDir, 'fixtures', fixtureFile), 'utf8'));

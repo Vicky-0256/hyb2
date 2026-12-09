@@ -41,7 +41,6 @@
   // the other paths use the independently recorded arm-pair evidence.
   function comradesSupport(result){
     if(Array.isArray(result.comradesPairCounts))return root.Hyb2Comrades.rawNucleotideSupport(result);
-    if(result.constraintMode==='hyb-guided'&&Array.isArray(result.nucleotideSupport))return Array.from({length:result.sequence.length},(_,i)=>Math.max(0,Number(result.nucleotideSupport[i])||0));
     const evidence=result.comradesEvidence;
     if(!evidence||!Array.isArray(evidence.pairs))return null;
     const counts=new Map();

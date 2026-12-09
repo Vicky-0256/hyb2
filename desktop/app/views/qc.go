@@ -23,7 +23,7 @@ func init() {
 	RegisterPageFactory("qc", func(a *App) Page { return &qcPage{a: a, stats: map[string]qcStats{}} })
 	// A finished run changes a sample's index: load the counts again.
 	OnTaskFinished(func(a *App, t model.Task) {
-		if t.Kind != "sample_pipeline" && t.Kind != "analysis_index" {
+		if t.Kind != "sample_pipeline" {
 			return
 		}
 		if q := qcFor(a); q != nil {
@@ -268,7 +268,9 @@ func (p *qcPage) page(c *ui.Context, ready []string) {
 				"Condition rows add up their datasets (RNAs and pairs are not additive).").FontSize(FontSmall).TextColor(t.TextMuted)
 			p.summaryTable(c, ready)
 			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Hybrids / reads divides HYB records by source reads; the percentages are of HYB records.").
+				ui.Text(c, "Chimeric / mapped: chimeric reads out of mapped reads (single + chimeric) in the sample's last run. "+
+					"It shows — for an imported .hyb, which lists no single reads, and for a sample run before reads were counted: run it again. "+
+					"The other percentages are of HYB records.").
 					FontSize(12).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 				if ui.Button(c, "Export TSV…").Tooltip("Save the table, every chimera type as a column").Disabled(len(p.stats) == 0).Clicked() && len(p.stats) > 0 {
 					p.exportTable(ready)
@@ -406,7 +408,7 @@ func (p *qcPage) summaryTable(c *ui.Context, ready []string) {
 		{Title: "RNAs", Width: 64, Align: ui.End},
 		{Title: "RNA pairs", Width: 92, Align: ui.End},
 		{Title: "Analysed", Width: 92},
-		{Title: "Hybrids / reads", Width: 132, Align: ui.End},
+		{Title: "Chimeric / mapped", Width: 144, Align: ui.End},
 		{Title: "With ΔG", Width: 76, Align: ui.End},
 		{Title: "Intra", Width: 72, Align: ui.End},
 		{Title: "Inter", Width: 64, Align: ui.End},
@@ -460,8 +462,7 @@ func (p *qcPage) summaryRows(c *ui.Context, cols []ui.TableColumn, rows []qcRow,
 				if sample != nil {
 					id := sample.ID
 					if ui.Link(c, sample.Label(), "").Label("Explore " + sample.Label()).Tooltip("Select and explore").Clicked() {
-						a.Selected.Key = "s:" + id
-						a.Navigate("explore", nil)
+						a.exploreSample(id)
 					}
 					if sample.Replicate != nil {
 						ui.Text(c, "rep "+dataReplicate(sample.Replicate)).FontSize(11).TextColor(t.TextMuted).SingleLine()
@@ -500,6 +501,12 @@ func (p *qcPage) summaryRows(c *ui.Context, cols []ui.TableColumn, rows []qcRow,
 			})
 		case qcColAnalysed:
 			ui.Text(c, qcAnalysed(selection, p.members(r))).SingleLine()
+		case qcColChimeric:
+			value, tip := p.chimeric(r)
+			cell := ui.Text(c, value).SingleLine().Tooltip(tip)
+			if value == "—" {
+				cell.TextColor(t.TextMuted)
+			}
 		default:
 			if !ok {
 				ui.Text(c, "—").TextColor(t.TextMuted)
@@ -527,7 +534,7 @@ const (
 	qcColRNAs
 	qcColPairs
 	qcColAnalysed
-	qcColHybridsPerRead
+	qcColChimeric
 	qcColDG
 	qcColIntra
 	qcColInter
@@ -558,11 +565,6 @@ func qcCell(s qcStats, col int, types []string) string {
 		return qcOptional(s.UniqueRNAs)
 	case qcColPairs:
 		return qcOptional(s.UniquePairs)
-	case qcColHybridsPerRead:
-		if s.ReadRecords == 0 || s.Reads == 0 {
-			return "—"
-		}
-		return fmt.Sprintf("%.2f", float64(s.Records)/float64(s.Reads))
 	case qcColDG:
 		return qcShare(s.WithDG, s.Records)
 	case qcColIntra:
@@ -576,9 +578,45 @@ func qcCell(s qcStats, col int, types []string) string {
 	return ""
 }
 
+// readCounts are a row's mapped reads from its samples' pipeline runs
+// (samples[].read_counts), added up for a condition; ok is false while a
+// sample has none: an imported .hyb, or one run before they were counted.
+func (p *qcPage) readCounts(r qcRow) (model.SampleReadCounts, bool) {
+	var sum model.SampleReadCounts
+	members := p.members(r)
+	for _, id := range members {
+		s := p.a.Project.Sample(id)
+		if s == nil || s.ReadCounts == nil {
+			return model.SampleReadCounts{}, false
+		}
+		sum.Mapped += s.ReadCounts.Mapped
+		sum.Single += s.ReadCounts.Single
+		sum.Chimeric += s.ReadCounts.Chimeric
+	}
+	return sum, len(members) > 0
+}
+
+// chimeric is a row's Chimeric / mapped cell, chimeric reads out of single
+// + chimeric ones, and its tooltip: the counts, or why there are none.
+func (p *qcPage) chimeric(r qcRow) (string, string) {
+	n, ok := p.readCounts(r)
+	switch {
+	case ok:
+		return qcShare(n.Chimeric, n.Single+n.Chimeric), FormatNumber(n.Chimeric) + " chimeric of " +
+			FormatNumber(n.Mapped) + " mapped reads (" + FormatNumber(n.Single) + " single)"
+	case r.cond != "":
+		return "—", "Some of its samples have no read counts"
+	}
+	if s := p.a.Project.Sample(r.sample); s != nil && s.Reads.Format == "hyb" {
+		return "—", "Not known: an imported .hyb lists the hybrids, not the single reads"
+	}
+	return "—", "Not counted: run this sample again to count its mapped reads"
+}
+
 // exportTable writes the table as TSV with raw counts beside the shares,
 // and every chimera type (the page shows the four largest). Reads are
-// empty when no ID carries a read count, RNAs and pairs for merged rows.
+// empty when no ID carries a read count, RNAs and pairs for merged rows,
+// the mapped reads and the chimeric fraction when they were not counted.
 func (p *qcPage) exportTable(ready []string) {
 	a := p.a
 	var types []string
@@ -598,7 +636,8 @@ func (p *qcPage) exportTable(ready []string) {
 		return itoa64(*v)
 	}
 	selection := a.SelectionIDs(a.Selected.Key)
-	header := []string{"row", "sample", "condition", "replicates", "hybrids", "reads", "rnas", "rna_pairs", "analysed", "with_dg", "intra", "inter"}
+	header := []string{"row", "sample", "condition", "replicates", "hybrids", "reads", "rnas", "rna_pairs", "analysed",
+		"mapped_reads", "single_reads", "chimeric_reads", "chimeric_fraction", "with_dg", "intra", "inter"}
 	header = append(header, types...)
 	var rows [][]string
 	for _, r := range p.rows(ready) {
@@ -618,15 +657,24 @@ func (p *qcPage) exportTable(ready []string) {
 		if s.ReadRecords > 0 {
 			reads = itoa64(s.Reads)
 		}
+		mapped, single, chimeric, fraction := "", "", "", ""
+		if counts, ok := p.readCounts(r); ok {
+			mapped, single, chimeric = itoa64(counts.Mapped), itoa64(counts.Single), itoa64(counts.Chimeric)
+			if total := counts.Single + counts.Chimeric; total > 0 {
+				f := float64(counts.Chimeric) / float64(total)
+				fraction = tsvFloat(&f)
+			}
+		}
 		row := []string{kind, sample, cond, strconv.Itoa(n), itoa64(s.Records), reads, optional(s.UniqueRNAs), optional(s.UniquePairs),
-			qcAnalysed(selection, p.members(r)), itoa64(s.WithDG), itoa64(s.Intra), itoa64(s.Inter)}
+			qcAnalysed(selection, p.members(r)), mapped, single, chimeric, fraction, itoa64(s.WithDG), itoa64(s.Intra), itoa64(s.Inter)}
 		for _, name := range types {
 			row = append(row, itoa64(s.typeRecords(name)))
 		}
 		rows = append(rows, row)
 	}
 	comments := []string{"HYB2 quality control · " + a.Project.Name,
-		"Counts of hybrids (records); condition rows add up their analysed replicates; one column per chimera type"}
+		"Counts of hybrids (records); condition rows add up their analysed replicates; one column per chimera type",
+		"Mapped, single and chimeric reads from the pipeline runs (empty when not counted); chimeric_fraction = chimeric_reads / (single_reads + chimeric_reads)"}
 	saveExport(a, "Export the QC table", exportName(".tsv", a.Project.Name, "qc"), func() ([]byte, error) {
 		return tsvTable{Comments: comments, Header: header, Rows: rows}.Bytes()
 	})

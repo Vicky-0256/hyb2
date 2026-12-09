@@ -15,7 +15,7 @@
 // reproduce_zikv.
 //
 // It writes <dir>/acceptance.json (sample counts, comparison and structure
-// ids) for reproduce_zikv/../hyb2/desktop/scripts/compare-acceptance.py.
+// ids).
 package main
 
 import (

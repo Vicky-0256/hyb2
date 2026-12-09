@@ -5,10 +5,9 @@ package views
 //   - map PNG and significant cells TSV (web deseq-card.js: deseq-download-png,
 //     deseq-export-significant);
 //   - the files for R (web analysis-ui.js:
-//     comparison-export-deseq-counts / -hyb2-names / -deseq-metadata) and the
-//     parameters JSON (comparison-export-params). The runtime writes the
-//     first three next to the results, byte-identical to the web's for the
-//     same counts (desktop/runtime/compare.py EXPORT_FILES);
+//     comparison-export-deseq-counts / -hyb2-names). The runtime writes them
+//     next to the results, byte-identical to the web's for the same counts
+//     (desktop/runtime/compare.py EXPORT_FILES);
 //   - "Top 10 local maps per direction · ZIP" (web batch-tools.js runMaps):
 //     the runtime keeps the windows' cells and the histogram of every
 //     replicate's cell counts in top_maps.json, and the ZIP is written here
@@ -37,9 +36,9 @@ import (
 	"hyb2desktop/widgets"
 )
 
-// cmpExportFiles are the runtime's export files (compare.py EXPORT_FILES).
-var cmpExportFiles = map[string]string{"counts": "counts.table.txt", "names": "names.table",
-	"metadata": "sample_metadata.tsv", "top_maps": "top_maps.json"}
+// cmpExportFiles are the runtime's export files (compare.py EXPORT_FILES)
+// that this page saves.
+var cmpExportFiles = map[string]string{"counts": "counts.table.txt", "names": "names.table", "top_maps": "top_maps.json"}
 
 // cmpExportNames are the web's file names (deseq-card.js handleAction,
 // batch-tools.js runMaps, analysis-ui.js comparison-export-*). The count
@@ -48,8 +47,7 @@ var cmpExportFiles = map[string]string{"counts": "counts.table.txt", "names": "n
 var cmpExportNames = map[string]string{
 	"interactions": "hyb2-differential-interactions.tsv", "significant": "hyb2-differential-significant.tsv",
 	"map_svg": "hyb2-differential-map.svg", "map_png": "hyb2-differential-map.png", "top_maps": "hyb2-top10-local-maps.zip",
-	"parameters": "comparison-parameters.json", "counts": "hyb2-desktop.table.txt", "names": "hyb2-desktop_names.table",
-	"metadata": "deseq2-sample-metadata.tsv",
+	"counts": "hyb2-desktop.table.txt", "names": "hyb2-desktop_names.table",
 }
 
 // cmpTopMaps is top_maps.json.
@@ -264,166 +262,6 @@ func cmpAxisLabel(e *comparisonEntry) string {
 		return "x: " + genes + " · y: " + *e.Parameters.Gene2
 	}
 	return "x, y: " + genes
-}
-
-// cmpParamsJSON is the parameters JSON, shaped as the web's
-// comparisonParameters (keys in its order).
-type cmpParamsJSON struct {
-	Application      string             `json:"application"`
-	Analysis         string             `json:"analysis"`
-	GeneratedLocally bool               `json:"generatedLocally"`
-	ComparisonID     string             `json:"comparisonId"`
-	Datasets         []cmpParamsDataset `json:"datasets"`
-	Parameters       struct {
-		ConditionALabel   string  `json:"conditionALabel"`
-		ConditionBLabel   string  `json:"conditionBLabel"`
-		RNAX              string  `json:"rnaX"`
-		RNAY              string  `json:"rnaY"`
-		BinSize           int     `json:"binSize"`
-		Measure           string  `json:"measure"`
-		Normalisation     string  `json:"normalisation"`
-		Pseudocount       float64 `json:"pseudocount"`
-		SimilarityMinimum float64 `json:"similarityMinimum"`
-		SimilarityPanel   string  `json:"similarityPanel"`
-		SimilarityMethod  string  `json:"similarityMethod"`
-	} `json:"parameters"`
-	DifferentialTest struct {
-		Method     string `json:"method"`
-		Validation string `json:"validation"`
-		Parameters struct {
-			MinCount                  *float64 `json:"minCount"`
-			MergeRange                *float64 `json:"mergeRange"`
-			PadjCutoff                *float64 `json:"padjCutoff"`
-			IndependentFilteringAlpha float64  `json:"independentFilteringAlpha"`
-			BinSize                   int      `json:"binSize"`
-			Measure                   string   `json:"measure"`
-		} `json:"parameters"`
-		Result struct {
-			Current     bool               `json:"current"`
-			CompletedAt string             `json:"completedAt"`
-			Datasets    []cmpParamsDataset `json:"datasets"`
-			Summary     cmpSummaryJSON     `json:"summary"`
-		} `json:"result"`
-	} `json:"differentialTest"`
-}
-
-// cmpSummaryJSON is a test's summary with the web's camelCase keys (its
-// deseq.js summary; timings in milliseconds).
-type cmpSummaryJSON struct {
-	Samples    []cmpSummarySample `json:"samples"`
-	Parameters struct {
-		MinCount   *float64 `json:"minCount"`
-		Range      *float64 `json:"range"`
-		Alpha      float64  `json:"alpha"`
-		PadjCutoff *float64 `json:"padjCutoff"`
-		BinSize    int      `json:"binSize"`
-	} `json:"parameters"`
-	CellsTotal       int64     `json:"cellsTotal"`
-	CellsTested      int64     `json:"cellsTested"`
-	Significant      int64     `json:"significant"`
-	SignificantUp    int64     `json:"significantUp"`
-	SignificantDown  int64     `json:"significantDown"`
-	Interactions     int64     `json:"interactions"`
-	InteractionsUp   int64     `json:"interactionsUp"`
-	InteractionsDown int64     `json:"interactionsDown"`
-	SizeFactors      []float64 `json:"sizeFactors"`
-	MaxCoordinate    int64     `json:"maxCoordinate"`
-	SimilarityCells  int64     `json:"similarityCells"`
-	SimilarityCap    float64   `json:"similarityCap"`
-	Engine           string    `json:"engine"`
-	Timings          struct {
-		TotalMs *int64 `json:"totalMs"`
-	} `json:"timings"`
-}
-
-type cmpSummarySample struct {
-	Name      string `json:"name"`
-	Condition string `json:"condition"`
-}
-
-// cmpSummaryCamel is s with the web's keys; the samples in the test's
-// order, condition "one" (A) or "two" (B).
-func cmpSummaryCamel(e *comparisonEntry, s comparisonSummary, name func(string) string) cmpSummaryJSON {
-	var out cmpSummaryJSON
-	for _, id := range e.SamplesOne {
-		out.Samples = append(out.Samples, cmpSummarySample{name(id), "one"})
-	}
-	for _, id := range e.SamplesTwo {
-		out.Samples = append(out.Samples, cmpSummarySample{name(id), "two"})
-	}
-	out.Parameters.MinCount, out.Parameters.Range, out.Parameters.PadjCutoff = e.Parameters.MinCount, e.Parameters.Range, e.Parameters.PadjCutoff
-	out.Parameters.Alpha, out.Parameters.BinSize = 0.01, 10
-	out.CellsTotal, out.CellsTested = s.CellsTotal, s.CellsTested
-	out.Significant, out.SignificantUp, out.SignificantDown = s.Significant, s.SignificantUp, s.SignificantDown
-	out.Interactions, out.InteractionsUp, out.InteractionsDown = s.Interactions, s.InteractionsUp, s.InteractionsDown
-	out.SizeFactors, out.MaxCoordinate = s.SizeFactors, s.MaxCoordinate
-	out.SimilarityCells, out.SimilarityCap = s.SimilarityCells, s.SimilarityCap
-	out.Engine = "HYB2 Desktop's numpy port of the DESeq2 1.46 Wald test (hyb2analysis.deseq)"
-	if s.Timings.TotalS != nil {
-		ms := int64(math.Round(*s.Timings.TotalS * 1000))
-		out.Timings.TotalMs = &ms
-	}
-	return out
-}
-
-type cmpParamsDataset struct {
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	Condition string `json:"condition"`
-	RNAX      string `json:"rnaX"`
-	RNAY      string `json:"rnaY"`
-}
-
-// exportParamsJSON writes the test's and the page's settings.
-func (p *comparePage) exportParamsJSON() {
-	e, result, ctx, ok := p.exportTarget()
-	if !ok {
-		return
-	}
-	var out cmpParamsJSON
-	out.Application, out.Analysis, out.GeneratedLocally, out.ComparisonID = "HYB2 Desktop", "comparison", true, e.ID
-	gene2 := ""
-	if e.Parameters.Gene2 != nil {
-		gene2 = *e.Parameters.Gene2
-	}
-	dataset := func(id, condition, gene string) cmpParamsDataset {
-		return cmpParamsDataset{ID: id, Label: p.sampleName(id), Condition: condition, RNAX: gene, RNAY: nameOr(gene2, gene)}
-	}
-	for _, id := range e.SamplesOne {
-		out.Datasets = append(out.Datasets, dataset(id, "A", ctx.GeneA))
-	}
-	for _, id := range e.SamplesTwo {
-		out.Datasets = append(out.Datasets, dataset(id, "B", ctx.GeneB))
-	}
-	pr := &out.Parameters
-	pr.ConditionALabel, pr.ConditionBLabel = ctx.LabelA, ctx.LabelB
-	pr.RNAX, pr.RNAY = ctx.GeneA, nameOr(gene2, ctx.GeneA)
-	pr.BinSize, _ = strconv.Atoi(strings.TrimSuffix(p.quick.bin, " nt"))
-	pr.Measure = map[bool]string{false: "record-count", true: "cluster-support"}[p.measure == cmpMeasureSupport]
-	pr.Normalisation, pr.Pseudocount = "per-million-library-size", 1
-	if p.normalise == cmpNormaliseNone {
-		pr.Normalisation, pr.Pseudocount = "none", 0.5
-	}
-	pr.SimilarityMinimum = 1
-	if e.Parameters.SimMin != nil {
-		pr.SimilarityMinimum = *e.Parameters.SimMin
-	}
-	pr.SimilarityPanel = "white (as similarity_heatmap.R)"
-	if p.simPanel == cmpPanelGrey {
-		pr.SimilarityPanel = "grey (#EBEBEB, display only)"
-	}
-	pr.SimilarityMethod = "HYB2 plot_similarity_map on one merged raw map per condition (differential.py): min(A, B) of bins present in both; similarityMinimum = awk $3 >= MIN on each merged map"
-	dt := &out.DifferentialTest
-	dt.Method = "DESeq2 1.46 Wald test, condition A (condition_one) vs B, HYB2 Desktop's numpy port (hyb2analysis.deseq); hyb2_compare interaction merge"
-	dt.Validation = cmpValidation
-	dt.Parameters.MinCount, dt.Parameters.MergeRange, dt.Parameters.PadjCutoff = e.Parameters.MinCount, e.Parameters.Range, e.Parameters.PadjCutoff
-	dt.Parameters.IndependentFilteringAlpha, dt.Parameters.BinSize, dt.Parameters.Measure = 0.01, 10, "record-count"
-	dt.Result.Current = p.inputsCurrent(e)
-	dt.Result.CompletedAt, dt.Result.Datasets = e.CreatedAt, out.Datasets
-	dt.Result.Summary = cmpSummaryCamel(e, result.Summary, p.sampleName)
-	saveExport(p.a, "Export the parameters", cmpExportNames["parameters"], func() ([]byte, error) {
-		return json.MarshalIndent(out, "", "  ")
-	})
 }
 
 // exportTopMapsZIP writes the web's "Top 10 local maps per direction" ZIP.
@@ -685,13 +523,13 @@ func jsPrecision(v float64, digits int) string {
 
 // ---- view
 
-// exportsCard: the files for R, the parameters and the local maps.
+// exportsCard: the files for R and the local maps.
 // A stale test (cmpStaleNotice) has no local maps ZIP, as the web's.
 func (p *comparePage) exportsCard(c *ui.Context, e *comparisonEntry, stale bool) {
 	t := c.Theme()
 	Card(c, "", func() {
 		ui.Text(c, "Exports").FontSize(FontTitle).Bold()
-		ui.Text(c, "Files for R: the raw DESeq2 count table (every 10-nt cell, one column per sample), HYB2's headerless names.table and the extended sample metadata (header and file names, for audit or your own R workflow), as the web app writes them.").
+		ui.Text(c, "Files for R: the raw DESeq2 count table (every 10-nt cell, one column per sample) and HYB2's headerless names.table, as the web app writes them.").
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		ui.Row(c).Gap(Space2).Wrap().Children(func() {
 			if ui.Button(c, "Count table…").Tooltip("HYB2-compatible raw count table (feature_id x_y, one column per sample)").Clicked() {
@@ -699,12 +537,6 @@ func (p *comparePage) exportsCard(c *ui.Context, e *comparisonEntry, stale bool)
 			}
 			if ui.Button(c, "names.table…").Tooltip("HYB2's two-column names table: sample, condition_one or condition_two").Clicked() {
 				p.exportCopy("names", "Export names.table", cmpExportNames["names"])
-			}
-			if ui.Button(c, "Sample metadata…").Tooltip("sample_id, condition, condition_label, file_name").Clicked() {
-				p.exportCopy("metadata", "Export the sample metadata", cmpExportNames["metadata"])
-			}
-			if ui.Button(c, "Parameters JSON…").Tooltip("The test's parameters and result, and this page's settings").Clicked() {
-				p.exportParamsJSON()
 			}
 		})
 		filterGrid(c, p.cardWidth(), 1, 2, func() {

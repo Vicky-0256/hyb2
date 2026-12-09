@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,11 +12,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// StructView draws one structure as the web app's other views: circular
-// (chords), radial (curves pulled towards the centre, less for nested
-// pairs), a base-pair matrix, or folded (a 2-D layout given in Coords).
-// The drawing is a list of shapes in a size×size square, so the same
-// geometry paints on screen and writes SVG.
+// StructView draws one structure as the web app's other views: a
+// base-pair matrix, or folded (a 2-D layout given in Coords). The drawing
+// is a list of shapes in a size×size square, so the same geometry paints
+// on screen and writes SVG.
 type StructView struct {
 	Mode StructMode
 	// Pairs are 1-based positions from Start; Layer 0 is the primary
@@ -39,15 +36,15 @@ type StructView struct {
 	// pairs are coloured by layer.
 	Styles []PairStyle
 	// Markers draws a marker per nucleotide (the web's nucleotide
-	// markers: on the ring, under the matrix, the folded bases), filled
-	// with Marks[position-Start] when set (evidence colours), else with
-	// the background. Above MarkerMax nucleotides the ring and matrix
-	// views draw no markers but take a click anywhere along the ring or
-	// the track under the matrix, as the web's inspection track.
+	// markers: under the matrix, the folded bases), filled with
+	// Marks[position-Start] when set (evidence colours), else with the
+	// background. Above MarkerMax nucleotides the matrix view draws no
+	// markers but takes a click anywhere along the track under the
+	// matrix, as the web's inspection track.
 	Markers bool
 	Marks   []ui.Color
 	// Selected is the inspected position (0 for none): an accent marker,
-	// a ray from the ring's centre, a crosshair in the matrix.
+	// a crosshair in the matrix.
 	Selected int
 	// Legend is drawn under the title of the SVG and PNG exports.
 	Legend []LegendItem
@@ -55,8 +52,8 @@ type StructView struct {
 	Zoom *StructZoom
 }
 
-// MarkerMax is the longest RNA drawn with a marker per nucleotide on the
-// ring and under the matrix (the web's 700 nt).
+// MarkerMax is the longest RNA drawn with a marker per nucleotide under
+// the matrix (the web's 700 nt).
 const MarkerMax = 700
 
 // LayeredPair is a base pair with its bracket layer.
@@ -81,9 +78,7 @@ type LegendItem struct {
 type StructMode int
 
 const (
-	ModeCircular StructMode = iota
-	ModeRadial
-	ModeMatrix
+	ModeMatrix StructMode = iota
 	ModeFolded
 )
 
@@ -97,17 +92,15 @@ type StructColors struct {
 type shapeKind int
 
 const (
-	shapeLine shapeKind = iota
-	shapeQuad
-	shapeCircle // filled
-	shapeRing   // stroked circle
+	shapeLine   shapeKind = iota
+	shapeCircle           // filled
+	shapeRing             // stroked circle
 	shapeText
 )
 
 type shape struct {
 	kind           shapeKind
-	x0, y0, x1, y1 float64 // line ends; quad ends; circle centre (x0, y0) and radius x1
-	cx, cy         float64 // quad control point
+	x0, y0, x1, y1 float64 // line ends; circle centre (x0, y0) and radius x1
 	width          float64
 	color          ui.Color
 	alpha          float64
@@ -198,68 +191,12 @@ func matrixGeometry(size float64) (left, top, plot, track float64) {
 	return size * 0.1, size * 0.06, size * 0.84, size*0.9 + 30
 }
 
-// ringGeometry is the ring's centre and radius.
-func ringGeometry(size float64) (cx, cy, r float64) {
-	return size / 2, size / 2, size * 0.42
-}
-
 // shapes lays the view out in a size×size square.
 func (v *StructView) shapes(size float64, c StructColors) []shape {
 	n := max(v.Length, 1)
 	top := v.topWeight()
 	var out []shape
 	switch v.Mode {
-	case ModeCircular, ModeRadial:
-		cx, cy, r := ringGeometry(size)
-		angle := func(pos int) float64 { return -math.Pi/2 + 2*math.Pi*float64(pos-v.Start)/float64(n) }
-		point := func(pos int, radius float64) (float64, float64) {
-			a := angle(pos)
-			return cx + math.Cos(a)*radius, cy + math.Sin(a)*radius
-		}
-		out = append(out, shape{kind: shapeRing, x0: cx, y0: cy, x1: r, width: 1.5, color: c.Line, alpha: 1})
-		if v.Mode == ModeRadial {
-			for _, f := range []float64{0.25, 0.5, 0.75} {
-				out = append(out, shape{kind: shapeRing, x0: cx, y0: cy, x1: r * f, width: 1, color: c.Line, alpha: 0.5, dash: len(v.Styles) > 0})
-			}
-		}
-		var depth []int
-		if v.Mode == ModeRadial {
-			depth = nestingDepths(v.Pairs)
-		}
-		for i, p := range v.Pairs {
-			x0, y0 := point(p.I, r)
-			x1, y1 := point(p.J, r)
-			col, alpha, width, dash := v.pairLook(i, c, top, 1.4)
-			if len(v.Styles) == len(v.Pairs) {
-				width = v.Styles[i].Width
-			}
-			s := shape{kind: shapeLine, x0: x0, y0: y0, x1: x1, y1: y1, width: width, color: col, alpha: alpha, dash: dash, pair: i + 1}
-			if v.Mode == ModeRadial {
-				pull := math.Max(0.16, 0.64-math.Min(float64(depth[i]), 9)*0.045)
-				s.kind = shapeQuad
-				s.cx, s.cy = cx+((x0+x1)/2-cx)*pull, cy+((y0+y1)/2-cy)*pull
-			}
-			out = append(out, s)
-		}
-		if v.Selected >= v.Start && v.Selected < v.Start+n {
-			x, y := point(v.Selected, r-8)
-			out = append(out, shape{kind: shapeLine, x0: cx, y0: cy, x1: x, y1: y, width: 1.2, color: c.Selected, alpha: 0.45, dash: true})
-		}
-		for _, tick := range ticks(v.Start, n) {
-			a := angle(tick)
-			x, y := cx+math.Cos(a)*(r+16), cy+math.Sin(a)*(r+16)
-			out = append(out, shape{kind: shapeText, x0: x, y0: y, text: strconv.Itoa(tick), size: 10, color: c.Text, alpha: 1})
-		}
-		if v.Markers && n <= MarkerMax {
-			radius := markerRadius(n)
-			for pos := v.Start; pos < v.Start+n; pos++ {
-				x, y := point(pos, r)
-				out = append(out, v.marker(pos, x, y, radius, c, false)...)
-			}
-		} else if v.Markers && v.Selected >= v.Start && v.Selected < v.Start+n {
-			x, y := point(v.Selected, r)
-			out = append(out, v.marker(v.Selected, x, y, 4.5, c, false)...)
-		}
 	case ModeMatrix:
 		left, top0, plot, track := matrixGeometry(size)
 		scale := func(pos int) float64 { return float64(pos-v.Start) / float64(n) * plot }
@@ -393,50 +330,6 @@ func (v *StructView) labelDirection(pos int, at func(int) (float64, float64, boo
 		return dx / l, dy / l
 	}
 	return 0, -1
-}
-
-// nestingDepths counts, for each pair, the pairs that enclose it (o.I < p.I
-// and o.J > p.J; pseudoknot layers included) in O(P log P): pairs are taken
-// in order of I, and a Fenwick tree over the ranks of J counts the earlier
-// pairs that close after this one.
-func nestingDepths(pairs []LayeredPair) []int {
-	order := make([]int, len(pairs))
-	for i := range order {
-		order[i] = i
-	}
-	sort.Slice(order, func(a, b int) bool { return pairs[order[a]].I < pairs[order[b]].I })
-	js := make([]int, len(pairs))
-	for i, p := range pairs {
-		js[i] = p.J
-	}
-	sort.Ints(js)
-	js = slices.Compact(js)
-	rank := func(j int) int { r, _ := slices.BinarySearch(js, j); return r + 1 } // 1-based
-	tree := make([]int, len(js)+1)
-	inserted := 0
-	depth := make([]int, len(pairs))
-	for a := 0; a < len(order); {
-		// pairs opening at the same I do not enclose each other
-		b := a
-		for b < len(order) && pairs[order[b]].I == pairs[order[a]].I {
-			b++
-		}
-		for _, k := range order[a:b] {
-			atMost := 0 // inserted pairs with J <= this J
-			for r := rank(pairs[k].J); r > 0; r -= r & -r {
-				atMost += tree[r]
-			}
-			depth[k] = inserted - atMost
-		}
-		for _, k := range order[a:b] {
-			for r := rank(pairs[k].J); r < len(tree); r += r & -r {
-				tree[r]++
-			}
-			inserted++
-		}
-		a = b
-	}
-	return depth
 }
 
 // shapeCache keeps the last layouts painted: the views rebuild their

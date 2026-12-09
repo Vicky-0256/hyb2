@@ -19,14 +19,16 @@ from bundle_sources import CPLFOLD_SOURCE_DIRS, REQUIRED_FOLD_SOURCES, package_b
 
 # Repository sources copied into every runtime (verify-native-release checks they are current).
 # web/assets/examples is the example data set (desktop/runtime/example.py).
-SOURCE_DIRS = ['desktop/runtime', 'desktop/task-runner', 'desktop/spec', *CPLFOLD_SOURCE_DIRS, 'pipeline',
+SOURCE_DIRS = ['desktop/runtime', 'desktop/spec', *CPLFOLD_SOURCE_DIRS, 'pipeline',
                'web/assets/examples', 'third_party/iris']
 SOURCE_FILES = ['bin/cplfold', *REQUIRED_FOLD_SOURCES,
                 *(f'pipeline/hyb2analysis/{name}.py' for name in ('comrades', 'iris', 'mfold', 'reference', 'vienna')),
-                # VARNA for the app's "Open in VARNA" (desktop/app/views/varna.go)
+                # VARNA for the app's VARNA view and "Open in VARNA" (desktop/app/views/varna.go)
                 'third_party/varna/build/jar/VARNA.jar', 'third_party/varna/LICENSE']
 BOWTIE_BINARIES = [name + ('.exe' if os.name == 'nt' else '') for name in ('bowtie2-align-s', 'bowtie2-build-s')]
 BOWTIE_FILES = {'third_party/bowtie2/LICENSE', 'third_party/bowtie2/VERSION', *('bin/' + n for n in BOWTIE_BINARIES)}
+# The Java runtime that runs VARNA, from acquire-java.py.
+JAVA_DIR = 'java/'
 PINS = {"numpy": "1.24.4", "numba": "0.58.1", "llvmlite": "0.41.1"}
 PROBE = '''import json,sys,platform,numpy,numba,llvmlite
 @numba.njit
@@ -43,9 +45,9 @@ def source_files(repository):
 
 
 def is_project_source(name):
-    # Only the acquired interpreter/wheels and Bowtie2 are external inputs.
+    # Only the acquired interpreter/wheels, Bowtie2 and Java are external inputs.
     # A stray file outside the normal source directories must not evade verification.
-    return not name.startswith('python/') and name not in BOWTIE_FILES
+    return not name.startswith(('python/', JAVA_DIR)) and name not in BOWTIE_FILES
 
 
 def stage_sources(repository, stage):
@@ -181,9 +183,9 @@ if not (2**-23 < iris[0, 20] < 1e-6 and abs(iris - bonus).max() < 1e-12):
         run([str(executable), '-I', '-B', '-c', probe], root, env)
         details['gaussian_parity'] = 'passed'
         details['bowtie2'] = bowtie2_smoke(root, cache)
+        details['varna'] = varna_smoke(root, cache)
         details['viennarna'] = viennarna_smoke(root, executable, env)
         details['cutadapt'] = cutadapt_smoke(root, executable, env, cache)
-        details['evidence'] = evidence_smoke(root, executable, env, portable)
     return details
 
 
@@ -219,82 +221,6 @@ def cutadapt_smoke(root, executable, env, scratch):
     return {'version': version}
 
 
-EVIDENCE_REQUIREMENTS = ROOT / 'desktop/runtime/requirements-evidence.txt'
-EVIDENCE_PROBE = r'''import importlib.metadata, json, sys
-expected = json.loads(sys.argv[1])
-try:
-    import mcp, rnacentral_sequence_search
-    from rnacentral_sequence_search import server
-except ImportError as error:
-    print(json.dumps({"missing": str(error)}))
-    raise SystemExit(0)
-found, wrong = {}, {}
-for name, version in expected.items():
-    try:
-        found[name] = importlib.metadata.version(name)
-    except importlib.metadata.PackageNotFoundError:
-        found[name] = None
-    if found[name] != version:
-        wrong[name] = found[name]
-print(json.dumps({"mcp": found.get("mcp"), "rnacentral-mcp-server": found.get("rnacentral-mcp-server"),
-                  "packages": len(found), "wrong": wrong,
-                  "module_paths": [mcp.__file__, rnacentral_sequence_search.__file__]}))
-'''
-
-
-def evidence_pins(platform_name=None):
-    """Exact pins of requirements-evidence.txt that apply to this platform."""
-    platform_name = platform_name or sys.platform
-    pins = {}
-    for line in EVIDENCE_REQUIREMENTS.read_text(encoding='utf-8').splitlines():
-        line = line.split('#', 1)[0].strip().rstrip('\\').strip()
-        if not line or line.startswith('--'):
-            continue
-        requirement, _, marker = line.partition(';')
-        name, _, version = requirement.strip().partition('==')
-        marker = marker.strip()
-        if marker == 'sys_platform == "win32"' and platform_name != 'win32':
-            continue
-        if marker and marker != 'sys_platform == "win32"':
-            raise ValueError(f'unsupported marker in requirements-evidence.txt: {marker}')
-        pins[name.strip().lower()] = version.strip()
-    return pins
-
-
-def evidence_smoke(root, executable, env, portable):
-    """RNAcentral MCP client stack: exact pins, then a real stdio session.
-
-    Returns None when the evidence packages are absent (verify-native-release
-    rejects that); raises when they are present but wrong.  The session check
-    starts the fixed RNAcentral server through the evidence worker and lists
-    its tools; it makes no network request.
-    """
-    details = json.loads(run([str(executable), '-I', '-B', '-c', EVIDENCE_PROBE, json.dumps(evidence_pins())], root, env))
-    if 'missing' in details:
-        return None
-    if details['wrong']:
-        raise ValueError('Evidence packages do not match requirements-evidence.txt: %s' % details['wrong'])
-    if portable:
-        for path in details['module_paths']:
-            if not Path(path).resolve().is_relative_to(root.resolve()):
-                raise ValueError(f'Evidence runtime depends on host files: {path}')
-    requests = ''.join(json.dumps({'id': i, 'request': r}) + '\n' for i, r in
-                       enumerate(({'operation': 'status', 'connect': True}, {'operation': 'shutdown'}), 1))
-    worker_env = {k: v for k, v in env.items() if k in ('PATH', 'HOME', 'SYSTEMROOT', 'TEMP', 'TMP')}
-    worker_env.update(PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='1', PYTHONIOENCODING='utf-8')
-    completed = subprocess.run([str(executable), '-B', '-m', 'desktop.runtime.evidence.worker', '--serve'],
-                               cwd=root, env=worker_env, input=requests, text=True, capture_output=True,
-                               check=True, timeout=120)
-    status = json.loads(completed.stdout.splitlines()[0])['response']
-    if not status.get('ok') or status.get('tools') != ['get_rna_description', 'map_rna_id']:
-        raise ValueError('Evidence worker smoke failed: %s' % status)
-    details.pop('module_paths')
-    details.pop('wrong')
-    details['worker_status'] = 'passed'
-    details['tools'] = status['tools']
-    return details
-
-
 def bowtie2_smoke(root, scratch):
     """Build an index and map one read with the staged -s binaries."""
     suffix = '.exe' if os.name == 'nt' else ''
@@ -315,6 +241,31 @@ def bowtie2_smoke(root, scratch):
     return {'version': version, 'align': 'passed'}
 
 
+def varna_smoke(root, scratch):
+    """Draw a hairpin with the staged Java and VARNA.jar, headless, as the app's VARNA view does."""
+    java = root / 'java' / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
+    if not java.is_file():
+        return None
+    work = Path(scratch)
+    sequence, partner = 'GGGGAAAACCCC', [12, 11, 10, 9, 0, 0, 0, 0, 4, 3, 2, 1]
+    n = len(sequence)
+    rows = [f'{i}\t{sequence[i - 1]}\t{i - 1}\t{i + 1 if i < n else 0}\t{partner[i - 1]}\t{i}' for i in range(1, n + 1)]
+    (work / 'probe.ct').write_bytes((f'{n} ENERGY = -1.0 probe\n' + '\n'.join(rows) + '\n').encode())
+    (work / 'probe-scores.txt').write_bytes(b''.join(b'2\n' if p else b'0\n' for p in partner))
+    for name in ('probe.svg', 'probe.png'):
+        # VARNA does not exit after an exception: the timeout ends it.
+        subprocess.run([str(java), '-Djava.awt.headless=true', '-cp', str(root / 'third_party/varna/build/jar/VARNA.jar'),
+                        'fr.orsay.lri.varna.applications.VARNAcmd', '-i', str(work / 'probe.ct'), '-bpStyle', 'simple',
+                        '-colorMap', str(work / 'probe-scores.txt'), '-colorMapMin', '0', '-colorMapMax', '2',
+                        '-colorMapStyle', '0:#FFFFFF,2:#B64747', '-o', str(work / name)],
+                       capture_output=True, check=True, timeout=120)
+    if not (work / 'probe.png').read_bytes().startswith(b'\x89PNG\r\n\x1a\n') or b'<svg' not in (work / 'probe.svg').read_bytes():
+        raise ValueError('VARNA smoke did not draw the probe structure as PNG and SVG')
+    release = (root / 'java' / 'release').read_text(encoding='utf-8')
+    version = next((line.split('=', 1)[1].strip('"') for line in release.splitlines() if line.startswith('JAVA_VERSION=')), '')
+    return {'java': version, 'draw': 'passed'}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -325,6 +276,7 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT / 'desktop/resources/native')
     parser.add_argument('--source-id', help='Standalone source URL/version and SHA256 for provenance')
     parser.add_argument('--bowtie2', type=Path, help='Output of acquire-bowtie2.py for this platform')
+    parser.add_argument('--java', type=Path, help='Output of acquire-java.py for this platform')
     args = parser.parse_args()
     output = args.output.absolute()
     if output.exists():
@@ -366,6 +318,8 @@ def main():
             (stage / 'third_party/bowtie2').mkdir(parents=True)
             for name in ('LICENSE', 'VERSION'):
                 shutil.copy2(args.bowtie2 / name, stage / 'third_party/bowtie2' / name)
+        if args.java:
+            shutil.copytree(args.java, stage / JAVA_DIR, symlinks=False)
         details = smoke(stage, interpreter, portable)
         # Never ship interpreter caches generated by smoke checks. Besides
         # wasting space, they make the manifest machine- and version-specific.

@@ -218,16 +218,16 @@ func TestLiveProgressIsReported(t *testing.T) {
 func TestResumeReusesTheStoredRequest(t *testing.T) {
 	s := testScheduler(t, 0, 0)
 	project := tempProject(t)
-	request := TaskStartRequest{ProjectPath: project, Kind: "analysis_index", SampleID: ptr("ZSIN_REP3"), MemMB: ptr(uint64(128))}
+	request := TaskStartRequest{ProjectPath: project, Kind: "sample_pipeline", SampleID: ptr("ZSIN_REP3"), MemMB: ptr(uint64(128))}
 	prepared, err := s.Prepare(request, project, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(prepared.ID, "index-") || prepared.Claim != (Budget{1, 128}) {
+	if !strings.HasPrefix(prepared.ID, "sample-") || prepared.Claim != (Budget{s.Budget().CPU, 128}) {
 		t.Fatalf("%+v", prepared)
 	}
 	child := readJSON(t, prepared.RequestFile)
-	if child["operation"] != "analysis_index_build" || child["run_dir"] != prepared.RunDir {
+	if child["operation"] != "sample_pipeline_run" || child["run_dir"] != prepared.RunDir {
 		t.Fatalf("child request %v", child)
 	}
 	id := prepared.ID
@@ -241,7 +241,7 @@ func TestResumeReusesTheStoredRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.Kind != "analysis_index" || *again.SampleID != "ZSIN_REP3" || *again.MemMB != 128 || again.TaskID != nil {
+	if again.Kind != "sample_pipeline" || *again.SampleID != "ZSIN_REP3" || *again.MemMB != 128 || again.TaskID != nil {
 		t.Fatalf("%+v", again)
 	}
 	resumed, err := s.Prepare(again, project, &id)
@@ -325,11 +325,11 @@ func TestCompletionReadsResultJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := startManaged(s, shell(runDir, `printf '{"ok":true,"output":"x.out"}' > result.json`), project, id, "cplfold", runDir, nil); err != nil {
+	if _, err := startManaged(s, shell(runDir, `printf '{"ok":true,"output":"x.out"}' > result.json`), project, id, "energy", runDir, nil); err != nil {
 		t.Fatal(err)
 	}
 	snap := waitFor(t, s, id, project, finished)
-	if snap["status"] != "succeeded" || snap["kind"] != "cplfold" || snap["output"] != "x.out" || snap["exit_code"] != float64(0) {
+	if snap["status"] != "succeeded" || snap["kind"] != "energy" || snap["output"] != "x.out" || snap["exit_code"] != float64(0) {
 		t.Fatalf("%v", snap)
 	}
 }
@@ -425,71 +425,6 @@ func TestCancelKillsWholeProcessTree(t *testing.T) {
 	}
 }
 
-// TestPipelineTaskRunsRealBridgeEndToEnd: task model -> bridge child ->
-// hyb2pipe, against the repository sources; skipped when they are absent.
-func TestPipelineTaskRunsRealBridgeEndToEnd(t *testing.T) {
-	root := repoRoot(t)
-	for _, path := range []string{"pipeline/hyb2pipe/__init__.py", "data/testData.sam", "desktop/runtime/bridge.py"} {
-		if !isFile(filepath.Join(root, path)) {
-			t.Skip("repository pipeline sources are not available")
-		}
-	}
-	python := testPython(t)
-	s := testScheduler(t, 0, 0)
-	project := filepath.Join(t.TempDir(), "p.hyb2proj")
-	setup := exec.Command(python, "-c", "import sys; from pathlib import Path; from desktop.runtime.project import new_project, import_input as i; p=Path(sys.argv[1]); new_project(p, 'Go e2e'); i(p, Path('data/testData.sam'), role='sam'); i(p, Path('data/Zika_18S_formatted.fasta'), role='reference')", project)
-	setup.Dir = root
-	setup.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	if out, err := setup.CombinedOutput(); err != nil {
-		t.Fatalf("setup: %v\n%s", err, out)
-	}
-	project, err := canonicalPath(project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prepared, err := s.Prepare(TaskStartRequest{ProjectPath: project, Kind: "pipeline",
-		Input: ptr("inputs/testData.sam"), Reference: ptr("inputs/Zika_18S_formatted.fasta")}, project, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := prepared.ID
-	cmd := BridgeCommand(python, root, prepared.RequestFile, []string{"PYTHONDONTWRITEBYTECODE=1"})
-	var called atomic.Bool
-	if _, err := s.Submit(cmd, prepared, func(string, string) { called.Store(true) }); err != nil {
-		t.Fatal(err)
-	}
-	var snap Obj
-	for range 1200 {
-		snap, _ = s.Status(id, "")
-		if finished(snap) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if snap["status"] != "succeeded" {
-		stderr, _ := os.ReadFile(filepath.Join(prepared.RunDir, "stderr.log"))
-		t.Fatalf("%v\n%s", snap, stderr)
-	}
-	output, _ := snap["output"].(string)
-	if !strings.HasPrefix(output, project) || !strings.HasSuffix(output, "testData.hyb") {
-		t.Fatalf("output %q", output)
-	}
-	got, err := os.ReadFile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := os.ReadFile(filepath.Join(root, "pipeline", "tests", "golden", "testData.hyb"))
-	if err != nil || !bytes.Equal(got, want) {
-		t.Fatalf("output differs from the golden file (%v)", err)
-	}
-	for i := 0; !called.Load() && i < 50; i++ {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !called.Load() {
-		t.Fatal("on_finish hook did not run")
-	}
-}
-
 // A second instance on the same project (its own scheduler) leaves the
 // first instance's live task alone and refuses to resume it; once the owner
 // is gone the same record reads as interrupted.
@@ -497,7 +432,7 @@ func TestAnotherInstanceDoesNotInterruptALiveTask(t *testing.T) {
 	first := testScheduler(t, 0, 0)
 	second := testScheduler(t, 0, 0)
 	project := tempProject(t)
-	request := TaskStartRequest{ProjectPath: project, Kind: "analysis_index", SampleID: ptr("ZSIN_REP3"), MemMB: ptr(uint64(128))}
+	request := TaskStartRequest{ProjectPath: project, Kind: "validate_project", MemMB: ptr(uint64(128))}
 	failed, err := first.Prepare(request, project, nil)
 	if err != nil {
 		t.Fatal(err)

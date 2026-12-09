@@ -2,7 +2,6 @@ package views
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -108,9 +107,10 @@ func TestStructureReferenceLookupCompatibility(t *testing.T) {
 	f.reads = nil
 	f.mu.Unlock()
 
-	seq, err := fetchSequence(a.B, a.Project, a.Project.Path, "shared")
+	// As Structure's background readers: the reference resolved first.
+	seq, err := readGeneSequence(a.B, stReferenceOf(a.Project, "shared"), a.Project.Path, "shared")
 	want := strings.Repeat("A", 20)
-	t.Logf("fetchSequence: selected reference=%s, sequence=%q, error=%v", a.Selected.ReferenceID, seq, err)
+	t.Logf("readGeneSequence: selected reference=%s, sequence=%q, error=%v", a.Selected.ReferenceID, seq, err)
 	if err != nil || seq != want {
 		t.Errorf("legacy sequence reader lost the previously usable R1 sequence: %q, %v", seq, err)
 	}
@@ -157,7 +157,13 @@ func TestStructureMultiReferenceIdentity(t *testing.T) {
 					len(parts) != 1 || parts[0].seq != strings.Repeat("G", 20) {
 					t.Fatal("the selected R2 sample must determine both the 21–40 window and its bases")
 				}
-				mustHave(t, tt, "shared · 40 nt · R2")
+				// the RNA picker shows R2's RNA: a click selects its text
+				mustClick(t, tt, "RNA to fold")
+				tt.Key(ui.Cmd, ui.KeyC)
+				tt.Key(0, ui.KeyEscape)
+				if got := tt.Clipboard(); got != "shared · 40 nt · R2" {
+					t.Fatalf("RNA to fold shows %q", got)
+				}
 				mustClick(t, tt, "Run fold")
 				csSettle(a, tt)
 				started := f.startedKinds()
@@ -322,129 +328,62 @@ func TestStructureMultiReferenceLayouts(t *testing.T) {
 	}
 }
 
-// The web's "Folding workflow" presets: each sets the three steps, guided,
-// with CPLfold for one region and CPLcofold for two.
-func TestStructureWorkflowPresets(t *testing.T) {
+// As the web, CPLcofold of two regions of one RNA offers the homodimer
+// filter; another algorithm for the regions keeps it, a step change or a
+// fold request drops it.
+func TestStructureCofoldHomodimerFilter(t *testing.T) {
 	a, _, tt, p := stSetupPage(t, 1400)
-	if p.workflow() != stWorkflowCustom || !tt.HasText("Folding workflow") || !tt.HasText("Custom") {
-		t.Fatalf("workflow %q: %q", p.workflow(), tt.Texts())
-	}
-	p.gene = africaGene
-	// two regions of the same RNA: CPLcofold, with a model it supports
-	p.region1, p.model = "1-45", "CC06"
-	p.applyWorkflow(stWorkflowLong)
-	tt.Frame()
-	if p.engine != engineCPLcofold || p.gene2 != africaGene || p.model != "DP09" || p.workflow() != stWorkflowLong || p.homodimerOnly {
-		t.Fatalf("long: %q %q %q %q", p.engine, p.gene2, p.model, p.workflow())
-	}
-	mustHave(t, tt, "Intramolecular · two regions of one RNA", "Two regions", "CPLcofold · Hyb2",
-		"Each preset sets Evidence, Regions and Algorithm. One region folds with CPLfold; two regions of one RNA, two RNAs and "+
-			"homodimer (the same region twice, HYB rows with overlap score ≥ 5) fold with CPLcofold, as two excised fragments "+
-			"with a strand break and no reference sequence or spacer between them. Choose COMRADES as the Algorithm afterwards to compare on the same regions.")
-	// two regions of one molecule share no position: one shared position is
-	// an overlap, adjacent regions are not
-	overlap := "This preset requires two regions that do not overlap; choose Custom for overlapping regions."
-	for region2, want := range map[string]bool{"45-90": true, "46-90": false} {
-		p.region2 = region2
-		tt.Frame()
-		if pl := p.plan(); p.workflow() != stWorkflowLong || slices.Contains(pl.problems, overlap) != want {
-			t.Fatalf("region 2 %s with region 1 1-45: %q %q", region2, p.workflow(), pl.problems)
-		}
-	}
-	// editing the regions keeps the preset
-	p.region2 = "1086-1134"
-	tt.Frame()
-	homodimerParam := func(pl foldPlan) any {
-		params, _ := pl.req.Parameters.(map[string]any)
+	const filter = "Homodimer proxies only (both arms on one RNA, overlap ≥ 5)"
+	param := func() any {
+		params, _ := p.plan().req.Parameters.(map[string]any)
 		return params["homodimer_only"]
 	}
-	if pl := p.plan(); p.workflow() != stWorkflowLong || len(pl.problems) != 0 || homodimerParam(pl) != nil {
-		t.Fatalf("regions edited: %q %q %v", p.workflow(), pl.problems, pl.req.Parameters)
-	}
-	// homodimer: region 2 copies region 1 and follows it, and CPLcofold reads
-	// only the homodimer proxies, as the web
-	p.applyWorkflow(stWorkflowHomodimer)
+	stPick(t, tt, engineCPLcofold, true)
+	p.gene, p.gene2, p.region1, p.region2 = africaGene, "", "1-45", "1086-1134"
 	tt.Frame()
-	if pl := p.plan(); p.region2 != "1-45" || !p.homodimerOnly || !tt.HasText("Homodimer · the same region twice") ||
-		!tt.HasText("Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute.") ||
-		homodimerParam(pl) != true {
-		t.Fatalf("homodimer region 2 %q, parameters %v", p.region2, pl.req.Parameters)
+	if !tt.HasText(filter) || param() != nil {
+		t.Fatalf("one RNA: filter shown %v, parameter %v", tt.HasText(filter), param())
 	}
-	p.region1 = "10-60"
+	mustClick(t, tt, filter)
 	tt.Frame()
-	if p.region2 != "10-60" || p.workflow() != stWorkflowHomodimer {
-		t.Fatalf("region 1 not mirrored: %q %q", p.region2, p.workflow())
+	if pl := p.plan(); !p.homodimerOnly || param() != true || len(pl.problems) != 0 {
+		t.Fatalf("filter ticked: %v, parameter %v, problems %q", p.homodimerOnly, param(), pl.problems)
 	}
-	// editing region 2 goes back to Custom
-	p.region2 = "100-150"
+	snapshot(t, tt, "structure-cofold-homodimer")
+	// region 2 on another RNA: not offered, and not sent while it stays ticked
+	ref := p.geneReference()
+	ref.RNASequences = append(slices.Clone(ref.RNAs()), model.Sequence{Name: "partner", Length: 2000})
+	p.gene2 = "partner"
 	tt.Frame()
-	if p.workflow() != stWorkflowCustom {
-		t.Fatalf("region 2 edit kept %q", p.workflow())
+	if tt.HasText(filter) || param() != nil {
+		t.Fatalf("two RNAs: filter shown %v, parameter %v", tt.HasText(filter), param())
 	}
-	// the web's checks of a preset's regions
-	p.setup.workflow, p.region2 = stWorkflowHomodimer, "100-150"
-	if pl := p.plan(); !slices.Contains(pl.problems, "The homodimer preset requires two copies of the same region; choose Custom for different coordinates.") {
-		t.Fatalf("homodimer check %q", pl.problems)
-	}
-	p.setup.workflow = stWorkflowInter
-	if pl := p.plan(); !slices.Contains(pl.problems, "Choose different RNAs for the intermolecular preset, or use the two-regions-of-the-same-RNA preset.") {
-		t.Fatalf("intermolecular check %q", pl.problems)
-	}
-	p.setup.workflow = stWorkflowCustom
+	// COMRADES of the same regions keeps it, and so does CPLcofold again
+	p.gene2 = africaGene
 	tt.Frame()
-	// intermolecular picks another RNA
-	p.applyWorkflow(stWorkflowInter)
-	if p.gene2 == "" || p.gene2 == p.gene || p.engine != engineCPLcofold {
-		t.Fatalf("intermolecular region 2 RNA %q", p.gene2)
-	}
-	// one local region: CPLfold of region 1
-	p.applyWorkflow(stWorkflowShort)
-	tt.Frame()
-	if p.engine != engineCPLfold || p.mode != "windows" || p.windows != "10-60" {
-		t.Fatalf("short: %q %q %q", p.engine, p.mode, p.windows)
-	}
-	// from sequence only, a preset sets the guided steps
-	stPick(t, tt, engineRNAcofold, true)
-	if p.workflow() != stWorkflowCustom {
-		t.Fatalf("a step change kept %q", p.workflow())
-	}
-	p.applyWorkflow(stWorkflowHomodimer)
-	tt.Frame()
-	if p.engine != engineCPLcofold || p.src.kind != stSourceReference || p.gene2 != p.gene || p.region2 != p.region1 {
-		t.Fatalf("homodimer from sequence only %q %q %q %q", p.engine, p.src.kind, p.region2, p.region1)
-	}
-	snapshot(t, tt, "structure-workflow-homodimer")
-	// COMRADES afterwards, as the web: the same regions, joined by the
-	// spacer, under the preset and its homodimer proxy filter; and back
-	mustClick(t, tt, "COMRADES · for comparison")
-	tt.Frame()
-	if p.engine != engineComrades || p.mode != "paired" || !p.homodimerOnly || p.region2 != p.region1 || p.workflow() != stWorkflowHomodimer {
-		t.Fatalf("COMRADES after the homodimer preset %q %q %v %q %q", p.engine, p.mode, p.homodimerOnly, p.region2, p.workflow())
-	}
-	mustClick(t, tt, "CPLcofold · Hyb2")
-	tt.Frame()
-	if p.engine != engineCPLcofold || !p.homodimerOnly || p.workflow() != stWorkflowHomodimer {
-		t.Fatalf("CPLcofold after COMRADES %q %v %q", p.engine, p.homodimerOnly, p.workflow())
-	}
-	// unticking the homodimer filter is a change of layout too
-	p.applyWorkflow(stWorkflowHomodimer)
-	tt.Frame()
-	p.homodimerOnly = false
-	tt.Frame()
-	if p.workflow() != stWorkflowCustom {
-		t.Fatalf("filter change kept %q", p.workflow())
-	}
-	// a fold request from Explore is Custom, as the web's: a same-RNA preset
-	// left on the form keeps neither its filter nor region 1's RNA in region 2
-	want := []core.Region{{GeneID: braGene, Start: 1, End: 45}, {GeneID: africaGene, Start: 100, End: 150}}
-	for _, wf := range []string{stWorkflowLong, stWorkflowHomodimer} {
-		p.applyWorkflow(wf)
+	for _, engine := range []string{engineComrades, engineCPLcofold} {
+		mustClick(t, tt, stAlgorithmLabels[engine])
 		tt.Frame()
-		a.Navigate("structure", map[string]any{"prefill": map[string]any{"regions": want}})
-		csSettle(a, tt)
-		if pl := p.plan(); p.workflow() != stWorkflowCustom || p.homodimerOnly || !slices.Equal(pl.req.Regions, want) {
-			t.Fatalf("%s, then a prefill of two RNAs: %q, filter %v, regions %v", wf, p.workflow(), p.homodimerOnly, pl.req.Regions)
+		if p.engine != engine || !p.homodimerOnly || param() != true {
+			t.Fatalf("%s: %q, filter %v, parameter %v", engine, p.engine, p.homodimerOnly, param())
 		}
+	}
+	// a step change drops it
+	mustClick(t, tt, "One region")
+	tt.Frame()
+	mustClick(t, tt, "Two regions")
+	tt.Frame()
+	if p.engine != engineCPLcofold || p.homodimerOnly || param() != nil {
+		t.Fatalf("after a step change: %q, filter %v, parameter %v", p.engine, p.homodimerOnly, param())
+	}
+	// so does a fold request from Explore, here of two regions of one RNA
+	mustClick(t, tt, filter)
+	tt.Frame()
+	want := []core.Region{{GeneID: africaGene, Start: 1, End: 45}, {GeneID: africaGene, Start: 100, End: 150}}
+	a.Navigate("structure", map[string]any{"prefill": map[string]any{"regions": want}})
+	csSettle(a, tt)
+	if pl := p.plan(); p.homodimerOnly || param() != nil || !slices.Equal(pl.req.Regions, want) {
+		t.Fatalf("fold request: filter %v, parameter %v, regions %v", p.homodimerOnly, param(), pl.req.Regions)
 	}
 }
 
@@ -482,8 +421,8 @@ func TestStructureMappedReferencePreview(t *testing.T) {
 	}
 }
 
-// "Preview sequence": the prepared layout, the sequence, its FASTA and the
-// local CPLfold inputs, as the web.
+// "Preview sequence": the prepared layout, the sequence and its FASTA, as
+// the web.
 func TestStructurePreviewSequence(t *testing.T) {
 	a, f, tt, p := stSetupPage(t, 1800)
 	seq := strings.Repeat("ACGT", 10807/4) + "ACG"
@@ -497,9 +436,7 @@ func TestStructurePreviewSequence(t *testing.T) {
 	p.setup.previewOpen = true
 	csSettle(a, tt)
 	for _, text := range []string{"Prepared reference layout", africaGene + " 1–60 → prepared 1–60",
-		" 1  ACGUACGUAC GUACGUACGU ACGUACGUAC GUACGUACGU", "41  ACGUACGUAC GUACGUACGU", "Copy sequence", "Download FASTA",
-		"Download local inputs", "Local command",
-		"bin/cplfold --sequence-file cplfold-input.fasta --bonus-matrix-file cplfold-bonus-matrix.tsv --beam 200 --delta 5 --max-phase1 1 --max-phase2 1 --model DP09 --beta 0 --alpha 0.5 --no-pseudoknot"} {
+		" 1  ACGUACGUAC GUACGUACGU ACGUACGUAC GUACGUACGU", "41  ACGUACGUAC GUACGUACGU", "Copy sequence", "Download FASTA"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
@@ -521,20 +458,7 @@ func TestStructurePreviewSequence(t *testing.T) {
 	if got := readExport(t, asked); got != ">HYB2_Web_prepared_sequence\n"+rna[:60]+"\n" || filepath.Base((*asked)[0]) != "structure-input.fasta" {
 		t.Fatalf("FASTA %q", got)
 	}
-	// local inputs before the fold: the FASTA, and the bonus matrix comes with the result
-	before = lastToast(a)
-	if err := tt.Click("Download local inputs"); err != nil {
-		t.Fatal(err)
-	}
-	waitToast(a, before)
-	if got := readExport(t, asked); filepath.Base((*asked)[1]) != "cplfold-input.fasta" || got != ">HYB2_Web_prepared_sequence\n"+rna[:60]+"\n" {
-		t.Fatalf("local FASTA %q", got)
-	}
-	if toast := lastToast(a); !strings.Contains(toast, "The HYB bonus matrix is built when the fold runs") ||
-		!strings.HasSuffix(toast, "bin/cplfold --sequence-file cplfold-input.fasta --beam 200 --delta 5 --max-phase1 1 --max-phase2 1 --model DP09 --beta 0 --no-pseudoknot") {
-		t.Fatalf("toast %q", toast)
-	}
-	// two windows: one record each; bin/cplfold takes one
+	// two windows: one record each
 	p.windows = "1-60\n101-160"
 	csSettle(a, tt)
 	parts, _, _, _ := p.prepared(p.plan(), true)
@@ -546,8 +470,7 @@ func TestStructurePreviewSequence(t *testing.T) {
 	p.pseudoknot = true
 	csSettle(a, tt)
 	for _, text := range []string{"RNA A: 1–45 · RNA B: 46–94 · chain break after A (coordinates exclude &).",
-		africaGene + " 1–45 → prepared 1–45", africaGene + " 1,086–1,134 → prepared 46–94", "41  ACGUA&CGUAC GUACGUACGU ACGUACGUAC GUACGUACGU",
-		"bin/cplcofold --sequence-file cplfold-input.fasta --mode pseudoknot --bonus-matrix-file cplfold-bonus-matrix.tsv --beam 200 --delta 5 --max-phase1 1 --max-phase2 1 --model DP09 --beta 0 --alpha 0.5"} {
+		africaGene + " 1–45 → prepared 1–45", africaGene + " 1,086–1,134 → prepared 46–94", "41  ACGUA&CGUAC GUACGUACGU ACGUACGUAC GUACGUACGU"} {
 		if !tt.HasText(text) {
 			t.Fatalf("cofold lacks %q: %q", text, tt.Texts())
 		}
@@ -557,18 +480,10 @@ func TestStructurePreviewSequence(t *testing.T) {
 	if want := ">HYB2_Web_RNA_A\n" + rna[:45] + "\n>HYB2_Web_RNA_B\n" + rna[1085:1134] + "\n"; stFASTA(parts) != want {
 		t.Fatalf("cofold FASTA %q", stFASTA(parts))
 	}
-	// both strands, 600 + 401 nt, raise bin/cplfold's 1,000 nt guard
-	p.region1, p.region2 = "1-600", "1001-1401"
-	csSettle(a, tt)
-	if !tt.HasText("HYB2_CPLFOLD_MAX_NT=1001 bin/cplcofold --sequence-file cplfold-input.fasta --mode pseudoknot ") {
-		t.Fatalf("1001 nt cofold: %q", tt.Texts())
-	}
-	p.region1, p.region2 = "1-45", "1086-1134"
 	// COMRADES of two regions: joined by the 100-nt A/U spacer
 	p.engine, p.mode = engineComrades, "paired"
 	csSettle(a, tt)
-	if !tt.HasText("100 nt A/U spacer") || !tt.HasText(africaGene+" 1,086–1,134 → prepared 146–194") ||
-		tt.HasText("Download local inputs") {
+	if !tt.HasText("100 nt A/U spacer") || !tt.HasText(africaGene+" 1,086–1,134 → prepared 146–194") {
 		t.Fatalf("paired: %q", tt.Texts())
 	}
 	parts, _, _, _ = p.prepared(p.plan(), true)
@@ -589,25 +504,9 @@ func TestStructurePreviewSequence(t *testing.T) {
 	}
 }
 
-// The web's local command line, for CPLfold and CPLcofold.
-func TestStructureLocalCommand(t *testing.T) {
-	run := stLocalRun{guided: true, beam: 50, phase1: 5, delta: 2.5, beta: 0.15, alpha: 0.25, model: "rE", pseudoknot: true}
-	if got := stLocalCommand(run, "my input.fasta", stLocalMatrix); got != "bin/cplfold --sequence-file 'my input.fasta' --bonus-matrix-file cplfold-bonus-matrix.tsv --beam 50 --delta 2.5 --max-phase1 5 --max-phase2 1 --model RE --beta 0.15 --alpha 0.25" {
-		t.Fatalf("guided %q", got)
-	}
-	run = stLocalRun{cofold: true, beam: 20, phase1: 3, delta: 5, model: "DP03"}
-	if got := stLocalCommand(run, stLocalFASTA, stLocalMatrix); got != "bin/cplcofold --sequence-file cplfold-input.fasta --mode standard --beam 20 --delta 5 --max-phase1 3 --max-phase2 1 --model DP03 --beta 0 --no-pseudoknot" {
-		t.Fatalf("cofold %q", got)
-	}
-	// bin/cplfold refuses more than 1,000 nt unless HYB2_CPLFOLD_MAX_NT raises its guard
-	run.length = 1000
-	if got := stLocalCommand(run, stLocalFASTA, stLocalMatrix); !strings.HasPrefix(got, "bin/cplcofold ") {
-		t.Fatalf("1000 nt %q", got)
-	}
-	run.length = 1001
-	if got := stLocalCommand(run, stLocalFASTA, stLocalMatrix); got != "HYB2_CPLFOLD_MAX_NT=1001 bin/cplcofold --sequence-file cplfold-input.fasta --mode standard --beam 20 --delta 5 --max-phase1 3 --max-phase2 1 --model DP03 --beta 0 --no-pseudoknot" {
-		t.Fatalf("1001 nt %q", got)
-	}
+// The preview's sequence lines: groups of 10 after the chain break, the
+// web's 50 a line.
+func TestStructureSequenceLines(t *testing.T) {
 	if got := stSequenceLines("ACGUACGUACG", 4, 50); !slices.Equal(got, []string{" 1  ACGU&ACGUAC G"}) {
 		t.Fatalf("lines %q", got)
 	}
@@ -617,19 +516,10 @@ func TestStructureLocalCommand(t *testing.T) {
 	}
 }
 
-// A CPLfold result's "Local inputs…": the window's FASTA and bonus matrix,
-// and the command from the result's own settings.
-func TestStructureResultLocalInputs(t *testing.T) {
-	a, f := openCS(t)
-	read := fixture(t, "structure_read.json")
-	record := read["records"].([]any)[0].(map[string]any)
-	matrix := filepath.Join(t.TempDir(), "bonus_matrix.tsv")
-	if err := os.WriteFile(matrix, []byte("# HYB2 CPLfold bonus matrix\n1\t20\t0.5\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	record["candidates"] = []any{map[string]any{"rank": 0, "type": "phase1", "topology": "nested", "structure": record["dbn"], "pairs": 1055}}
-	record["bonus_matrix_path"] = matrix
-	f.structures[structA] = read
+// A guided result names the samples its evidence came from, and warns when
+// the evidence the form would use now is another.
+func TestStructureResultProvenance(t *testing.T) {
+	a, _ := openCS(t)
 	tt := ui.NewTester(a.View, 1100, 1600)
 	a.Navigate("structure", map[string]any{"structureId": structA})
 	csSettle(a, tt)
@@ -638,27 +528,6 @@ func TestStructureResultLocalInputs(t *testing.T) {
 	if !tt.HasText("HYB evidence from AFR_REP1 + AFR_REP2.") && !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "HYB evidence from ") }) {
 		t.Fatalf("no provenance: %q", tt.Texts())
 	}
-	dir := t.TempDir()
-	asked := pickSaveInto(t, dir)
-	before := lastToast(a)
-	if err := tt.Click("Local inputs…"); err != nil {
-		t.Fatal(err)
-	}
-	waitToast(a, before)
-	seq := record["sequence"].(string)
-	if got := readExport(t, asked); got != ">HYB2_Web_prepared_sequence\n"+seq+"\n" {
-		t.Fatalf("FASTA %.80q", got)
-	}
-	if got, err := os.ReadFile(filepath.Join(dir, stLocalMatrix)); err != nil || string(got) != "# HYB2 CPLfold bonus matrix\n1\t20\t0.5\n" {
-		t.Fatalf("matrix %q %v", got, err)
-	}
-	// the result's settings: beam 100, one phase-1 candidate, pseudoknots allowed;
-	// the 3,060 nt window raises bin/cplfold's 1,000 nt guard
-	want := "Run: HYB2_CPLFOLD_MAX_NT=3060 bin/cplfold --sequence-file cplfold-input.fasta --bonus-matrix-file cplfold-bonus-matrix.tsv --beam 100 --delta 5 --max-phase1 1 --max-phase2 1 --model DP09 --beta 0 --alpha 0.5"
-	if toast := lastToast(a); !strings.Contains(toast, "CPLfold local inputs saved in "+dir) || !strings.HasSuffix(toast, want) {
-		t.Fatalf("toast %q", toast)
-	}
-
 	// the evidence chosen now is not the result's: the web's warning
 	var other string
 	for _, o := range a.SelectionOptions() {

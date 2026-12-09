@@ -17,18 +17,17 @@ import sys
 import tempfile
 import time
 import traceback
-import subprocess
 import os
 from pathlib import Path
 from typing import Any
 
-from hyb2analysis.engine_parameters import engine_parameters, task_allow_pseudoknot
+from hyb2analysis.engine_parameters import task_allow_pseudoknot
 from .detector import cplfold_max_nt, detect_runtime
-from .project import _atomic_write_json, is_absolute_path, load_manifest, new_project, safe_relative_path, validate_project_directory, import_input, read_input, register_task_run, save_analysis_run, update_ui_state
+from .project import _atomic_write_json, is_absolute_path, load_manifest, new_project, safe_relative_path, validate_project_directory, register_task_run, update_ui_state
 from . import samples as _samples
 from . import trust as _trust
-from .sample_run import ProgressFile, pipeline_energy_check, run_sample_index, run_sample_pipeline
-from .task_paths import project_file, safe_task_id, task_run_dir
+from .sample_run import pipeline_energy_check, remove_leftover_files, run_sample_pipeline
+from .task_paths import safe_task_id, task_run_dir
 
 
 MAX_BONUS_ENTRIES = 200_000
@@ -58,57 +57,6 @@ def cap_bonus_entries(result: dict[str, Any], limit: int = MAX_BONUS_ENTRIES) ->
     evidence["bonusEntriesTotal"] = total
     result["bonusEntriesTruncated"] = truncated
     return result
-
-
-def _pipeline_run(request: dict[str, Any], repo_root: Path | None) -> dict[str, Any]:
-    """FASTQ/FASTA/SAM -> .hyb with the bundled pure-Python pipeline."""
-    raw_path = request.get("project_path")
-    if not isinstance(raw_path, str) or not raw_path.strip():
-        raise ValueError("project path must be a non-empty string")
-    path = Path(raw_path).expanduser().resolve()
-    errors = validate_project_directory(path)
-    if errors: raise ValueError("invalid project: " + "; ".join(errors))
-    task_id = safe_task_id(request.get("task_id"), "pipeline-")
-    run_dir = task_run_dir(path, task_id, request.get("run_dir"))
-    reads = project_file(path, request.get("input"), "pipeline input")
-    reference = project_file(path, request.get("reference"), "pipeline reference")
-    params = request.get("parameters") if isinstance(request.get("parameters"), dict) else {}
-    bounds = {"blast_threshold": (0.0, 10.0, float), "max_overlap": (0, 1000, int), "max_hits": (1, 10000, int), "threads": (1, 256, int)}
-    values: dict[str, Any] = {}
-    for key, (lo, hi, kind) in bounds.items():
-        if key in params and params[key] is not None:
-            value = params[key]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= value <= hi or (kind is int and value != int(value)):
-                raise ValueError("pipeline parameter out of bounds: " + key)
-            values[key] = kind(value)
-    if not isinstance(params.get("energy", False), bool):
-        raise ValueError("pipeline parameter energy must be a boolean")
-    root = Path(repo_root or Path.cwd()).resolve()
-    package = root / "pipeline"
-    if not (package / "hyb2pipe" / "__init__.py").is_file():
-        return {"ok": False, "status": "unavailable", "error": "the Python HYB2 pipeline is not bundled", "task_id": task_id}
-    if str(package) not in sys.path:
-        sys.path.insert(0, str(package))
-    # Prefer the Bowtie2 binaries staged into the runtime's bin/ directory.
-    os.environ.setdefault("HYB2PIPE_TOOL_DIR", str(root / "bin"))
-    from hyb2pipe import Options, run as run_pipeline
-    from hyb2pipe.energy import EnergyUnavailable
-    from hyb2pipe.inputs import MappingUnavailable
-
-    def progress(stage: str, detail: str) -> None:
-        print(json.dumps({"type": "progress", "stage": stage, "detail": detail}), file=sys.stderr, flush=True)
-
-    stem = reads.name
-    for suffix in (".gz", ".fastq", ".fq", ".fasta", ".fa", ".sam"):
-        stem = stem[: -len(suffix)] if stem.lower().endswith(suffix) else stem
-    options = Options(energy=params.get("energy", False) is True, **values)
-    try:
-        result = run_pipeline(reads, reference, run_dir / (stem or "hyb2"), options, progress, log=sys.stderr)
-    except (EnergyUnavailable, MappingUnavailable) as error:
-        return {"ok": False, "status": "failed", "task_id": task_id, "run_dir": str(run_dir), "error": str(error)}
-    return {"ok": True, "status": "succeeded", "task_id": task_id, "run_dir": str(run_dir), "output": str(result.hyb),
-            "outputs": {"hyb": str(result.hyb), "homodimers": str(result.homodimers), "stats": str(result.stats), "sam": str(result.sam) if result.sam else None},
-            "counts": result.counts}
 
 
 def project_path(request: dict[str, Any]) -> Path:
@@ -172,9 +120,6 @@ def _sample_ops(operation: str, request: dict[str, Any], repo_root: Path | None)
 
 def _sample_ops_inner(operation: str, request: dict[str, Any], repo_root: Path | None) -> dict[str, Any] | None:
     """Schema 2.0 reference/sample operations (contract R2); None for other operations."""
-    if operation == "list_untrusted_links":
-        path = _valid_project(request)
-        return {"ok": True, "path": str(path), "files": _trust.untrusted(path, load_manifest(path))}
     if operation == "trust_links":
         path = _valid_project(request)
         paths = request.get("paths")
@@ -312,6 +257,18 @@ def _sample_ops_inner(operation: str, request: dict[str, Any], repo_root: Path |
         from .regions import structure_regions
         path = _valid_project(request)
         return {"ok": True, "path": str(path), **structure_regions(path, request)}
+    if operation == "seqmap_align":
+        # The Structure page's map of one sequence onto a related one
+        # (desktop/runtime/seqmap.py): B, differential arcs and a gene track
+        # from another strain on A's coordinates.
+        from . import seqmap
+        path = _valid_project(request)
+        source, target = request.get("source"), request.get("target")
+        if not isinstance(source, str) or not isinstance(target, str):
+            raise ValueError("source and target must be sequences")
+        m = seqmap.align(source, target)
+        return {"ok": True, "path": str(path), "to": m.to, "identity": m.identity, "matches": m.matches,
+                "mismatches": m.mismatches, "gaps": m.gaps, "same": m.same}
     if operation == "structure_layout":
         from .layout import structure_layout
         path = _valid_project(request)
@@ -343,21 +300,6 @@ def _sample_ops_inner(operation: str, request: dict[str, Any], repo_root: Path |
         result = pipeline_energy_check(path, _id_list(request.get("sample_ids"), "sample_ids"), resuming,
                                        Path(repo_root or Path(__file__).resolve().parents[2]))
         return {"ok": True, "path": str(path), **result}
-    if operation == "hash_inputs":
-        path = _valid_project(request)
-        ids = _id_list(request.get("ids"), "ids")
-        progress = None
-        run_dir = None
-        task_id = None
-        if request.get("task_id") is not None or request.get("run_dir") is not None:
-            task_id, run_dir = _task_run_dir(path, request, "hash-")
-            writer = ProgressFile(run_dir)
-            progress = writer.write
-        result = {"ok": True, "path": str(path), **_samples.hash_inputs(path, ids=ids, force=request.get("force") is True, progress=progress)}
-        if run_dir is not None:
-            result.update({"status": "succeeded", "task_id": task_id, "run_dir": str(run_dir)})
-            _atomic_write_json(run_dir / "result.json", result)
-        return result
     if operation == "sample_pipeline_run":
         path = _valid_project(request)
         sample_id = request.get("sample_id")
@@ -367,13 +309,6 @@ def _sample_ops_inner(operation: str, request: dict[str, Any], repo_root: Path |
         params = request.get("parameters") if isinstance(request.get("parameters"), dict) else {}
         root = Path(repo_root or Path.cwd()).resolve()
         return run_sample_pipeline(path, sample_id, task_id, run_dir, params, root)
-    if operation == "analysis_index_build":
-        path = _valid_project(request)
-        sample_id = request.get("sample_id")
-        if not isinstance(sample_id, str) or not sample_id:
-            raise ValueError("sample_id is required")
-        task_id, run_dir = _task_run_dir(path, request, "index-")
-        return run_sample_index(path, sample_id, task_id, run_dir, Path(repo_root or Path.cwd()).resolve())
     return None
 
 
@@ -381,7 +316,7 @@ def handle(request: dict[str, Any], *, repo_root: Path | None = None) -> dict[st
     if not isinstance(request, dict):
         raise ValueError("bridge request must be a JSON object")
     operation = request.get("operation")
-    if operation in ("structure_run", "cplfold_predict", "cplfold_run") and ("support_kernel" in request or "supportKernel" in request):
+    if operation in ("structure_run", "cplfold_predict") and ("support_kernel" in request or "supportKernel" in request):
         raise ValueError("a read-support kernel is a fold parameter, not a top-level bridge field")
     if operation in _ANALYSIS_OPS:
         return _analysis_op(operation, request, repo_root)
@@ -397,8 +332,14 @@ def handle(request: dict[str, Any], *, repo_root: Path | None = None) -> dict[st
             # Schema 1.x projects are migrated in memory; the upgrade is saved
             # by the next manifest mutation.  Sample stages left queued/running
             # by a task that is no longer live are shown (and saved) as
-            # interrupted.
+            # interrupted.  The Bowtie2 index earlier versions kept beside
+            # each sample's outputs is deleted, and so are the files finished
+            # runs left there that nothing reads, and the run folders of
+            # older finished tasks.
             manifest, changes = _samples.normalize_stale_stages(path)
+            remove_leftover_files(path, manifest)
+            if _samples.prune_task_runs(path, manifest):
+                manifest = load_manifest(path)
             _include_matched_rnas(manifest)
             result["manifest"] = manifest
             result["normalized"] = changes
@@ -447,24 +388,6 @@ def handle(request: dict[str, Any], *, repo_root: Path | None = None) -> dict[st
         result["native"] = True
         result["ok"] = True
         return result
-    if operation == "import_input":
-        path = project_path(request)
-        errors = validate_project_directory(path)
-        if errors: raise ValueError("invalid project: " + "; ".join(errors))
-        source = request.get("source")
-        if not isinstance(source, str) or not source.strip(): raise ValueError("input source must be a non-empty path")
-        item = import_input(path, Path(source), role=str(request.get("role", "other")), label=str(request.get("label", "")))
-        return {"ok": True, "path": str(path), "input": item}
-    if operation == "read_input":
-        path = project_path(request)
-        errors = validate_project_directory(path)
-        if errors: raise ValueError("invalid project: " + "; ".join(errors))
-        return {"ok": True, "path": str(path), "input": read_input(path, str(request.get("relative", "")))}
-    if operation == "save_analysis_run":
-        path = project_path(request)
-        errors = validate_project_directory(path)
-        if errors: raise ValueError("invalid project: " + "; ".join(errors))
-        return {"ok": True, "path": str(path), "run": save_analysis_run(path, request.get("result", {}))}
     if operation == "update_ui_state":
         path = project_path(request)
         errors = validate_project_directory(path)
@@ -487,8 +410,6 @@ def handle(request: dict[str, Any], *, repo_root: Path | None = None) -> dict[st
         if result.get("status") == "unavailable":
             return result
         return {"ok": True, "status": "warm", "seconds": round(time.monotonic() - started, 2)}
-    if operation == "pipeline_run":
-        return _pipeline_run(request, repo_root)
     if operation == "structure_run":
         # Evidence-guided CPLfold over a genome or windows (desktop/runtime/structure.py).
         from .structure import structure_run
@@ -508,97 +429,13 @@ def handle(request: dict[str, Any], *, repo_root: Path | None = None) -> dict[st
     sample_result = _sample_ops(str(operation), request, repo_root)
     if sample_result is not None:
         return sample_result
-    if operation == "cplfold_run":
-        raw_path = request.get("project_path")
-        sequence = request.get("sequence")
-        if not isinstance(raw_path, str) or not raw_path.strip():
-            raise ValueError("project path must be a non-empty string")
-        if not isinstance(sequence, str) or not sequence.strip():
-            raise ValueError("sequence must contain RNA bases A/C/G/U/T/N")
-        sequence = "".join(sequence.upper().split()).replace("T", "U")
-        if not sequence or any(c not in "ACGUN" for c in sequence):
-            raise ValueError("sequence must contain RNA bases A/C/G/U/T/N")
-        params = request.get("parameters") if isinstance(request.get("parameters"), dict) else {}
-        if "support_kernel" in params or "supportKernel" in params:
-            raise ValueError("cplfold_run accepts a precomputed bonus_matrix, not a read-support kernel; use structure_run to build it")
-        allow = task_allow_pseudoknot(params, "allow_pseudoknot", "no_pseudoknot")
-        max_nt = cplfold_max_nt(allow)
-        if len(sequence) > max_nt:
-            raise ValueError(f"sequence exceeds CPLfold safety limit ({max_nt} nt)")
-        path = Path(raw_path).expanduser().resolve()
-        errors = validate_project_directory(path)
-        if errors: raise ValueError("invalid project: " + "; ".join(errors))
-        task_id = safe_task_id(request.get("task_id"), "cplfold-")
-        run_dir = task_run_dir(path, task_id, request.get("run_dir"))
-        root = Path(repo_root or Path.cwd()).resolve(); executable = root / "bin" / "cplfold"
-        if not executable.is_file():
-            return {"ok": False, "status": "unavailable", "error": "native CPLfold runtime is not bundled", "task_id": task_id}
-        sequence_file = run_dir / "sequence.fa"; sequence_file.write_text(">sequence\n" + sequence + "\n", encoding="utf-8")
-        # Invoke the script through the interpreter that launched this bridge.
-        # The vendored ``bin/cplfold`` shebang is intentionally not trusted:
-        # ``/usr/bin/env python3`` would otherwise escape a bundled runtime and
-        # silently run the host Python.
-        argv = [sys.executable, str(executable), "--sequence-file", str(sequence_file)]
-        allowed = {"alpha": "--alpha", "beta": "--beta", "beam": "--beam", "delta": "--delta", "max_phase1": "--max-phase1", "max_phase2": "--max-phase2", "model": "--model"}
-        # The shared desktop task ranges (as structure_run and cplfold_predict);
-        # Phase-2 candidates per Phase 1 have no shared range.
-        ranges = engine_parameters("desktop")["cplfold"]["ranges"]
-        bounds = {key: ranges[name] for key, name in (("alpha", "alpha"), ("beta", "beta"), ("beam", "beamSize"),
-                                                      ("delta", "energyDelta"), ("max_phase1", "maxPhase1"))}
-        bounds["max_phase2"] = (1, 1000)
-        for key, flag in allowed.items():
-            if key in params:
-                value = params[key]
-                if not isinstance(value, (int, float, str)) or isinstance(value, bool): raise ValueError("invalid CPLfold parameter: " + key)
-                if key in bounds:
-                    try: numeric = float(value)
-                    except (TypeError, ValueError): raise ValueError("invalid CPLfold parameter: " + key)
-                    lo, hi = bounds[key]
-                    if not math.isfinite(numeric) or numeric < lo or numeric > hi or (key not in {"alpha", "beta", "delta"} and numeric != int(numeric)):
-                        raise ValueError("CPLfold parameter out of bounds: " + key)
-                argv.extend([flag, str(value)])
-        if not allow:
-            argv.append("--no-pseudoknot")
-        bonus = request.get("bonus_matrix")
-        if bonus is not None:
-            if isinstance(bonus, list):
-                if len(bonus) > 5000 or any(not isinstance(row, list) or len(row) > 5000 or any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in row) for row in bonus):
-                    raise ValueError("bonus_matrix rows must be bounded numeric arrays")
-                n = len(bonus)
-                if any(len(row) != n for row in bonus): raise ValueError("bonus_matrix must be square")
-                entries = ["# HYB2 CPLfold bonus matrix", f"# sequence_length={len(sequence)}", "# coordinate_system=prepared-sequence-1-based-inclusive", "prepared_position_1\tprepared_position_2\tlog1p_gaussian_hyb_bonus"]
-                entries.extend(f"{i+1}\t{j+1}\t{float(value):.8g}" for i, row in enumerate(bonus) for j, value in enumerate(row) if float(value) != 0.0 and i < j)
-                bonus = "\n".join(entries) + "\n"
-            if not isinstance(bonus, str) or len(bonus) > 20_000_000: raise ValueError("bonus_matrix must be a bounded text matrix or numeric matrix")
-            bonus_file = run_dir / "bonus.matrix"; bonus_file.write_text(bonus, encoding="utf-8"); argv.extend(["--bonus-matrix-file", str(bonus_file)])
-        output = run_dir / "cplfold.out"
-        argv.extend(["--output", str(output), "--quiet"])
-        env = os.environ.copy()
-        env.setdefault("HYB2_CPLFOLD_MAX_NT", str(max_nt))
-        # Keep JIT artifacts inside the project run.  This is writable in
-        # packaged apps and prevents a hostile/shared global cache from being
-        # reused across projects.
-        # NUMBA_CACHE_DIR, not XDG_CACHE_HOME: Numba (and bin/cplfold) prefer
-        # it, and the shell sets it for every compute sidecar.
-        cache_root = run_dir / "numba-cache"
-        cache_root.mkdir(mode=0o700, exist_ok=True)
-        env["NUMBA_CACHE_DIR"] = str(cache_root)
-        try:
-            completed = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=900, check=False, env=env)
-        except subprocess.TimeoutExpired as error:
-            result = {"ok": False, "status": "failed", "task_id": task_id, "run_dir": str(run_dir), "error": "CPLfold timed out", "exit_code": None, "stdout": (error.stdout or "")[-20000:], "stderr": (error.stderr or "")[-20000:]}
-            _atomic_write_json(run_dir / "result.json", result)
-            return result
-        result = {"ok": completed.returncode == 0, "status": "succeeded" if completed.returncode == 0 else "failed", "task_id": task_id, "run_dir": str(run_dir), "output": str(output) if output.exists() else None, "stdout": completed.stdout[-20000:], "stderr": completed.stderr[-20000:], "exit_code": completed.returncode}
-        _atomic_write_json(run_dir / "result.json", result)
-        return result
     raise ValueError("unsupported bridge operation: %s" % operation)
 
 
 # --- analysis queries (R3): aggregated results from per-sample SQLite indexes ---
 
-_ANALYSIS_OPS = {"analysis_summary", "analysis_overview", "analysis_contact_bins", "analysis_hybrids", "analysis_top",
-                 "analysis_viewpoint", "analysis_region", "compare_bins", "analysis_compare_bins",
+_ANALYSIS_OPS = {"analysis_summary", "analysis_overview", "analysis_contact_bins", "analysis_hybrids",
+                 "analysis_viewpoint", "analysis_region", "compare_bins",
                  "analysis_iris_region", "analysis_reference_matching"}
 
 
@@ -750,7 +587,7 @@ def _analysis_op(operation: str, request: dict[str, Any], repo_root: Path | None
             raise ValueError("gene is required")
         return gene
 
-    if operation in ("compare_bins", "analysis_compare_bins"):
+    if operation == "compare_bins":
         project, manifest = _analysis_project(request)
         ids_a, paths_a = _sample_index_paths(project, manifest, request.get("sample_ids_a"), "sample_ids_a")
         ids_b, paths_b = _sample_index_paths(project, manifest, request.get("sample_ids_b"), "sample_ids_b")
@@ -789,10 +626,6 @@ def _analysis_op(operation: str, request: dict[str, Any], repo_root: Path | None
                                     types=opt_types(), measure=opt_str("measure") or "records",
                                     max_cells=opt_int("max_cells", None), orientation=opt_str("orientation") or "oriented",
                                     fixed_bin=opt_bool("fixed_bin"), lengths=lengths, homodimer=opt_str("homodimer"))
-    elif operation == "analysis_top":
-        result = query.top_interactions(paths, required_gene(), opt_int("bin_size", 10), opt_int("n", 50), gene2=opt_str("gene2"),
-                                        region=request.get("region"), types=opt_types(),
-                                        measure=opt_str("measure") or "records", orientation=opt_str("orientation") or "oriented")
     elif operation == "analysis_viewpoint":
         result = query.viewpoint(paths, required_gene(), opt_int("start", None), opt_int("end", None), partner=opt_str("partner"),
                                  types=opt_types(), measure=opt_str("measure") or "records", bin_size=opt_int("bin_size", 1),

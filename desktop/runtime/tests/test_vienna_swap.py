@@ -123,10 +123,14 @@ def reference_duplex_pairs(sequence, rows):
         start_one, start_two = hit.i - len(left) + 1, hit.j
         opens = [k for k, ch in enumerate(left) if ch == "("]
         closes = [k for k, ch in enumerate(right) if ch == ")"]
+        pairs = set()
         for x, y in zip(opens, reversed(closes)):
             i, j = a + start_one - 1 + x, c + start_two - 1 + y
             if i != j:
-                counts[(min(i, j), max(i, j))] += weight
+                pairs.add((min(i, j), max(i, j)))
+        # overlapping arms can form the same pair in both directions: once per row
+        for pair in pairs:
+            counts[pair] += weight
     return counts
 
 

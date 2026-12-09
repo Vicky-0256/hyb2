@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-for file in web/*.js web/*.mjs scripts/verify/webr-smoke/spike.mjs; do node --check "$file"; done
+for file in web/*.js web/*.mjs; do node --check "$file"; done
 python3 -B scripts/build/bundle_sources.py --verify web/vendor/pyodide-cplfold
 for check in scripts/verify/verify-*.cjs scripts/verify/verify-*.mjs; do
   echo "Checking $check"

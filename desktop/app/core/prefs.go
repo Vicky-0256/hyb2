@@ -189,8 +189,8 @@ func LoadTheme(path string) string {
 	return DefaultTheme
 }
 
-// LoadExternalLookup is the "external_lookup" preference: whether the
-// evidence worker may query RNAcentral. Absent or invalid means false.
+// LoadExternalLookup is the "external_lookup" preference: whether
+// Related research may query RNAcentral. Absent or invalid means false.
 func LoadExternalLookup(path string) bool {
 	on, _ := readPrefs(path)["external_lookup"].(bool)
 	return on

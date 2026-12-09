@@ -55,7 +55,7 @@ func TestStructureIrisHelpers(t *testing.T) {
 	}
 }
 
-// The form: IRIS is an engine of the reference region, with the web's
+// The form: IRIS is an engine of the reference region, with its
 // options, checks, recovery block and run label.
 func TestStructureIrisForm(t *testing.T) {
 	a, f := openCS(t)
@@ -100,7 +100,7 @@ func TestStructureIrisForm(t *testing.T) {
 	if len(pl.problems) != 0 {
 		t.Fatalf("problems %q", pl.problems)
 	}
-	// the desktop limits and the web's option checks
+	// the desktop limits and the option checks
 	p.windows = "1-1500"
 	if pl := p.plan(); !slices.Contains(pl.problems, "IRIS desktop limit is 1,000 nt; select a smaller region.") {
 		t.Fatalf("limit %q", pl.problems)
@@ -185,7 +185,7 @@ func TestStructureIrisResult(t *testing.T) {
 	meta["records"] = []any{map[string]any{"iris": map[string]any{
 		"engineVersion": "1.0-desktop.1", "model": "IRIS desktop adaptation", "parameters": map[string]any{"K": 2, "C": 20, "fraction": 0.75, "kRange": []any{4, 5, 6, 7}},
 		"ensemble": map[string]any{"meanEnergy": -448.649, "meanSupport": 0.78, "lambda": 67.7, "testedEnsembles": 190, "candidateCount": 20, "generatedCount": 155},
-		"evidence": map[string]any{"inputRecords": 65, "stemCount": 21}, "warnings": []any{"Desktop adaptation of the web's browser IRIS."},
+		"evidence": map[string]any{"inputRecords": 65, "stemCount": 21}, "warnings": []any{"IRIS adapted to HYB data."},
 		"selectedMember": 0,
 		"members": []any{
 			map[string]any{"member": 1, "weight": 0.7074822853495175, "coefficient": 0.61, "energy": -452.02, "dotBracket": dbn, "constraints": []any{}},
@@ -224,14 +224,6 @@ func TestStructureIrisResult(t *testing.T) {
 		t.Fatalf("after selection: %q", tt.Texts())
 	}
 	snapshot(t, tt, "structure_iris_member2")
-	report, _ := json.Marshal(p.irisReport(a2))
-	if !strings.Contains(string(report), `"selectedMember":1`) || !strings.Contains(string(report), `"testedEnsembles":190`) {
-		t.Fatalf("report %s", report)
-	}
-	rows := stPairsRows(a2.Records, "IRIS", hard, false)
-	if len(rows) != 4 || rows[1][5] != "yes" || rows[0][12] != "IRIS" || rows[0][8] != "none" {
-		t.Fatalf("pairs rows %q", rows)
-	}
 	if line := p.metaLine(a2); !strings.Contains(line, "Engine IRIS · weighted ensemble, K 2, C 20, support quantile 0.75, stem lengths 4 5 6 7") {
 		t.Fatalf("meta line %q", line)
 	}

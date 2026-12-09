@@ -4,8 +4,9 @@ package views
 //
 //   - B on A's coordinates: when B was folded on another reference (another
 //     strain), its pairs are moved onto A's reference by a banded global
-//     alignment of the two sequences (package seqmap), so the arcs and the
-//     shared-pair statistics compare the same nucleotides.
+//     alignment of the two sequences (bridge operation seqmap_align,
+//     desktop/runtime/seqmap.py), so the arcs and the shared-pair
+//     statistics compare the same nucleotides.
 //   - Differential arcs: the merged interactions of a Compare test (padj
 //     below a cutoff), higher in condition one above the baseline (red),
 //     higher in condition two below (blue), each on its own reference and
@@ -84,14 +85,9 @@ func stReferenceOf(pr *model.Project, gene string) string {
 	return ""
 }
 
-// fetchSequence reads gene's reference sequence (blocking). It reads
-// pr.References, which RefreshProject replaces on the UI thread: background
-// work resolves the reference first (stReferenceOf) and calls
-// readGeneSequence.
-func fetchSequence(b core.Backend, pr *model.Project, path, gene string) (string, error) {
-	return readGeneSequence(b, stReferenceOf(pr, gene), path, gene)
-}
-
+// readGeneSequence reads gene's sequence on reference ref (blocking).
+// Background work resolves ref first, on the UI thread (stReferenceOf):
+// RefreshProject replaces pr.References there.
 func readGeneSequence(b core.Backend, ref, path, gene string) (string, error) {
 	if ref == "" {
 		return "", fmt.Errorf("no reference holds %s", gene)
@@ -105,6 +101,20 @@ func readGeneSequence(b core.Backend, ref, path, gene string) (string, error) {
 		return "", fmt.Errorf("the sequence of %s is empty", gene)
 	}
 	return seq, nil
+}
+
+// alignSequences maps from onto to by the runtime's banded global alignment
+// (bridge operation seqmap_align, desktop/runtime/seqmap.py; blocking).
+func alignSequences(b core.Backend, path, from, to string) (*seqmap.Map, error) {
+	raw, err := b.ProjectOp(path, "seqmap_align", core.Obj{"source": from, "target": to})
+	if err != nil {
+		return nil, err
+	}
+	var m seqmap.Map
+	if err := model.Decode(raw, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
 }
 
 // geneMap is the map of gene from onto gene to: (nil, true) when they are
@@ -135,7 +145,7 @@ func (p *structurePage) geneMap(from, to string) (*seqmap.Map, bool) {
 			seqTo, err = readGeneSequence(a.B, refTo, path, to)
 		}
 		if err == nil {
-			m, err = seqmap.Align(seqFrom, seqTo)
+			m, err = alignSequences(a.B, path, seqFrom, seqTo)
 		}
 		return func() {
 			if a.Project == nil || a.Project.Path != path {
@@ -241,7 +251,7 @@ func (p *structurePage) annotation(gene string) *stAnnotation {
 				var refSeq string
 				refSeq, err = readGeneSequence(a.B, ref, path, gene)
 				if err == nil {
-					m, err = seqmap.Align(*res.Sequence, refSeq)
+					m, err = alignSequences(a.B, path, *res.Sequence, refSeq)
 				}
 				if err == nil && !m.Same {
 					an.note = "Gene track moved from " + nameOr(res.Seqid, "the annotation's sequence") + " onto " + gene + " by alignment (" +

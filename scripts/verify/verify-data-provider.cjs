@@ -1,8 +1,9 @@
 "use strict";
 
 // DataProvider contract (RAWDATA_APP_PLAN.md R4): BrowserProvider shapes,
-// equivalence with the legacy record-based analysis, the page-data layer, and
-// the rule that analysis pages never read rows or files directly.
+// equivalence with the legacy record-based analysis, the page-data layer, the
+// rule that analysis pages never read rows or files directly, and the mounted
+// website: every page and the binding-energy refresh through the provider.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -187,6 +188,274 @@ async function verifyContactFiltersAndBudgets(context) {
   } finally { data.setContactResourceBudget(budget); }
 }
 
+// ---- The website on a stand-in host: app.js mounted as on the site, files
+// chosen through its inputs and parsed by the production parser worker in
+// Node, every page fed through the provider. Only the folding worker is a
+// stub; Chromium exercises the actual ViennaRNA build separately.
+
+function FakeElement(tagName) {
+  this.tagName = String(tagName || "div").toUpperCase();
+  this.innerHTML = "";
+  this.textContent = "";
+  this.dataset = {};
+  this.scrollTop = 0;
+  this.listeners = Object.create(null);
+  const classes = new Set();
+  this.classList = {
+    add: function () { Array.from(arguments).forEach(function (name) { classes.add(name); }); },
+    remove: function () { Array.from(arguments).forEach(function (name) { classes.delete(name); }); },
+    contains: function (name) { return classes.has(name); }
+  };
+}
+FakeElement.prototype.addEventListener = function (type, listener) {
+  (this.listeners[type] = this.listeners[type] || []).push(listener);
+};
+FakeElement.prototype.removeEventListener = function (type, listener) {
+  this.listeners[type] = (this.listeners[type] || []).filter(function (item) { return item !== listener; });
+};
+FakeElement.prototype.contains = function () { return false; };
+FakeElement.prototype.appendChild = function () {};
+FakeElement.prototype.setAttribute = function (name, value) { this[name] = value; };
+
+// The page-data controller app.js creates gives the test the site's state
+// and provider.
+function mountSite(Worker) {
+  const windowListeners = Object.create(null);
+  const site = { state: null, pageData: null, host: new FakeElement("div") };
+  const context = {
+    Intl, Number, String, Boolean, Object, Array, Math, RegExp, Set, Map, JSON, Promise, Float64Array, Date, Error,
+    URLSearchParams, TextDecoder, TextEncoder, Blob, File, console, Worker: Worker,
+    setTimeout, clearTimeout,
+    navigator: {},
+    location: { hash: "", pathname: "/", search: "" },
+    history: { replaceState: function (_, __, url) { context.location.hash = String(url).charAt(0) === "#" ? url : ""; } },
+    document: {
+      activeElement: null,
+      documentElement: { dataset: {} },
+      head: new FakeElement("head"),
+      body: new FakeElement("body"),
+      getElementById: function () { return null; },
+      querySelector: function () { return null; },
+      querySelectorAll: function () { return []; },
+      createElement: function (tag) { return new FakeElement(tag); }
+    },
+    matchMedia: function () { return { matches: false }; },
+    scrollTo: function () {},
+    addEventListener: function (type, listener) { (windowListeners[type] = windowListeners[type] || []).push(listener); },
+    removeEventListener: function (type, listener) {
+      windowListeners[type] = (windowListeners[type] || []).filter(function (item) { return item !== listener; });
+    },
+    dispatchEvent: function () { return true; },
+    CustomEvent: function (type, init) { this.type = type; this.detail = init && init.detail; },
+    HYB2_BUILD: { commit: "test" }
+  };
+  context.window = context;
+  context.self = context;
+  context.globalThis = context;
+  vm.createContext(context);
+  const load = function (file) { vm.runInContext(fs.readFileSync(web(file), "utf8"), context, { filename: file }); };
+  ["support-kernels.js", "analysis-data.js", "example.js", "data-provider.js", "page-data.js", "comrades-analysis.js",
+    "batch-tools.js", "analysis-pages.js", "analysis-ui.js", "overview-page.js", "report-page.js"].forEach(load);
+  const createController = context.Hyb2PageData.createController;
+  context.Hyb2PageData.createController = function (settings) {
+    site.state = settings.state;
+    site.pageData = createController(settings);
+    return site.pageData;
+  };
+  load("app.js");
+  context.Hyb2Web.mount(site.host);
+  // a file chosen in the landing page's picker
+  site.choose = function (id, file) {
+    const input = { id: id, tagName: "INPUT", type: "file", files: [file], value: file.name, hasAttribute: function () { return false; } };
+    site.host.listeners.change.forEach(function (listener) { listener({ target: input }); });
+  };
+  // a page address, as a link or Back would give it
+  site.go = function (pageId) {
+    context.location.hash = "#/workspace/" + pageId;
+    (windowListeners.hashchange || []).forEach(function (listener) { listener({}); });
+  };
+  site.provider = function () { return site.pageData.getProvider(); };
+  site.wait = async function (predicate, label) {
+    for (let i = 0; i < 300; i++) {
+      if (await predicate()) return;
+      await new Promise(function (resolve) { setTimeout(resolve, 10); });
+    }
+    throw new Error(label + " timed out: " + site.host.innerHTML.slice(-4000));
+  };
+  return site;
+}
+
+// The production parser in Node; a mounted page starts no other worker.
+class ParserWorker {
+  constructor(url) {
+    assert.match(url, /parser\.worker\.js/);
+    this.dead = false;
+    this.parser = vm.createContext({ TextDecoder, TransformStream, DecompressionStream,
+      self: { postMessage: data => { if (!this.dead) this.onmessage({ data }); } } });
+    vm.runInContext(fs.readFileSync(web("parser.worker.js"), "utf8"), this.parser);
+  }
+  terminate() { this.dead = true; }
+  postMessage(message) { setTimeout(() => { if (!this.dead) this.parser.self.onmessage({ data: message }); }, 0); }
+}
+
+function settle() {
+  return new Promise(function (resolve) { setTimeout(resolve, 0); }).then(function () {
+    return new Promise(function (resolve) { setTimeout(resolve, 0); });
+  });
+}
+
+function click(host, dataset) {
+  const button = { dataset: dataset };
+  const target = {
+    closest: function (selector) {
+      if (selector === "[data-feature-action]" && dataset.featureAction) return button;
+      if (selector === "[data-action]" && dataset.action) return button;
+      return null;
+    },
+    matches: function () { return false; }
+  };
+  (host.listeners.click || []).forEach(function (listener) { listener({ target: target }); });
+}
+
+// Every analysis page renders from the example's first 10,000 records and its
+// FASTA, with no placeholder left once the provider has answered.
+async function verifyMountedPages() {
+  const site = mountSite(ParserWorker);
+  const host = site.host;
+  assert.match(host.innerHTML, /class="landing/);
+  site.choose("fasta-file-input", new File([fs.readFileSync(web("assets/examples/zikv-virion/ZAFR.fasta"), "utf8")], "ZAFR.fasta"));
+  site.choose("hyb-file-input", new File([exampleText()], "ZAFR_REP1_1in10.hyb"));
+  await site.wait(function () { return host.innerHTML.includes("Enter analysis") && site.provider().reference; }, "loading the example");
+  click(host, { action: "enter-analysis" });
+  const headings = {
+    overview: /<h1>Overview<\/h1>/,
+    interactions: /<h1>Interactions<\/h1>/,
+    "contact-map": /<h1>Contact map<\/h1>/,
+    viewpoint: /<h1>Viewpoint<\/h1>/,
+    region: /<h1>Region explorer<\/h1>/,
+    compare: /<h1>Compare<\/h1>/,
+    structure: /<h1>RNA structure<\/h1>/,
+    report: /data-report-page/
+  };
+  for (const pageId of Object.keys(headings)) {
+    site.go(pageId);
+    await settle();
+    assert.equal(site.state.activePage, pageId);
+    assert.match(host.innerHTML, headings[pageId], pageId + " must render");
+    assert.doesNotMatch(host.innerHTML, /Preparing the|Loading matching records|Loading the reference/, pageId + " data must arrive through the provider");
+  }
+  site.go("contact-map");
+  await settle();
+  assert.match(host.innerHTML, /<canvas id="contact-overview-canvas"/, "the contact map must render from provider bins");
+  assert.match(host.innerHTML, /class="card-kicker">White and black /, "the contact map starts in white and black");
+  site.go("interactions");
+  await settle();
+  assert.match(host.innerHTML, /10,000 matching records/);
+  assert.match(host.innerHTML, /class="virtual-row"/, "interaction rows must come from queryHybrids");
+}
+
+// A finished binding-energy run replaces the primary's working copy in the
+// provider and the shown table, without reimporting; a failed or cancelled
+// run publishes nothing.
+async function verifyEnergyRefresh() {
+  let failParse = false, pauseParse = false, release;
+  class Worker {
+    constructor(url) {
+      this.dead = false;
+      if (url.includes("parser.worker.js")) {
+        this.parser = vm.createContext({ TextDecoder, TransformStream, DecompressionStream,
+          self: { postMessage: data => { if (!this.dead) this.onmessage({data}); } } });
+        vm.runInContext(fs.readFileSync(web("parser.worker.js"), "utf8"), this.parser);
+      }
+    }
+    terminate() { this.dead = true; }
+    postMessage(message) {
+      const reply = () => {
+        if (this.dead) return;
+        if (this.parser) this.parser.self.onmessage({data: message});
+        else this.onmessage({data: {type: "result", version: "test",
+          energies: message.pairs.map(pair => pair[0] === "ACG" ? -2.25 : -7.5),
+          basePairs: message.pairs.map(() => [[1, 3]])}});
+      };
+      if (this.parser && message.file.name.startsWith("hyb2-energies-") && message.type !== "read-text") {
+        if (failParse) { setTimeout(() => this.onmessage({data: {type: "error", message: "test parse failure"}}), 0); return; }
+        if (pauseParse) { release = reply; return; }
+      }
+      setTimeout(reply, 0);
+    }
+  }
+  const site = mountSite(Worker);
+  const host = site.host;
+  const row = (id, start, partner) => [id, "ACGU", ".", "one", 1, 3, start, start + 2, 0, partner, 4, 6, 1, 3, 0].join("\t");
+  const source = "# retained\r\n" + row("red", 2, "two") + "\r\ninvalid\n" + row("blue", 1, "two") + "\n" + row("unmapped", 1, "missing");
+  const original = new File([source], "original.hyb");
+  const change = (feature, key, value) => {
+    const target = {tagName: "SELECT", dataset: {feature, key}, value, hasAttribute: () => false,
+      closest: selector => selector === "[data-feature]" ? target : null};
+    host.listeners.change.forEach(listener => listener({target}));
+  };
+  site.choose("fasta-file-input", new File([">one\nAACGUAC\n>two\nGCUAAA\n"], "refs.fa"));
+  site.choose("hyb-file-input", original);
+  await site.wait(() => host.innerHTML.includes("Enter analysis") && site.provider().reference, "loading the HYB file");
+  const provider = site.provider();
+  click(host, {action: "enter-analysis"});
+  site.go("interactions");
+  await site.wait(() => host.innerHTML.includes('class="virtual-row"'), "the Interactions table");
+  const selection = site.state.selection;
+  const primary = (await provider.listDatasets()).find(dataset => dataset.primary);
+  const before = (await provider.queryHybrids(selection, {limit: null})).rows;
+  assert.deepEqual(Array.from(before, row => row.dg), [null, null, null]);
+  // Prime energy-dependent caches before the update.
+  assert.equal((await provider.queryHybrids(selection, {filters: {maxDg: -3}})).total, 0);
+  await provider.getContactRecords(selection);
+  provider.addDataset({id: "control", label: "Control", condition: "B", summary: {...await provider.getSummary(selection)}, records: before.map(row => ({...row}))});
+  await settle();
+  change("interaction-filter", "search", "red");
+  change("batch-energy-setting", "records", "filtered");
+  await settle();
+  click(host, {featureAction: "batch-energy-run"});
+  await site.wait(() => /1 energies updated/.test(host.innerHTML), "the energy run");
+  const rows = (await provider.queryHybrids(selection, {limit: null})).rows;
+  assert.deepEqual(Array.from(rows, row => row.dg), [-2.25, null, null], "successful calculation must replace the table's data");
+  assert.match(host.innerHTML, /class="num">-2\.25<\/span>/, "the rendered table refreshes without reimporting");
+  assert.match(host.innerHTML, /Cij pair support/);
+  assert.match(host.innerHTML, /1 supported pairs/);
+  assert.match(host.innerHTML, /maximum Cij <strong>1<\/strong>/);
+  assert.equal((await provider.getSummary(selection)).withDg, 1);
+  assert.equal((await provider.listDatasets()).find(dataset => dataset.primary).label, primary.label);
+  assert.deepEqual(Array.from((await provider.queryHybrids({datasetIds: ["control"]}, {limit: null})).rows, row => row.dg), [null, null, null]);
+  assert.deepEqual(plain(site.state.selection), plain(selection));
+  assert.equal(await original.text(), source);
+
+  // A second filtered run must start from the working copy, retain red's
+  // earlier result and rebuild energy filters and the summary for blue.
+  change("interaction-filter", "search", "blue");
+  await settle();
+  click(host, {featureAction: "batch-energy-run"});
+  await site.wait(() => host.innerHTML.includes("Download updated HYB"), "the second energy run");
+  assert.deepEqual(Array.from((await provider.queryHybrids(selection, {limit: null})).rows, row => row.dg), [-2.25, -7.5, null]);
+  assert.equal((await provider.getSummary(selection)).withDg, 2);
+  assert.deepEqual(Array.from((await provider.queryHybrids(selection, {filters: {maxDg: -3}})).rows, row => row.id), ["blue"]);
+  assert.equal((await provider.queryHybrids(selection, {filters: {search: "red"}})).rows[0].raw, row("red", 2, "two").replace("\t.\t", "\t-2.25\t"));
+  const stableSummary = JSON.stringify(await provider.getSummary(selection));
+  failParse = true;
+  click(host, {featureAction: "batch-energy-run"});
+  await site.wait(() => host.innerHTML.includes("test parse failure"), "the failed run");
+  assert.equal(JSON.stringify(await provider.getSummary(selection)), stableSummary, "parser failure must not replace the working dataset");
+  failParse = false;
+  pauseParse = true;
+  click(host, {featureAction: "batch-energy-run"});
+  await site.wait(() => !!release, "the paused run");
+  click(host, {featureAction: "batch-energy-cancel"});
+  click(host, {action: "confirm-generic"});
+  release();
+  await settle();
+  assert.equal(JSON.stringify(await provider.getSummary(selection)), stableSummary, "cancellation while parsing must not publish the working copy");
+  assert.match(host.innerHTML, /Cancelled/);
+  assert.equal(await original.text(), source);
+  process.stdout.write("mounted energy refresh, filtered rerun, preservation and failed/cancelled publication: ok\n");
+}
+
 async function main() {
   const parsed = await parseExample();
   const context = loadAnalysisContext();
@@ -330,7 +599,7 @@ async function main() {
   await controller.setSelection(primary);
   assert.equal(state.summary, summary);
   assert.equal(state.reference.mapping[zikv], sequences[0].id);
-  assert.ok(state.filters && state.contact && state.region && state.viewpoint && state.comparison && state.structure, "embedded selections initialise page state");
+  assert.ok(state.filters && state.contact && state.region && state.viewpoint && state.comparison && state.structure, "initialiseOnSelection initialises page state");
   state.selectedRecordIndex = 3;
   for (const pageId of pageDataApi.PAGE_IDS) {
     let pending = controller.ensure(pageId);
@@ -392,6 +661,8 @@ async function main() {
     assert.doesNotMatch(source, /Hyb2Data\.(buildContactMatrix|getFilteredRecords|getRegionResults|getViewpointResults|getCellRecords)\(/, file + " must not compute from in-memory rows");
   });
 
+  await verifyMountedPages();
+  await verifyEnergyRefresh();
   process.stdout.write("data-provider-contract: ok\n");
 }
 

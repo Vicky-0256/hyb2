@@ -179,10 +179,6 @@ assert.equal(desk.releaseDownloadUrl("v0.1.4", desk.platforms[0]), "");
 });
 assert.match(desk.cta("long-fold"), /Longer than 500\snt\? HYB2 Desktop runs CPLfold natively with no capacity test; its limit grows with memory: about 6,400\snt with 8\sGB of memory\./);
 assert.equal(desk.cta("no-such-context"), "");
-context.window.Hyb2Desktop = { enabled: true };
-assert.equal(desk.isInsideDesktop(), true);
-assert.equal(desk.cta("raw-reads"), "", "no Desktop links inside Desktop");
-delete context.window.Hyb2Desktop;
 assert.match(kitCss, /\.desktop-cta strong \{[^}]*var\(--primary-ink\)/, "the CTA link text uses --primary-ink");
 
 process.stdout.write("ui-kit: ok\n");

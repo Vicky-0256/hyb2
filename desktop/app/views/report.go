@@ -5,10 +5,10 @@ package views
 // conditions, differential tests with their strongest interactions, and
 // structures), and "Export report…": the same sections as one
 // self-contained HTML file with inline SVG figures (report_html.go), or
-// "Save PDF…", that file printed. The two result packages ("For AI", "For
-// analysis") are the web app's hyb2-result/1.0 ZIPs (resultpkg.go). The
-// researcher's purpose, a selected-results report and files left out of a
-// package shape every export (report_choices.go).
+// "Save PDF…", that file printed. The result package, saved from the
+// Result package card, is the web app's hyb2-result/1.0 ZIP
+// (resultpkg.go). The researcher's purpose, a selected-results report and
+// files left out of the package shape every export (report_choices.go).
 
 import (
 	"encoding/json"
@@ -490,20 +490,19 @@ func (p *reportPage) export() {
 	})
 }
 
-// exportPackage saves the web's hyb2-result-<audience>.zip for the project,
-// with the researcher's choices.
-func (p *reportPage) exportPackage(audience string) {
+// exportPackage is the Result package card's Save ZIP…: the web's
+// hyb2-result.zip for the project, with the researcher's choices.
+func (p *reportPage) exportPackage() {
 	d := p.data
 	if d == nil {
 		return
 	}
 	read, ch := p.exportReader(), p.choice.choices()
-	title := map[string]string{"ai": "Save the package for an AI assistant", "analysis": "Save the package for further analysis"}[audience]
-	saveExport(p.a, title, exportName(".zip", d.Name, "hyb2-result", audience), func() ([]byte, error) {
+	saveExport(p.a, "Save the result package", exportName(".zip", d.Name, "hyb2-result"), func() ([]byte, error) {
 		now := time.Now()
 		r := recordFor(read(), ch, now)
-		r.exclude = ch.Exclude[audience]
-		return r.zip(audience, now)
+		r.exclude = ch.Exclude
+		return r.zip(now)
 	})
 }
 
@@ -520,14 +519,6 @@ func (p *reportPage) View(c *ui.Context) {
 				}
 				if ui.Button(c, "Refresh").Disabled(p.loading).Clicked() {
 					p.load()
-				}
-				if ui.Button(c, "For AI (ZIP)…").Tooltip("The web app's result package for an AI assistant: README, report.md, summary.json with result ids, short tables").
-					Disabled(d == nil).Clicked() && d != nil {
-					p.exportPackage("ai")
-				}
-				if ui.Button(c, "For analysis (ZIP)…").Tooltip("The web app's result package for further analysis: full tables, structures, figures, data dictionary").
-					Disabled(d == nil).Clicked() && d != nil {
-					p.exportPackage("analysis")
 				}
 				if ui.Button(c, "Save PDF…").Tooltip("Save the report as a PDF laid out for printing (A4)").Disabled(d == nil).Clicked() && d != nil {
 					p.exportPDF()
@@ -593,7 +584,7 @@ func (p *reportPage) View(c *ui.Context) {
 				}
 			}))
 			Card(c, "External sources and researcher notes", left("evidence", func() { reportEvidenceView(c, d) }))
-			Card(c, "Result packages", func() { p.packageView(c, full) })
+			Card(c, "Result package", func() { p.packageView(c, full) })
 			Card(c, "Runtime", func() { reportFacts(c, d.runtimeFacts()) })
 		})
 	})

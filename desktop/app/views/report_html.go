@@ -417,16 +417,18 @@ func (x *reportTest) Facts() [][2]string {
 	if s.CellsTotal > 0 {
 		tested += " of " + FormatNumber(s.CellsTotal)
 	}
-	return [][2]string{
+	facts := [][2]string{
 		{"Datasets", nameOr(x.Datasets, "—")},
 		{"Min count · merge range · padj", num(p.MinCount) + " · " + num(p.Range) + " nt · " + num(p.PadjCutoff)},
 		{"Cells tested", tested},
 		{"Significant cells", fmt.Sprintf("%s (%s higher in %s, %s higher in %s)", FormatNumber(s.Significant), FormatNumber(s.SignificantUp), x.LabelA,
 			FormatNumber(s.SignificantDown), x.LabelB)},
 		{"Merged interactions", fmt.Sprintf("%s higher in %s, %s higher in %s", FormatNumber(s.InteractionsUp), x.LabelA, FormatNumber(s.InteractionsDown), x.LabelB)},
-		{"Size factors", nameOr(cmpSizeFactors(s.SizeFactors, ", "), "—")},
-		{"Current inputs", x.currentText()},
 	}
+	facts = append(facts, cmpNormalization(s, ", ")...)
+	return append(facts,
+		[2]string{"Size factors", nameOr(cmpSizeFactors(s.SizeFactors, ", "), "—")},
+		[2]string{"Current inputs", x.currentText()})
 }
 
 // currentText is the "Current inputs" value; a result that could not be

@@ -25,24 +25,6 @@
     });
   }
 
-  // Desktop only: its bundled runtime reports a separate sequence ceiling.
-  function nativeCplfoldActive(structure) {
-    const desktop = window.Hyb2Desktop;
-    return !!(desktop && desktop.enabled && desktop.capabilities &&
-      desktop.capabilities.cplfoldNative === true &&
-      (!(structure && structure.cplfoldMode === "cofold") || desktop.capabilities.cplcofoldNative === true) &&
-      typeof desktop.predictCplfold === "function");
-  }
-
-  function nativeCplfoldMaxLength() {
-    const limits = window.Hyb2Desktop && window.Hyb2Desktop.limits;
-    return positiveIntegerOrDefault(limits && limits.cplfoldMaxLength, CPLFOLD_HARD_MAX_SEQUENCE_LENGTH);
-  }
-
-  function currentCplfoldMaxLength() {
-    return nativeCplfoldActive() ? nativeCplfoldMaxLength() : CPLFOLD_HARD_MAX_SEQUENCE_LENGTH;
-  }
-
   function ensureCplfoldCapacity(structure) {
     if (!structure.cplfoldCapacity || typeof structure.cplfoldCapacity !== "object") {
       structure.cplfoldCapacity = {};
@@ -102,12 +84,6 @@
   }
 
   function cplfoldLengthIssue(length, structure) {
-    if (nativeCplfoldActive(structure)) {
-      const nativeMax = nativeCplfoldMaxLength();
-      return length > nativeMax
-        ? "Desktop CPLfold is limited to " + nt(nativeMax) + " by the bundled runtime. Select a shorter region."
-        : "";
-    }
     const capacity = ensureCplfoldCapacity(structure || {});
     if (length > CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) {
       return "Browser CPLfold has a hard safety ceiling of " + nt(CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) + " in this pure-Python Pyodide build. Select a shorter region or use bin/cplfold locally.";
@@ -162,17 +138,16 @@
   function predict(state, api) {
     const structure = state.structure;
     // A form from before the three setup steps folds as the page shows it
-    // (sequence-only CPLfold is ViennaRNA MFE or RNAcofold now).
+    // (sequence-only CPLfold is ViennaRNA MFE or RNAcofold now; COMRADES and
+    // IRIS, which the browser no longer runs, are CPLfold or CPLcofold).
     if (structure && window.Hyb2Data && typeof window.Hyb2Data.normaliseStructureSetup === "function") {
       window.Hyb2Data.normaliseStructureSetup(structure);
     }
     const sequenceInfo = window.Hyb2Pages.getStructureSequence(state);
-    const iris = structure && structure.engine === "iris";
-    const hybGuided = !iris && structure && structure.constraintMode === "hyb-guided";
     const cplfold = structure && structure.engine === "cplfold";
     const cplfoldGuided = cplfold && structure.cplfoldEvidence === "hyb-blocks";
     // Sequence only, two regions: ViennaRNA's RNAcofold folds the two strands.
-    const rnacofold = !!structure && !iris && !cplfold && !hybGuided && Number.isInteger(sequenceInfo.cutpoint) && sequenceInfo.cutpoint > 0;
+    const rnacofold = !!structure && !cplfold && Number.isInteger(sequenceInfo.cutpoint) && sequenceInfo.cutpoint > 0;
 
     if (!structure || !sequenceInfo.sequence || sequenceInfo.error) {
       api.showToast(sequenceInfo.error || "Choose a valid RNA sequence first.");
@@ -180,9 +155,6 @@
     }
 
     const lengthIssue = validateLength(sequenceInfo.sequence.length, structure.allowLarge, cplfold ? "cplfold" : "viennarna", structure);
-    if (iris && (sequenceInfo.sequence.length > 300 || !sequenceInfo.assembly || !sequenceInfo.assembly.evidenceArms.length)) {
-      api.showToast("IRIS requires a reference region up to 300 nt with eligible HYB evidence."); return false;
-    }
     if (lengthIssue) {
       api.showToast(lengthIssue);
       return false;
@@ -201,9 +173,9 @@
       } catch (error) {
         return rejectInput(structure, api, error, "The CPLfold parameters are invalid.");
       }
-    } else if (!iris) {
+    } else {
       try {
-        const { defaults, ranges } = globalThis.Hyb2EngineParameters[hybGuided ? "comrades" : "vienna"];
+        const { defaults, ranges } = globalThis.Hyb2EngineParameters.vienna;
         const { minimumLoop: loop = defaults.minLoopSize, temperature: temp = defaults.temperature } = structure;
         minimumLoop = parseWholeNumber(loop, ...ranges.minLoopSize, "Minimum hairpin loop");
         temperature = parseBoundedNumber(temp, ...ranges.temperature, "Folding temperature", " °C");
@@ -212,9 +184,8 @@
       }
     }
     let constraints = [];
-    let randomFoldCount, constraintLimit;
 
-    if (!cplfold && !iris && !rnacofold && structure.constraintMode === "manual-hard-base-pairs") {
+    if (!cplfold && !rnacofold && structure.constraintMode === "manual-hard-base-pairs") {
       try {
         constraints = parseManualConstraints(structure.constraintText, sequenceInfo.sequence, minimumLoop);
         if (!constraints.length) {
@@ -222,28 +193,6 @@
         }
       } catch (error) {
         return rejectInput(structure, api, error, "The manual base-pair constraints are invalid.");
-      }
-    }
-    if (!cplfold && hybGuided) {
-      try {
-        if (structure.foldProgram === "mfold") {
-          throw new Error("mfold 3.6 cannot run in a browser: run COMRADES(mfold) in HYB2 Desktop, or choose ViennaRNA as the folding program.");
-        }
-        if (!sequenceInfo.assembly || !sequenceInfo.assembly.evidenceArms.length) {
-          throw new Error("No eligible forward-strand HYB records are fully contained in the selected region layout.");
-        }
-        const { defaults, ranges } = globalThis.Hyb2EngineParameters.comrades;
-        const { constraintLimit: limit = defaults.constraintLimit, randomFoldCount: count = defaults.randomFoldCount } = structure;
-        constraintLimit = parseWholeNumber(limit, ...ranges.constraintLimit, "Evidence stem constraints");
-        randomFoldCount = parseWholeNumber(count, ...ranges.randomFoldCount, "Randomised folds");
-        if (randomFoldCount > 100 && !structure.allowLargeEnsemble) {
-          throw new Error("Confirm the large-ensemble warning before running more than 100 randomised folds.");
-        }
-        if (!String(structure.randomSeed || "").trim()) {
-          throw new Error("Enter a reproducibility seed for randomised constraint ordering.");
-        }
-      } catch (error) {
-        return rejectInput(structure, api, error, "The HYB-guided folding parameters are invalid.");
       }
     }
 
@@ -258,101 +207,12 @@
     structure.status = "running";
     structure.operation = "prediction";
     structure.progress = 2;
-    structure.message = iris ? "Starting IRIS ensemble prediction…" : cplfold
+    structure.message = cplfold
       ? "Starting pure-Python CPLfold in a local Pyodide worker…"
-      : (hybGuided ? "Starting COMRADES(ViennaRNA)…" : rnacofold ? "Starting ViennaRNA RNAcofold…" : "Starting ViennaRNA WebAssembly…");
+      : (rnacofold ? "Starting ViennaRNA RNAcofold…" : "Starting ViennaRNA WebAssembly…");
     structure.result = null;
     structure.runningSequenceInfo = sequenceInfo;
     api.render();
-
-    // Desktop uses the bundled Python/NumPy/Numba runtime for CPLfold. Keep
-    // ViennaRNA and browser CPLfold on the worker path, and fall back to it
-    // when a packaged runtime reports itself unavailable.
-    if (cplfold && nativeCplfoldActive(structure)) {
-      const nativeRequest = {
-        sequence: sequenceInfo.sequence,
-        ...(sequenceInfo.cutpoint ? { cutpoint: sequenceInfo.cutpoint } : {}),
-        evidence_mode: cplfoldGuided ? "hyb-blocks" : "none",
-        evidence_arms: cplfoldGuided ? sequenceInfo.assembly.evidenceArms : [],
-        parameters: Object.assign({}, cplfoldParameters)
-      };
-      const nativeJob = { runId: runId };
-      state.nativeCplfoldJob = nativeJob;
-      const releaseNativeJob = function () {
-        if (state.nativeCplfoldJob === nativeJob) state.nativeCplfoldJob = null;
-      };
-      window.Hyb2Desktop.predictCplfold(nativeRequest).then(function (nativeResult) {
-        releaseNativeJob();
-        if (!state.structure || state.structure.runId !== runId) return;
-        if (!nativeResult || nativeResult.status === "unavailable") {
-          // Re-enter the browser path by clearing the native-only marker. The
-          // worker request below is intentionally kept as the compatibility
-          // fallback for development builds without a portable runtime.
-          structure.message = "Native CPLfold is unavailable; using the browser worker…";
-          structure.status = "idle";
-          structure.operation = null;
-          structure.runningSequenceInfo = null;
-          api.render();
-          window.Hyb2Desktop.capabilities.cplfoldNative = false;
-          predict(state, api);
-          return;
-        }
-        if (nativeResult.ok === false) throw new Error(nativeResult.error || "Native CPLfold failed.");
-        if (sequenceInfo.cutpoint && (nativeResult.engine !== "CPLcofold" || nativeResult.cutpoint !== sequenceInfo.cutpoint || nativeResult.sequence !== sequenceInfo.sequence)) {
-          throw new Error("The native runtime did not preserve the two RNA strands. Update the runtime or use browser CPLcofold.");
-        }
-        const scoreIssue = pairGuided && pairScoreIssue(nativeResult, cplfoldParameters.supportKernel);
-        if (scoreIssue) throw new Error(scoreIssue);
-        const publish = function () {
-          if (!state.structure || state.structure.runId !== runId) return;
-          structure.runningSequenceInfo = null;
-          structure.operation = null;
-          structure.status = "complete";
-          structure.progress = 100;
-          structure.message = nativeResult.engine + " completed with the desktop bundled NumPy/Numba runtime.";
-          structure.result = Object.assign({}, nativeResult, {
-            runId: runId,
-            elapsedMs: Date.now() - predictStartedAt,
-            engineElapsedMs: nativeResult.elapsedMs,
-            completedAt: new Date().toISOString(),
-            sequence: sequenceInfo.sequence,
-            label: sequenceInfo.label,
-            source: structure.source,
-            sourceRna: structure.source === "reference" ? sequenceInfo.sourceRna : "",
-            sourceStart: structure.source === "reference" ? sequenceInfo.sourceStart : null,
-            sourceEnd: structure.source === "reference" ? sequenceInfo.sourceEnd : null,
-            sourceSegments: sequenceInfo.sourceSegments || null,
-            evidenceDatasets: sequenceInfo.evidenceDatasets || [],
-            evidenceDatasetIds: sequenceInfo.evidenceDatasetIds || [],
-            rawHybArms: snapshotRawHybArms(sequenceInfo),
-            assembly: sequenceInfo.assembly ? {
-              segments: sequenceInfo.assembly.segments,
-              linker: sequenceInfo.assembly.linker,
-              inputRecordCount: sequenceInfo.assembly.inputRecordCount,
-              eligibleRecordCount: sequenceInfo.assembly.eligibleRecordCount,
-              skipped: sequenceInfo.assembly.skipped,
-              homodimerOnly: sequenceInfo.assembly.homodimerOnly
-            } : null
-          });
-          api.render();
-          if (typeof window.CustomEvent === "function") {
-            window.dispatchEvent(new window.CustomEvent("hyb2:analysis-result", { detail: structure.result }));
-          }
-          api.showToast(structure.message);
-        };
-        publish();
-      }).catch(function (error) {
-        releaseNativeJob();
-        if (!state.structure || state.structure.runId !== runId) return;
-        structure.runningSequenceInfo = null;
-        structure.operation = null;
-        structure.status = "error";
-        structure.progress = 0;
-        structure.message = (error && error.message ? error.message : "Native CPLfold could not finish.") + " Predict again; if it fails again, select a shorter region or restart the desktop app.";
-        api.render();
-      });
-      return true;
-    }
 
     let worker = null;
     try {
@@ -418,10 +278,8 @@
           const constraintCount = Math.max(0, Number(message.result && message.result.constraintCount) || 0);
           structure.status = "complete";
           structure.progress = 100;
-          structure.message = message.result && message.result.engine === "IRIS" ? "IRIS weighted ensemble predicted locally." : message.result && ["CPLfold", "CPLcofold"].indexOf(message.result.engine) !== -1
+          structure.message = message.result && ["CPLfold", "CPLcofold"].indexOf(message.result.engine) !== -1
             ? message.result.engine + " completed locally with " + ((message.result.candidates || []).length) + " ranked candidate" + ((message.result.candidates || []).length === 1 ? "." : "s.")
-            : message.result && message.result.constraintMode === "hyb-guided"
-            ? "COMRADES(ViennaRNA) completed locally from " + (message.result.evidence ? message.result.evidence.inputRecords : 0) + " eligible HYB record" + ((message.result.evidence && message.result.evidence.inputRecords === 1) ? "." : "s.")
             : message.result && message.result.algorithm === "RNAcofold"
             ? "RNAcofold folded the two strands locally."
             : (constraintCount
@@ -444,7 +302,6 @@
             rawHybArms: snapshotRawHybArms(sequenceInfo),
             assembly: sequenceInfo.assembly ? {
               segments: sequenceInfo.assembly.segments,
-              linker: sequenceInfo.assembly.linker,
               inputRecordCount: sequenceInfo.assembly.inputRecordCount,
               eligibleRecordCount: sequenceInfo.assembly.eligibleRecordCount,
               skipped: sequenceInfo.assembly.skipped,
@@ -452,9 +309,6 @@
             } : null
           });
           api.render();
-          if (typeof window.CustomEvent === "function") {
-            window.dispatchEvent(new window.CustomEvent("hyb2:analysis-result", { detail: structure.result }));
-          }
           api.showToast(structure.message);
         }
       };
@@ -474,11 +328,7 @@
         api.render();
       };
 
-      const request = iris ? {
-        type: "iris-fold", sequence: sequenceInfo.sequence,
-        evidenceArms: sequenceInfo.assembly.evidenceArms,
-        parameters: { K: structure.irisK, C: structure.irisC, fraction: structure.irisFraction, kRange: structure.irisKRange }
-      } : cplfold ? {
+      const request = cplfold ? {
         type: "cplfold",
         sequence: sequenceInfo.sequence,
         ...(sequenceInfo.cutpoint ? { cutpoint: sequenceInfo.cutpoint } : {}),
@@ -493,15 +343,6 @@
         allowPseudoknot: cplfoldParameters.allowPseudoknot,
         supportKernel: cplfoldParameters.supportKernel,
         maxSequenceLength: cplfold ? cplfoldMaximumLength(structure) : undefined
-      } : hybGuided ? {
-        type: "comrades-fold",
-        sequence: sequenceInfo.sequence,
-        minimumLoop: minimumLoop,
-        temperature: temperature,
-        evidenceArms: sequenceInfo.assembly.evidenceArms,
-        constraintLimit: constraintLimit,
-        randomFoldCount: randomFoldCount,
-        seed: String(structure.randomSeed).trim()
       } : rnacofold ? {
         type: "cofold",
         sequenceA: sequenceInfo.sequence.slice(0, sequenceInfo.cutpoint),
@@ -537,12 +378,6 @@
     const structure = state.structure;
     if (!structure || structure.engine !== "cplfold") {
       api.showToast("Choose CPLfold or CPLcofold as the Algorithm before measuring browser capacity.");
-      return false;
-    }
-    if (nativeCplfoldActive(structure)) {
-      structure.message = "The desktop bundled NumPy/CPLfold runtime does not require a browser capacity test.";
-      api.render();
-      api.showToast(structure.message);
       return false;
     }
 
@@ -963,7 +798,6 @@
     if (state.structureWorker) {
       discardWorker(state, state.structureWorker);
     }
-    cancelNativeCplfold(state);
     if (structure && structure.status === "running") {
       structure.runId = (structure.runId || 0) + 1;
       structure.status = "idle";
@@ -1021,30 +855,8 @@
     if (cplfoldWorker) discardWorker(state, cplfoldWorker);
   }
 
-  // Desktop native CPLfold runs outside this page, so cancelling must ask the
-  // desktop to stop the job; bumping runId alone only ignores its answer.
-  function cancelNativeCplfold(state) {
-    const job = state.nativeCplfoldJob;
-    state.nativeCplfoldJob = null;
-    const desktop = window.Hyb2Desktop;
-    if (!job || !desktop || typeof desktop.cancelCplfold !== "function") {
-      return;
-    }
-    try {
-      Promise.resolve(desktop.cancelCplfold(job)).catch(function () { /* runId already drops the late answer */ });
-    } catch (error) {
-      /* runId already drops the late answer */
-    }
-  }
-
   window.Hyb2Structure = {
     maxSequenceLength: MAX_SEQUENCE_LENGTH,
-    advancedSequenceLength: ADVANCED_SEQUENCE_LENGTH,
-    cplfoldBaselineSequenceLength: CPLFOLD_BASELINE_SEQUENCE_LENGTH,
-    cplfoldHardSequenceLength: CPLFOLD_HARD_MAX_SEQUENCE_LENGTH,
-    get cplfoldMaxSequenceLength() {
-      return currentCplfoldMaxLength();
-    },
     validateLength: validateLength,
     estimateCplfoldCapacity: estimateCplfoldCapacity,
     parseManualConstraints: parseManualConstraints,

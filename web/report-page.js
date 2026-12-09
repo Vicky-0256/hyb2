@@ -265,13 +265,9 @@
       '        <summary class="button button-secondary">Export</summary>',
       '        <div class="export-menu-list" role="menu" aria-label="Export the report">',
       '          <button class="export-menu-item" type="button" role="menuitem" data-action="report-export" data-audience="people">For people<small>' + escape(EXPORT_TEXT.people[2]) + "</small></button>",
-      '          <button class="export-menu-item" type="button" role="menuitem" data-action="report-export" data-audience="ai">For AI<small>' + escape(EXPORT_TEXT.ai[2]) + "</small></button>",
-      '          <button class="export-menu-item" type="button" role="menuitem" data-action="report-export" data-audience="analysis">For further analysis<small>' + escape(EXPORT_TEXT.analysis[2]) + "</small></button>",
+      '          <button class="export-menu-item" type="button" role="menuitem" data-action="report-export" data-audience="package">Result package<small>' + escape(EXPORT_TEXT.package[2]) + "</small></button>",
       "        </div>",
       "      </details>",
-      // inside the workspace the sidebar already returns; embedded and
-      // standalone views keep their own way back
-      context.state.shell === true ? "" : '      <a class="quiet-button" href="#overview" data-action="navigate" data-page="overview">Back to workspace</a>',
       "    </div>",
       "  </div>",
       '  <div class="report-hero-copy">',
@@ -737,10 +733,9 @@
       : null;
     const source = ready ? (structureReportData && structureReportData.source || {}) : {};
     const prediction = ready ? (structureReportData && structureReportData.prediction || {}) : {};
-    // A two-region fold (CPLcofold or RNAcofold strands A and B, or the
-    // COMRADES layout) lists both regions; before a result exists the Setup
-    // shows the algorithm and the regions currently chosen (analysis-data.js
-    // structureSteps).
+    // A two-region fold (CPLcofold or RNAcofold strands A and B) lists both
+    // regions; before a result exists the Setup shows the algorithm and the
+    // regions currently chosen (analysis-data.js structureSteps).
     const steps = !ready && window.Hyb2Data && typeof window.Hyb2Data.structureSteps === "function"
       ? window.Hyb2Data.structureSteps(structure) : null;
     const fromReference = !structure.source || structure.source === "reference";
@@ -748,7 +743,7 @@
       : ((steps ? steps.regions === "two" : structure.engine === "cplfold" && structure.cplfoldMode === "cofold") && structure.source === "reference"
         ? [{ rna: structure.rna, start: structure.start, end: structure.end }, { rna: structure.secondRna, start: structure.secondStart, end: structure.secondEnd }] : null);
     const plannedEngine = steps
-      ? { cplfold: "CPLfold", cplcofold: "CPLcofold", comrades: "COMRADES(ViennaRNA)", iris: "IRIS", vienna: "ViennaRNA MFE", rnacofold: "RNAcofold" }[steps.algorithm]
+      ? { cplfold: "CPLfold", cplcofold: "CPLcofold", vienna: "ViennaRNA MFE", rnacofold: "RNAcofold" }[steps.algorithm]
       : (structure.engine === "cplfold" ? (structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") : "ViennaRNA WebAssembly");
     return section(
       "structure",
@@ -777,10 +772,10 @@
           ["Base pairs · R39", formatNumber((result.pairs || []).length)],
           ["Crossing pairs · R40", formatNumber(result.crossingPairs || 0)],
           result.comradesScore != null ? ["COMRADES score", formatNumber(result.comradesScore)] : null,
-          ["Selected candidate", result.constraintMode === "hyb-guided" ? "COMRADES ensemble" : (cplfold || result.engine === "IRIS" ? formatNumber(number(result.selectedCandidate, 0) + 1) : "MFE")]
+          ["Selected candidate", cplfold ? formatNumber(number(result.selectedCandidate, 0) + 1) : "MFE"]
         ]) : '<div class="report-empty">' + escape(sequenceInfo && sequenceInfo.error || "Run a structure prediction from the workspace to include its result here.") + '</div>') + '</div>',
         "</div>",
-        ready ? '<div class="report-structure-result"><div class="report-subsection-heading"><h3>Printable secondary-structure view</h3><span class="report-note-inline">Arc layout used for the report snapshot</span></div><div class="report-structure-diagram" data-report-structure-diagram></div><p class="report-note" data-cites="S12"><span class="report-cite">S12</span> The report uses a stable Arc layout so it prints consistently. Use the RNA Structure page SVG/PNG controls to export folded, radial, circular, or matrix views.</p>' + dataNote(context, "results/structure_prediction.json") + dataNote(context, "results/structure_prediction.dbn") + '</div>' : "",
+        ready ? '<div class="report-structure-result"><div class="report-subsection-heading"><h3>Printable secondary-structure view</h3><span class="report-note-inline">Arc layout used for the report snapshot</span></div><div class="report-structure-diagram" data-report-structure-diagram></div><p class="report-note" data-cites="S12"><span class="report-cite">S12</span> The report uses a stable Arc layout so it prints consistently. Use the RNA Structure page SVG/PNG controls to export the folded or matrix view.</p>' + dataNote(context, "results/structure_prediction.json") + dataNote(context, "results/structure_prediction.dbn") + '</div>' : "",
         ready ? '<div class="report-grid report-analysis-grid">' : "",
         ready ? '<div class="report-subsection"><h3>Sequence</h3><pre class="report-sequence"><code>' + escape(truncateText(result.displaySequence || result.sequence || "", 1400)) + '</code></pre>' + fullValue(result.displaySequence || result.sequence || "", 1400, "sequence") + '<p class="report-note" data-cites="S12 R37"><span class="report-cite">S12, R37</span> The complete prepared sequence remains available through the Structure page FASTA export.</p></div>' : "",
         ready ? '<div class="report-subsection"><h3>Dot-bracket</h3><pre class="report-sequence"><code>' + escape(truncateText(result.dotBracketWithBreak || result.dotBracket || "", 1400)) + '</code></pre>' + fullValue(result.dotBracketWithBreak || result.dotBracket || "", 1400, "dot-bracket") + '<p class="report-note" data-cites="S12"><span class="report-cite">S12</span> Selected candidate: ' + escape(prediction.structureType || result.structureType || "MFE") + '; view the complete notation through the DBN export.</p></div>' : "",
@@ -848,117 +843,6 @@
         '<div class="report-callout"><strong>Reproducibility boundary</strong><span>This consolidated document is a readable snapshot. Use the page-level parameter reports and raw exports when a complete machine-readable analysis package is required.</span></div>'
       ].join("")
     );
-  }
-
-  function getData(state) {
-    const context = getReportContext(state || {});
-    const reportState = context.state;
-    const summary = reportState.summary || {};
-    const contact = reportState.contact || {};
-    const matrix = contact.matrix;
-    const viewpoint = reportState.viewpoint || {};
-    const viewpointResult = viewpoint.results;
-    const region = reportState.region || {};
-    const regionResult = region.results;
-    const comparison = reportState.comparison || {};
-    const comparisonResult = comparison.result;
-    const structure = reportState.structure || {};
-    const structureResult = structure.result;
-    const structurePayload = structureResult && window.Hyb2StructureUI && typeof window.Hyb2StructureUI.structureReport === "function"
-      ? safeCall(function () { return window.Hyb2StructureUI.structureReport(reportState, structureResult); }, { result: structureResult })
-      : { setup: pickStructureSetup(structure), result: structureResult || null };
-
-    return {
-      application: "HYB2 Web Lite",
-      version: REPORT_VERSION,
-      buildCommit: window.HYB2_BUILD && window.HYB2_BUILD.commit || "unknown",
-      generatedLocally: true,
-      generatedAt: context.generatedAt,
-      reportScope: {
-        kind: "consolidated-session-snapshot",
-        boundedTables: true,
-        rawExportsRemainAvailable: true
-      },
-      sourceHyb: sourceHybMetadata(reportState),
-      sourceFasta: sourceFastaMetadata(reportState),
-      summary: jsonSafe(summary, 3, 200),
-      validation: {
-        invalidRecords: number(summary.invalidRecords),
-        errors: jsonSafe((summary.errors || []).slice(0, MAX_TABLE_ROWS), 3, 50),
-        errorSampleTruncated: !!summary.errorSampleTruncated,
-        omittedErrorCount: number(summary.omittedErrorCount)
-      },
-      analyses: {
-        interactions: {
-          parameters: jsonSafe(reportState.filters || {}, 3, 50),
-          result: {
-            matchingRecords: context.filteredTotal,
-            topPartners: jsonSafe(context.partnerCounts.slice(0, 10), 3, 50),
-            sampleRecords: jsonSafe(boundedItems(context.filteredRecords, MAX_TABLE_ROWS, sortRecords), 3, 50)
-          }
-        },
-        contactMap: {
-          parameters: jsonSafe(parameterSnapshot("contactParameters", reportState, contact), 4, 100),
-          result: matrix ? {
-            ready: matrix.ready !== false,
-            reason: matrix.reason || null,
-            cells: Array.isArray(matrix.cells) ? matrix.cells.length : 0,
-            recordsUsed: number(matrix.recordsUsed),
-            totalSupport: number(matrix.totalSupport),
-            binSize: number(matrix.binSize, 10),
-            maximumCells: number(matrix.maximumCells),
-            maximumBinContributions: number(matrix.maximumBinContributions),
-            selectedCell: jsonSafe(findMatrixCell(matrix, contact.selection), 3, 20),
-            visualCells: jsonSafe(boundedItems(matrix.cells || [], MAX_VISUAL_CELLS, sortCells), 3, 20)
-          } : { ready: false, reason: "Not generated", cells: 0 }
-        },
-        viewpoint: {
-          parameters: jsonSafe(parameterSnapshot("viewpointParameters", reportState, viewpoint), 4, 100),
-          result: viewpointResult ? {
-            ready: viewpointResult.ready !== false,
-            start: viewpointResult.start,
-            end: viewpointResult.end,
-            binSize: viewpointResult.binSize,
-            matchingRecords: Array.isArray(viewpointResult.records) ? viewpointResult.records.length : 0,
-            armContributions: number(viewpointResult.armContributions),
-            totalCoverage: number(viewpointResult.totalCoverage),
-            bins: jsonSafe((viewpointResult.bins || []).slice(0, MAX_VISUAL_BINS), 3, 20)
-          } : { ready: false, reason: "Not generated", bins: [] }
-        },
-        region: {
-          parameters: jsonSafe(parameterSnapshot("regionParameters", reportState, region), 4, 100),
-          result: regionResult ? {
-            matchingRecords: Array.isArray(regionResult.records) ? regionResult.records.length : 0,
-            support: number(regionResult.support),
-            partners: jsonSafe((regionResult.partners || []).slice(0, 10), 3, 50),
-            profile: jsonSafe((regionResult.profile || []).slice(0, MAX_VISUAL_BINS), 3, 20),
-            sampleRecords: jsonSafe(boundedItems(regionResult.records || [], MAX_TABLE_ROWS, sortRecords), 3, 50)
-          } : { ready: false, reason: "Not generated" }
-        },
-        comparison: {
-          parameters: jsonSafe(parameterSnapshot("comparisonParameters", reportState, comparison), 4, 150),
-          datasets: jsonSafe(comparisonDatasets(comparison), 3, 50),
-          result: comparisonResult ? {
-            ready: comparisonResult.ready === true,
-            reason: comparisonResult.reason || null,
-            comparableBins: Array.isArray(comparisonResult.cells) ? comparisonResult.cells.length : 0,
-            similarityBins: Array.isArray(comparisonResult.conservedCells) ? comparisonResult.conservedCells.length : 0,
-            selectedCell: jsonSafe(findComparisonCell(comparisonResult, comparison.selection), 3, 50),
-            effectCells: jsonSafe(boundedItems(comparisonResult.cells || [], MAX_VISUAL_CELLS, sortEffectCells), 3, 50)
-          } : { ready: false, reason: "Not generated" },
-          differentialTest: window.Hyb2DeseqCard ? jsonSafe(window.Hyb2DeseqCard.reportData(comparison), 6, 100) : null
-        },
-        // This is the method's data export, not the bounded print preview.
-        structure: structurePayload
-      },
-      resultRecord: context.record ? jsonSafe({ schema: context.record.schema, scope: context.record.scope, steps: context.record.steps.map(function (step) { return { id: step.id, key: step.key, status: step.status, detail: step.detail }; }), results: context.record.results, warnings: context.record.warnings }, 5, 200) : null,
-      externalSources: window.Hyb2Evidence ? jsonSafe(safeCall(function () { return window.Hyb2Evidence.reportCards(reportState); }, []), 6, 50) : [],
-      methods: {
-        browserLocal: true,
-        reportUsesBoundedVisuals: true,
-        completeExportsRemainOnPages: true
-      }
-    };
   }
 
 
@@ -1033,7 +917,7 @@
     return keys.some(function (key) { return included(context, key); }) ? render(context) : "";
   }
 
-  // "Data: T05 tables/x.tsv [Download]" under a chart or table
+  // "Data: T05 tables/x.tsv" under a chart or table: its file in the Result package
   const FULL_ONLY = { "tables/interactions.tsv": "every filtered record (built when you download it)" };
   function dataNote(context, file) {
     const record = context.record;
@@ -1042,10 +926,9 @@
     if (!t && !st && !FULL_ONLY[file]) {
       return "";
     }
-    const audience = t ? (t.audience.indexOf("analysis") >= 0 ? "analysis" : "ai") : "analysis";
     const label = t ? t.id + " " + file : file;
     const detail = t ? t.scope : st ? st.title : FULL_ONLY[file];
-    return '<p class="report-data-note">Data: <code>' + escape(label) + "</code> · " + escape(detail) + ' <button class="quiet-button" type="button" data-action="report-export-file" data-audience="' + audience + '" data-path="' + escape(file) + '" aria-label="Download ' + escape(file) + '">Download</button></p>';
+    return '<p class="report-data-note">Data: <code>' + escape(label) + "</code> · " + escape(detail) + "</p>";
   }
 
   // "R22 Cells tested 4,321 · R23 ..." for a step
@@ -1106,7 +989,7 @@
     });
     const tableRows = record.tables.map(function (t) {
       return ['<code>' + escape(t.id) + "</code>", '<code>' + escape(t.step) + "</code>", escape(t.title), escape(t.scope),
-        "<code>" + escape(t.file) + '</code> <button class="quiet-button" type="button" data-action="report-export-file" data-audience="' + (t.audience.indexOf("analysis") >= 0 ? "analysis" : "ai") + '" data-path="' + escape(t.file) + '" aria-label="Download ' + escape(t.file) + '">Download</button>'];
+        "<code>" + escape(t.file) + "</code>"];
     });
     return section(
       "results-index",
@@ -1159,7 +1042,7 @@
         return svg ? '<div class="report-visual-wrap"><div class="report-subsection-heading">' + heading + "</div>" + visualBlock(svg, "") + "</div>" : "";
       }).join("");
       const data = tables.length ? '<p class="report-data-note">Data: ' + tables.map(function (t) {
-        return "<code>" + escape(t.id + " " + t.file) + '</code> <button class="quiet-button" type="button" data-action="report-export-file" data-audience="' + (t.audience.indexOf("analysis") >= 0 ? "analysis" : "ai") + '" data-path="' + escape(t.file) + '" aria-label="Download ' + escape(t.file) + '">Download</button>';
+        return "<code>" + escape(t.id + " " + t.file) + "</code>";
       }).join(" · ") + "</p>" : "";
       return '<div class="report-subsection report-figure-panel"><div class="report-subsection-heading report-step-heading"><h3>' + escape(pair[1]) + "</h3>" + stepBadge(context, pair[0]) + "</div>" +
         (body || '<div class="report-empty">' + escape(pageText(step.detail || step.statusText)) + "</div>") + resultRefs(context, pair[0]) + data + "</div>";
@@ -1168,12 +1051,10 @@
 
   // [menu label, panel description, one-line menu summary]
   const EXPORT_TEXT = {
-    people: ["For people", "Read, print or archive the report. Print / Save PDF keeps a fixed layout; the offline HTML keeps this page's tables, figures and open sections in one file that works without this site.",
-      "PDF or offline HTML to read, print or archive"],
-    ai: ["For AI", "A layered context package for an AI assistant: README, a template report.md (no language model), summary.json with every result id, status and unit, data_dictionary.json, provenance.json, evidence.json and bounded tables. Large tables stay in the analysis package.",
-      "Context package: summary, result ids, bounded tables"],
-    analysis: ["For further analysis", "Tables with a data dictionary for scripts and other tools: every filtered record, every comparison cell and significant cell, region and folding-energy tables, structures as dot-bracket, and the figure SVGs.",
-      "Full tables with a data dictionary, structures, SVGs"]
+    people: ["For people", "One offline HTML file with this page's tables, figures and open sections; it works without this site. For a PDF, use Print / Save PDF at the top of the report.",
+      "Offline HTML to read or archive"],
+    package: ["Result package", "One ZIP for scripts and other tools: README, a template report.md, summary.json with every result id, status and unit, data dictionary, provenance, evidence, the full tables, structures as dot-bracket and JSON, and the figure SVGs.",
+      "One ZIP with the full tables, structures and figures"]
   };
 
   function renderExportPanel(context, state) {
@@ -1197,21 +1078,19 @@
         ". These steps are exported as " + escape(waiting.map(function (step) { return statusLabel(step.status).replace("…", "").toLowerCase(); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(" or ")) + ", without results; open the export again when they finish to include their results.</p>");
     }
     if (exp.audience === "people") {
-      out.push('<div class="report-export-actions"><button class="button" type="button" data-action="print-report">Print / Save PDF</button><button class="button button-secondary" type="button" data-action="report-export-html">Download offline HTML</button></div>');
+      out.push('<div class="report-export-actions"><button class="button" type="button" data-action="report-export-html">Download offline HTML</button></div>');
     } else if (exp.status === "preparing") {
       out.push('<p class="report-note">Preparing the files in this tab…</p>');
     } else if (exp.status === "error") {
       out.push('<p class="notice notice-error" role="alert">' + escape(exp.error || "The export could not be prepared.") + " Close this panel and choose the export again; if it fails again, reload the page and retry.</p>");
     } else if (exp.status === "ready") {
-      out.push('<div class="report-export-actions"><button class="button" type="button" data-action="report-export-zip">Download all (about ' + escape(formatBytes(packageSize(context, exp.list), 3)) + ", ZIP)</button>" +
-        (exp.audience === "ai" ? '<button class="button button-secondary" type="button" data-action="report-export-copy">Copy AI summary (report.md)</button>' : "") + "</div>");
-      out.push(table(["Include", "File", "Contents and fields", num("Size"), { label: "Download", hidden: true }], exp.list.map(function (f) {
+      out.push('<div class="report-export-actions"><button class="button" type="button" data-action="report-export-zip">Download all (about ' + escape(formatBytes(packageSize(context, exp.list), 3)) + ", ZIP)</button></div>");
+      out.push(table(["Include", "File", "Contents and fields", num("Size")], exp.list.map(function (f) {
         const box = '<label class="report-tick"><input type="checkbox" data-action="report-export-toggle" data-path="' + escape(f.path) + '"' + (f.excluded ? "" : " checked") + (f.required ? " disabled" : "") +
           ' aria-label="Include ' + escape(f.path) + '"></label>';
         const fields = f.fields && f.fields.length ? '<details class="report-fields"><summary>' + formatNumber(f.fields.length) + (f.fields.length === 1 ? " field" : " fields") + "</summary><code>" +
           f.fields.map(escape).join("</code> <code>") + "</code></details>" : "";
-        return [box, "<code>" + escape(f.path) + "</code>" + (f.excluded ? ' <em class="report-left-out">left out</em>' : ""), escape(f.description) + fields, escape(formatBytes(f.bytes)),
-          f.excluded ? "" : '<button class="quiet-button" type="button" data-action="report-export-file" data-audience="' + escape(exp.audience) + '" data-path="' + escape(f.path) + '" aria-label="Download ' + escape(f.path) + '">Download</button>'];
+        return [box, "<code>" + escape(f.path) + "</code>" + (f.excluded ? ' <em class="report-left-out">left out</em>' : ""), escape(f.description) + fields, escape(formatBytes(f.bytes))];
       })));
       out.push(exp.list.some(function (f) { return f.excluded; }) ? '<p class="report-note">Files you leave out are listed in manifest.json and README.md as left out by the researcher; data_dictionary.json then describes only the tables that stay. README.md and manifest.json are always included.</p>' : "");
       out.push('<p class="report-note"><strong>Not included:</strong> the input files themselves (only names and SHA-256), local paths, and anything outside this tab. Everything is built in this browser; nothing is uploaded. Sharing a file is a separate step you take yourself.</p>');
@@ -1589,36 +1468,6 @@
     return Array.isArray(reference.sequences) ? reference.sequences.length : 0;
   }
 
-  function comparisonDatasets(comparison) {
-    return (comparison && comparison.datasets || []).map(function (dataset) {
-      const summary = dataset.summary || {};
-      return {
-        id: dataset.id || null,
-        label: dataset.label || "",
-        condition: dataset.condition || null,
-        fileName: dataset.fileName || summary.fileName || "",
-        fileSize: dataset.fileSize == null ? (summary.fileSize == null ? null : summary.fileSize) : dataset.fileSize,
-        sha256: dataset.sha256 || summary.sha256 || null,
-        validRecords: number(summary.validRecords),
-        supportInteractions: number(summary.supportInteractions)
-      };
-    });
-  }
-
-  function pickStructureSetup(structure) {
-    return {
-      engine: structure.engine || "viennarna",
-      source: structure.source || "",
-      rna: structure.rna || "",
-      start: structure.start || null,
-      end: structure.end || null,
-      constraintMode: structure.constraintMode || "none",
-      // CPLfold's setting only (always "hyb-blocks" now): a ViennaRNA or IRIS setup has none
-      cplfoldEvidence: structure.engine === "cplfold" ? structure.cplfoldEvidence || null : null,
-      cplfoldAllowPseudoknot: structure.engine === "cplfold" ? globalThis.Hyb2CplfoldSettings.formTopology(structure) : null
-    };
-  }
-
   function findMatrixCell(matrix, selection) {
     if (!matrix || !selection) {
       return null;
@@ -1951,24 +1800,6 @@
     }
   }
 
-  function jsonSafe(value, depth, breadth) {
-    if (value === undefined) return null;
-    if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-    if (typeof value === "number") return Number.isFinite(value) ? value : null;
-    if (depth <= 0) return "[truncated]";
-    if (Array.isArray(value)) {
-      return value.slice(0, breadth).map(function (item) { return jsonSafe(item, depth - 1, breadth); });
-    }
-    if (typeof value === "object") {
-      const output = {};
-      Object.keys(value).slice(0, breadth).forEach(function (key) {
-        output[key] = jsonSafe(value[key], depth - 1, breadth);
-      });
-      return output;
-    }
-    return String(value);
-  }
-
   function escape(value) {
     return String(value == null ? "" : value)
       .replace(/&/g, "&amp;")
@@ -1980,7 +1811,6 @@
 
   window.Hyb2Report = {
     render: render,
-    afterRender: afterRender,
-    getData: getData
+    afterRender: afterRender
   };
 }());

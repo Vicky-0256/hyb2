@@ -1,6 +1,6 @@
 /*
- * Interaction layer styles: command palette, chord HUD, canvas lens and
- * crosshair, press ripples, card spotlight, scroll rail, shortcut hints.
+ * Interaction layer styles: command palette, go-to chord HUD and sidebar
+ * shortcut hints, focus cues on form fields and table rows, touch hit areas.
  * Pairs with interaction.js.
  */
 
@@ -40,7 +40,7 @@ kbd {
   color: var(--muted);
   font-size: var(--text-base);
   font-weight: 600;
-  transition: border-color var(--dur-feedback, 150ms) var(--ease-out, ease), color var(--dur-feedback, 150ms) var(--ease-out, ease), box-shadow var(--dur-feedback, 150ms) var(--ease-out, ease);
+  transition: border-color 150ms var(--ease), color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 
 .cmdk-trigger svg {
@@ -130,7 +130,7 @@ kbd {
   -webkit-backdrop-filter: blur(6px) saturate(1.1);
   backdrop-filter: blur(6px) saturate(1.1);
   opacity: 0;
-  transition: opacity var(--dur-quick, 240ms) var(--ease-out, ease);
+  transition: opacity 240ms var(--ease);
 }
 
 .cmdk-panel {
@@ -150,7 +150,7 @@ kbd {
   opacity: 0;
   transform: translate3d(0, -10px, 0) scale(.97);
   transform-origin: 50% 0;
-  transition: opacity var(--dur-feedback, 150ms) var(--ease-out, ease), transform var(--dur-move, 400ms) var(--ease-spring, ease);
+  transition: opacity 150ms var(--ease), transform 400ms var(--ease);
 }
 
 .cmdk-panel::before {
@@ -172,8 +172,9 @@ kbd {
 
 .cmdk.is-leaving .cmdk-backdrop,
 .cmdk.is-leaving .cmdk-panel {
-  transition-duration: var(--dur-exit, 200ms);
-  transition-timing-function: var(--ease-in, ease-in);
+  /* interaction.js hides the palette when this has run (200 ms) */
+  transition-duration: 200ms;
+  transition-timing-function: ease-in;
 }
 
 .cmdk.is-leaving .cmdk-panel {
@@ -245,11 +246,11 @@ kbd {
   box-shadow: inset 3px 0 0 var(--primary);
   opacity: 0;
   pointer-events: none;
-  transition: transform var(--dur-quick, 240ms) var(--ease-spring, ease), height var(--dur-feedback, 150ms) var(--ease-out, ease), opacity var(--dur-feedback, 150ms) ease;
+  transition: transform 240ms var(--ease), height 150ms var(--ease), opacity 150ms ease;
 }
 
 .cmdk-glider.is-instant {
-  transition: opacity var(--dur-feedback, 150ms) ease;
+  transition: opacity 150ms ease;
 }
 
 .cmdk-group {
@@ -275,7 +276,7 @@ kbd {
   font-size: var(--text-base);
   font-weight: 600;
   cursor: pointer;
-  transition: color var(--dur-feedback, 150ms) ease;
+  transition: color 150ms ease;
 }
 
 .cmdk-item.is-active {
@@ -292,7 +293,7 @@ kbd {
   border-radius: 7px;
   background: var(--surface);
   color: var(--muted);
-  transition: color var(--dur-feedback, 150ms) ease, border-color var(--dur-feedback, 150ms) ease, transform var(--dur-quick, 240ms) var(--ease-pop, ease);
+  transition: color 150ms ease, border-color 150ms ease, transform 240ms var(--ease);
 }
 
 .cmdk-item.is-active .cmdk-item-icon {
@@ -372,21 +373,6 @@ body.cmdk-locked {
   overflow: hidden;
 }
 
-/* The palette's "Switch to dark/light theme" presses this instead of opening
-   the Display panel: a point on the header's Display button, from which
-   motion.js grows the theme reveal. */
-.theme-proxy {
-  position: fixed;
-  width: 0;
-  min-width: 0;
-  height: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* ------------------------------------------------------------------ */
 /* Go-to chord: HUD + hints on the sidebar                             */
 /* ------------------------------------------------------------------ */
@@ -395,7 +381,7 @@ body.cmdk-locked {
   margin-left: auto;
   opacity: 0;
   transform: translateX(4px);
-  transition: opacity var(--dur-feedback, 150ms) ease, transform var(--dur-quick, 240ms) var(--ease-out, ease);
+  transition: opacity 150ms ease, transform 240ms var(--ease);
 }
 
 .nav-button:hover .nav-kbd,
@@ -418,10 +404,6 @@ body.cmdk-locked {
 @media (max-width: 1199px) {
   .sidebar .nav-button {
     position: relative;
-    /* the press ripple still clips (.nav-button overflow: hidden); the
-       margin lets the shortcut badge show just past the button edge */
-    overflow: clip;
-    overflow-clip-margin: 7px;
   }
 
   .sidebar .nav-kbd {
@@ -449,10 +431,6 @@ body.cmdk-locked {
   }
 }
 
-.is-chording .sidebar .nav-button:nth-of-type(n) .nav-kbd {
-  transition-delay: calc(var(--stagger, 0) * var(--stagger-list, 30ms) / 2);
-}
-
 .chord-hud {
   position: fixed;
   z-index: 70;
@@ -476,7 +454,7 @@ body.cmdk-locked {
   opacity: 0;
   pointer-events: none;
   transform: translate3d(-50%, 12px, 0) scale(.97);
-  transition: opacity var(--dur-feedback, 150ms) ease, transform var(--dur-move, 400ms) var(--ease-spring, ease);
+  transition: opacity 150ms ease, transform 400ms var(--ease);
 }
 
 .is-chording .chord-hud {
@@ -493,198 +471,11 @@ body.cmdk-locked {
 }
 
 /* ------------------------------------------------------------------ */
-/* Canvas lens + crosshair                                             */
-/* ------------------------------------------------------------------ */
-
-.canvas-wrap {
-  position: relative;
-}
-
-.canvas-crosshair {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-feedback, 150ms) ease;
-}
-
-.canvas-crosshair.is-on {
-  opacity: 1;
-}
-
-.canvas-crosshair-x,
-.canvas-crosshair-y {
-  position: absolute;
-  background: color-mix(in srgb, var(--ink) 38%, transparent);
-}
-
-.canvas-crosshair-x {
-  top: var(--cy);
-  right: 0;
-  left: 0;
-  height: 1px;
-  -webkit-mask-image: radial-gradient(circle 220px at var(--cx) 50%, #000 0%, transparent 100%);
-  mask-image: radial-gradient(circle 220px at var(--cx) 50%, #000 0%, transparent 100%);
-}
-
-.canvas-crosshair-y {
-  top: var(--top, 0);
-  left: var(--cx);
-  width: 1px;
-  height: var(--height, 100%);
-}
-
-.canvas-crosshair:not(.is-1d) .canvas-crosshair-y {
-  -webkit-mask-image: radial-gradient(circle 220px at 50% calc(var(--cy) - var(--top, 0px)), #000 0%, transparent 100%);
-  mask-image: radial-gradient(circle 220px at 50% calc(var(--cy) - var(--top, 0px)), #000 0%, transparent 100%);
-}
-
-.canvas-crosshair.is-1d .canvas-crosshair-x {
-  display: none;
-}
-
-.canvas-crosshair.is-1d .canvas-crosshair-y {
-  background: linear-gradient(transparent, color-mix(in srgb, var(--primary) 70%, transparent) 30%, color-mix(in srgb, var(--primary) 70%, transparent) 70%, transparent);
-}
-
-.canvas-lens {
-  position: fixed;
-  z-index: 60;
-  top: 0;
-  left: 0;
-  display: grid;
-  gap: 2px;
-  max-width: 360px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--navy) 94%, transparent);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 16px 34px -16px rgb(12 26 41 / 55%);
-  color: #c8d6e2;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
-  opacity: 0;
-  pointer-events: none;
-  will-change: transform;
-  transition: opacity var(--dur-feedback, 150ms) ease;
-}
-
-:root[data-theme="dark"] .canvas-lens {
-  border-color: var(--line-strong);
-  background: color-mix(in srgb, #0c1a29 94%, transparent);
-}
-
-.canvas-lens.is-on {
-  opacity: 1;
-}
-
-.canvas-lens strong {
-  color: #ffffff;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.canvas-lens span:first-of-type {
-  color: #7fe3df;
-}
-
-/* The fixed status line under maps stays for keyboard and screen-reader
-   users; with a fine pointer the lens carries the same text. */
-@media (pointer: fine) {
-  .heatmap-tooltip[data-contact-tooltip] {
-    transition: opacity var(--dur-feedback, 150ms) ease;
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Press ripple                                                        */
-/* ------------------------------------------------------------------ */
-
-.quiet-button,
-.text-button,
-.nav-button,
-.icon-button,
-.local-chip,
-.tweaks-trigger {
-  position: relative;
-  overflow: hidden;
-}
-
-.press-ripple {
-  position: absolute;
-  z-index: 0;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: .16;
-  pointer-events: none;
-  transform: scale(0);
-  animation: press-ripple var(--dur-move, 400ms) var(--ease-out, ease-out) forwards;
-}
-
-.button .press-ripple {
-  z-index: -1;
-  background: #ffffff;
-  opacity: .32;
-}
-
-@keyframes press-ripple {
-  to { opacity: 0; transform: scale(1); }
-}
-
-/* ------------------------------------------------------------------ */
-/* Card spotlight                                                      */
-/* ------------------------------------------------------------------ */
-
-.metric-card,
-.web-capability-card,
-.hero-stage {
-  background-image: radial-gradient(360px circle at var(--mx, -400px) var(--my, -400px), color-mix(in srgb, var(--primary) 9%, transparent), transparent 60%);
-}
-
-.file-card-inner {
-  background-image: radial-gradient(520px circle at var(--mx, -600px) var(--my, -600px), color-mix(in srgb, var(--primary) 5%, transparent), transparent 60%);
-}
-
-/* ------------------------------------------------------------------ */
-/* Scroll rail + header shadow                                         */
-/* ------------------------------------------------------------------ */
-
-.scroll-rail {
-  position: fixed;
-  z-index: 11;
-  top: 59px;
-  right: 0;
-  left: 0;
-  height: 2px;
-  background: var(--brand-gradient);
-  pointer-events: none;
-  transform: scaleX(0);
-  transform-origin: left center;
-}
-
-body:not(.has-workspace) .scroll-rail {
-  display: none;
-}
-
-.workspace-header {
-  transition: box-shadow var(--dur-quick, 240ms) ease, background var(--dur-quick, 240ms) ease;
-}
-
-body.is-scrolled .workspace-header {
-  box-shadow: 0 10px 24px -18px rgb(12 26 41 / 35%);
-}
-
-/* ------------------------------------------------------------------ */
 /* Form fields: the label follows focus                                */
 /* ------------------------------------------------------------------ */
 
 .control-field > span {
-  transition: color var(--dur-feedback, 150ms) ease;
+  transition: color 150ms ease;
 }
 
 .control-field:focus-within > span {
@@ -705,7 +496,7 @@ body.is-scrolled .workspace-header {
   background: var(--primary);
   content: "";
   transform: scaleY(0);
-  transition: transform var(--dur-quick, 240ms) var(--ease-pop, ease);
+  transition: transform 240ms var(--ease);
 }
 
 .virtual-row:hover::before,
@@ -718,10 +509,10 @@ body.is-scrolled .workspace-header {
 /* ------------------------------------------------------------------ */
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .cmdk-panel,
-  :root:not([data-motion="full"]) .cmdk-backdrop,
-  :root:not([data-motion="full"]) .cmdk-glider,
-  :root:not([data-motion="full"]) .chord-hud {
+  .cmdk-panel,
+  .cmdk-backdrop,
+  .cmdk-glider,
+  .chord-hud {
     transition: none;
   }
 }

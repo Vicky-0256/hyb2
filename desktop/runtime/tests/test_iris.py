@@ -1,5 +1,6 @@
 """The shared IRIS predictor, its source CLI and the desktop project adapter."""
 import gzip
+import hashlib
 import json
 import os
 import random
@@ -19,8 +20,6 @@ from hyb2analysis.engine_parameters import engine_parameters
 from hyb2analysis.iris_parameters import IRIS_DEFAULTS, IRIS_K_RANGE_GRAMMAR, checked_iris_defaults
 
 ROOT = Path(__file__).resolve().parents[3]
-NODE = shutil.which("node")
-REFERENCE_JS = Path(__file__).resolve().parent / "web_iris_reference.js"
 GENE = "IRIS_virusRNA"
 COMPLEMENT = {"A": "U", "U": "A", "G": "C", "C": "G"}
 
@@ -94,13 +93,6 @@ class ParameterTests(unittest.TestCase):
             self.assertEqual(iris.parameters({"K": "2"})["K"], 2)
             with self.assertRaisesRegex(ValueError, "IRIS ensemble size K"):
                 iris.parameters({"K": " 2 "})
-            if NODE:
-                script = """globalThis.Hyb2EngineParameters = {iris: JSON.parse(process.argv[1])};
-const p = require(process.argv[2]).parameters, assert = require('node:assert/strict');
-assert.equal(p({K: '2'}).K, 2);
-assert.throws(() => p({K: ' 2 '}), /IRIS ensemble size K/);"""
-                subprocess.run([NODE, "-e", script, json.dumps(engine_parameters("web")["iris"]),
-                                str(ROOT / "web/iris-core.js")], check=True)
 
     def test_core_defaults_reach_both_catalogs_and_omitted_parameters(self):
         changed = {"K": 1, "C": 9, "fraction": 0.5, "kRange": "3 5"}
@@ -172,11 +164,6 @@ assert.throws(() => p({K: ' 2 '}), /IRIS ensemble size K/);"""
             expected = dict(changed, kRange=[2, 12])
             with patch.dict(IRIS_DEFAULTS, desktop_engines["iris"]["defaults"]):
                 self.assertEqual(iris.parameters({}), expected)
-            if NODE:
-                script = "require(process.argv[1]); console.log(JSON.stringify(require(process.argv[2]).parameters({})));"
-                browser = subprocess.run([NODE, "-e", script, str(web), str(ROOT / "web/iris-core.js")],
-                                         check=True, capture_output=True, text=True)
-                self.assertEqual(json.loads(browser.stdout), expected)
 
     def test_evidence_errors(self):
         sequence, arms = fixture()
@@ -224,11 +211,9 @@ assert.throws(() => p({K: ' 2 '}), /IRIS ensemble size K/);"""
         self.assertEqual((inside["counts"]["contained"], inside["message"]), (1, ""))
 
 
-@unittest.skipUnless(NODE, "node runs the web's iris-core.js")
-
 def _scan_cluster(candidates, C):
-    """The clustering as iris-core.js does it: each step scans every pair
-    for the first smallest distance in row-major order."""
+    """The clustering by a full scan: each step scans every pair for the
+    first smallest distance in row-major order."""
     n = len(candidates)
     if n <= C:
         return candidates
@@ -265,72 +250,68 @@ class ClusterTests(unittest.TestCase):
         self.assertEqual(iris.max_folds(5000), iris.MAX_FOLDS)
 
 
-class WebCrossCheckTests(unittest.TestCase):
-    """The same inputs through web/iris-core.js (node) and iris.py: the same
-    support, stems, constraint sets, members, weights and energies. The web
-    folds with ViennaRNA WebAssembly; here both use the desktop's folds of
-    the same constraint sets (the web's C wrapper and vienna.py set the same
-    model: Turner 2004, 37 °C, min loop 3, enforced pairs)."""
+def _sha256(lines):
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
-    def _web(self, sequence, arms, params):
-        stems = iris.collect_stems(sequence, iris.support_matrix(len(sequence), arms), iris.parameters(params))
-        folder = iris.Folder(sequence)
-        folds = {}
-        for pairs in iris.collect_constraints(stems):
-            fold = folder(sequence, pairs)
-            folds[_key(pairs)] = {"dotBracket": fold["dotBracket"], "energy": fold["energy"]}
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "request.json"
-            path.write_text(json.dumps({"sequence": sequence, "arms": arms, "parameters": params, "folds": folds}))
-            out = subprocess.run([NODE, str(REFERENCE_JS), str(path)], capture_output=True, text=True, timeout=120, check=True)
-        web = json.loads(out.stdout)
-        self.assertNotIn("error", web, web.get("error"))
-        self.assertNotIn("missingFolds", web)
-        return web
 
-    def _check(self, sequence, arms, params):
-        web = self._web(sequence, arms, params)
-        n = len(sequence)
-        support = iris.support_matrix(n, arms)
-        self.assertLess(max(abs(a - b) for a, b in zip(support.ravel().tolist(), web["support"])), 1e-12)
+class WebReferenceTests(unittest.TestCase):
+    """iris.py against iris_web_reference.json: what HYB2 Web's browser IRIS
+    (an independent JavaScript implementation, since removed from the web
+    app) returned for these fixtures when given the desktop's folds of each
+    constraint set (Turner 2004, 37 °C, min loop 3, enforced pairs). The
+    support matrix is kept as sums, the constraint sets and progress stages
+    as SHA-256 of their lines, and the stems, members, weights and ensemble
+    statistics in full."""
+
+    REFERENCE = json.loads(Path(__file__).with_name("iris_web_reference.json").read_text(encoding="utf-8"))
+
+    def _check(self, name):
+        case = self.REFERENCE[name]
+        sequence, arms = fixture(seed=case["seed"])
+        params = case["parameters"]
+        support = iris.support_matrix(len(sequence), arms)
+        flat = support.ravel().tolist()
+        self.assertEqual(sum(1 for v in flat if v), case["support"]["nonzero"])
+        self.assertAlmostEqual(max(flat), case["support"]["max"], delta=1e-12)
+        for key, value in (("sum", sum(flat)), ("sumSquares", sum(v * v for v in flat)),
+                           ("positionSum", sum(k * v for k, v in enumerate(flat)))):
+            self.assertAlmostEqual(value, case["support"][key], delta=1e-9 * abs(case["support"][key]), msg=key)
         p = iris.parameters(params)
-        self.assertEqual(p["kRange"], web["parameters"]["kRange"])
+        self.assertEqual(p["kRange"], case["kRange"])
         stems = iris.collect_stems(sequence, support, p)
-        self.assertEqual(stems, web["stems"])
-        self.assertEqual([_key(c) for c in iris.collect_constraints(stems)], web["constraints"])
+        self.assertEqual(stems, case["stems"])
+        constraints = [_key(c) for c in iris.collect_constraints(stems)]
+        self.assertEqual({"count": len(constraints), "sha256": _sha256(constraints)}, case["constraints"])
         stages = []
-        result = iris.run(sequence, arms, params, lambda stage, percent: stages.append([stage, percent]))
-        self.assertEqual(stages, web["result"]["stages"])
+        result = iris.run(sequence, arms, params, lambda stage, percent: stages.append(f"{stage}\t{percent}"))
+        self.assertEqual({"count": len(stages), "sha256": _sha256(stages)}, case["stages"])
         members = result["candidates"]
-        self.assertEqual(len(members), len(web["result"]["members"]))
-        for mine, theirs in zip(members, web["result"]["members"]):
+        self.assertEqual(len(members), len(case["members"]))
+        for mine, theirs in zip(members, case["members"]):
             self.assertEqual(mine["dotBracket"], theirs["dotBracket"])
             self.assertEqual(_key(mine["constraints"]), theirs["constraints"])
             self.assertEqual(mine["energy"], theirs["energy"])
             self.assertAlmostEqual(mine["weight"], theirs["weight"], places=12)
             self.assertAlmostEqual(mine["coefficient"], theirs["coefficient"], places=12)
         for key in ("testedEnsembles", "candidateCount", "generatedCount"):
-            self.assertEqual(result["ensemble"][key], web["result"]["ensemble"][key], key)
+            self.assertEqual(result["ensemble"][key], case["ensemble"][key], key)
         for key in ("meanEnergy", "meanSupport", "lambda"):
-            self.assertAlmostEqual(result["ensemble"][key], web["result"]["ensemble"][key], places=9)
-        self.assertEqual(result["selectedCandidate"], 0)
+            self.assertAlmostEqual(result["ensemble"][key], case["ensemble"][key], places=9)
+        self.assertEqual(result["selectedCandidate"], case["selectedCandidate"])
         return result
 
     def test_default_parameters(self):
-        sequence, arms = fixture()
-        result = self._check(sequence, arms, {"K": 2, "C": 20, "fraction": 0.75, "kRange": "4 5 6 7"})
+        result = self._check("default_parameters")
         self.assertEqual(len(result["candidates"]), 2)
         self.assertGreater(result["ensemble"]["generatedCount"], 20)  # clustering ran
 
     def test_three_members_few_candidates(self):
-        sequence, arms = fixture(seed=3)
-        result = self._check(sequence, arms, {"K": 3, "C": 6, "fraction": 0.6, "kRange": "4,6"})
+        result = self._check("three_members_few_candidates")
         self.assertLessEqual(len(result["candidates"]), 3)
         self.assertAlmostEqual(sum(m["weight"] for m in result["candidates"]), 1.0, places=12)
 
     def test_single_member(self):
-        sequence, arms = fixture(seed=11)
-        self._check(sequence, arms, {"K": 1, "C": 4, "fraction": 0.9, "kRange": "5"})
+        self._check("single_member")
 
 
 class IrisRunTests(unittest.TestCase):
@@ -472,7 +453,7 @@ class IrisRunTests(unittest.TestCase):
                                 "Reference region")):
             with self.assertRaisesRegex(ValueError, message, msg=extra):
                 self._run(task_id="bad", **extra)
-        # no chimera inside: the run fails with the web's diagnosis
+        # no chimera inside: the run fails with the region diagnosis
         failed = self._run(task_id="none", windows=[{"start": 171, "end": 230}])
         self.assertFalse(failed["ok"])
         self.assertIn(f"No complete HYB arm pair is inside {GENE}:171-230", failed["error"])

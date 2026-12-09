@@ -515,7 +515,8 @@
   // sequences: [{ id, header, sequence }], mapping: { rna: id } }). The shell
   // may keep editing its mapping; call notifyChange() afterwards.
   BrowserProvider.prototype.setReference = function (fasta) {
-    // An embedded host can supply plain records without going through parseFasta.
+    // A caller (the desktop parity tests) can supply plain records without
+    // going through the shell's FASTA parsing.
     if (fasta) globalThis.Hyb2FoldText.indexFasta(fasta.sequences);
     this.reference = fasta || null;
     this.changed();
@@ -606,8 +607,8 @@
     if (!fasta) {
       return null;
     }
-    // Take one index for this snapshot, including when the embedded host
-    // supplies mutable records that cannot be cached across calls.
+    // Take one index for this snapshot, including when a caller supplies
+    // mutable records that cannot be cached across calls.
     const index = globalThis.Hyb2FoldText.indexFasta(fasta.sequences);
     const mapping = Object.assign(Object.create(null), fasta.mapping);
     const mapped = Object.create(null);

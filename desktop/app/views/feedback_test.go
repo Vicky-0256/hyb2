@@ -3,7 +3,6 @@ package views
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -305,22 +304,6 @@ func TestDataPageAsksBeforeOpeningForeignLinks(t *testing.T) {
 	}
 	if tt.HasText("Allow these files") {
 		t.Fatal("the warning stays after allowing")
-	}
-}
-
-// TestLocalErrorIsNotBlamedOnRNAcentral: a failure of this computer's MCP
-// helper says so, not "RNAcentral could not be reached", and cannot be saved.
-func TestLocalErrorIsNotBlamedOnRNAcentral(t *testing.T) {
-	card := rsCard("hsa-mir-21", "9606", model.EvidenceLocalError, "")
-	if got := researchCardLabel(&card); got != "Local error" {
-		t.Fatalf("label %q", got)
-	}
-	text := researchStatusText(&card)
-	if !strings.Contains(text, "on this computer") || strings.Contains(text, "RNAcentral could not be reached") {
-		t.Fatalf("text %q", text)
-	}
-	if card.Saveable() || !slices.Contains(model.EvidenceStatuses, model.EvidenceLocalError) {
-		t.Fatal("a local error is saveable or not a known status")
 	}
 }
 

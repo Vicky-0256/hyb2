@@ -871,7 +871,8 @@ def parse_loop_vienna(
                     c_splits[j] = -1
 
             # SINGLE/HELIX
-            p_min = max(i - SINGLE_MAX_LEN, 0)
+            # The left gap has i - p - 1 unpaired bases.
+            p_min = max(i - SINGLE_MAX_LEN - 1, 0)
             for p in range(i - 1, p_min - 1, -1):
                 # Constraint check for single/helix - outer loop
                 if use_constraints:
@@ -1314,7 +1315,7 @@ def parse_loop_contrafold(
                          score_terminal_mismatch(nucj, nucj1, nuci_1, nuci, terminal_mismatch_arr))
             single_base_score = junction_B + base_pair_ij + p_score
 
-            p_min = max(i - SINGLE_MAX_LEN, 0)
+            p_min = max(i - SINGLE_MAX_LEN - 1, 0)
             for p in range(i - 1, p_min - 1, -1):
                 # Constraint check for single/helix - outer loop
                 if use_constraints:
@@ -1800,10 +1801,12 @@ def _outside_kernel(n, nucs, next_pair, lv,
              scores, manners, splits, l1s, l2s,
              c_scores, c_manners, c_splits,
              beta_scores, beta_manners, beta_splits, beta_l1s, beta_l2s,
-             beta_c_scores, beta_c_manners, beta_c_splits):
+             beta_c_scores, beta_c_manners, beta_c_splits,
+             bonus_matrix, alpha_scaled):
     """
     Outside pass: compute beta scores for suboptimal structures.
     Iterates backwards from j = n-1 to 0.
+    Include the enclosing pair's bonus on the transition that creates its P state.
     """
     n2 = n * n
 
@@ -1885,7 +1888,7 @@ def _outside_kernel(n, nucs, next_pair, lv,
 
             if i > 0 and j < n - 1:
                 # P[i,j] <- P[p,q] through SINGLE/HELIX
-                for p in range(max(0, i - SINGLE_MAX_LEN), i):
+                for p in range(max(0, i - SINGLE_MAX_LEN - 1), i):
                     nucp = nucs[p]
                     nucp1 = nucs[p + 1]
                     q = next_pair[nucp, j]
@@ -1903,6 +1906,8 @@ def _outside_kernel(n, nucs, next_pair, lv,
                                 else:
                                     score_ext = _outside_c_helix(nucp, nucp1, nucq_1, nucq)
                                 newscore = beta_scores[idx_pq] + score_ext
+                                if alpha_scaled != 0.0:
+                                    newscore += bonus_matrix[p * n + q] * alpha_scaled
                                 if newscore > beta_scores[idx_p]:
                                     beta_scores[idx_p] = newscore
                                     beta_manners[idx_p] = MANNER_HELIX
@@ -1915,6 +1920,8 @@ def _outside_kernel(n, nucs, next_pair, lv,
                                 else:
                                     score_ext = _outside_c_single(p, q, i, j, nucs)
                                 newscore = beta_scores[idx_pq] + score_ext
+                                if alpha_scaled != 0.0:
+                                    newscore += bonus_matrix[p * n + q] * alpha_scaled
                                 if newscore > beta_scores[idx_p]:
                                     beta_scores[idx_p] = newscore
                                     beta_manners[idx_p] = MANNER_SINGLE
@@ -2029,6 +2036,8 @@ def _outside_kernel(n, nucs, next_pair, lv,
                 else:
                     score_multi = _outside_c_multi(i, j, nuci, nuci1, nucs[j - 1], nucj, n)
                 newscore = beta_scores[idx_p] + score_multi
+                if alpha_scaled != 0.0:
+                    newscore += bonus_matrix[i * n + j] * alpha_scaled
                 if newscore > beta_scores[idx_multi]:
                     beta_scores[idx_multi] = newscore
                     beta_manners[idx_multi] = MANNER_P_eq_MULTI
@@ -2571,7 +2580,8 @@ class BeamCKYParserHyper:
                       scores, manners, splits, l1s, l2s,
                       c_scores, c_manners, c_splits,
                       beta_scores, beta_manners, beta_splits, beta_l1s, beta_l2s,
-                      beta_c_scores, beta_c_manners, beta_c_splits)
+                      beta_c_scores, beta_c_manners, beta_c_splits,
+                      bonus_matrix, self._alpha_scaled)
 
         # Save beta arrays for recursive backtrace
         self._beta_scores = beta_scores
@@ -3362,7 +3372,8 @@ class BeamCKYParserHyper:
                  scores, manners, splits, l1s, l2s,
                  c_scores, c_manners, c_splits,
                  beta_scores, beta_manners, beta_splits, beta_l1s, beta_l2s,
-                 beta_c_scores, beta_c_manners, beta_c_splits):
+                 beta_c_scores, beta_c_manners, beta_c_splits,
+                 bonus_matrix, alpha_scaled):
         """
         Outside pass: compute beta scores for suboptimal structures.
         Iterates backwards from j = n-1 to 0.
@@ -3447,7 +3458,7 @@ class BeamCKYParserHyper:
 
                 if i > 0 and j < n - 1:
                     # P[i,j] <- P[p,q] through SINGLE/HELIX
-                    for p in range(max(0, i - SINGLE_MAX_LEN), i):
+                    for p in range(max(0, i - SINGLE_MAX_LEN - 1), i):
                         nucp = nucs[p]
                         nucp1 = nucs[p + 1]
                         q = next_pair[nucp, j]
@@ -3465,6 +3476,8 @@ class BeamCKYParserHyper:
                                     else:
                                         score_ext = self._score_helix(nucp, nucp1, nucq_1, nucq)
                                     newscore = beta_scores[idx_pq] + score_ext
+                                    if alpha_scaled != 0.0:
+                                        newscore += bonus_matrix[p * n + q] * alpha_scaled
                                     if newscore > beta_scores[idx_p]:
                                         beta_scores[idx_p] = newscore
                                         beta_manners[idx_p] = MANNER_HELIX
@@ -3477,6 +3490,8 @@ class BeamCKYParserHyper:
                                     else:
                                         score_ext = self._score_single(p, q, i, j, nucs)
                                     newscore = beta_scores[idx_pq] + score_ext
+                                    if alpha_scaled != 0.0:
+                                        newscore += bonus_matrix[p * n + q] * alpha_scaled
                                     if newscore > beta_scores[idx_p]:
                                         beta_scores[idx_p] = newscore
                                         beta_manners[idx_p] = MANNER_SINGLE
@@ -3591,6 +3606,8 @@ class BeamCKYParserHyper:
                     else:
                         score_multi = self._score_multi(i, j, nuci, nuci1, nucs[j - 1], nucj, n)
                     newscore = beta_scores[idx_p] + score_multi
+                    if alpha_scaled != 0.0:
+                        newscore += bonus_matrix[i * n + j] * alpha_scaled
                     if newscore > beta_scores[idx_multi]:
                         beta_scores[idx_multi] = newscore
                         beta_manners[idx_multi] = MANNER_P_eq_MULTI

@@ -35,22 +35,13 @@ func TestISOTimestamps(t *testing.T) {
 
 func TestUnsupportedKindIsRejected(t *testing.T) {
 	run := "/p/runs/a"
-	request := TaskStartRequest{ProjectPath: "/p", Kind: "sh"}
-	if _, err := TaskPayload(request, "/p", "a", run, big()); err == nil {
-		t.Fatal("sh accepted")
-	}
-	pipeline := request
-	pipeline.Kind = "pipeline"
-	pipeline.Input = ptr("inputs/a.sam")
-	pipeline.Reference = ptr("inputs/r.fasta")
-	payload, err := TaskPayload(pipeline, "/p", "a", run, big())
-	if err != nil || payload["operation"] != "pipeline_run" || payload["input"] != "inputs/a.sam" {
-		t.Fatalf("%v %v", payload, err)
-	}
-	missing := pipeline
-	missing.Reference = nil
-	if _, err := TaskPayload(missing, "/p", "a", run, big()); err == nil {
-		t.Fatal("missing reference accepted")
+	// cplfold, pipeline and analysis_index: kinds of earlier versions, whose
+	// runs an old project may still hold; resuming one is refused.
+	for _, kind := range []string{"sh", "cplfold", "pipeline", "analysis_index"} {
+		request := TaskStartRequest{ProjectPath: "/p", Kind: kind, SampleID: ptr("ZAFR_REP1")}
+		if _, err := TaskPayload(request, "/p", "a", run, big()); err == nil || err.Error() != unsupportedKind {
+			t.Fatalf("%s: %v", kind, err)
+		}
 	}
 }
 
@@ -58,7 +49,6 @@ func TestSampleKindsMapToBridgeOperations(t *testing.T) {
 	run := "/p/runs/a"
 	for kind, operation := range map[string]string{
 		"sample_pipeline": "sample_pipeline_run",
-		"analysis_index":  "analysis_index_build",
 	} {
 		request := TaskStartRequest{ProjectPath: "/p", Kind: kind}
 		if _, err := TaskPayload(request, "/p", "a", run, big()); err == nil {
@@ -205,7 +195,7 @@ func TestStructureRequestsAreValidated(t *testing.T) {
 			t.Fatalf("bad cofold request %d accepted", i)
 		}
 	}
-	// COMRADES of two regions (the web's long-range, intermolecular and homodimer layouts)
+	// COMRADES of two regions joined by the spacer
 	paired := cofold
 	paired.Engine, paired.Mode = ptr("comrades"), ptr("paired")
 	if payload, err = TaskPayload(paired, "/p", "a", run, claim); err != nil || payload["mode"] != "paired" || payload["regions"] == nil {
@@ -405,9 +395,7 @@ func TestClaimsHaveKindDefaultsAndBoundedOverrides(t *testing.T) {
 	for kind, want := range map[string]Budget{
 		"sample_pipeline":  {4, 4096},
 		"structure":        {4, 4096},
-		"cplfold":          {1, 2048},
 		"validate_project": {1, 256},
-		"analysis_index":   {1, 1024},
 		"energy":           {1, 1024},
 	} {
 		if got := claim(TaskStartRequest{Kind: kind}); got != want {
@@ -423,10 +411,10 @@ func TestClaimsHaveKindDefaultsAndBoundedOverrides(t *testing.T) {
 		t.Fatalf("overridden %v", got)
 	}
 	for _, bad := range []TaskStartRequest{
-		{Kind: "cplfold", CPU: ptr(uint32(0))},
-		{Kind: "cplfold", CPU: ptr(uint32(5))},
-		{Kind: "cplfold", MemMB: ptr(uint64(0))},
-		{Kind: "cplfold", MemMB: ptr(uint64(8001))},
+		{Kind: "validate_project", CPU: ptr(uint32(0))},
+		{Kind: "validate_project", CPU: ptr(uint32(5))},
+		{Kind: "validate_project", MemMB: ptr(uint64(0))},
+		{Kind: "validate_project", MemMB: ptr(uint64(8001))},
 	} {
 		if _, err := ClaimFor(bad, budget); err == nil {
 			t.Fatalf("accepted %+v", bad)
@@ -557,7 +545,7 @@ func TestPrepareRejectsInvalidRequestsWithoutARunDir(t *testing.T) {
 	for _, request := range []TaskStartRequest{
 		{Kind: "sh"},
 		{Kind: "sample_pipeline"},
-		{Kind: "cplfold", Sequence: ptr("ACGU"), CPU: ptr(^uint32(0))},
+		{Kind: "validate_project", CPU: ptr(^uint32(0))},
 	} {
 		if _, err := s.Prepare(request, project, nil); err == nil {
 			t.Fatalf("accepted %+v", request)
@@ -594,6 +582,7 @@ func TestListMarksStaleRunningAsInterrupted(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
+		// cplfold: a kind of earlier versions; List still reads its runs.
 		data, _ := json.Marshal(Obj{"task_id": item[0], "kind": "cplfold", "status": item[1], "started_at": item[2]})
 		if err := os.WriteFile(filepath.Join(dir, "status.json"), data, 0o644); err != nil {
 			t.Fatal(err)

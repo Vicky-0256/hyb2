@@ -13,7 +13,7 @@ SPEC = ROOT / "desktop" / "spec"
 
 class ProtocolContractTests(unittest.TestCase):
     def test_fixtures_match_schema_required_fields(self):
-        for schema_name, fixture_name in (("task.schema.json", "task.json"), ("result.schema.json", "result.json"), ("capabilities.schema.json", "capabilities.json")):
+        for schema_name, fixture_name in (("result.schema.json", "result.json"), ("capabilities.schema.json", "capabilities.json")):
             schema = json.loads((SPEC / schema_name).read_text(encoding="utf-8"))
             fixture = json.loads((SPEC / "fixtures" / fixture_name).read_text(encoding="utf-8"))
             for field in schema["required"]:

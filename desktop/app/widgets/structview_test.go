@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image/png"
 	"math"
-	"math/rand"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,7 +13,7 @@ import (
 
 // The PNG export renders off the UI goroutine, as saveExport calls it.
 func TestStructViewPNG(t *testing.T) {
-	v := &StructView{Mode: ModeCircular, Start: 1, Length: 20,
+	v := &StructView{Mode: ModeMatrix, Start: 1, Length: 20,
 		Pairs: []LayeredPair{{I: 1, J: 11, Layer: 0}, {I: 5, J: 15, Layer: 1}}}
 	colors := StructColors{Background: ui.RGB(255, 255, 255), Line: ui.RGB(120, 120, 120), Text: ui.RGB(0, 0, 0),
 		Primary: ui.RGB(0, 0, 255), Pseudoknot: ui.RGB(106, 79, 242), Other: ui.RGB(255, 128, 0)}
@@ -24,7 +23,7 @@ func TestStructViewPNG(t *testing.T) {
 	}
 	ch := make(chan result)
 	go func() {
-		data, err := v.PNG(200, colors, "test · circular view", 2)
+		data, err := v.PNG(200, colors, "test · matrix view", 2)
 		ch <- result{data, err}
 	}()
 	got := <-ch
@@ -38,40 +37,13 @@ func TestStructViewPNG(t *testing.T) {
 	if b := img.Bounds(); b.Dx() != 400 || b.Dy() != 456 {
 		t.Fatalf("size %v, want 400×456", b)
 	}
-	// the chord 1–11 is a vertical line through the centre, in blue
-	blue := 0
-	for y := 100; y < 400; y++ {
-		r, g, b, _ := img.At(200, y).RGBA()
-		if b > 0xc000 && r < 0x8000 && g < 0x8000 {
-			blue++
-		}
-	}
-	if blue < 50 {
-		t.Fatalf("the primary chord is missing: %d blue pixels down the centre", blue)
-	}
-}
-
-// nestingDepths agrees with counting the enclosing pairs directly,
-// pseudoknots and pairs sharing an end included.
-func TestNestingDepthsMatchACount(t *testing.T) {
-	rng := rand.New(rand.NewSource(7))
-	for round := 0; round < 50; round++ {
-		pairs := make([]LayeredPair, rng.Intn(200))
-		for i := range pairs {
-			a, b := 1+rng.Intn(60), 1+rng.Intn(60)
-			pairs[i] = LayeredPair{I: min(a, b), J: max(a, b) + 1, Layer: rng.Intn(2)}
-		}
-		got := nestingDepths(pairs)
-		for i, p := range pairs {
-			want := 0
-			for _, o := range pairs {
-				if o.I < p.I && o.J > p.J {
-					want++
-				}
-			}
-			if got[i] != want {
-				t.Fatalf("round %d pair %v: depth %d, want %d", round, p, got[i], want)
-			}
+	// the pair 1–11 is a blue point at (1, 11) of the matrix and its
+	// mirror at (11, 1), drawn 2 pixels per unit under the 28-unit title
+	left, top, plot, _ := matrixGeometry(200)
+	for _, at := range [][2]float64{{left, top + plot/2}, {left + plot/2, top}} {
+		r, g, b, _ := img.At(int(at[0]*2), int((28+at[1])*2)).RGBA()
+		if b < 0xc000 || r > 0x8000 || g > 0x8000 {
+			t.Fatalf("the primary pair is missing at %v: %v", at, img.At(int(at[0]*2), int((28+at[1])*2)))
 		}
 	}
 }
@@ -81,7 +53,7 @@ func TestNestingDepthsMatchACount(t *testing.T) {
 func TestStructViewReusesItsLayout(t *testing.T) {
 	colors := StructColors{Primary: ui.RGB(200, 0, 0)}
 	view := func() *StructView {
-		return &StructView{Mode: ModeRadial, Pairs: []LayeredPair{{1, 20, 0}, {2, 19, 0}, {5, 30, 1}}, Start: 1, Length: 40}
+		return &StructView{Mode: ModeMatrix, Pairs: []LayeredPair{{1, 20, 0}, {2, 19, 0}, {5, 30, 1}}, Start: 1, Length: 40}
 	}
 	first := view().cachedShapes(300, colors)
 	if again := view().cachedShapes(300, colors); &again[0] != &first[0] {
@@ -109,14 +81,16 @@ func TestStructViewStylesMarkersAndLegend(t *testing.T) {
 	colors := StructColors{Background: ui.RGB(255, 255, 255), Line: ui.RGB(120, 120, 120), Text: ui.RGB(0, 0, 0),
 		Primary: ui.RGB(0, 0, 255), Pseudoknot: ui.RGB(106, 79, 242), Other: ui.RGB(255, 128, 0), Selected: ui.RGB(106, 79, 242)}
 	high := ui.RGB(200, 100, 0)
-	v := &StructView{Mode: ModeCircular, Start: 1, Length: 20, Markers: true, Selected: 5,
+	v := &StructView{Mode: ModeMatrix, Start: 1, Length: 20, Markers: true, Selected: 5,
 		Pairs:  []LayeredPair{{I: 1, J: 11, Layer: 0}, {I: 5, J: 15, Layer: 1}},
 		Styles: []PairStyle{{Color: ui.RGB(0, 0, 255), Alpha: 0.9, Width: 2.1}, {Color: high, Alpha: 0.5, Width: 3, Dash: true}},
 		Marks:  make([]ui.Color, 20), Legend: []LegendItem{{Color: high, Label: "pseudoknot"}}}
 	v.Marks[0] = high
 	svg := v.SVG(300, colors, "t")
-	for _, want := range []string{`stroke-width="2.10"`, `stroke-width="3.00" stroke="#c86400" stroke-opacity="0.50" stroke-dasharray="5 3"`,
-		`<circle cx="150.0" cy="24.0" r="4.50" fill="#c86400"`, ">pseudoknot</text>", `height="346"`} {
+	// the second pair's points in its style's colour and opacity, the
+	// styled matrix's dashed diagonal, the first marker filled by its mark
+	for _, want := range []string{`r="4.00" fill="#c86400" fill-opacity="0.50"`, `stroke-dasharray="5 3"`,
+		`<circle cx="30.0" cy="300.0" r="4.50" fill="#c86400"`, ">pseudoknot</text>", `height="346"`} {
 		if !strings.Contains(svg, want) {
 			t.Fatalf("svg lacks %q: %s", want, svg)
 		}
@@ -128,25 +102,24 @@ func TestStructViewStylesMarkersAndLegend(t *testing.T) {
 	if !strings.Contains(svg, `fill="#6a4ff2"`) {
 		t.Fatal("selected marker not drawn in the selection colour")
 	}
-	// hits: a marker, then the topmost of the two chords crossing the centre
-	cx, cy, r := ringGeometry(300)
-	if h := v.hit(300, colors, cx, cy-r); h.Position != 1 {
-		t.Fatalf("hit at the top %+v", h)
+	// hits: a marker under the matrix, a pair's point and its mirror
+	left, top, plot, track := matrixGeometry(300)
+	at := func(pos int) float64 { return float64(pos-1) / 20 * plot }
+	if h := v.hit(300, colors, left, track); h.Position != 1 {
+		t.Fatalf("hit on the first marker %+v", h)
 	}
-	if h := v.hit(300, colors, cx, cy); h.Pair != 1 || h.Position != 0 {
-		t.Fatalf("hit at the centre %+v", h)
+	if h := v.hit(300, colors, left+at(5), top+at(15)); h.Pair != 1 || h.Mirror || h.Position != 0 {
+		t.Fatalf("hit on the pair %+v", h)
 	}
-	// above 700 nt no markers; the ring itself picks the nucleotide by angle
-	long := &StructView{Mode: ModeRadial, Start: 101, Length: 1000, Markers: true}
-	if got := strings.Count(long.SVG(300, colors, "t"), "<circle"); got != 4 {
-		t.Fatalf("long ring has %d circles, want the 4 rings", got)
+	if h := v.hit(300, colors, left+at(15), top+at(5)); h.Pair != 1 || !h.Mirror {
+		t.Fatalf("hit on the mirrored pair %+v", h)
 	}
-	if h := long.hit(300, colors, cx+r, cy); h.Position != 101+250 {
-		t.Fatalf("ring hit %+v", h)
-	}
-	// the matrix's track
+	// above 700 nt no markers: the track under the matrix shows the
+	// selected base and picks the nucleotide by column
 	m := &StructView{Mode: ModeMatrix, Start: 1, Length: 1000, Markers: true, Selected: 1000}
-	left, _, plot, track := matrixGeometry(300)
+	if got := strings.Count(m.SVG(300, colors, "t"), "<circle"); got != 1 {
+		t.Fatalf("long matrix has %d circles, want the selected base's", got)
+	}
 	if h := m.hit(300, colors, left+plot, track); h.Position != 1000 {
 		t.Fatalf("track hit %+v", h)
 	}

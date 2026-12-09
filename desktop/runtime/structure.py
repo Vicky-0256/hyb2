@@ -239,7 +239,7 @@ def _parameters(raw: Any, mode: str) -> Dict[str, Any]:
                 raise ValueError("support_kernel must be one of " + ", ".join(SUPPORT_KERNELS) + f"; got {value!r}")
             values[key] = value
         elif key == "homodimer_only":
-            # the web's CPLcofold homodimer filter (the homodimer preset)
+            # the web's CPLcofold homodimer filter (two regions of one RNA)
             if not isinstance(value, bool):
                 raise ValueError("homodimer_only must be a boolean")
             if value and mode != "cofold":
@@ -734,7 +734,7 @@ def _write_outputs(out_dir: Path, records: List[Dict[str, Any]], params: Dict[st
         partner = {}
         for i, j, bracket, bonus in record["pairs"]:
             partner[i], partner[j] = j, i
-            # the bonus at full precision (the web's pairs TSV); empty without HYB evidence
+            # the bonus at full precision; empty without HYB evidence
             bonus_text = "" if bonus is None else repr(float(bonus))
             tsv.append(f"{start}\t{end}\t{start + i - 1}\t{start + j - 1}\t{bracket}\t{bonus_text}")
         n = len(record["sequence"])
@@ -1536,8 +1536,8 @@ def _cofold_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
 
 def _paired_run(request: Dict[str, Any], project: Path, task_id: str, state: Dict[str, Any],
                 started: float) -> Dict[str, Any]:
-    """COMRADES(ViennaRNA) of two regions (mode "paired"): the web's
-    long-range, intermolecular and homodimer layouts.  As the web, the
+    """COMRADES(ViennaRNA) of two regions (mode "paired"), of one RNA or of
+    two RNAs, or the same region twice (a homodimer).  As the web, the
     regions are joined by the 100-nt A/U spacer, the arms of every chimera
     with one arm in each region are paired with RNAduplex, and the joined
     sequence is folded; the result keeps the two regions (pairs with a

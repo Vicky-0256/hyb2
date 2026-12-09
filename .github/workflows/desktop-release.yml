@@ -34,12 +34,10 @@ permissions:
 
 # Stages the native runtime on each target (desktop/scripts/README-native-release.md:
 # a pinned, checksum-verified python-build-standalone CPython, the pinned wheels,
-# pinned Bowtie2), runs the app's real-stack test against it, packages the
+# pinned Bowtie2, a Java runtime linked from a pinned JDK for VARNA), runs the
+# app's real-stack test against it, packages the
 # MyGo app with the runtime archive as a platform resource, and unpacks the
 # archive found inside the package to import numpy, numba and ViennaRNA.
-# The evidence worker's MCP stack (requirements-evidence.txt, hash-locked) is
-# installed into the same CPython; staging starts it once (tools/list only, no
-# network) and verify-native-release.py fails when it is missing or off-pin.
 jobs:
   package:
     strategy:
@@ -104,15 +102,15 @@ jobs:
           if [ -x "$RUNNER_TEMP/cpython/python.exe" ]; then PY="$RUNNER_TEMP/cpython/python.exe"; else PY="$RUNNER_TEMP/cpython/bin/python3"; fi
           # Native stack (numpy, numba, llvmlite, ViennaRNA): exact pins, SHA-256 for every wheel.
           "$PY" -m pip install --only-binary=:all: --require-hashes -r desktop/runtime/requirements-native.txt
-          # Evidence worker (RNAcentral MCP client): exact pins, SHA-256 for every wheel.
-          "$PY" -m pip install --only-binary=:all: --require-hashes -r desktop/runtime/requirements-evidence.txt
       - name: Acquire pinned Bowtie2
         run: python desktop/scripts/acquire-bowtie2.py --platform ${{ matrix.target }} --output "$RUNNER_TEMP/bowtie2"
+      - name: Link the Java runtime for VARNA from the pinned JDK
+        run: python desktop/scripts/acquire-java.py --platform ${{ matrix.target }} --output "$RUNNER_TEMP/java"
       - name: Stage and verify the runtime
         run: |
           python desktop/scripts/stage-native.py --standalone-python "$RUNNER_TEMP/cpython" \
             --source-id "$CPYTHON_URL; sha256=${{ matrix.sha256 }}" --bowtie2 "$RUNNER_TEMP/bowtie2" \
-            --output desktop/resources/native
+            --java "$RUNNER_TEMP/java" --output desktop/resources/native
           python desktop/scripts/verify-native-release.py
           test "$(find desktop/resources/native -name '*.pyc' | wc -l)" -eq 0
       - name: Real-stack test on the staged runtime

@@ -44,8 +44,8 @@ updates both clients. Desktop single-strand tasks allow beam sizes up to
 backend has fixed temperature and minimum loop settings. These task limits
 do not replace the standalone CLI's search options or platform memory limits.
 For IRIS, edit `IRIS_DEFAULTS` in `pipeline/hyb2analysis/iris_parameters.py`
-and run the same export. Both forms and the browser worker read the exported
-defaults; the desktop runtime and `bin/iris` read the Python definition directly.
+and run the same export. The desktop form reads the exported defaults; the
+desktop runtime and `bin/iris` read the Python definition directly.
 For CPLfold and CPLcofold, each numeric task parameter declares its default
 beside its range. Omitting beam size, phase-1 count, energy delta or beta
 selects 200, 1, 5 or 0, respectively. Omitted alpha is 0.5 for single-strand
@@ -53,9 +53,8 @@ and two-strand tasks. Both guided forms explicitly start at
 alpha 0.5; an explicit zero is never replaced by the default.
 On both hosts, omitting `allowPseudoknot` runs only Phase 1. Only JSON `true`
 enables Phase 2; `false` disables it. Strings, numbers and `null` are
-rejected. Native tasks also accept `allow_pseudoknot`; the legacy native CLI
-task accepts the inverse `no_pseudoknot`. The standalone CLI and Python API
-keep their original two-phase default.
+rejected. Native tasks also accept `allow_pseudoknot`. The standalone CLI and
+Python API keep their original two-phase default.
 Rebuild the browser Python archive and desktop application/runtime together
 with their generated assets; already installed clients do not update live.
 
@@ -101,8 +100,7 @@ after summing all rows, then apply `log1p`. The two block kernels retain their
 New CPLfold/CPLcofold evidence uses `duplex`. Earlier results may use
 `comrades`; they keep their recorded RNAcofold attribution and are not
 recomputed. HYB2's standalone COMRADES variant also takes its evidence from
-RNAduplex only. IRIS keeps its own Gaussian predictor; the web's separate support
-colouring uses RNAduplex without changing IRIS predictions or weights.
+RNAduplex only. IRIS keeps its own Gaussian predictor.
 Arms that cannot pair (RNAduplex's `.&.`) add nothing. Native
 hosts compute the duplexes with ViennaRNA's Python module (bundled with the
 desktop runtime); from 4,000 unique arm blocks on, the blocks go in chunks of
@@ -194,8 +192,8 @@ deliberate override only after sizing the machine:
 HYB2_CPLFOLD_MAX_NT=1500 bin/cplfold --sequence-file cplfold-input.fasta
 ```
 
-The web and desktop receive this limit as `foldText.localMaxNt`. For a longer
-sequence, the command they show with its local inputs sets
+The web app receives this limit as `foldText.localMaxNt`. For a longer
+sequence, the command it shows with its local inputs sets
 `HYB2_CPLFOLD_MAX_NT` to that sequence's length, both strands together, so it
 runs as shown while a longer FASTA is still refused.
 
@@ -410,8 +408,10 @@ In **RNA Structure**, select **Evidence → Guided by HYB chimeras**,
 **Regions → Two regions** and **Algorithm → CPLcofold · Hyb2**. Set the RNA
 name and 1-based inclusive start/end for **Region 1** and **Region 2**. Both
 can refer to the same RNA with different coordinates, or to different RNAs.
-The two-region **Folding workflow** presets also select CPLcofold, including
-the homodimer preset that uses the same region twice. Switching to two regions
+To fold two copies of one region (a homodimer), give Region 2 the same
+coordinates as Region 1. When both regions are on one RNA, **Use only the
+original homodimer proxy** limits the evidence to HYB rows with both arms on
+that RNA and an overlap score of at least 5. Switching to two regions
 preserves reads mode, alpha, beta, and pseudoknot settings.
 
 Only the two extracted fragments are folded as separate strands. For example,
@@ -464,120 +464,33 @@ independent-monomer energy consistency, overflow handling, and the
 sequence/FASTA CLI paths. Numeric checks reject NaN and infinity explicitly;
 the JSON exchange between Python and JIT runs also rejects nonfinite values.
 
-To compare the public cofold API against a local C++ LinearCoFold checkout:
-
-```bash
-.venv-cplfold/bin/python scripts/benchmarks/compare-cplcofold-linearcofold.py \
-  --reference ../VincentZhangHe-cofold-copartition-13c0beee5b11
-```
-
-The comparison uses alpha=0, disables pseudoknots, and checks beam sizes 100
-and 0. It compiles the reference into a temporary directory and records
-source hashes, full sequences, structures, energies, and pair-set differences.
-The comparison validates structure lengths and strand boundaries and rescores
-both predictions independently. A scoring mismatch or energy difference exits
-with a nonzero status. Valid equal-energy alternatives are recorded as
-`equal_energy_tie`; only matching structures are labelled `identical`.
-The source-annotated panel contains three human mature/star miRNA duplexes
-and yeast U4/U6 RNAs from PDB 5GAP; an upstream README example is recorded
-separately because its biological identity is unverified. The recorded local
-comparison report and exact results are `artifacts/cplcofold-comparison/report.md`
-and `artifacts/cplcofold-comparison/results.json`.
-
-The `artifacts/` reports and fixture snapshots cited here and below are local
-validation outputs, not tracked repository files; a fresh clone does not
-include them. Commands that name a local fixture require that snapshot.
-Use a fresh `--output` directory when rerunning to preserve historical outputs.
-
-This is an implementation-agreement check, not a comparison with experimentally
-measured energies or native secondary structures. The finite-beam parsers
-prune different state families, so agreement on the panel does not guarantee
-identical predictions for every input.
-
-For the recorded local U4(1–35)/U6(50–90) example:
-
-```bash
-.venv-cplfold/bin/python scripts/benchmarks/compare-cplcofold-linearcofold.py \
-  --fixtures artifacts/cplcofold-local-regions/fixtures.json \
-  --output artifacts/cplcofold-local-regions
-```
-
-Each run refreshes the fixture snapshot, report, results, input FASTA, per-beam
-pair tables, and summary together. Auxiliary files are at the output root for
-one case or under `cases/<id>/` for multiple cases. FASTA keeps the fixture's
-listed strand order; summaries identify the order used for comparison, and
-pair tables map back to the appropriate source RNA even when the reference
-swaps strands. Local source coordinates are 1-based inclusive and exclude
-`&`. Missing source regions yield blank source-position columns, rather than
-invented full-RNA coordinates.
-
-`exports.json` records hashes for the managed output files and is written last.
-Each file is replaced atomically after staging; the whole directory is not a
-single transaction. Obsolete managed exports are removed on rerun while
-unrelated files are retained. Both tested beams have their own pair table and
-summary entry, so differences between beams remain visible.
-
-To reproduce the local-window timing comparison, run:
-
-```bash
-.venv-cplfold/bin/python scripts/benchmarks/benchmark-cplcofold-local.py
-```
-
-This measures two U4/U6 window sizes with alpha=0 and pseudoknots disabled.
-It records an empty-cache first call, warmed API/parser calls, and actual
-fresh-process CLI runs with the Numba disk cache populated. The C++ parser is
-timed through a thin wrapper that includes the unchanged reference source;
-its original executable also checks results and CLI timings. All measured
-outputs must match the reference structure and energy. The recorded timing
-scopes, raw-sample locations and reproduction options are in the local output
-`artifacts/cplcofold-local-benchmark/report.md`.
-
-For the optimized single-candidate path, excluding cold compilation:
-
-```bash
-.venv-cplfold/bin/python scripts/benchmarks/benchmark-cplcofold-local.py --skip-cold \
-  --fixtures artifacts/cplcofold-local-benchmark/fixtures.json \
-  --output artifacts/cplcofold-local-optimized
-```
-
-This retains per-setting warmups and reports warmed API latency separately
-from cached CLI startup. The earlier benchmark is the pre-optimization record;
-the recorded optimized comparison is the local output
-`artifacts/cplcofold-local-optimized/report.md`.
+During development the public cofold API was also compared with a local C++
+LinearCoFold build (commit 13c0beee5b11; alpha=0, no pseudoknots) on three
+human miRNA duplexes, yeast U4/U6 windows from PDB 5GAP and 80 generated
+pairs. The generated panel found differences, including one energy difference
+at beam 0/100.
+These were implementation-agreement checks, not comparisons with measured
+energies or native structures. The comparison and timing scripts are no
+longer in the repository; Git history has them under `scripts/benchmarks/`.
+`third_party/cplfold/tests/test_cofold.py` keeps reference structures and
+energies from that build as regression cases.
 
 ## Generated consistency checks
 
-The expanded checks use deterministic synthetic inputs and the pinned RNA
-fixtures, including short and asymmetric strands, GC-controlled sequences,
-repeated motifs, several beams, reads guidance and pseudoknot ranking:
+The expanded checks use deterministic synthetic inputs, including short and
+asymmetric strands, GC-controlled sequences, repeated motifs, several beams,
+reads guidance and pseudoknot ranking:
 
 ```bash
 .venv-cplfold/bin/python scripts/verify/verify-cplfold-python.py
 env -u NUMBA_DISABLE_JIT .venv-cplfold/bin/python third_party/cplfold/tests/test_cofold_properties.py -v
-.venv-cplfold/bin/python scripts/benchmarks/compare-cplfold-single-regression.py \
-  --baseline aabae11 --output artifacts/cplfold-single-expanded
-.venv-cplfold/bin/python scripts/benchmarks/compare-cplcofold-generated.py \
-  --output artifacts/cplcofold-generated/full
 ```
 
-The single-chain comparison checks all returned fields and candidate order
-in separate baseline/worktree interpreters. The property tests include
-nonempty first- and second-phase reads effects, actual beta-induced ranking
-changes, input-route equivalence, constraints, energy windows and reindexed
-pair-graph energies. The CLI matrix checks six input routes, rejects unexpected
-crashes as validation successes, and requires every printed energy to be finite.
-
-The generated C++ comparison runs 80 synthetic pairs and two pinned U4/U6
-windows at beams 0, 1, 20 and 100. It preserves energy differences and
-equal-energy alternative structures as distinct outcomes. The recorded full
-panel reports differences, including one energy difference at beam 0/100;
-it therefore exits with status 1. This is a failed implementation-agreement
-check, not a reason to discard the cases or redefine them as passes. The local
-validation records are:
-
-- Full generated comparison: `artifacts/cplcofold-generated/full/report.md`.
-- Single-chain comparison: `artifacts/cplfold-single-expanded/report.md`.
-- Combined validation record: `artifacts/cplcofold-expanded-validation/report.md`.
+The property tests include nonempty first- and second-phase reads effects,
+actual beta-induced ranking changes, input-route equivalence, constraints,
+energy windows and reindexed pair-graph energies. The CLI matrix checks six
+input routes, rejects unexpected crashes as validation successes, and
+requires every printed energy to be finite.
 
 ## Development
 
@@ -589,7 +502,7 @@ commit `__pycache__` or machine-specific Numba cache files.
 Change shared CPLfold/CPLcofold algorithms in `third_party/cplfold/` and their
 shared Python adapter in `web/cplfold/`. Do not copy edits into generated web
 assets or the staged desktop runtime. On a push changing either path on
-`CPLcofold`, `integration/unified-release` or `main`, CI builds the website and
+`CPLcofold` or `main`, CI builds the website and
 desktop packages from the same commit and checks their source against Git.
 
 ## Distribution status

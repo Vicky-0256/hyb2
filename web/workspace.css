@@ -4,21 +4,6 @@
   min-height: 100vh;
 }
 
-/* Embedded analysis pages (Hyb2Web.mount(host, { shell: false })): the host
-   provides navigation, so the page column spans the full host width. */
-.workspace.workspace-embedded {
-  display: block;
-  min-height: 0;
-}
-
-.workspace.workspace-embedded .workspace-main {
-  padding: var(--space-6) clamp(var(--space-4), 3vw, 40px) 40px;
-}
-
-.embedded-status {
-  padding: 32px clamp(var(--space-4), 3vw, 40px);
-}
-
 .is-refreshing-data .workspace-main {
   cursor: progress;
 }
@@ -83,24 +68,6 @@
   font-weight: 700;
   letter-spacing: .04em;
   text-transform: uppercase;
-}
-
-.header-datasets {
-  min-height: 24px;
-  padding: 3px var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--primary-ink);
-  font-family: var(--font-mono);
-  font-size: var(--text-label);
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.header-datasets:hover {
-  border-color: var(--primary);
 }
 
 .workspace-header-left {
@@ -255,48 +222,6 @@
 
 .sidebar-footer {
   margin-top: auto;
-}
-
-.local-status {
-  padding: var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--success) 21%, var(--line));
-  border-radius: var(--radius-md);
-  background: var(--success-soft);
-}
-
-.local-status strong {
-  display: block;
-  color: var(--success);
-  font-size: var(--text-sm);
-}
-
-.local-status span {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted-strong);
-  font-size: var(--text-label);
-  line-height: 1.4;
-}
-
-.clear-session {
-  width: 100%;
-  margin-top: var(--space-2);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  text-align: left;
-}
-
-.start-over-button {
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.start-over-button:hover,
-.start-over-button:focus-visible {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 .workspace-main {

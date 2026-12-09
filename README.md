@@ -16,7 +16,7 @@ Hyb2 analyses RNA proximity ligation experiments, such as CLASH, PARIS, SPLASH a
 
 1. lists the chimeric RNA–RNA interactions, with their coordinates, sequences and folding energies, in a `.hyb` file;
 2. plots them as contact density maps and viewpoint graphs, and compares experiments;
-3. folds the RNA structures that the chimeras support with its own algorithms, CPLfold and CPLcofold: CPLfold folds one region of an RNA, with its short- and long-range pairs, and CPLcofold two regions of one RNA, two RNAs or a homodimer. For comparison, it also includes two other algorithms that fold structures from chimeras, COMRADES and IRIS ([Structure algorithms](#structure-algorithms)).
+3. folds the RNA structures that the chimeras support with its own algorithms, CPLfold and CPLcofold: CPLfold folds one region of an RNA, with its short- and long-range pairs, and CPLcofold two regions of one RNA, two RNAs or a homodimer. For comparison, the desktop app and the command line also include two other algorithms that fold structures from chimeras, COMRADES and IRIS ([Structure algorithms](#structure-algorithms)).
 
 <p align="center">
   <img src="docs/images/hyb2-overview.png" alt="HYB2 overview: chimeric reads become rows of a .hyb file, which give interaction maps, comparisons between conditions and CPLfold structures">
@@ -38,7 +38,7 @@ Hyb2 analyses RNA proximity ligation experiments, such as CLASH, PARIS, SPLASH a
 | | Use it for | Input | Install |
 |---|---|---|---|
 | **Command line (CLI)** | `hyb2pipe` turns reads into a `.hyb` file on any OS, in scripts or on a cluster; it is the CLI described in the paper. `hyb2analysis` then makes maps and comparisons as tables and SVG files, and the commands in `bin/` fold structures | FASTQ, FASTA or SAM, optionally gzipped; then `.hyb` | Python 3.9+ ([Quickstart](#quickstart)); each command's other needs are listed [below](#command-line-cli) |
-| **[Web app](https://vicky-0256.github.io/hyb2/)** | Exploring `.hyb` files, comparisons and structures (CPLfold and CPLcofold; COMRADES and IRIS for comparison) in the browser; files stay on your computer | `.hyb` | None. To serve your own copy, build it with `make build-web` and serve `web/` ([web/README.md](web/README.md)) |
+| **[Web app](https://vicky-0256.github.io/hyb2/)** | Exploring `.hyb` files, comparisons and structures (CPLfold and CPLcofold) in the browser; files stay on your computer | `.hyb` | None. To serve your own copy, build it with `make build-web` and serve `web/` ([web/README.md](web/README.md)) |
 | **[Desktop app](https://github.com/Vicky-0256/hyb2/releases/latest)** | One project from raw reads to structures, offline | FASTQ, FASTA, SAM or `.hyb` | Installers for macOS (Apple silicon), Windows and Linux on the [latest release](https://github.com/Vicky-0256/hyb2/releases/latest) page. To build it, see [desktop/README.md](desktop/README.md) |
 
 ### Command line (CLI)
@@ -143,14 +143,14 @@ PYTHONPATH=pipeline python3 -m hyb2analysis compare --one A1.hyb A2.hyb --two B1
 With `-i`, it reads the files and their conditions from a table instead, as in [`data/hyb2_compare_input.table`](data/hyb2_compare_input.table). `--help` after a command lists its options, and [`pipeline/README.md`](pipeline/README.md) describes every output.
 
 ## Structure algorithms
-Hyb2's own structure algorithms are CPLfold and CPLcofold. COMRADES and IRIS, two other algorithms that fold structures from chimeras, are included so that you can compare their structures with Hyb2's, and ViennaRNA's MFE fold of the sequence alone (RNAcofold for two regions) is the control. The table shows what each one folds, and the longest sequence that it folds in each interface:
+Hyb2's own structure algorithms are CPLfold and CPLcofold. COMRADES and IRIS, two other algorithms that fold structures from chimeras, are included in the desktop app and on the command line so that you can compare their structures with Hyb2's, and ViennaRNA's MFE fold of the sequence alone (RNAcofold for two regions) is the control. The table shows what each one folds, and the longest sequence that it folds in each interface:
 
 | Algorithm | Role | Folds | Web app | Desktop app | Command line |
 |---|---|---|---|---|---|
 | **CPLfold** | Hyb2's own | One region | 500 nt | Limited by memory (Preferences) | `bin/cplfold`, 1,000 nt |
 | **CPLcofold** | Hyb2's own | Two regions as two strands: of one RNA, of two RNAs, or two copies of one region (homodimer) | 500 nt in all | Limited by memory (Preferences) | `bin/cplcofold`, 1,000 nt in all |
-| COMRADES | Other, for comparison | One region, or two joined by a 100-nt spacer | 2,000 nt; 3,000 if you confirm | 3,000 nt | `bin/comrades`, 3,000 nt |
-| IRIS | Other, for comparison | One region | 300 nt | 1,000 nt | `bin/iris`, 1,000 nt |
+| COMRADES | Other, for comparison | One region, or two joined by a 100-nt spacer | — | 3,000 nt | `bin/comrades`, 3,000 nt |
+| IRIS | Other, for comparison | One region | — | 1,000 nt | `bin/iris`, 1,000 nt |
 | ViennaRNA MFE | Control | One region, from its sequence alone | 2,000 nt; 3,000 if you confirm | 30,000 nt | — |
 | RNAcofold | Control | Two regions as two strands, from their sequences alone | 2,000 nt in all; 3,000 if you confirm | 30,000 nt in all | — |
 
@@ -158,10 +158,10 @@ Both apps set up a fold in three steps: **Evidence** (guided by the HYB chimeras
 
 | Evidence | One region | Two regions |
 |---|---|---|
-| Guided by HYB chimeras | **CPLfold** (default), COMRADES, IRIS | **CPLcofold** (default), COMRADES |
+| Guided by HYB chimeras | **CPLfold** (default); COMRADES and IRIS in the desktop app | **CPLcofold** (default); COMRADES in the desktop app |
 | Sequence only | ViennaRNA MFE | RNAcofold |
 
-A guided fold reads regions of the reference; a sequence-only fold can also read a HYB record's sequence or a pasted one. Each **Folding workflow** preset sets the three steps for one kind of interaction, with CPLfold or CPLcofold; you can then choose COMRADES on the same regions.
+A guided fold reads regions of the reference; a sequence-only fold can also read a HYB record's sequence or a pasted one. For a homodimer, give both regions the same RNA and coordinates and keep only the homodimer proxies (both arms on that RNA, overlap score ≥ 5), with CPLcofold or, in the desktop app, COMRADES.
 
 ### CPLfold and CPLcofold
 CPLfold folds one region with a beam search derived from LinearFold, in which the base pairs that the chimeras support get a bonus, and a second phase can add pseudoknots. The support is fixed in both apps: RNAduplex predicts pairs between the two arms of each chimera, with no arm-internal pairing. Each predicted pair contributes once per eligible HYB row to C_ij; a pair with count C gets a bonus of 3.6 C / (C + q) kcal/mol. By default, q is the mean count of the top `max(1, round(L / 3))` observed pairs ranked by count, where `L` is the folded sequence length (both strands combined for CPLcofold). If fewer pairs are observed, all are used; if none are observed, q is 0. CPLcofold folds two strands the same way. Both are the Python package `cplfold` in `third_party/cplfold` (`import cplfold; cplfold.fold(sequence)`, or `pip install third_party/cplfold`) and the local CLIs `bin/cplfold` and `bin/cplcofold`. The core predictor needs NumPy and Numba, not a native HotKnots executable.
@@ -177,7 +177,7 @@ The command shown keeps your settings. `bin/cplfold` refuses sequences over 1,00
 See the [official ViennaRNA definitions](#official-viennarna-definitions) and [references](#references-and-official-documentation) below.
 
 ### COMRADES and IRIS
-**COMRADES.** Here COMRADES is a folding method, not the experiment of the same name. HYB2's variant uses RNAduplex to predict evidence pairs between each chimera's arms. The 1,001 strongest pairs are merged into stems, and up to 75 stems are added one by one as hard constraints to ViennaRNA MFE folds, in rank order and, if you ask for them, in up to 1,000 seeded random orders; the structure whose pairs have the most evidence wins. The ranking, fitting, scoring and 100-nt spacer follow the original `hyb2_fold`, which ran `comradesMakeConstraints_2` and `comradesFold2` ([`5398ef3`](https://github.com/Vicky-0256/hyb2/tree/5398ef3/bin)); only the evidence differs, as `hyb2_fold` paired the arms with RNAcofold, which also lets each arm fold on itself. In both apps, choose **COMRADES** as the algorithm of a guided fold, of one region or two; the desktop app can also fit the constraints with an mfold 3.6 that you install, from the same RNAduplex evidence. `bin/comrades` runs the desktop app's COMRADES on the command line. With Python 3.11 and the ViennaRNA Python bindings installed (`python -m pip install ViennaRNA==2.7.2` in an active virtual environment), run:
+**COMRADES.** Here COMRADES is a folding method, not the experiment of the same name. HYB2's variant uses RNAduplex to predict evidence pairs between each chimera's arms. The 1,001 strongest pairs are merged into stems, and up to 75 stems are added one by one as hard constraints to ViennaRNA MFE folds, in rank order and, if you ask for them, in up to 1,000 seeded random orders; the structure whose pairs have the most evidence wins. The ranking, fitting, scoring and 100-nt spacer follow the original `hyb2_fold`, which ran `comradesMakeConstraints_2` and `comradesFold2` ([`5398ef3`](https://github.com/Vicky-0256/hyb2/tree/5398ef3/bin)); only the evidence differs, as `hyb2_fold` paired the arms with RNAcofold, which also lets each arm fold on itself. In the desktop app, choose **COMRADES** as the algorithm of a guided fold, of one region or two; on macOS and Linux, it can also fit the constraints with an mfold 3.6 that you install, from the same RNAduplex evidence. `bin/comrades` runs the desktop app's COMRADES on the command line. With Python 3.11 and the ViennaRNA Python bindings installed (`python -m pip install ViennaRNA==2.7.2` in an active virtual environment), run:
 ```sh
 bin/comrades --reference data/U2.fasta --hyb data/U2-U2.hyb.gz -o u2.json
 ```
@@ -187,7 +187,7 @@ This folds the yeast U2 snRNA with its 2,413 U2-U2 chimeras. It gives the origin
 ```sh
 bin/iris --reference ref.fa --gene toyRNA --start 31 --end 170 --hyb reads.hyb -o ensemble.json
 ```
-The source CLI and the desktop app use the same Python IRIS predictor, and the CLI runs without the `web/` or `desktop/` trees. The web's separate COMRADES support colouring of IRIS results now uses RNAduplex; this does not change IRIS's predictions or ensemble weights. See the [IRIS CLI guide](docs/iris-cli.md) for input, output and the files to include in a standalone source archive.
+The source CLI and the desktop app use the same Python IRIS predictor, and the CLI runs without the `web/` or `desktop/` trees. See the [IRIS CLI guide](docs/iris-cli.md) for input, output and the files to include in a standalone source archive.
 
 ## How to read the outputs
 ### `.hyb` files
@@ -222,7 +222,7 @@ The viewpoint graph is the profile under the contact density map above. For a se
   <img src="https://user-images.githubusercontent.com/110675091/184883583-d92dcdff-803a-4720-bbeb-d6085be9d30f.png" height="150" width="900">
 </p>
 
-The structures are coloured by the chimeras that support each base pair: red the most supported, blue the least, and no colour for none. The original `hyb2` drew this image with [VARNA](https://github.com/yannponty/VARNA) (its `plot_VARNA`), each base coloured by log2(count + 1); the web and desktop apps colour chimera counts on the same log2 scale. On the Structure page of the web and desktop apps, **VARNA command** saves the same VARNA call as a shell script that writes the SVG; it needs Java and `VARNA.jar`. The desktop app's **Open in VARNA** opens the structure in VARNA's window.
+The structures are coloured by the chimeras that support each base pair: red the most supported, blue the least, and no colour for none. The original `hyb2` drew this image with [VARNA](https://github.com/yannponty/VARNA) (its `plot_VARNA`), each base coloured by log2(count + 1); the web and desktop apps colour chimera counts on the same log2 scale. On the web app's Structure page, **VARNA command** saves the same VARNA call as a shell script that writes the SVG; it needs Java and `VARNA.jar`. The desktop app includes Java and VARNA: its Structure page shows VARNA's own drawing of one window, coloured and numbered as `plot_VARNA` drew it, and **Export SVG…** and **Export PNG…** save that drawing; **Open in VARNA** opens it in VARNA itself, where you can edit it.
 
 ### Differential coverage maps and similarity heatmaps
 <p align="center">
@@ -256,6 +256,6 @@ Hyb2 is made for academic research and is free of charge. If you want to use it 
 
 Hyb2's own code (`bin/`, `pipeline/`, `web/`, `desktop/`, and CPLfold and CPLcofold in `third_party/cplfold/`) is licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). The full text is in [`LICENSE`](LICENSE).
 
-Hyb2 contains and distributes third-party components, each under its own licence: VARNA, IRIS, the LinearFold, LinearCoFold, HotKnots and ViennaRNA parts of CPLfold, D3 and fornac in this repository, and ViennaRNA, Pyodide, NumPy, Numba, cutadapt and Bowtie2 in the website and desktop builds. [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) lists each one, where it is distributed, and its licence.
+Hyb2 contains and distributes third-party components, each under its own licence: VARNA, IRIS, the LinearFold, LinearCoFold, HotKnots and ViennaRNA parts of CPLfold, D3 and fornac in this repository, and ViennaRNA, Pyodide, NumPy, Numba, cutadapt, Bowtie2 and a Java runtime (OpenJDK) in the website and desktop builds. [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) lists each one, where it is distributed, and its licence.
 
 The CPLfold combination is still being confirmed with the LinearFold authors. CPLfold's GPL part and the LinearFold-derived parser have different terms, and the combination does not yet have one confirmed licence. [`THIRD_PARTY_NOTICES.md`](third_party/cplfold/THIRD_PARTY_NOTICES.md) records the full terms and the original authors. If you publish results from CPLfold, please also cite LinearFold, LinearCoFold, ViennaRNA and HotKnots. If you publish IRIS results, please cite IRIS.

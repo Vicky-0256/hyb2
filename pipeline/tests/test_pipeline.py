@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 
+from hyb2analysis.hybfile import raw_read_count  # noqa: E402
 from hyb2pipe import Options, awk, blast, collapse, energy, extsort, finalize, hybrids, inputs, run, sam, sam2hyb  # noqa: E402
 
 
@@ -129,13 +131,13 @@ class StageTest(unittest.TestCase):
 
     def test_collapse_keeps_one_line_per_sequence(self):
         lines = ["a_1\tAAA\t.", "b_1\tAAA\t.", "c_1\tCCC\t."]
-        result = collapse.collapse_hyb(lines)
+        result = collapse._collapse(lines, 2, collapse.hyb_key)
         self.assertEqual(sorted(line.split("\t")[1] for line in result), ["AAA", "CCC"])
 
     def test_reference_ranking_uses_suffix_counts_and_legacy_metadata(self):
         lines = [f"{name}\t{gene}\t100\t20\t0\t0\t1\t20\t1\t20\t1e-8\t40\tACGT"
                  for name, gene in (("sample_2_7", "A"), ("read_12_lane7", "A"), ("read_15", "B"))]
-        ranked = [line.split("\t") for line in blast.reference_ranking(lines)]
+        ranked = [line.split("\t") for line in _reference_ranking(lines)]
         self.assertEqual([(row[0], int(row[1])) for row in ranked], [("A", 19), ("B", 15)])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "blast.tsv"
@@ -177,12 +179,19 @@ class StageTest(unittest.TestCase):
 
     def test_fastq_collapse(self):
         fastq = ["@r1 x", "ACGT", "+", "IIII", "@r2", "ACGT", "+", "IIII", "@r3", "GGGG", "+", "IIII"]
-        self.assertEqual(inputs.collapse_reads(inputs.fastq_to_rows(fastq)), [">1_2", "ACGT", ">2_1", "GGGG"])
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "r.fastq", Path(tmp) / "r.fa"
+            src.write_text("".join(line + "\n" for line in fastq))
+            inputs.collapse_fastq(src, out, Path(tmp))
+            self.assertEqual(out.read_text().splitlines(), [">1_2", "ACGT", ">2_1", "GGGG"])
 
     def test_energy_uses_plain_numbers(self):
-        hyb = ["r_1\tACGU\t.\tg\t1\t4\t1\t4\t1e-3\tg\t5\t8\t5\t8\t1e-3\t"]
-        out = energy.add_energies(hyb, [">g", "ACGUACGU"], folder=lambda pairs: [-9.5 for _ in pairs])
-        self.assertEqual(out[0].split("\t")[2], "-9.50")
+        hyb = "r_1\tACGU\t.\tg\t1\t4\t1\t4\t1e-3\tg\t5\t8\t5\t8\t1e-3\t"
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "in.hyb", Path(tmp) / "out.hyb"
+            src.write_text(hyb + "\n")
+            energy.add_line_energies_file(src, dst, [">g", "ACGUACGU"], lambda pairs: [-9.5 for _ in pairs])
+            self.assertEqual(dst.read_text().split("\t")[2], "-9.50")
 
 
 def _has_viennarna():
@@ -201,8 +210,12 @@ class ViennaEnergyTest(unittest.TestCase):
         for line in golden:  # back to the pre-annotation 16-field shape
             cols = line.split("\t")
             stripped.append("\t".join(cols[:16]))
-        out = energy.add_energies(stripped, inputs.iter_lines(ROOT / "data/Zika_18S_formatted.fasta"),
-                                  folder=energy.engine_folder("rnacofold"))
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "in.hyb", Path(tmp) / "out.hyb"
+            src.write_text("".join(line + "\n" for line in stripped), newline="\n")
+            energy.add_line_energies_file(src, dst, inputs.iter_lines(ROOT / "data/Zika_18S_formatted.fasta"),
+                                          energy.engine_folder("rnacofold"))
+            out = dst.read_text().splitlines()
         self.assertEqual(len(out), len(stripped))
         for before, after in zip(stripped, out):
             a, b = before.split("\t"), after.split("\t")
@@ -213,20 +226,186 @@ class ViennaEnergyTest(unittest.TestCase):
     @unittest.skipUnless(_has_viennarna(), "ViennaRNA Python package not installed")
     def test_parallel_folding_matches_serial(self):
         hyb = (HERE / "golden/testData.hyb").read_text().splitlines()[:600]
-        pairs = [(a, b) for _, a, b in energy.bit_pairs(hyb, energy.reference_table(inputs.iter_lines(ROOT / "data/Zika_18S_formatted.fasta")))]
+        table = energy.reference_table(inputs.iter_lines(ROOT / "data/Zika_18S_formatted.fasta"))
+        pairs = [(p[1], p[2]) for p in (energy.bit_pair(line, table) for line in hyb) if p is not None]
         self.assertEqual(energy.default_folder(3)(pairs), energy.default_folder()(pairs))
+
+
+# In-memory ports of the legacy scripts: the oracles that the streaming
+# stages, which read and write files with bounded memory, must reproduce.
+
+def _sam2blast(lines):
+    """``bin/sam2blast_3``.  The reference length is the running sum of
+    ``@SQ LN`` headers seen so far, exactly as the original computed it."""
+    dblen = 0
+    for line in lines:
+        li = line.strip()
+        if not li.startswith("@"):
+            row = sam.blast_row(li.split(), dblen)
+            if row is not None:
+                yield row
+        elif li.startswith("@SQ"):
+            dblen += sam.reference_length(li)
+
+
+def _mtophits(lines):
+    """``mtophits_blast``.  Note the original keeps a single global ``eval``
+    that is only refreshed on the first hit of each read."""
+    count = {}
+    best = ""
+    out = []
+    for line in lines:
+        f = awk.fields(line)
+        read_id = awk.field(f, 1)
+        count[read_id] = count.get(read_id, 0) + 1
+        if count[read_id] == 1:
+            out.append(line)
+            best = awk.field(f, 11)
+        if count[read_id] != 1 and awk.compare(awk.field(f, 11), best) == 0:
+            out.append(line)
+    return out
+
+
+def _reference_ranking(lines):
+    """``create_reference_file.pl``: gene names ranked by sense read counts,
+    ties in first-seen order."""
+    total = 0.0
+    seen = set()
+    for line in lines:
+        fld = awk.perl_split(line, "\t")
+        if fld[0] not in seen:
+            seen.add(fld[0])
+            total += raw_read_count(fld[0].encode("utf-8"))
+    counts = {}
+    for line in lines:
+        fld = awk.perl_split(line, "\t")
+        current = raw_read_count(fld[0].encode("utf-8"))
+        if len(fld) > 9 and awk.to_num(fld[9]) > awk.to_num(fld[8]) and not blast._EXCLUDED.search(line):
+            counts[fld[1]] = counts.get(fld[1], 0.0) + current
+    ranked = sorted(counts, key=lambda name: -counts[name])
+    return ["%s\t%s\t%s" % (name, awk.num_str(counts[name]), "%.15g" % (100 * counts[name] / total)) for name in ranked]
+
+
+def _mtop_hybrids(blast_lines, **options):
+    """``get_mtop_hybrids.pl`` over a whole BLAST table."""
+    caller = hybrids.MtopCaller(**options)
+    out = []
+    for line in blast_lines:
+        out.extend(caller.feed(line))
+    out.extend(caller.finish())
+    return out
+
+
+def _attach_sequences(hybrid_lines, sam_lines):
+    """``getseqs_sam`` + ``txt2hyb.awk``: replace column 2 with the read
+    sequence from the SAM file (the last alignment of a read wins)."""
+    wanted = {awk.field(awk.fields(line), 1) for line in hybrid_lines}
+    seq = {}
+    for line in sam_lines:
+        f = awk.fields(line)
+        key = awk.field(f, 1)
+        if key in wanted:
+            seq[key] = awk.field(f, 10)
+    out = []
+    for line in hybrid_lines:
+        f = awk.fields(line)
+        value = seq.get(awk.field(f, 1), "")
+        if awk.truthy(value):
+            out.append("".join((value if i == 1 else item) + "\t" for i, item in enumerate(f)))
+    return out
+
+
+def _add_energies(hyb_lines, fasta_lines, folder):
+    """``add_dG_hyb_2.pl``: dG looked up by the whole read ID in a table keyed
+    by the first two '_'-parts of each pair's name, the last pair winning."""
+    table = energy.reference_table(fasta_lines)
+    pairs = [pair for pair in (energy.bit_pair(line, table) for line in hyb_lines) if pair is not None]
+    energies = energy._fold_unique(folder, [(a, b) for _, a, b in pairs], {})
+    dg = {}
+    for (key, _, _), value in zip(pairs, energies):
+        if value is not None:
+            dg[key] = "%.2f" % value
+    out = []
+    for line in hyb_lines:
+        cols = line.split("\t")
+        if cols[0].startswith("#") or not re.search(r"[a-zA-Z0-9]", cols[0]):
+            out.append(line)
+            continue
+        value = dg.get(cols[0], "")
+        if len(cols) < 3:
+            cols += [""] * (3 - len(cols))
+        cols[2] = value if re.search(r"[0-9]", value) else "."
+        out.append("\t".join(cols))
+    return out
+
+
+def _fastq_to_rows(lines):
+    """``solexa2fasta.awk | fasta2tab.awk``: [name, sequence] per read."""
+    it = iter(lines)
+    fasta = []
+    for raw in it:
+        line = raw.rstrip("\r\n")
+        if not line.startswith("@"):
+            continue
+        f = awk.fields(line)
+        f[0] = ">" + f[0]
+        header = " ".join(f)
+        fasta.append(header)
+        seq = next(it, None)
+        fasta.append(header if seq is None else seq.rstrip("\r\n"))
+        next(it, None)
+        next(it, None)
+    rows = []
+    for line in fasta:
+        if line.startswith("#") or line == "":
+            continue
+        if line.startswith(">"):
+            rows.append([line[1:], ""])
+        elif rows:
+            rows[-1][1] += line
+    return rows
+
+
+def _collapse_reads(rows):
+    """``make_comp_fasta.pl``: unique sequences named ``rank_count``."""
+    barcodes = bool(rows) and re.match(r"^[^\t]*_[A-Z]*\t", rows[0][0] + "\t" + rows[0][1]) is not None
+    counts = {}
+    barcoded = {}
+    seen = set()
+    for name, seq in rows:
+        counts[seq] = counts.get(seq, 0) + 1
+        if barcodes:
+            code = name.split("_")[-1]
+            if (seq, code) not in seen:
+                seen.add((seq, code))
+                barcoded[seq] = barcoded.get(seq, 0) + 1
+    if barcodes:
+        lines = ["%s\t%d\t%d" % (seq, counts[seq], barcoded[seq]) for seq in counts]
+        lines.sort(key=lambda line: (-counts[line.split("\t")[0]], -barcoded[line.split("\t")[0]], line.encode()))
+    else:
+        lines = ["%s\t%d" % (seq, counts[seq]) for seq in counts]
+        lines.sort(key=lambda line: (-counts[line.split("\t")[0]], line.encode()))
+    out = []
+    for number, line in enumerate(lines, 1):
+        f = awk.fields(line)
+        if barcodes:
+            out += [">%d-%s_%s" % (number, awk.field(f, 3), awk.field(f, 2)), awk.field(f, 1)]
+        else:
+            out += [">%d_%s" % (number, awk.field(f, 2)), awk.field(f, 1)]
+    return out
 
 
 def _legacy_sam2hyb(sam_lines, reference_lines, options, folder=None):
     """The in-memory composition the streaming pipeline must reproduce."""
-    blast_lines = list(sam.sam2blast(sam_lines))
-    ranking = blast.reference_ranking(blast.mtophits(collapse.collapse_blast(blast_lines)))
-    called = hybrids.mtop_hybrids(blast_lines, blast_threshold=options.blast_threshold,
-                                  max_overlap=options.max_overlap, max_hits=options.max_hits)
-    unique = hybrids.remove_duplicate_hybrids(ranking, hybrids.attach_sequences(called, sam_lines))
+    blast_lines = list(_sam2blast(sam_lines))
+    ranking = _reference_ranking(_mtophits(collapse._collapse(blast_lines, 13, collapse.blast_key)))
+    called = _mtop_hybrids(blast_lines, blast_threshold=options.blast_threshold,
+                           max_overlap=options.max_overlap, max_hits=options.max_hits)
+    unique = list(hybrids.iter_unique_hybrids(ranking, _attach_sequences(called, sam_lines)))
     if options.energy:
-        unique = energy.add_energies(unique, reference_lines, folder=folder)
-    final = finalize.add_chimera_types(finalize.add_overlaps(finalize.filter_homopolymers(collapse.collapse_hyb(unique))))
+        unique = _add_energies(unique, reference_lines, folder)
+    final = finalize.add_chimera_types(finalize.add_overlaps(finalize.filter_homopolymers(
+        collapse._collapse(unique, 2, collapse.hyb_key))))
     return final, finalize.homodimers(final), finalize.hybrid_stats(final)
 
 
@@ -236,21 +415,6 @@ def _fake_folder(pairs):
 
 class DuplexEnergyTest(unittest.TestCase):
     """The .hyb dG column from the RNAduplex default."""
-
-    @unittest.skipUnless(_has_viennarna(), "ViennaRNA Python package not installed")
-    def test_legacy_entry_points_default_to_duplex_without_changing_read_keys(self):
-        # The hairpin alone has negative cofold MFE but no duplex with AAA.
-        reference = [">g", "GGGAAACCCAAA"]
-        row = "hairpin_1\tGGGAAACCCAAA\t.\tg\t1\t9\t1\t9\t.\tg\t10\t12\t10\t12\t."
-        expected = [row]
-        self.assertEqual(energy.add_energies([row], reference, workers=1), expected)
-        with tempfile.TemporaryDirectory() as tmp:
-            source, output = Path(tmp) / "reads.hyb", Path(tmp) / "energies.hyb"
-            source.write_text(row + "\n")
-            energy.add_energies_file(source, output, reference, Path(tmp) / "sort", workers=1)
-            self.assertEqual(output.read_text().splitlines(), expected)
-        old = energy.add_energies([row], reference, folder=energy.engine_folder("rnacofold", 1))
-        self.assertEqual(old[0].split("\t")[2], "-1.20")
 
     def _hyb(self):
         hyb = (HERE / "golden/testData.hyb").read_text().splitlines()[:200] \
@@ -360,7 +524,7 @@ class EnergyBackendTest(unittest.TestCase):
     def test_sam_header_tags_are_order_independent(self):
         body = self.sam.read_text().splitlines()[1:]
         expected = run(self.sam, self.ref, self.base / "baseline").hyb.read_bytes()
-        blast_expected = list(sam.sam2blast(self.sam.read_text().splitlines()))
+        blast_expected = list(_sam2blast(self.sam.read_text().splitlines()))
         for header in ("@SQ\tSN:toy\tLN:160\tUR:file:ref.fa", "@SQ\tLN:160\tSN:toy",
                        "@SQ\tSN:toy\tUR:file:LN:999\tLN:160"):
             with self.subTest(header=header):
@@ -368,7 +532,7 @@ class EnergyBackendTest(unittest.TestCase):
                 self.sam.write_text("\n".join(lines) + "\n")
                 result = run(self.sam, self.ref, self.base / "tags", Options(resume=False))
                 self.assertEqual(result.hyb.read_bytes(), expected)
-                self.assertEqual(list(sam.sam2blast(lines)), blast_expected)
+                self.assertEqual(list(_sam2blast(lines)), blast_expected)
 
     def test_read_names_with_underscores_keep_the_suffix_count(self):
         original = self.sam.read_text()
@@ -378,6 +542,32 @@ class EnergyBackendTest(unittest.TestCase):
                 result = run(self.sam, self.ref, self.base / name)
                 self.assertEqual(result.hyb.read_text().split("\t")[0], name)
                 self.assertEqual(result.stats.read_text(), "type1:type2\tcollapsed\tall\ntoy:toy\t1\t7\n")
+
+    def test_counts_mapped_single_and_chimeric_reads(self):
+        from hyb2pipe import pipeline as pipeline_module
+
+        # In raw reads: 1_5 is unmapped, 2_3 has one hit, 3_7 two (a hybrid),
+        # and a read whose name carries no count counts once.
+        read = "ACGT" * 10
+        self.sam.write_text("@SQ\tSN:toy\tLN:160\n"
+                            f"1_5\t4\t*\t0\t0\t*\t*\t0\t0\t{read}\t*\n"
+                            f"2_3\t0\ttoy\t1\t60\t40M\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n"
+                            f"3_7\t0\ttoy\t1\t60\t20M20S\t*\t0\t0\t{read}\t*\tAS:i:20\tNM:i:0\n"
+                            f"3_7\t256\ttoy\t81\t60\t20S20M\t*\t0\t0\t{read}\t*\tAS:i:20\tNM:i:0\n"
+                            f"once\t0\ttoy\t41\t60\t40M\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n")
+        expected = {"mapped_reads": 3 + 7 + 1, "single_reads": 3 + 1, "chimeric_reads": 7}
+        with mock.patch("sys.stderr", io.StringIO()):
+            fresh = run(self.sam, self.ref, self.base / "fresh")
+            again = run(self.sam, self.ref, self.base / "fresh")  # from the finished checkpoint
+            # without sam_filt the scan itself skips the unmapped record
+            raw = sam2hyb(self.sam, self.ref, self.base / "raw")
+            with mock.patch.object(pipeline_module, "_annotate", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    run(self.sam, self.ref, self.base / "resumed")
+            resumed = run(self.sam, self.ref, self.base / "resumed")
+        self.assertEqual(fresh.counts["hybrids"], 1)
+        for result in (fresh, again, raw, resumed):
+            self.assertEqual({key: result.counts.get(key) for key in expected}, expected)
 
     def test_resume_rebuilds_missing_energy_inputs(self):
         from hyb2pipe import pipeline as pipeline_module
@@ -665,18 +855,6 @@ class StreamingTest(unittest.TestCase):
         result = self._compare(header + body + body[:8000], Options(memory_mb=1, energy=True, energy_engine="rnacofold"), _fake_folder)
         self.assertGreater(result.counts["hybrids"], 0)
 
-    def test_energy_file_matches_in_memory(self):
-        hyb = (HERE / "golden/testData.hyb").read_text().splitlines()[:3000]
-        lines = ["\t".join(line.split("\t")[:16]) for line in hyb]
-        # IDs that collide with other lines' energy keys and lines without '_' in the ID
-        lines += [lines[0], lines[5].replace("_", "", 1), "a_b_c" + lines[7][lines[7].index("\t"):]]
-        expected = energy.add_energies(lines, self.reference, folder=_fake_folder)
-        with tempfile.TemporaryDirectory() as tmp:
-            src, dst = Path(tmp) / "u.tsv", Path(tmp) / "e.tsv"
-            src.write_text("".join(line + "\n" for line in lines))
-            energy.add_energies_file(src, dst, self.reference, Path(tmp), folder=_fake_folder, chunk=97)
-            self.assertEqual(dst.read_text().splitlines(), expected)
-
     def test_collapse_file_matches_collapse(self):
         import random
         rng = random.Random(1)
@@ -715,7 +893,7 @@ class StreamingTest(unittest.TestCase):
                 src, out = Path(tmp) / "a.fastq", Path(tmp) / "o.fa"
                 src.write_text("".join(line + "\n" for line in lines))
                 inputs.collapse_fastq(src, out, Path(tmp), memory_mb=0.0002 if trial % 2 else 100, workers=1)
-                self.assertEqual(out.read_text().splitlines(), inputs.collapse_reads(inputs.fastq_to_rows(lines)), trial)
+                self.assertEqual(out.read_text().splitlines(), _collapse_reads(_fastq_to_rows(lines)), trial)
 
     def test_external_sort_merges_runs(self):
         import random
@@ -1078,6 +1256,10 @@ class CliTest(unittest.TestCase):
             reads.write_text("\n".join(out) + "\n")
             result = run(reads, ROOT / "data/Zika_18S_formatted.fasta", Path(tmp) / "fq", Options(threads=2))
             self.assertGreater(result.counts["hybrids"], 0)
+            # the Bowtie2 index went with the work directory
+            self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()),
+                             ["fq.checkpoint.json", "fq.cutadapt.log", "fq.hyb", "fq_homodimers.hyb",
+                              "fq_hybrids.hyb_stats.txt", "reads.fastq"])
             # the same output with another reference maps against that reference, not the old index
             renamed = Path(tmp) / "renamed.fasta"
             names = {"Zika_virusRNA": "geneC_mRNA", "18S_rRNA": "geneD_rRNA", "PAX6_mRNA": "geneE_mRNA"}

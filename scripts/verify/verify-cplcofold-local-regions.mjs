@@ -117,7 +117,7 @@ function fixture(sameRna, guided, overrides = {}) {
     view: { structureEvidence: { guided, rnas: [...new Set([first, second])], records,
                                  fasta: { mapping, sequences } } },
     structure: {
-      engine: "cplfold", cplfoldMode: "cofold", source: "reference", workflow: sameRna ? "long-intramolecular" : "intermolecular",
+      engine: "cplfold", cplfoldMode: "cofold", source: "reference",
       rna: first, start: String(a), end: String(a + 3), secondRna: second, secondStart: String(b), secondEnd: String(b + 3),
       cplfoldEvidence: guided ? "hyb-blocks" : "none", cplfoldBeam: "20", cplfoldMaxPhase1: "12",
       cplfoldEnergyDelta: "12", cplfoldEnergyModel: "DP09", cplfoldAlpha: "0", cplfoldBeta: "0",
@@ -133,8 +133,7 @@ function assertSelection(state) {
   assert.equal(info.displaySequence, "GGGG&CCCC");
   assert.equal(info.cutpoint, 4);
   assert.deepEqual(info.strandLengths, [4, 4]);
-  assert.equal(info.assembly.linker, null);
-  assert.equal(info.sequence.length, 8, "neither the long reference gap nor a synthetic linker is folded");
+  assert.equal(info.sequence.length, 8, "the long reference gap between the regions is not folded");
   assert.deepEqual(info.sourceSegments.map(s => [s.rna, s.referenceStart, s.referenceEnd, s.preparedStart, s.preparedEnd]), [
     [state.structure.rna, Number(state.structure.start), Number(state.structure.end), 1, 4],
     [state.structure.secondRna, Number(state.structure.secondStart), Number(state.structure.secondEnd), 5, 8]
@@ -216,7 +215,7 @@ function policyFixture(source, length, overrides = {}) {
   return {
     summary: {rnaNames: ["A", "B"]}, records, reference: {mapping},
     view: {structureRecords: records, structureEvidence: {fasta, rnas: ["A", "B"], guided: false, records: []}},
-    structure: {engine: "cplfold", source, cplfoldMode: "single", cplfoldEvidence: "none", workflow: "custom",
+    structure: {engine: "cplfold", source, cplfoldMode: "single", cplfoldEvidence: "none",
       pastedSequence: ">A\r1 " + "g".repeat(length), cplfoldSequenceTwo: " c".repeat(length), selectedRecordIndex: 0,
       rna: "A", start: "", end: "", secondRna: "B", secondStart: "1", secondEnd: String(length),
       cplfoldBeam: "20", cplfoldMaxPhase1: "1", cplfoldEnergyDelta: "0", cplfoldEnergyModel: "DP09",
@@ -327,9 +326,6 @@ try {
     assert.throws(() => comrades.prepareReferenceAssembly(legacy.records, legacy.view.structureEvidence.fasta, { regions }),
                   /mapped FASTA sequence .* unsupported symbols/, "single/Vienna validation remains unchanged");
   }
-  const cleanFasta = { sequences: [{ id: "A", sequence: "GGGG" }, { id: "B", sequence: "CCCC" }] };
-  const oldAssembly = comrades.prepareReferenceAssembly([], cleanFasta, { regions: [{ rna: "A", start: 1, end: 4 }, { rna: "B", start: 1, end: 4 }] });
-  assert.equal(oldAssembly.linker.length, 100, "the legacy two-region linker is unchanged");
 
   const zero = await runController(fixture(true, true, { cplfoldAllowPseudoknot: true }));
   const alpha = await runController(fixture(true, true, { cplfoldAllowPseudoknot: true, cplfoldAlpha: "0.5" }));

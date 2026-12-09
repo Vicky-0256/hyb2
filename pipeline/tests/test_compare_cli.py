@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import csv
 import gzip
 import inspect
 import io
@@ -16,6 +17,8 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 PIPELINE_DIR = HERE.parent
@@ -151,7 +154,16 @@ class CompareCliTests(unittest.TestCase):
         diff_svg = _parse_svg(out / "differential_map.svg")
         sim_svg = _parse_svg(out / "similarity_heatmap.svg")
         ns = {"svg": "http://www.w3.org/2000/svg"}
-        self.assertGreater(len(diff_svg.findall(".//svg:g/svg:rect", ns)), 0)
+        with (out / "results.tsv").open(encoding="utf-8") as handle:
+            finite = [row for row in csv.DictReader(handle, delimiter="\t")
+                      if row["padj"] != "NA" and row["log2FoldChange"] != "NA"]
+        tiles = diff_svg.findall(".//svg:g/svg:rect", ns)
+        self.assertEqual(len(tiles), len(finite))
+        self.assertGreater(len(tiles), summary["significant"])
+        texts = [node.text for node in diff_svg.findall(".//svg:text", ns)]
+        for text in ("red: enriched in Condition 1", "blue: enriched in Condition 2",
+                     "Arm 1 (nt)", "Arm 2 (nt)", "-log10 adjusted p"):
+            self.assertIn(text, texts)
         self.assertGreater(len(sim_svg.findall(".//svg:g/svg:rect", ns)), 0)
 
     def test_compare_sample_table_three_col_and_two_col(self):
@@ -191,10 +203,12 @@ class CompareCliTests(unittest.TestCase):
         out2 = self.dir / "out2"
         # All contact maps precomputed: -a/--gene is optional here
         self.assertEqual(compare_cli.main(["compare", "-i", str(table2), "-o", str(out2)]), 0)
-        self.assertEqual(
-            json.loads((out2 / "summary.json").read_text())["significant_up"],
-            json.loads((out3 / "summary.json").read_text())["significant_up"],
-        )
+        # HYB rows count their records on the gene; contact-only tables have
+        # no library sizes and test the same cells with median-of-ratios.
+        s2, s3 = (json.loads((out / "summary.json").read_text()) for out in (out2, out3))
+        self.assertEqual((s3["normalization"], s3["library_sizes"]), ("hyb-target-rna", [3200, 3210, 3000, 3000]))
+        self.assertEqual((s2["normalization"], s2["library_sizes"]), ("median-of-ratios", None))
+        self.assertEqual(s2["cells_tested"], s3["cells_tested"])
 
         # Each row's fourth column selects its RNA; -a overrides it. Both
         # RNAs are present in b2's HYB, and neither may reuse the wrong cache.
@@ -218,12 +232,98 @@ class CompareCliTests(unittest.TestCase):
                          [f"a1.{GENE}.contact.txt", f"a2.{GENE}.contact.txt", f"b1.{GENE}.contact.txt", f"b2.{GENE_C}.contact.txt"])
         self.assertEqual((out5 / "results.tsv").read_bytes(), (out3 / "results.tsv").read_bytes())
 
+        # An explicit gene header preserves numeric gene IDs rather than
+        # treating one numeric ID as coverage for the whole table.
+        b2.write_text(b2.read_text().replace(GENE_C, "12345"), encoding="utf-8")
+        table4.write_text("hyb\tcontact\tcondition\tgene\n" + table4.read_text().replace(GENE_C, "12345"),
+                          encoding="utf-8")
+        out6 = self.dir / "out6"
+        self.assertEqual(compare_cli.main(["compare", "-i", str(table4), "-o", str(out6)]), 0)
+        self.assertTrue((out6 / "contacts" / "b2.12345.contact.txt").is_file())
+        self.assertEqual((out6 / "results.tsv").read_bytes(), (out3 / "results.tsv").read_bytes())
+
+    def test_compare_sample_table_uses_supplied_read_coverage(self):
+        hybs = [_make_intra_hyb(self.dir / f"s{j}.hyb", seed=111 + j) for j in range(4)]
+        contacts = [coverage.write_contact(hyb, GENE, self.dir / f"s{j}.contact.txt")
+                    for j, hyb in enumerate(hybs)]
+        counts = [_cells(path.read_bytes()) for path in contacts]
+        # Geometric mean = 400. Unequal sizes within and between conditions
+        # detect ignored coverage, wrong sample ordering and pre-rounded counts.
+        sizes = [100, 200, 800, 1600]
+        size_text = ["1e2", "200.0", "800", "1600"]
+        factors = [0.25, 0.5, 2.0, 4.0]
+        for label, order, conditions, header, use_hyb in (
+            ("named", [0, 1, 2, 3], ["NT", "NT", "Ar", "Ar"], "", True),
+            ("header_word", [0, 1, 2, 3], ["group", "group", "Ar", "Ar"], "", True),
+            ("aliases", [2, 3, 0, 1], ["1", "condition_one", "two", "2"],
+             "hyb\tcontact\tcondition\tcoverage\n", False),
+        ):
+            with self.subTest(label):
+                table = self.dir / f"{label}.tsv"
+                table.write_text(header + "".join(
+                    f"{hybs[j].name if use_hyb else '-'}\t{contacts[j].name}\t{conditions[j]}\t{size_text[j]}\n"
+                    for j in order), encoding="utf-8")
+                out = self.dir / label
+                args = ["compare", "-i", str(table), "-o", str(out)]
+                self.assertEqual(compare_cli.main(args + (["-a", GENE] if use_hyb else [])), 0)
+                summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+                np.testing.assert_allclose(summary["size_factors"], [factors[j] for j in order], rtol=1e-12)
+                self.assertEqual(summary["normalization"], "supplied-target-rna")
+                self.assertEqual(summary["library_sizes"], [sizes[j] for j in order])
+                expected_labels = (conditions[0], conditions[2]) if use_hyb else ("Condition 1", "Condition 2")
+                self.assertEqual((summary["label_one"], summary["label_two"]), expected_labels)
+                texts = [node.text for node in _parse_svg(out / "differential_map.svg").iter()
+                         if node.tag.endswith("}text")]
+                self.assertIn(f"red: enriched in {expected_labels[0]}", texts)
+                self.assertIn(f"blue: enriched in {expected_labels[1]}", texts)
+                with (out / "results.tsv").open(encoding="utf-8") as handle:
+                    rows = list(csv.DictReader(handle, delimiter="\t"))
+                expected_cells = {cell for cell in set().union(*counts)
+                                  if sum(sample.get(cell, 0) for sample in counts) > 2}
+                self.assertEqual({(int(row["x"]), int(row["y"])) for row in rows}, expected_cells)
+                for row in rows:
+                    cell = int(row["x"]), int(row["y"])
+                    raw = [sample.get(cell, 0) for sample in counts]
+                    self.assertEqual([int(row[f"s{j}"]) for j in order], [raw[j] for j in order])
+                    expected_mean = (raw[0] * 4 + raw[1] * 2 + raw[2] / 2 + raw[3] / 4) / 4
+                    self.assertAlmostEqual(float(row["baseMean"]), expected_mean, places=9)
+                # NT appears first but sorts after Ar. Legacy one stays the
+                # numerator even when condition-two samples are listed first.
+                self.assertGreater(float(np.median([float(row["log2FoldChange"]) for row in rows])), 2.0)
+
+    def test_compare_rejects_invalid_coverage_and_condition_tables(self):
+        rows = ["a.hyb\t-\tAr\t100", "b.hyb\t-\tAr\t200", "c.hyb\t-\tNT\t800"]
+        cases = []
+        for value in ("0", "-1", "NaN", "Inf", "-Inf", "1e999", "unknown", "-", ""):
+            cases.append(("\n".join([f"a.hyb\t-\tAr\t{value}"] + rows[1:]), "coverage"))
+        cases.extend([
+            ("\n".join(["a.hyb\t-\tAr"] + rows[1:]), "coverage"),
+            ("\n".join(["a.hyb\tAr"] + rows[1:]), "coverage"),
+            ("hyb\tcontact\tcondition\tcoverage\n" + "\n".join(row.rsplit("\t", 1)[0] + "\tbad" for row in rows),
+             "coverage"),
+            ("\n".join(rows).replace("b.hyb\t-\tAr", "b.hyb\t-\tother"), "exactly two conditions"),
+            ("\n".join(rows).replace("c.hyb\t-\tNT", "c.hyb\t-\tAr"), "exactly two conditions"),
+            ("\n".join(rows).replace("c.hyb\t-\tNT", "c.hyb\t-\t"), "condition"),
+        ])
+        for text, message in cases:
+            with self.subTest(text=text):
+                table = self.dir / "invalid.tsv"
+                table.write_text(text, encoding="utf-8")
+                out = self.dir / "not_written"
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                    code = compare_cli.main(["compare", "-i", str(table), "-a", GENE, "-o", str(out)])
+                self.assertEqual(code, 2)
+                self.assertIn(message, stderr.getvalue())
+                self.assertEqual(len(stderr.getvalue().splitlines()), 1)
+                self.assertFalse(out.exists())
+
     def test_legacy_compare_input_table(self):
         # data/hyb2_compare_input.table is hyb2_compare's layout: <hyb> <contact.txt>
         # <condition>, separated by spaces; relative paths are found next to the table
         table = REPO / "data" / "hyb2_compare_input.table"
         rows = compare_cli._parse_sample_table(table)
-        self.assertEqual([(hyb.name, contact.name, one, gene) for hyb, contact, one, gene in rows],
+        self.assertEqual([(row.hyb.name, row.contact.name, row.condition == "condition_one", row.gene) for row in rows],
                          [("1.hyb", "1.contact.txt", True, None), ("2.hyb", "2.contact.txt", True, None),
                           ("3.hyb", "3.contact.txt", False, None), ("4.hyb", "4.contact.txt", False, None)])
         # With its .hyb files next to a copy and no contact.txt, -a makes the maps
@@ -255,7 +355,7 @@ class CompareCliTests(unittest.TestCase):
                          (2, 100, 0.05, 1, 0.01))
         self.assertEqual(compare_cli.BIN_SIZE, 10)
 
-    def test_compare_inter_rna_and_empty_significant_svg(self):
+    def test_compare_inter_rna_and_nonsignificant_svg(self):
         a1 = _make_pair_hyb(self.dir / "pa1.hyb", seed=21, enriched=200)
         a2 = _make_pair_hyb(self.dir / "pa2.hyb", seed=22, enriched=200)
         b1 = _make_pair_hyb(self.dir / "pb1.hyb", seed=23, enriched=0)
@@ -288,9 +388,9 @@ class CompareCliTests(unittest.TestCase):
         self.assertEqual(compare_cli.main(["compare", "-i", str(table), "-a", GENE, "-b", GENE_B, "-o", str(out_table)]), 0)
         self.assertEqual((out_table / "results.tsv").read_bytes(), (out / "results.tsv").read_bytes())
 
-        # Both conditions drawn from one distribution: no significant cell, and a
-        # valid SVG that says so.  (Identical replicates would make DESeq2's
-        # dispersion fit fail, as it does in R.)
+        # No significant cells must not hide the nonsignificant cells with valid
+        # adjusted p-values. Identical replicates would make the dispersion fit
+        # fail, so draw both conditions from the same distribution instead.
         b3 = _make_pair_hyb(self.dir / "pb3.hyb", seed=25, enriched=0)
         b4 = _make_pair_hyb(self.dir / "pb4.hyb", seed=26, enriched=0)
         out_empty = self.dir / "empty_sig"
@@ -303,8 +403,73 @@ class CompareCliTests(unittest.TestCase):
             "-o", str(out_empty),
         ])
         self.assertEqual(rc2, 0)
-        _parse_svg(out_empty / "differential_map.svg")
-        self.assertIn("No significant cells", (out_empty / "differential_map.svg").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((out_empty / "summary.json").read_text())["significant"], 0)
+        svg = _parse_svg(out_empty / "differential_map.svg")
+        with (out_empty / "results.tsv").open(encoding="utf-8") as handle:
+            finite = [row for row in csv.DictReader(handle, delimiter="\t")
+                      if row["padj"] != "NA" and row["log2FoldChange"] != "NA"]
+        self.assertGreater(len(finite), 0)
+        self.assertEqual(len(svg.findall(".//{http://www.w3.org/2000/svg}g/{http://www.w3.org/2000/svg}rect")),
+                         len(finite))
+
+    def test_compare_large_differential_map_preserves_cells_and_bin_size(self):
+        # >8,000 cells spanning 6,000 nt used to be merged and widened for display.
+        # High coordinates must not round 10-nt tile dimensions or positions away,
+        # even close to the largest supported coordinate (2**31 - 1).
+        # Opposite enrichments also catch a reversed contrast or an incorrect cap.
+        for offset_x, offset_y, limit in (
+            (0, 0, 6000),
+            (200_000_000, 80_000_000, 200_006_000),
+            (2_147_477_640, 2_000_000_000, 2_147_483_640),
+        ):
+            with self.subTest(offset_x=offset_x, offset_y=offset_y):
+                rng = np.random.default_rng(71)
+                cells = [(offset_x + 10 * (i % 600), offset_y + 10 * (i // 600)) for i in range(8500)]
+                base = 20 + np.arange(len(cells)) % 11
+                up = np.arange(len(cells)) % 2 == 0
+                table_rows = []
+                for j in range(4):
+                    means = base * np.where(up == (j < 2), 40, 1)
+                    counts = rng.negative_binomial(8, 8 / (8 + means))
+                    contact = self.dir / f"large{j}.contact.txt"
+                    contact.write_text("".join(f"{x}\t{y}\t{count}\n" for (x, y), count in zip(cells, counts)),
+                                       encoding="utf-8")
+                    table_rows.append(f"-\t{contact.name}\t{'one' if j < 2 else 'two'}\t1\n")
+                table = self.dir / "large.table"
+                table.write_text("".join(table_rows), encoding="utf-8")
+                out = self.dir / f"large_out_{offset_x}"
+                self.assertEqual(compare_cli.main([
+                    "compare", "-i", str(table), "-o", str(out), "--padj", "1e-300",
+                    "--label-one", "Ar & <stress>", "--label-two", "NT > control",
+                ]), 0)
+                svg = _parse_svg(out / "differential_map.svg")
+                ns = {"s": "http://www.w3.org/2000/svg"}
+                texts = [node.text for node in svg.findall(".//s:text", ns)]
+                self.assertIn("red: enriched in Ar & <stress>", texts)
+                self.assertIn("blue: enriched in NT > control", texts)
+                tiles = svg.findall(".//s:g/s:rect", ns)
+                self.assertEqual(len(tiles), len(cells))
+                panel = svg.find(".//s:clipPath/s:rect", ns)
+                left, top, size = (float(panel.get(name)) for name in ("x", "y", "width"))
+                observed = {}
+                for tile in tiles:
+                    x, y, w, h = (float(tile.get(name)) for name in ("x", "y", "width", "height"))
+                    # Measure in nt: a loose tolerance in SVG units accepts zero
+                    # width/height when the axis spans hundreds of millions of nt.
+                    self.assertAlmostEqual(w / size * limit, 10, delta=1e-3)
+                    self.assertAlmostEqual(h / size * limit, 10, delta=1e-3)
+                    coordinate = (round((x + w / 2 - left) / size * limit),
+                                  round((top + size - y - h / 2) / size * limit))
+                    self.assertEqual((int(tile.get("data-x")), int(tile.get("data-y"))), coordinate)
+                    self.assertNotIn(coordinate, observed)
+                    observed[coordinate] = tile.get("fill").lower()
+                self.assertEqual(set(observed), set(cells))
+                self.assertTrue({"#ff0000", "#0000ff"} <= set(observed.values()))
+                with (out / "results.tsv").open(encoding="utf-8") as handle:
+                    for row in csv.DictReader(handle, delimiter="\t"):
+                        if float(row["padj"]) <= 0.01:
+                            expected = "#ff0000" if float(row["log2FoldChange"]) > 0 else "#0000ff"
+                            self.assertEqual(observed[int(row["x"]), int(row["y"])], expected)
 
     def test_errors_exit_with_status_2_and_one_line(self):
         h1 = _make_intra_hyb(self.dir / "h1.hyb", seed=1)

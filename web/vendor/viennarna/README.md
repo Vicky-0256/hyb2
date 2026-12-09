@@ -3,8 +3,8 @@
 `hyb2_vienna_fold.c` is a deliberately small C boundary around RNAlib's global
 MFE, hard-base-pair, and two-strand RNAcofold interfaces. The browser worker
 calls only this boundary; it does not run a shell or send a sequence to a
-service. RNAcofold results supply the per-HYB-row evidence used by the local
-COMRADES constraint workflow.
+service. ViennaRNA MFE and RNAcofold on the RNA Structure page and the HYB dG
+tools fold with it.
 
 The deploy workflow invokes `scripts/build/build-vienna-wasm.sh`. It downloads the
 official ViennaRNA 2.7.2 source release, verifies its SHA-256, builds RNAlib

@@ -180,6 +180,8 @@ func keepExport(t *testing.T, name, text string) {
 	}
 }
 
+// Empty panels start folded to their title and why they are empty; Show
+// opens them.
 func TestComparePanelsWithoutFolds(t *testing.T) {
 	a, f := openPanels(t)
 	f.ops["list_structures"] = core.Obj{"structures": []any{}}
@@ -187,8 +189,19 @@ func TestComparePanelsWithoutFolds(t *testing.T) {
 	tt := ui.NewTester(a.View, 1100, 3600)
 	a.Navigate("compare", nil)
 	csSettle(a, tt)
-	for _, text := range []string{"Fold the whole RNA of each lineage on the Structure page (Setup → The whole RNA) to draw the regions.",
-		"Not computed for this test yet.", "Compute"} {
+	regions := "Fold the whole RNA of each lineage on the Structure page (Setup → The whole RNA) to draw the regions."
+	if !tt.HasText("Needs a whole-RNA fold of each lineage (Structure page).") || !tt.HasText("Not computed for this test yet.") ||
+		tt.HasText(regions) || tt.HasText("Compute") {
+		t.Fatalf("empty panels not folded: %q", tt.Texts())
+	}
+	snapshot(t, tt, "compare-panels-folded")
+	for range 2 {
+		if err := tt.Click("Show"); err != nil {
+			t.Fatal(err)
+		}
+		csSettle(a, tt)
+	}
+	for _, text := range []string{regions, "Not computed for this test yet.", "Compute"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}

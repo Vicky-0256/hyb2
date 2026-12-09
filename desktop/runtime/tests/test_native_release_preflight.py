@@ -120,7 +120,7 @@ class PackagedSourceTests(unittest.TestCase):
                 if name == shared:
                     with self.assertRaisesRegex(ValueError, f'missing from the Git index: {name}'):
                         self.web.stage_web_sources(self.repo, self.root / 'browser', self.root / 'assets')
-                else:  # The browser has its own JS IRIS and COMRADES, not these desktop modules.
+                else:  # The browser runs neither IRIS nor COMRADES and does not use these desktop modules.
                     self.web.stage_web_sources(self.repo, self.root / 'browser', self.root / 'assets')
             subprocess.run(['git', 'add', '--', name], cwd=self.repo, check=True)
 
@@ -266,26 +266,24 @@ class PackagedSourceTests(unittest.TestCase):
 
     def native_tool(self, command, sha=None, error=None):
         # Exercise both CLI entry points and the real manifest. Only the external
-        # interpreter/Bowtie smoke is stubbed; no fixture executable is run.
+        # interpreter/Bowtie/Java smoke is stubbed; no fixture executable is run.
         out, err = io.StringIO(), io.StringIO()
         if command == 'stage':
             module = self.stage
-            python, bowtie = self.root / 'cpython', self.root / 'bowtie'
+            python, bowtie, java = self.root / 'cpython', self.root / 'bowtie', self.root / 'java'
             inputs = [python / ('python.exe' if os.name == 'nt' else 'bin/python3'),
-                      *(bowtie / 'bin' / n for n in self.stage.BOWTIE_BINARIES), bowtie / 'LICENSE', bowtie / 'VERSION']
+                      *(bowtie / 'bin' / n for n in self.stage.BOWTIE_BINARIES), bowtie / 'LICENSE', bowtie / 'VERSION',
+                      java / 'bin' / ('java.exe' if os.name == 'nt' else 'java'), java / 'legal/java.base/LICENSE']
             for path in inputs:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
             target = self.root / 'refused' if error else self.native
             args = ['--output', str(target), '--standalone-python', str(python), '--bowtie2', str(bowtie),
-                    '--source-id', 'fixture; sha256=' + '0' * 64]
+                    '--java', str(java), '--source-id', 'fixture; sha256=' + '0' * 64]
         else:
             module = self.verify
             args = ['--resource-root', str(self.native)]
-        pins = self.stage.evidence_pins()
-        details = {'base_prefix': 'python', 'bowtie2': True, 'viennarna': True, 'cutadapt': {'version': '5.2'}, 'evidence': {
-            'mcp': pins['mcp'], 'rnacentral-mcp-server': pins['rnacentral-mcp-server'],
-            'packages': len(pins), 'worker_status': 'passed'}}
+        details = {'base_prefix': 'python', 'bowtie2': True, 'varna': True, 'viennarna': True, 'cutadapt': {'version': '5.2'}}
         with ExitStack() as stack:
             stack.enter_context(patch.dict(os.environ))
             os.environ.pop('GITHUB_SHA', None)

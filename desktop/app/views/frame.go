@@ -5,9 +5,7 @@ package views
 // and the Methods and File format pages.
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -128,82 +126,17 @@ func (a *App) themePref(c *ui.Context) {
 
 // ---- motion
 
-// The Motion preference is the web's Display › Motion: Animated or
-// Reduced, following the system's Reduce Motion until chosen. It belongs
-// to this computer, so it is kept in DataDir/display.json.
-const (
-	motionFull    = "full"
-	motionReduced = "reduced"
-)
-
-var motionLabels = []string{"Animated", "Reduced"}
-
-func (a *App) loadMotion() string {
-	if a.DataDir == "" {
-		return ""
-	}
-	var stored struct {
-		Motion string `json:"motion"`
-	}
-	raw, err := os.ReadFile(filepath.Join(a.DataDir, "display.json"))
-	if err != nil || json.Unmarshal(raw, &stored) != nil {
-		return ""
-	}
-	if stored.Motion == motionFull || stored.Motion == motionReduced {
-		return stored.Motion
-	}
-	return ""
-}
-
-func (a *App) chooseMotion(motion string) {
-	a.motion = motion
-	if a.DataDir == "" {
-		return
-	}
-	raw, _ := json.MarshalIndent(map[string]string{"motion": motion}, "", "  ")
-	err := os.MkdirAll(a.DataDir, 0o755)
-	if err == nil {
-		err = core.WriteFileAtomic(filepath.Join(a.DataDir, "display.json"), raw)
-	}
-	if err != nil {
-		a.Toast("Could not save the motion setting: %v", err)
-	}
-}
-
-// reduceMotion reports whether changes show at once: Reduced chosen, or
-// nothing chosen and the system asks for less motion. (Animated cannot
-// undo the system's setting: mygo's own transitions follow it.)
-func (a *App) reduceMotion(c *ui.Context) bool {
-	return a.motionReducedWith(c.Preferences().ReduceMotion)
-}
-
-// motionReducedWith is reduceMotion for the system's setting.
-func (a *App) motionReducedWith(system bool) bool {
-	return a.motion == motionReduced || a.motion == "" && system
-}
+// reduceMotion reports whether changes show at once: the system asks for
+// less motion (Reduce Motion), which the app follows as the web follows
+// prefers-reduced-motion.
+func (a *App) reduceMotion(c *ui.Context) bool { return c.Preferences().ReduceMotion }
 
 // applyMotion makes this frame's animations go to their targets at once
 // when motion is reduced.
 func (a *App) applyMotion(c *ui.Context) {
-	a.systemReduce = c.Preferences().ReduceMotion
 	if a.reduceMotion(c) {
 		c.DisableAnimations()
 	}
-}
-
-func (a *App) motionPref(c *ui.Context) {
-	t := c.Theme()
-	selected := 0
-	if a.reduceMotion(c) {
-		selected = 1
-	}
-	ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "Motion").Width(120)
-		if ui.Segmented(c.Key("pref-motion"), &selected, motionLabels...).Label("Motion").Changed() {
-			a.chooseMotion([]string{motionFull, motionReduced}[selected])
-		}
-	})
-	ui.Text(c, "Reduced keeps every change instant; it follows your system setting until you choose here.").FontSize(FontSmall).TextColor(t.TextMuted)
 }
 
 // ---- command palette
@@ -281,13 +214,6 @@ func (a *App) commands() []command {
 	for i, v := range themeValues {
 		theme := v
 		out = append(out, command{group: "General", title: "Appearance: " + themeLabels[i], current: a.theme == theme, run: func() { a.chooseTheme(theme) }})
-	}
-	// the effective setting, the system's Reduce Motion included (the
-	// web's root.dataset.motion)
-	if a.motionReducedWith(a.systemReduce) {
-		out = append(out, command{group: "General", title: "Turn motion on", run: func() { a.chooseMotion(motionFull) }})
-	} else {
-		out = append(out, command{group: "General", title: "Reduce motion", run: func() { a.chooseMotion(motionReduced) }})
 	}
 	if a.Project != nil {
 		// the web's "Start over…"
@@ -633,12 +559,12 @@ var pageHelp = map[string][]string{
 	"explore": {"Interactions lists every record; filter by scope, type, search, support, ΔG or arm position, and click a row for its sequence.",
 		"Contact map: each cell counts the records whose two arms fall in that pair of bins; a diagonal band is local folding, off-diagonal spots are long-range.",
 		"Viewpoint shows where along the RNA the arms bind; Region lists what touches a range and folds it.",
-		"Binding energies recalculates the ΔG column of one sample's .hyb with RNAduplex by default (RNAcofold can be selected explicitly), as a task; the sample's own file is not changed."},
+		"Binding energies recalculates the ΔG column of an imported .hyb with RNAduplex by default (RNAcofold can be selected explicitly), as a task; the sample's own file is not changed. A sample run through the pipeline already has it."},
 	"compare": {"Contrast two conditions with replicates: the differential test (DESeq2) says whether a contact differs; the quick view only describes normalised counts.",
 		"Pick a merged interaction to locate it, open its region or fold both conditions."},
-	"structure": {"Predict a secondary structure with CPLfold, CPLcofold, ViennaRNA MFE, COMRADES (ViennaRNA or mfold) or IRIS; all but ViennaRNA MFE can be guided by the selected samples' chimeric reads.",
+	"structure": {"Predict a secondary structure with CPLfold, CPLcofold, ViennaRNA MFE, COMRADES or IRIS; all but ViennaRNA MFE can be guided by the selected samples' chimeric reads.",
 		"Long RNAs fold in windows; the page says how long a fold should take before it starts."},
-	"report":      {"The project at a glance: data, counts, differential tests and structures, as one HTML file to share, a PDF to print, or a ZIP for an AI assistant or for further analysis."},
+	"report":      {"The project at a glance: data, counts, differential tests and structures, as one HTML file to share, a PDF to print, or a ZIP of every table and figure for further analysis or an AI assistant."},
 	"methods":     {"How each number on the analysis pages is calculated, in the order of the pages."},
 	"file-format": {"The columns HYB2 reads in a .hyb file, and which optional columns it uses."},
 	"privacy":     {"Where your data goes (nowhere outside this computer) and the one optional public lookup."},
@@ -724,7 +650,7 @@ var methodsText = []textSection{
 	{"Compare", "The differential test is a port of the DESeq2 1.46 Wald test on the 10-nt contact maps of the replicates, followed by hyb2_compare's merge of significant cells into interactions. The quick view is descriptive: each dataset is scaled to counts per million of its library, each condition is the mean of its datasets, and the effect is log2((A + 1) / (B + 1)); it has no statistics."},
 	{"RNA structure", fmt.Sprintf("CPLfold predicts the structure with the web app's defaults: beam 200, one phase-1 candidate, an energy window of 5 kcal/mol, evidence weight α 0.5, pseudoknot penalty β 0, pseudoknots off (candidates ranked with Turner 2004; the %s model ranks them when pseudoknots are on); Advanced changes them. Evidence comes from the selected samples' chimeric reads on the folded region. Long RNAs fold in windows. "+
 		"ViennaRNA MFE (2.7.2, Turner 2004 parameters) folds the sequence alone at a chosen temperature and minimum hairpin loop, with optional hard base pairs enforced in every loop; RNAcofold folds two regions as two strands from their sequences alone. "+
-		"HYB2's COMRADES variant uses RNAduplex to predict cross-arm pairs for each chimera inside the region (the original method uses RNAcofold), merges the strongest 1,001 intermolecular pairs into stems (weak stem ends trimmed), fits up to %g stems as hard pairs in ranked and seeded random orders, and keeps the structure whose pairs carry the most evidence (at most 3,000 nt). Its final folding program is ViennaRNA (bundled) or mfold 3.6 (installed separately; Preferences › mfold), which applies the stems as forced pairs at %g °C.",
+		"HYB2's COMRADES variant uses RNAduplex to predict cross-arm pairs for each chimera inside the region (the original method uses RNAcofold), merges the strongest 1,001 intermolecular pairs into stems (weak stem ends trimmed), fits up to %g stems as hard pairs in ranked and seeded random orders, and keeps the structure whose pairs carry the most evidence (at most 3,000 nt). Its final folding program is ViennaRNA (bundled) or mfold 3.6 (installed separately on macOS or Linux; Preferences › mfold), which applies the stems as forced pairs at %g °C.",
 		engineSettings(engineCPLfold).DefaultModel, engineSettings(engineComrades).Ranges["constraintLimit"][1], engineSettings(foldMfold).Ranges["temperature"][0])},
 }
 
@@ -737,7 +663,7 @@ var privacyText = []textSection{
 		"Results, task logs and the page you were on are kept in the project folder; Preferences and the list of recent projects stay in the app's settings on this computer. " +
 		"The app has no analytics."},
 	{"The one exception you control", "Allow external public-data lookups (RNAcentral), in Preferences: " + lookupOffText + " " +
-		lookupNoticeText + " " + lookupCaveatText + " Test connection only starts the helper on this computer, and Clear cache forgets the answers kept here."},
+		lookupNoticeText + " " + lookupCaveatText + " Test connection asks rnacentral.org for its API index without any identifier, and Clear cache forgets the answers kept in memory."},
 	{"Links", "Links to sources and licences open in your web browser only when you click them."},
 }
 

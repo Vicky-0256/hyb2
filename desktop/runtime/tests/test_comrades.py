@@ -1,7 +1,6 @@
 """COMRADES on the yeast U2 snRNA: the source CLI (bin/comrades) and the
 desktop structure task give the original hyb2_fold's structure, and the CLI
-gives the desktop app's result. scripts/verify/verify-structure-worker.cjs
-checks the web worker on the same data.
+gives the desktop app's result.
 
 data/U2.fasta is the U2 snRNA (LSR1, 1,175 nt) and data/U2-U2.hyb.gz its
 2,413 U2-U2 chimeras in the Brr2 data of Kudla et al. 2011 (PNAS 108:10010).
@@ -165,6 +164,23 @@ class U2Tests(unittest.TestCase):
 
 
 class DuplexDefaultTests(unittest.TestCase):
+    def test_overlapping_arms_count_each_pair_once_per_row(self):
+        from hyb2analysis import comrades
+
+        sequence = "GGGGCCCC"
+        # Independent rows may share a read id, e.g. across input files.
+        # Deduplicate pairs within each row, not the records or their ids.
+        overlap = {"one": sequence, "two": sequence, "oneStart": 1, "twoStart": 1, "recordId": "overlap"}
+        arms = [overlap, dict(overlap),
+                {"one": "GGGG", "two": "CCCC", "oneStart": 1, "twoStart": 5, "recordId": "disjoint"}]
+        result = comrades.fold(sequence, arms, comrades.parameters({"constraint_limit": 1, "random_folds": 0}))
+        evidence = result["evidence"]
+        self.assertEqual({(p["one"], p["two"]): p["count"] for p in evidence["scoredEvidencePairs"]},
+                         {(1, 8): 3, (2, 7): 3, (3, 6): 3, (4, 5): 3})
+        self.assertEqual((evidence["inputRecords"], evidence["mappedPairObservations"]), (3, 12))
+        for pair in evidence["selectedEvidencePairs"]:
+            self.assertEqual(pair["recordIds"], ["overlap", "overlap", "disjoint"])
+
     def test_cli_and_desktop_evidence_uses_local_duplex_offsets(self):
         # RNAcofold closes the hairpin within arm one and misses the short
         # arm-to-arm duplex. Include reversed arms, repeats and a no-pair row.

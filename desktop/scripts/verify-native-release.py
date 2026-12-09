@@ -20,15 +20,15 @@ LICENSE_FILES = ["third_party/bowtie2/LICENSE",
                  "third_party/cplfold/LICENSES/LinearFold-LICENSE.txt",
                  "third_party/cplfold/LICENSES/GPL-3.0-or-later.txt",
                  "third_party/cplfold/LICENSES/GPL-2.0-or-later.txt",
-                 "third_party/varna/LICENSE"]
+                 "third_party/varna/LICENSE",
+                 "java/legal/java.base/LICENSE"]
 
 
 def fail(message: str) -> int:
     print("native release preflight: FAILED", file=sys.stderr)
     print(message, file=sys.stderr)
     print("Acquire a verified relocatable CPython 3.11.x distribution for this platform,\n"
-          "install the pinned binary wheels from desktop/runtime/requirements-native.txt\n"
-          "and desktop/runtime/requirements-evidence.txt (--require-hashes),\n"
+          "install the pinned binary wheels from desktop/runtime/requirements-native.txt,\n"
           "then stage it with desktop/scripts/stage-native.py --standalone-python ...\n"
           "--source-id 'URL; sha256=...' .", file=sys.stderr)
     return 2
@@ -117,16 +117,10 @@ def main() -> int:
         return fail("ViennaRNA 2.7.2 is not installed in the bundled Python (needed for pipeline -e 1)")
     if not (details.get("cutadapt") or {}).get("version") == "5.2":
         return fail("cutadapt 5.2 is not installed in the bundled Python (needed for adapter trimming before mapping)")
-    evidence = details.get("evidence")
-    if not evidence:
-        return fail("RNAcentral evidence packages (mcp, rnacentral-mcp-server) are not installed in the bundled Python:\n"
-                    "install desktop/runtime/requirements-evidence.txt with --require-hashes")
-    pins = staging.evidence_pins()
-    if (evidence.get("mcp"), evidence.get("rnacentral-mcp-server")) != (pins["mcp"], pins["rnacentral-mcp-server"]) \
-            or evidence.get("packages") != len(pins) or evidence.get("worker_status") != "passed":
-        return fail(f"evidence runtime does not match requirements-evidence.txt: {evidence}")
     if not details.get("bowtie2"):
         return fail("Bowtie2 is not bundled: stage with --bowtie2 <acquire-bowtie2.py output>")
+    if not details.get("varna"):
+        return fail("Java is not bundled (VARNA draws structures in it): stage with --java <acquire-java.py output>")
     print(json.dumps({"ok":True,"project_commit":revision,"resource_root":str(root),"portable":True,"platform":platform.system(),"architecture":expected_arch,"runtime":details,"cplfold":"passed"}, indent=2))
     return 0
 

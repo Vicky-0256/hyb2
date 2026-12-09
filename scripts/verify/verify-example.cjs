@@ -10,14 +10,21 @@
 //   (panel C)  ->  region structures (D, E)  ->  folding energies with the
 //   ViennaRNA WebAssembly build (F, G; skipped when it is not built).
 //
+// The card's differential test normalizes by target-RNA library sizes and is
+// checked against python -m hyb2analysis compare on the same four HYBs. The
+// steps after it rerun the engine with median-of-ratios, as R's DESeq() does,
+// so that they keep the original pipeline's numbers.
+//
 // The expected numbers come from the original HYB2 pipeline on the same four
-// 1-in-10 subsets (scripts/build/make-example-reference.sh): plot_hybrids_3.awk
-// contact maps, bin/hyb2_compare (DESeq_run.R, R DESeq2 1.46, -m 2 -r 100),
-// plot_similarity_map on the merged maps with bins >= 10, and
+// 1-in-10 subsets: plot_hybrids_3.awk contact maps, bin/hyb2_compare
+// (DESeq_run.R, R DESeq2 1.46, -m 2 -r 100), plot_similarity_map on the
+// merged maps with bins >= 10, and
 // reproduce_zikv/analysis/select_regions_cplfold.py / folding_energy.py with
-// R's t.test.  With HYB2_EXAMPLE_REFERENCE=<dir> (that script's output) the
-// similarity map, significant cells, interactions and energies are compared
-// cell by cell as well.
+// R's t.test.  With HYB2_EXAMPLE_REFERENCE=<dir>, a directory holding those
+// runs' outputs (sim_ZAFR_ZILM_min10.contact.txt,
+// DESeq_sub_significant.padj_heatmap.txt, sub_100range_{pos,neg}_enrichment.txt,
+// AFR_vs_ILM_sub.tsv), the similarity map, significant cells, interactions and
+// energies are compared cell by cell as well.
 //
 // The differential test takes ~15 s; HYB2_EXAMPLE_QUICK=1 stops after the
 // Compare maps.
@@ -40,6 +47,11 @@ const EXPECTED = {
   // plot_hybrids_3.awk 10-nt cells per replicate
   cells: { ZAFR_REP1: 378442, ZAFR_REP2: 432622, ZILM_REP2: 412893, ZILM_REP3: 429777 },
   similarity: { cells: 20958, cap: 45, floor: 10 },
+  // the card as it runs: target-RNA library sizes (each replicate's records
+  // on its lineage's genome), the same as python -m hyb2analysis compare with
+  // a table of the four HYBs and each lineage's gene (-m 2 -r 100 --padj 0.05)
+  deseqTargetRna: { librarySizes: [22416, 34939, 57636, 18466], significant: 9030, significantUp: 5068, significantDown: 3962,
+    interactionsUp: 216, interactionsDown: 173, strictUp: 136, strictDown: 120 },
   // R finds 8,353 significant cells (2,755 up): one more cell, 4810_4740,
   // sits on the cutoff (padj 0.0500069 in R, 0.0499966 here; the port's padj
   // agree with R to ~1e-3 relative, see verify-deseq.cjs).  The merged
@@ -467,6 +479,28 @@ async function main() {
     await new Promise(function (resolve) { setTimeout(resolve, 100); });
   }
   assert.equal(deseq.status, "done", deseq.error);
+  const counts = function (result) {
+    const strong = result.interactions.filter(function (row) { return row.padj < 0.01; });
+    const sm = result.summary;
+    return { significant: sm.significant, significantUp: sm.significantUp, significantDown: sm.significantDown, interactionsUp: sm.interactionsUp,
+      interactionsDown: sm.interactionsDown, strictUp: strong.filter(function (row) { return row.direction === "up"; }).length,
+      strictDown: strong.filter(function (row) { return row.direction === "down"; }).length };
+  };
+  assert.equal(deseq.result.summary.normalization, "hyb-target-rna");
+  same(Object.assign({ librarySizes: deseq.result.summary.librarySizes }, counts(deseq.result)), EXPECTED.deseqTargetRna,
+    "differential test = Python CLI with target-RNA library sizes");
+  log("differential test: " + deseq.result.summary.significant + " significant cells with target-RNA library sizes (Python CLI agrees)");
+
+  // R's DESeq() estimated median-of-ratios size factors: rerun the engine that
+  // way, and feed the arc map from it, for the comparisons with R below.
+  const legacyPlan = card.rnaPlan(comparison);
+  const legacySamples = await Promise.all(legacyPlan.map(async function (item) {
+    const arms = await provider.getArms({ datasetIds: [item.dataset.id] }, { rna: item.rnaX });
+    return { name: item.dataset.label, cells: D.binArms(card.collectArms(arms, item), 10) };
+  }));
+  deseq.result = Object.assign({}, deseq.result, D.compare(legacySamples,
+    legacyPlan.map(function (item) { return item.dataset.condition === "A"; }), { minCount: 2, radius: 100, alpha: 0.01, padjCutoff: 0.05 }));
+  card.handleAction(state, "deseq-use-arcmap", {}, api);
   const s = deseq.result.summary;
   const strict = deseq.result.interactions.filter(function (row) { return row.padj < 0.01; });
   same({
@@ -593,7 +627,11 @@ async function main() {
     comparison: Object.assign({}, comparison, { result: result }), arcMap: state.arcMap, regionPanels: rp.defaultState(),
     foldingEnergy: energyRows ? Object.assign(fe.defaultState(), { results: { rows: energyRows, length: 40 } }) : fe.defaultState()
   };
-  const record = R.build(session, {});
+  // every record, as app.js prepareReportRecord() asks the provider for the
+  // filtered ones (the example's default filters keep them all)
+  const filtered = await provider.queryHybrids({ datasetIds: ["primary"] }, { offset: 0, limit: R.MAX_ANALYSIS_ROWS });
+  assert.equal(filtered.total, EXPECTED.records.ZAFR_REP1);
+  const record = R.build(session, { interactionRows: filtered.rows, interactionTotal: filtered.total });
   const value = function (id) { return record.results.find(function (r) { return r.id === id; }).value; };
   const stepStatus = function (key) { return record.steps.find(function (st) { return st.key === key; }).status; };
   same({ significant: value("R23"), significantUp: value("R24"), significantDown: value("R25"), interactionsUp: value("R26"), interactionsDown: value("R27") },
@@ -616,29 +654,36 @@ async function main() {
     assert.equal(stepStatus("folding_energy"), "not_run");
     assert.equal(value("R34"), null, "no energies: p is null, not 0");
   }
-  const aiFiles = R.files(record, "ai");
-  const schema = JSON.parse(aiFiles.find(function (f) { return f.path === "schema/summary.schema.json"; }).text);
-  const problems = require("./json-schema-lite.cjs").validate(schema, JSON.parse(aiFiles.find(function (f) { return f.path === "summary.json"; }).text));
+  // the one result package (Report -> Export -> Result package)
+  const packageFiles = R.files(record);
+  const byPath = function (p) { return packageFiles.find(function (f) { return f.path === p; }); };
+  const schema = JSON.parse(byPath("schema/summary.schema.json").text);
+  const problems = require("./json-schema-lite.cjs").validate(schema, JSON.parse(byPath("summary.json").text));
   assert.deepEqual(problems, [], "the example's summary.json is valid against its schema: " + problems.slice(0, 3).join("; "));
-  aiFiles.concat(R.files(record, "analysis")).filter(function (f) { return /\.json$/.test(f.path) && !/^schema\//.test(f.path); }).forEach(function (f) {
+  packageFiles.filter(function (f) { return /\.json$/.test(f.path) && !/^schema\//.test(f.path); }).forEach(function (f) {
     const doc = JSON.parse(f.text);
-    const own = aiFiles.find(function (g) { return g.path === doc.$schema; });
+    const own = byPath(doc.$schema);
     assert.ok(own, f.path + " names a schema in the package");
     const issues = require("./json-schema-lite.cjs").validate(JSON.parse(own.text), doc);
     assert.deepEqual(issues, [], "the example's " + f.path + ": " + issues.slice(0, 3).join("; "));
   });
-  const foldA = JSON.parse(aiFiles.find(function (f) { return f.path === "results/structure_A.json"; }).text);
+  const foldA = JSON.parse(byPath("results/structure_A.json").text);
   assert.equal(foldA.pairs.length, record.results.find(function (r) { return r.id === "R28"; }).value, "structure A's base pairs = R28");
-  const md = aiFiles.find(function (f) { return f.path === "report.md"; }).text;
+  const md = byPath("report.md").text;
   assert.ok(md.indexOf("| R23 | S08 | Significant cells | " + EXPECTED.deseq.significant.toLocaleString("en-US") + " | cells | `ok` |") >= 0, "report.md has R23");
   const table = record.tables.find(function (t) { return t.file === "tables/differential_interactions.tsv"; });
   assert.equal(table.rowCount, EXPECTED.deseq.interactionsUp + EXPECTED.deseq.interactionsDown);
-  assert.ok(aiFiles.some(function (f) { return f.path === "tables/regions.tsv"; }), "the AI package has the chosen regions");
-  const analysisFiles = R.files(record, "analysis");
-  ["figures/A_differential_map.svg", "figures/C_arc_map.svg", "figures/DE_region_structures.svg", "results/structure_A.dbn", "tables/compare_cells.tsv", "tables/differential_significant_cells.tsv"].forEach(function (file) {
-    assert.ok(analysisFiles.some(function (f) { return f.path === file; }), file + " in the analysis package");
+  // the former AI files (report.md, evidence.json) and the former analysis
+  // files (every filtered record and comparison cell, the figure SVGs) are
+  // one package; the bounded interactions_top.tsv is gone
+  ["report.md", "evidence.json", "tables/interactions.tsv", "tables/regions.tsv", "figures/A_differential_map.svg", "figures/C_arc_map.svg", "figures/DE_region_structures.svg",
+    "results/structure_A.dbn", "tables/compare_cells.tsv", "tables/differential_significant_cells.tsv"].concat(energyRows ? ["figures/FG_folding_energy.svg"] : []).forEach(function (file) {
+    assert.ok(byPath(file), file + " in the result package");
   });
-  log("result record: R23 " + value("R23") + ", R31 " + value("R31") + ", R32 " + value("R32") + "; " + aiFiles.length + " AI files, " + analysisFiles.length + " analysis files");
+  record.figures.forEach(function (f) { assert.ok(byPath(f.file), f.file + " is drawn into the package"); });
+  assert.equal(byPath("tables/interactions.tsv").text.trim().split("\n").length - 1, EXPECTED.records.ZAFR_REP1, "interactions.tsv has every filtered record");
+  assert.ok(!packageFiles.some(function (f) { return /interactions_top/.test(f.path); }), "no bounded interactions_top.tsv");
+  log("result record: R23 " + value("R23") + ", R31 " + value("R31") + ", R32 " + value("R32") + "; " + packageFiles.length + " files in the result package");
 }
 
 // A promise that never settles empties the event loop and would end the

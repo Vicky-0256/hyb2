@@ -72,7 +72,7 @@ func TestQCPageCounts(t *testing.T) {
 	dataExpect(t, tt,
 		// The web's per-dataset table: its columns first, then the desktop's.
 		"Per-dataset summary", "2 of 6 datasets analysed", "Dataset", "Condition", "HYB records", "Source reads", "RNAs", "RNA pairs",
-		"Analysed", "Hybrids / reads", "757", "224,154", "239,156", "0.94", "349,387", "411,891", "Yes", "No", "rep 2",
+		"Analysed", "Chimeric / mapped", "757", "224,154", "239,156", "349,387", "411,891", "Yes", "No", "rep 2",
 		// Shares as the web's Intl percent: all intra-molecular, no ΔG; the four largest types as columns.
 		"100%", "0%", "Type 2", "Type 1", "Type 7", "Type 13", "55.5%", "56%",
 		// Conditions with more than one dataset, added up: AFR = 224,154 + 349,387; BRA = 266,248 + 286,509.
@@ -232,6 +232,76 @@ func TestQCExports(t *testing.T) {
 	}
 }
 
+// Chimeric / mapped is chimeric reads out of the mapped ones (single +
+// chimeric) in a sample's last run, samples[].read_counts; a condition adds
+// up its samples' once each has them. Without them a sample shows "—" and
+// its tooltip tells why.
+func TestQCChimericFraction(t *testing.T) {
+	a, f := qcOpen(t, nil, true)
+	listed := fixture(t, "list_samples.json")
+	samples := listed["samples"].([]any)
+	// counted lists the samples again, as after sample i ran.
+	counted := func(i int, mapped, single, chimeric int) {
+		samples[i].(map[string]any)["read_counts"] = map[string]any{"mapped_reads": mapped, "single_reads": single, "chimeric_reads": chimeric}
+		f.ops["list_samples"] = listed
+		a.RefreshProject()
+		waitFlush(a)
+	}
+	// SUB_REP1 ran again; SUB_REP2 ran before reads were counted and the
+	// AFR samples are imported .hyb files.
+	counted(0, 1000, 875, 125)
+	a.Navigate("qc", nil)
+	tt := ui.NewTester(a.View, 1700, 2300) // wide enough for the whole table
+	waitFlush(a)
+	tt.Frame()
+	cell, ok := tt.Find("12.5%")
+	first, _ := tt.Find("Explore SUB_REP1")
+	if !ok || !tt.HasText("Chimeric / mapped") {
+		t.Fatalf("no chimeric share: %q", tt.Texts())
+	}
+	snapshot(t, tt, "qc-chimeric")
+	// tip rests the pointer on a sample's cell of the column, as far below
+	// SUB_REP1's as the sample's row, until the cell's tooltip shows (the
+	// last one, above its cell, gone first).
+	tip := func(sample, want string) {
+		t.Helper()
+		row, ok := tt.Find("Explore " + sample)
+		if !ok {
+			t.Fatalf("no %s row: %q", sample, tt.Texts())
+		}
+		tt.Move(0, 0)
+		tt.Frame()
+		tt.Move(cell.X+cell.W-2, cell.Y+cell.H/2+row.Y-first.Y)
+		sleepMS(700) // tooltips show after 0.6 s
+		tt.Frame()
+		if !tt.HasText(want) {
+			t.Fatalf("%s: no tooltip %q: %q", sample, want, tt.Texts())
+		}
+	}
+	tip("SUB_REP1", "125 chimeric of 1,000 mapped reads (875 single)")
+	tip("SUB_REP2", "Not counted: run this sample again to count its mapped reads")
+	snapshot(t, tt, "qc-chimeric-tooltip")
+	tip("AFR_REP1", "Not known: an imported .hyb lists the hybrids, not the single reads")
+
+	// Once SUB_REP2 is counted too, the SUB row adds both up: 755 of 4,000.
+	counted(1, 3000, 2370, 630)
+	tt.Move(0, 0)
+	tt.Frame()
+	for _, share := range []string{"12.5%", "21%", "18.9%"} {
+		if _, ok := tt.Find(share); !ok {
+			t.Fatalf("no %s: %q", share, tt.Texts())
+		}
+	}
+	_, text := exportClick(t, a, tt, "Export TSV…")
+	rows := tsvRecords(t, text)
+	for i, want := range map[int]string{0: "mapped_reads,single_reads,chimeric_reads,chimeric_fraction",
+		1: "1000,875,125,0.125", 2: "3000,2370,630,0.21", 3: ",,,", 7: "4000,3245,755,0.18875"} {
+		if got := strings.Join(rows[i][9:13], ","); got != want || i == 7 && rows[i][2] != "SUB" {
+			t.Fatalf("row %d %q: %q, want %q", i, rows[i][:3], got, want)
+		}
+	}
+}
+
 // Shares are written as the web's Intl percent (at most one decimal).
 func TestWebPercent(t *testing.T) {
 	for fraction, want := range map[float64]string{0: "0%", 0.5: "50%", 0.547: "54.7%", 0.5474: "54.7%", 0.00049: "0%",
@@ -249,11 +319,11 @@ func TestWebPercent(t *testing.T) {
 // Source reads card; the TSV leaves them empty.
 func TestQCReadsWithoutCounts(t *testing.T) {
 	s := qcStats{Records: 10, Reads: 0}
-	if qcCell(s, qcColReads, nil) != "—" || qcCell(s, qcColHybridsPerRead, nil) != "—" {
-		t.Fatalf("%q %q", qcCell(s, qcColReads, nil), qcCell(s, qcColHybridsPerRead, nil))
+	if qcCell(s, qcColReads, nil) != "—" {
+		t.Fatalf("%q", qcCell(s, qcColReads, nil))
 	}
 	s.Reads, s.ReadRecords = 20, 8
-	if qcCell(s, qcColReads, nil) != "20" || qcCell(s, qcColHybridsPerRead, nil) != "0.50" {
+	if qcCell(s, qcColReads, nil) != "20" {
 		t.Fatal(qcCell(s, qcColReads, nil))
 	}
 	if merged := qcMerge([]qcStats{s, {Records: 1}}); merged.ReadRecords != 8 || merged.UniqueRNAs != nil {
@@ -456,13 +526,13 @@ func TestQCTableKeepsItsWidth(t *testing.T) {
 	// still is where a fixed column is, the same for the frames that follow.
 	still := func(what string) {
 		t.Helper()
-		at, ok := tt.Find("Hybrids / reads")
+		at, ok := tt.Find("Chimeric / mapped")
 		if !ok {
 			t.Fatalf("%s: no table: %q", what, tt.Texts())
 		}
 		for i := 1; i <= 3; i++ {
 			tt.Frame()
-			if next, _ := tt.Find("Hybrids / reads"); next.X != at.X {
+			if next, _ := tt.Find("Chimeric / mapped"); next.X != at.X {
 				t.Fatalf("%s: the column moved from x=%v to x=%v in frame %d", what, at.X, next.X, i)
 			}
 		}

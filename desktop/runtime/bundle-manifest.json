@@ -7,8 +7,6 @@
   "numba": "0.58.1",
   "cplfold_revision": "24bab52",
   "capacity_measurement": "not-required",
-  "capability_flag": "cplfoldNative",
-  "acceleration_flag": "numbaJit",
   "platforms": [
     "windows-x86_64",
     "macos-aarch64",

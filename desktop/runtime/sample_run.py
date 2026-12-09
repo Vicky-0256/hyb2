@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from .project import _atomic_write_json, _now, load_manifest, safe_relative_path
+from .project import _atomic_write_json, _now, load_manifest
 from .samples import check_record, disk_estimate, gunzip_file, is_gzip, resolve_record_path, read_stem, set_sample_stage
 
 # Stages reported by hyb2pipe after mapping has finished.
@@ -38,6 +38,7 @@ class ProgressFile:
     def __init__(self, run_dir: Path):
         self.path = Path(run_dir) / "progress.json"
         self.last_stage: Optional[str] = None
+        self.last_detail = ""
         self.last_write = 0.0
         # Time per stage ("wait": waiting for the map slot) for the speed
         # history, and the input the desktop estimates remaining time from.
@@ -65,7 +66,9 @@ class ProgressFile:
         self._clock(stage, detail, now)
         if stage == self.last_stage and bytes_done is not None and now - self.last_write < _BYTE_EVENT_INTERVAL and bytes_done != bytes_total:
             return
-        self.last_stage, self.last_write = stage, now
+        if not detail and stage == self.last_stage:
+            detail = self.last_detail  # a byte count of the step still running: keep naming it
+        self.last_stage, self.last_detail, self.last_write = stage, detail, now
         payload = {"stage": stage, "detail": detail, "bytes_done": bytes_done, "bytes_total": bytes_total, "updated_at": _now()}
         if self.work:
             payload["work"] = self.work
@@ -149,6 +152,21 @@ def energy_record(result: Any) -> Optional[Dict[str, Any]]:
     record: Dict[str, Any] = {key: (str(info[key]) if info.get(key) is not None else None) for key in _ENERGY_KEYS}
     record["source"] = "computed"
     record["recorded_at"] = _now()
+    return record
+
+
+# The counts of hyb2pipe's Result.counts kept in samples[].read_counts: raw
+# reads, mapped_reads = single_reads + chimeric_reads.
+_READ_COUNT_KEYS = ("mapped_reads", "single_reads", "chimeric_reads")
+
+
+def read_counts_record(counts: Dict[str, Any]) -> Optional[Dict[str, int]]:
+    """The reads a run mapped, single and chimeric (hyb2pipe Result.counts),
+    as stored in ``samples[].read_counts``; None when the pipeline did not
+    count them."""
+    record = {key: counts.get(key) for key in _READ_COUNT_KEYS}
+    if not all(type(value) is int and value >= 0 for value in record.values()):
+        return None
     return record
 
 
@@ -377,73 +395,40 @@ def _sample_dir(project: Path, sample_id: str) -> Path:
     return sample_dir
 
 
-def run_sample_index(project: Path, sample_id: str, task_id: str, run_dir: Path, repo_root: Path) -> Dict[str, Any]:
-    """``analysis_index_build``: contact + index for a sample's existing .hyb.
+# The Bowtie2 index earlier versions built beside a sample's outputs:
+# <name>.index.{1,2,3,4,rev.1,rev.2}.bt2[l], an interrupted build's
+# <name>.index.part.*, and the <name>.index.sha1 stamp. Runs build it in their
+# work folder now and delete it.
+_OLD_INDEX = re.compile(r"\.index(?:\.part)?\.(?:(?:[1-4]|rev\.[12])\.bt2l?|sha1)$")
+# What hyb2pipe also writes beside the outputs and the desktop never reads:
+# its copy of the reference with rewritten headers (the desktop matches the
+# .hyb's IDs to the reference itself) and cutadapt's report. A run that
+# succeeds deletes them; a failed one keeps the report its error names.
+_RUN_LEFTOVERS = (".reference.hyb.fasta", ".cutadapt.log")
 
-    The .hyb is ``samples[].outputs.hyb`` (project-relative), or the sample's
-    reads file when its format is ``hyb``.
-    """
-    project = Path(project).resolve()
-    manifest = load_manifest(project)
-    sample = next((s for s in manifest["samples"] if s.get("id") == sample_id), None)
-    if sample is None:
-        raise ValueError("sample does not exist: %s" % sample_id)
-    mark = _stage_writer(project, sample, task_id)
-    base = {"task_id": task_id, "run_dir": str(run_dir), "sample_id": sample_id}
 
-    def finish(result: Dict[str, Any]) -> Dict[str, Any]:
-        result = {**base, **result}
-        _atomic_write_json(Path(run_dir) / "result.json", result)
-        return result
-
-    progress = ProgressFile(run_dir)
-    progress.write("check", "locating the sample .hyb")
-    hyb_rel = (sample.get("outputs") or {}).get("hyb")
-    reads = sample.get("reads") or {}
-    if hyb_rel:
-        if not safe_relative_path(hyb_rel):
-            raise ValueError("sample .hyb output must be project-relative")
-        hyb_path = (project / hyb_rel).resolve()
-        if project not in hyb_path.parents:
-            raise ValueError("sample .hyb output escapes the project")
-        stem = _safe_component(sample.get("name") or read_stem(hyb_path))
-    elif reads.get("format") == "hyb":
-        hyb_path = resolve_record_path(project, reads)
-        stem = _safe_component(sample.get("name") or read_stem(hyb_path))
-    else:
-        return finish({"ok": False, "status": "failed", "error": "sample %s has no .hyb yet" % sample_id})
-    if not hyb_path.is_file():
-        return finish({"ok": False, "status": "failed", "error": "sample .hyb not found: %s" % hyb_path})
-    package = Path(repo_root).resolve() / "pipeline"
-    if str(package) not in sys.path:
-        sys.path.insert(0, str(package))
-    if importlib.util.find_spec("hyb2analysis") is None:
-        mark("index", "failed")
-        return finish({"ok": False, "status": "unavailable", "error": "the analysis backend (hyb2analysis) is not bundled"})
-    previous_handler = _install_term_handler()
-    try:
-        outputs = _index_stage(project, sample, mark, _sample_dir(project, sample_id), stem, hyb_path, progress)
-        progress.write("done", "sample %s indexed" % sample_id)
-        stages = next(s for s in load_manifest(project)["samples"] if s["id"] == sample_id)["stages"]
-        return finish({"ok": True, "status": "succeeded", "output": str(project / outputs["index"]),
-                       "outputs": {key: str(project / value) for key, value in outputs.items() if value}, "stages": stages})
-    except BaseException as error:
-        interrupted = isinstance(error, (KeyboardInterrupt, SystemExit))
+def _delete(paths) -> None:
+    """A file that cannot be deleted now, in use or read-only, waits for the next project open."""
+    for path in paths:
         try:
-            mark("index", "interrupted" if interrupted else "failed")
-        except Exception as nested:  # noqa: BLE001 - keep the original error
-            print("cannot record stage failure: %s" % nested, file=sys.stderr)
-        if interrupted:
-            raise
-        traceback.print_exc(file=sys.stderr)
-        progress.write("failed", str(error)[:500])
-        return finish({"ok": False, "status": "failed", "error": "%s: %s" % (error.__class__.__name__, error), "stage": "index"})
-    finally:
-        if previous_handler is not None:
-            try:
-                signal.signal(signal.SIGTERM, previous_handler)
-            except (ValueError, OSError):
-                pass
+            path.unlink()
+        except OSError:
+            pass
+
+
+def remove_leftover_files(project: Path, manifest: Dict[str, Any]) -> None:
+    """Delete those index files from samples/<id>/, and the run leftovers of
+    samples whose pipeline succeeded (opening a project does). A run in
+    progress has marked its sample's hyb stage pending or running."""
+    samples_root = Path(project) / "samples"
+    if samples_root.is_symlink():
+        return
+    _delete(path for path in samples_root.glob("*/*.index.*")
+            if _OLD_INDEX.search(path.name) and path.is_file() and not path.parent.is_symlink())
+    for sample in manifest["samples"]:
+        sample_dir = samples_root / sample["id"]
+        if (sample["stages"].get("hyb") or {}).get("status") == "succeeded" and not sample_dir.is_symlink():
+            _delete(path for suffix in _RUN_LEFTOVERS for path in sample_dir.glob("*" + suffix) if path.is_file())
 
 
 def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Path, parameters: Dict[str, Any],
@@ -525,7 +510,8 @@ def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Pa
         # ---- map + hyb (hyb2pipe) -------------------------------------------
         if fmt == "hyb":
             hyb_path = reads_path
-            mark("map", "skipped", extra_stages={"hyb": "skipped"})
+            # An imported .hyb lists no single reads: drop an earlier run's.
+            mark("map", "skipped", extra_stages={"hyb": "skipped"}, read_counts=None)
         else:
             if not (package / "hyb2pipe" / "__init__.py").is_file():
                 mark("map" if fmt != "sam" else "hyb", "failed")
@@ -564,6 +550,7 @@ def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Pa
             except (TypeError, ValueError):
                 pass
             result = run_pipeline(reads_path, reference_path, out_prefix, options, on_progress, log=sys.stderr, **kwargs)
+            _delete(Path(str(out_prefix) + suffix) for suffix in _RUN_LEFTOVERS)
             hyb_path = Path(result.hyb)
             if getattr(options, "energy", False):
                 energy_run["engine"] = getattr(options, "energy_engine", None)
@@ -578,8 +565,10 @@ def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Pa
             if fmt != "sam":
                 done_stages["map"] = "succeeded"
             state.stage = "index"
-            # Replaces any earlier run's record; None (no dG computed) clears it.
-            mark("index", "pending", outputs=outputs, extra_stages=done_stages, energy=energy_record(result))
+            # Replaces any earlier run's records; None (no dG computed, reads
+            # not counted) clears them.
+            mark("index", "pending", outputs=outputs, extra_stages=done_stages, energy=energy_record(result),
+                 read_counts=read_counts_record(counts))
 
         # ---- contact + index (hyb2analysis, optional) -----------------------
         state.stage = "index"

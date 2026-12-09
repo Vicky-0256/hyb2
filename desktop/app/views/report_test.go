@@ -362,81 +362,76 @@ func unzipExport(t *testing.T, path string) map[string]string {
 	return out
 }
 
-// The web app's hyb2-result/1.0 packages, built from the project.
-func TestReportResultPackages(t *testing.T) {
+// savePackage clicks the Result package card's Save ZIP….
+func savePackage(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("Save ZIP…"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The web app's hyb2-result/1.0 package, built from the project.
+func TestReportResultPackage(t *testing.T) {
 	a, f := openReport(t)
 	f.queries["analysis_overview"] = fixture(t, "qc_analysis_overview.json")["result"]
-	tt := ui.NewTester(a.View, 1100, 900)
+	tt := ui.NewTester(a.View, 1100, 6000) // tall enough for the Result package card
 	a.Navigate("report", nil)
 	csSettle(a, tt)
-	packages := map[string]map[string]string{}
-	for _, audience := range []string{"ai", "analysis"} {
-		asked := pickSaveInto(t, t.TempDir())
-		button := map[string]string{"ai": "For AI (ZIP)…", "analysis": "For analysis (ZIP)…"}[audience]
-		before := lastToast(a)
-		if err := tt.Click(button); err != nil {
-			t.Fatal(err)
-		}
-		// An empty UI queue does not mean the background ZIP writer finished.
-		waitToast(a, before)
-		if len(*asked) != 1 || !strings.HasSuffix((*asked)[0], "_hyb2-result_"+audience+".zip") {
-			t.Fatalf("asked %q", *asked)
-		}
-		if want := "Saved " + (*asked)[0]; lastToast(a) != want {
-			t.Fatalf("export completion %q, want %q", lastToast(a), want)
-		}
-		files := unzipExport(t, (*asked)[0])
-		packages[audience] = files
-		if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
-			raw, _ := os.ReadFile((*asked)[0])
-			_ = os.WriteFile(filepath.Join(dir, "hyb2-result-"+audience+".zip"), raw, 0o644)
-		}
-		// every file is in the manifest with its digest, and the manifest lists nothing else
-		var manifest struct {
-			Run   map[string]string `json:"run"`
-			Files []struct {
-				Path   string `json:"path"`
-				Bytes  int    `json:"bytes"`
-				SHA256 string `json:"sha256"`
-			} `json:"files"`
-		}
-		if err := json.Unmarshal([]byte(files["manifest.json"]), &manifest); err != nil {
-			t.Fatal(err)
-		}
-		if len(manifest.Files) != len(files)-1 {
-			t.Fatalf("%s: manifest lists %d of %d files", audience, len(manifest.Files), len(files)-1)
-		}
-		for _, entry := range manifest.Files {
-			sum := sha256.Sum256([]byte(files[entry.Path]))
-			if hex.EncodeToString(sum[:]) != entry.SHA256 || len(files[entry.Path]) != entry.Bytes {
-				t.Fatalf("%s: digest of %s", audience, entry.Path)
-			}
-		}
-		if !strings.HasPrefix(manifest.Run["id"], "run-") || len(manifest.Run["id"]) != 20 {
-			t.Fatalf("run %v", manifest.Run)
+	asked := pickSaveInto(t, t.TempDir())
+	before := lastToast(a)
+	savePackage(t, tt)
+	// An empty UI queue does not mean the background ZIP writer finished.
+	waitToast(a, before)
+	if len(*asked) != 1 || !strings.HasSuffix((*asked)[0], "_hyb2-result.zip") {
+		t.Fatalf("asked %q", *asked)
+	}
+	if want := "Saved " + (*asked)[0]; lastToast(a) != want {
+		t.Fatalf("export completion %q, want %q", lastToast(a), want)
+	}
+	files := unzipExport(t, (*asked)[0])
+	if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
+		raw, _ := os.ReadFile((*asked)[0])
+		_ = os.WriteFile(filepath.Join(dir, "hyb2-result.zip"), raw, 0o644)
+	}
+	// every file is in the manifest with its digest, and the manifest lists nothing else
+	var manifest struct {
+		Run   map[string]string `json:"run"`
+		Files []struct {
+			Path   string `json:"path"`
+			Bytes  int    `json:"bytes"`
+			SHA256 string `json:"sha256"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(files["manifest.json"]), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Files) != len(files)-1 {
+		t.Fatalf("manifest lists %d of %d files", len(manifest.Files), len(files)-1)
+	}
+	for _, entry := range manifest.Files {
+		sum := sha256.Sum256([]byte(files[entry.Path]))
+		if hex.EncodeToString(sum[:]) != entry.SHA256 || len(files[entry.Path]) != entry.Bytes {
+			t.Fatalf("digest of %s", entry.Path)
 		}
 	}
-	ai, analysis := packages["ai"], packages["analysis"]
+	if !strings.HasPrefix(manifest.Run["id"], "run-") || len(manifest.Run["id"]) != 20 {
+		t.Fatalf("run %v", manifest.Run)
+	}
+	// the one package has what the AI and the analysis packages had: the
+	// template report and evidence, and the full tables, structures and figures
 	for _, path := range []string{"README.md", "report.md", "summary.json", "data_dictionary.json", "provenance.json", "evidence.json",
-		"schema/summary.schema.json", "schema/structure.schema.json", "tables/samples.tsv", "tables/top_rnas.tsv", "tables/top_rna_pairs.tsv",
-		"tables/differential_tests.tsv", "tables/differential_interactions.tsv", "tables/structures.tsv",
-		"results/structure_prediction.dbn", "results/structure_prediction.json"} {
-		if _, ok := ai[path]; !ok {
-			t.Fatalf("ai package lacks %s: %v", path, keys(ai))
+		"schema/summary.schema.json", "schema/structure.schema.json", "schema/evidence.schema.json", "tables/samples.tsv", "tables/top_rnas.tsv",
+		"tables/top_rna_pairs.tsv", "tables/rna_pairs.tsv", "tables/differential_tests.tsv", "tables/differential_interactions.tsv",
+		"tables/differential_interactions_all_tests.tsv", "tables/structures.tsv",
+		"results/structure_prediction.dbn", "results/structure_prediction.json", "figures/A_differential_map.svg"} {
+		if _, ok := files[path]; !ok {
+			t.Fatalf("package lacks %s: %v", path, keys(files))
 		}
 	}
-	for _, path := range []string{"tables/rna_pairs.tsv", "tables/differential_interactions_all_tests.tsv", "figures/A_differential_map.svg"} {
-		if _, ok := analysis[path]; !ok {
-			t.Fatalf("analysis package lacks %s: %v", path, keys(analysis))
-		}
-		if _, ok := ai[path]; ok {
-			t.Fatalf("ai package has the large file %s", path)
-		}
+	xmlWellFormed(t, files["figures/A_differential_map.svg"])
+	if readme := files["README.md"]; !strings.Contains(readme, "Result package from ") || strings.Contains(readme, "analysis package") {
+		t.Fatalf("README %.600s", readme)
 	}
-	if _, ok := analysis["report.md"]; ok {
-		t.Fatal("analysis package has report.md")
-	}
-	xmlWellFormed(t, analysis["figures/A_differential_map.svg"])
 
 	var summary struct {
 		Schema  string                             `json:"schema"`
@@ -446,7 +441,7 @@ func TestReportResultPackages(t *testing.T) {
 			Value      any
 		} `json:"results"`
 	}
-	if err := json.Unmarshal([]byte(ai["summary.json"]), &summary); err != nil {
+	if err := json.Unmarshal([]byte(files["summary.json"]), &summary); err != nil {
 		t.Fatal(err)
 	}
 	if summary.Schema != "hyb2-result/1.0" || len(summary.Steps) != 13 || len(summary.Results) != 41 {
@@ -477,8 +472,8 @@ func TestReportResultPackages(t *testing.T) {
 	if status["S08"] != "ok" || value["R26"] == nil || status["S12"] != "ok" || value["R39"] != float64(1055) {
 		t.Fatalf("S08 %s R26 %v S12 %s R39 %v", status["S08"], value["R26"], status["S12"], value["R39"])
 	}
-	if !strings.Contains(ai["report.md"], "| R39 | S12 | Base pairs | 1,055 | pairs | `ok` | prediction |") {
-		t.Fatalf("report.md %.2000s", ai["report.md"])
+	if !strings.Contains(files["report.md"], "| R39 | S12 | Base pairs | 1,055 | pairs | `ok` | prediction |") {
+		t.Fatalf("report.md %.2000s", files["report.md"])
 	}
 	// tables match their dictionary entries
 	var dict struct {
@@ -488,11 +483,11 @@ func TestReportResultPackages(t *testing.T) {
 			Columns  []struct{ Name string } `json:"columns"`
 		} `json:"tables"`
 	}
-	if err := json.Unmarshal([]byte(ai["data_dictionary.json"]), &dict); err != nil {
+	if err := json.Unmarshal([]byte(files["data_dictionary.json"]), &dict); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range dict.Tables {
-		lines := strings.Split(strings.TrimSuffix(ai[table.File], "\n"), "\n")
+		lines := strings.Split(strings.TrimSuffix(files[table.File], "\n"), "\n")
 		if len(lines)-1 != table.RowCount || len(strings.Split(lines[0], "\t")) != len(table.Columns) {
 			t.Fatalf("%s: %d rows vs %d, header %q", table.File, len(lines)-1, table.RowCount, lines[0])
 		}
@@ -517,7 +512,7 @@ func TestReportFoldingEnergyMatchesWeb(t *testing.T) {
 			// follows the saved result's length, rather than the UI's default 40.
 			f.ops["read_energy"]["length"] = length
 			f.ops["read_energy"]["summary"].(map[string]any)["parameters"].(map[string]any)["length"] = length
-			tt := ui.NewTester(a.View, 1100, 900)
+			tt := ui.NewTester(a.View, 1100, 6000) // tall enough for the Result packages card
 			a.Navigate("report", nil)
 			csSettle(a, tt)
 			selected := a.PageFor("report").(*reportPage).data.Tests[0]
@@ -539,7 +534,7 @@ const record = Hyb2Results.build({
   arcMap: {labelOne: labels[0], labelTwo: labels[1]},
   foldingEnergy: {results: {length: energy.length, rows, cutoff: energy.summary.parameters.padj}}
 });
-process.stdout.write(JSON.stringify(Object.fromEntries(Hyb2Results.files(record, "ai")
+process.stdout.write(JSON.stringify(Object.fromEntries(Hyb2Results.files(record)
   .filter(file => file.path.startsWith("tables/folding_energy") || file.path === "data_dictionary.json")
   .map(file => [file.path, file.text]))));
 `)
@@ -556,74 +551,70 @@ process.stdout.write(JSON.stringify(Object.fromEntries(Hyb2Results.files(record,
 				"tables/folding_energy.tsv":       "length\tside\tx\ty\tlog2FoldChange\tpadj\tdG_one\tdG_two",
 				"tables/folding_energy_tests.tsv": "comparison\tlength\tenriched_in\tn\tmean_dG_one\tmean_dG_two\tmean_diff_one_minus_two\tt\tp",
 			}
-			for _, audience := range []string{"ai", "analysis"} {
-				asked := pickSaveInto(t, t.TempDir())
-				before := lastToast(a)
-				if err := tt.Click(map[string]string{"ai": "For AI (ZIP)…", "analysis": "For analysis (ZIP)…"}[audience]); err != nil {
-					t.Fatal(err)
+			asked := pickSaveInto(t, t.TempDir())
+			before := lastToast(a)
+			savePackage(t, tt)
+			waitToast(a, before)
+			if len(*asked) != 1 || lastToast(a) != "Saved "+(*asked)[0] {
+				t.Fatalf("export: %q, %q", *asked, lastToast(a))
+			}
+			files := unzipExport(t, (*asked)[0])
+			for file, header := range headers {
+				got, want := files[file], web[file]
+				if !strings.HasSuffix(got, "\n") || !strings.HasSuffix(want, "\n") {
+					t.Fatalf("%s: missing final newline", file)
 				}
-				waitToast(a, before)
-				if len(*asked) != 1 || lastToast(a) != "Saved "+(*asked)[0] {
-					t.Fatalf("%s export: %q, %q", audience, *asked, lastToast(a))
+				gotLines, wantLines := strings.Split(strings.TrimSuffix(got, "\n"), "\n"), strings.Split(strings.TrimSuffix(want, "\n"), "\n")
+				if gotLines[0] != header || wantLines[0] != header || len(gotLines) != len(wantLines) {
+					t.Fatalf("%s: Desktop %q (%d rows), Web %q (%d rows)", file, gotLines[0], len(gotLines)-1, wantLines[0], len(wantLines)-1)
 				}
-				files := unzipExport(t, (*asked)[0])
-				for file, header := range headers {
-					got, want := files[file], web[file]
-					if !strings.HasSuffix(got, "\n") || !strings.HasSuffix(want, "\n") {
-						t.Fatalf("%s: missing final newline", file)
+				wantRows := 1616
+				if file == "tables/folding_energy_tests.tsv" {
+					wantRows = 2
+				}
+				if len(gotLines)-1 != wantRows {
+					t.Fatalf("%s: %d rows, want %d", file, len(gotLines)-1, wantRows)
+				}
+				for i, line := range gotLines[1:] {
+					gotCells, wantCells := strings.Split(line, "\t"), strings.Split(wantLines[i+1], "\t")
+					if len(gotCells) != len(wantCells) {
+						t.Fatalf("%s row %d: unequal column counts", file, i+1)
 					}
-					gotLines, wantLines := strings.Split(strings.TrimSuffix(got, "\n"), "\n"), strings.Split(strings.TrimSuffix(want, "\n"), "\n")
-					if gotLines[0] != header || wantLines[0] != header || len(gotLines) != len(wantLines) {
-						t.Fatalf("%s: Desktop %q (%d rows), Web %q (%d rows)", file, gotLines[0], len(gotLines)-1, wantLines[0], len(wantLines)-1)
-					}
-					wantRows := 1616
-					if file == "tables/folding_energy_tests.tsv" {
-						wantRows = 2
-					}
-					if len(gotLines)-1 != wantRows {
-						t.Fatalf("%s: %d rows, want %d", file, len(gotLines)-1, wantRows)
-					}
-					for i, line := range gotLines[1:] {
-						gotCells, wantCells := strings.Split(line, "\t"), strings.Split(wantLines[i+1], "\t")
-						if len(gotCells) != len(wantCells) {
-							t.Fatalf("%s row %d: unequal column counts", file, i+1)
+					for j, cell := range gotCells {
+						if cell == wantCells[j] {
+							continue
 						}
-						for j, cell := range gotCells {
-							if cell == wantCells[j] {
-								continue
-							}
-							x, errX := strconv.ParseFloat(cell, 64)
-							y, errY := strconv.ParseFloat(wantCells[j], 64)
-							// The captured Python summary stores six significant digits;
-							// Web recomputes the statistics from the full set of rows.
-							tolerance := 1e-12
-							if file == "tables/folding_energy_tests.tsv" {
-								tolerance = 5e-6
-							}
-							if errX != nil || errY != nil || !(math.Abs(x-y) <= tolerance*math.Abs(y)) {
-								t.Fatalf("%s row %d column %d: Desktop %q, Web %q", file, i+1, j+1, cell, wantCells[j])
-							}
+						x, errX := strconv.ParseFloat(cell, 64)
+						y, errY := strconv.ParseFloat(wantCells[j], 64)
+						// The captured Python summary stores six significant digits;
+						// Web recomputes the statistics from the full set of rows.
+						tolerance := 1e-12
+						if file == "tables/folding_energy_tests.tsv" {
+							tolerance = 5e-6
+						}
+						if errX != nil || errY != nil || !(math.Abs(x-y) <= tolerance*math.Abs(y)) {
+							t.Fatalf("%s row %d column %d: Desktop %q, Web %q", file, i+1, j+1, cell, wantCells[j])
 						}
 					}
 				}
-				var dictionary struct {
-					Tables []struct {
-						File    string
-						Columns []struct{ Name string }
+			}
+			var dictionary struct {
+				Tables []struct {
+					File    string
+					Columns []struct{ Name string }
+				}
+			}
+			if err := json.Unmarshal([]byte(files["data_dictionary.json"]), &dictionary); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range dictionary.Tables {
+				if header, ok := headers[table.File]; ok {
+					var names []string
+					for _, column := range table.Columns {
+						names = append(names, column.Name)
 					}
-				}
-				if err := json.Unmarshal([]byte(files["data_dictionary.json"]), &dictionary); err != nil {
-					t.Fatal(err)
-				}
-				for _, table := range dictionary.Tables {
-					if header, ok := headers[table.File]; ok {
-						var names []string
-						for _, column := range table.Columns {
-							names = append(names, column.Name)
-						}
-						if strings.Join(names, "\t") != header {
-							t.Fatalf("%s: dictionary columns %v", table.File, names)
-						}
+					if strings.Join(names, "\t") != header {
+						t.Fatalf("%s: dictionary columns %v", table.File, names)
 					}
 				}
 			}
@@ -664,11 +655,11 @@ func TestReportCrossingPairs(t *testing.T) {
 				t.Errorf("report: crossing pairs %d, error %q; want %d", s.Pseudoknots, s.Err, totals[n-1])
 			}
 			data := &reportData{Name: "Synthetic crossings", Structures: []reportStructure{s}}
-			packed, err := buildResultRecord(data, time.Now()).zip("analysis", time.Now())
+			packed, err := buildResultRecord(data, time.Now()).zip(time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join(t.TempDir(), "analysis.zip")
+			path := filepath.Join(t.TempDir(), "hyb2-result.zip")
 			if err := os.WriteFile(path, packed, 0o600); err != nil {
 				t.Fatal(err)
 			}

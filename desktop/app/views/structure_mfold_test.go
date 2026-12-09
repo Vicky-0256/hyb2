@@ -92,8 +92,36 @@ func TestStructureComradesMfold(t *testing.T) {
 	}
 }
 
+// mfold 3.6 has no Windows build: there COMRADES offers no folding program
+// and Preferences no mfold path; macOS offers both.
+func TestMfoldOfferedByPlatform(t *testing.T) {
+	for _, platform := range []string{"darwin", "windows"} {
+		setGOOS(t, platform)
+		offered := platform != "windows"
+		a, _ := openCS(t)
+		tt := ui.NewTester(a.View, 1100, 3000)
+		a.Navigate("structure", nil)
+		csSettle(a, tt)
+		stPick(t, tt, engineComrades, false)
+		a.PageFor("structure").(*structurePage).advancedOpen = true
+		tt.Frame()
+		if !tt.HasText("COMRADES settings") || tt.HasText("Folding program") != offered || tt.HasText("mfold 3.6 (installed separately)") != offered {
+			t.Fatalf("%s: COMRADES settings %q", platform, tt.Texts())
+		}
+		a.openPrefs()
+		waitFlush(a)
+		tt.Frame()
+		if !tt.HasText("Appearance") || tt.HasText("mfold (COMRADES folding program)") != offered {
+			t.Fatalf("%s: Preferences %q", platform, tt.Texts())
+		}
+	}
+}
+
 // mfold is found on the Preferences path, else HYB2_MFOLD, else a conda env.
 func TestFindMfold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mfold 3.6 has no Windows build, and Windows does not offer it")
+	}
 	dir := t.TempDir()
 	t.Setenv("PATH", filepath.Join(dir, "nothing"))
 	t.Setenv("HOME", dir)
@@ -101,12 +129,6 @@ func TestFindMfold(t *testing.T) {
 	saved := toolPrefixes
 	toolPrefixes = []string{"~/miniforge3"}
 	t.Cleanup(func() { toolPrefixes = saved })
-	if runtime.GOOS == "windows" {
-		if _, problem := findMfold(""); !strings.Contains(problem, "mfold 3.6 has no Windows build") {
-			t.Fatal(problem)
-		}
-		return // the rest needs execute bits and HOME
-	}
 	if _, problem := findMfold(""); !strings.Contains(problem, mfoldInstall) {
 		t.Fatal(problem)
 	}

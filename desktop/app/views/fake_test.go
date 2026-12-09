@@ -86,9 +86,6 @@ func (f *fakeBackend) EstimatePipelines(inputs []core.PipelineInput) core.Pipeli
 func (f *fakeBackend) EstimateFold(job core.FoldJob) core.FoldEstimate {
 	return core.EstimateFold(nil, job)
 }
-func (f *fakeBackend) ValidateProject(string, bool) (core.Obj, error) {
-	return core.Obj{"ok": true}, nil
-}
 func (f *fakeBackend) OpenProject(path string) (core.Obj, error) {
 	f.record("open:" + path)
 	if path == "/missing" {
@@ -102,10 +99,6 @@ func (f *fakeBackend) UpdateUIState(path string, state core.Obj) (core.Obj, erro
 	f.mu.Unlock()
 	return core.Obj{"ok": true}, nil
 }
-func (f *fakeBackend) SaveAnalysisRun(string, core.Obj) (core.Obj, error) {
-	return core.Obj{"ok": true}, nil
-}
-func (f *fakeBackend) ReadInput(string, string) (core.Obj, error) { return core.Obj{"ok": true}, nil }
 func (f *fakeBackend) ProjectOp(path, operation string, payload core.Obj) (core.Obj, error) {
 	f.record("op:" + operation)
 	if r, ok := f.ops[operation]; ok {
@@ -122,9 +115,6 @@ func (f *fakeBackend) Query(path, operation string, payload core.Obj) (any, erro
 		return r, nil
 	}
 	return nil, errors.New("no fixture for " + operation)
-}
-func (f *fakeBackend) CplfoldPredict(string, string, any, core.Obj) (core.Obj, error) {
-	return core.Obj{"ok": true}, nil
 }
 func (f *fakeBackend) StartTask(req core.TaskStartRequest) (core.Obj, error) {
 	f.mu.Lock()
@@ -226,11 +216,6 @@ func fakeEnergyCheck(sample map[string]any, resuming bool, problem string) core.
 
 var _ core.Backend = (*fakeBackend)(nil)
 
-// syncPoster runs posted work at once (tests drive frames themselves).
-type syncPoster struct{}
-
-func (syncPoster) Update(fn func()) { fn() }
-
 // openFixture returns an app showing the fixture project.
 func openFixture(t testing.TB) (*App, *fakeBackend) {
 	f := newFake(t)
@@ -276,9 +261,4 @@ func snapshot(t testing.TB, tt *ui.Tester, name string) {
 func coreTask(kind string) core.TaskStartRequest {
 	id := "SUB_REP1"
 	return core.TaskStartRequest{Kind: kind, SampleID: &id}
-}
-
-func (f *fakeBackend) ImportInput(path, source, role, label string) (core.Obj, error) {
-	f.record("import:" + source)
-	return core.Obj{"ok": true}, nil
 }

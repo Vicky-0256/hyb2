@@ -3,7 +3,6 @@ package views
 import (
 	"bytes"
 	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"image/png"
 	"strings"
@@ -124,7 +123,7 @@ func TestInteractionsEvalueFilterAndPartners(t *testing.T) {
 }
 
 func TestInteractionsExportEveryFilteredRecord(t *testing.T) {
-	a, f, p, tt := openInteractions(t)
+	a, f, _, tt := openInteractions(t)
 	f.setAnswer(syntheticHybrids(2*hybridsPageMax + 5))
 	queried := len(f.all("analysis_hybrids"))
 	name, text := exportMenuClick(t, a, tt, "Filtered records · CSV…")
@@ -172,29 +171,6 @@ func TestInteractionsExportEveryFilteredRecord(t *testing.T) {
 	if last := lastToast(a); !strings.Contains(last, "has changed since its analysis index was built") {
 		t.Fatalf("toast %q", last)
 	}
-
-	// The parameters: the filters and the matching total.
-	p.ix.maxEvalue, p.ix.minDG = "0.001", "-30"
-	if err := tt.Click("Apply"); err != nil {
-		t.Fatal(err)
-	}
-	settle(a, tt)
-	_, text = exportMenuClick(t, a, tt, "Parameters · JSON…")
-	var params struct {
-		Application string         `json:"application"`
-		Analysis    string         `json:"analysis"`
-		Samples     []string       `json:"samples"`
-		Parameters  map[string]any `json:"parameters"`
-		Result      map[string]any `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(text), &params); err != nil {
-		t.Fatal(err)
-	}
-	if params.Application != "HYB2 Desktop" || params.Analysis != "interactions" || len(params.Samples) != 2 ||
-		params.Parameters["maxEvalue"] != 0.001 || params.Parameters["minDg"] != -30.0 || params.Parameters["maxDg"] != nil ||
-		params.Parameters["countMode"] != "support" || params.Result["matchingRecords"] != 1724.0 {
-		t.Fatalf("params %s", text)
-	}
 }
 
 func TestPageHybridsStopsAtTheEnd(t *testing.T) {
@@ -218,7 +194,7 @@ func TestPageHybridsStopsAtTheEnd(t *testing.T) {
 }
 
 func TestInteractionRecordActions(t *testing.T) {
-	a, _, p, tt := openInteractions(t)
+	a, fake, p, tt := openInteractions(t)
 	s := &p.ix
 	s.chosen = 0
 	tt.Frame()
@@ -262,6 +238,7 @@ func TestInteractionRecordActions(t *testing.T) {
 	}
 
 	p.tab = tabInteractions
+	p.cm.dataset = "AFR_REP1" // chosen on the map before; the record is not of it
 	settle(a, tt)
 	s.chosen = 0
 	tt.Frame()
@@ -273,6 +250,9 @@ func TestInteractionRecordActions(t *testing.T) {
 	sel := p.cm.cmap.Selection
 	if p.tab != tabContact || d == nil || p.cm.gene2 != r.Gene2 || sel == nil || p.cm.cmap.Zoomed() {
 		t.Fatalf("tab %d data %v selection %v", p.tab, d != nil, sel)
+	}
+	if got, want := fmt.Sprint(fake.mapQuery()["sample_ids"]), fmt.Sprint(p.ids); got != want {
+		t.Fatalf("the record's map draws %s, not the samples listed %s", got, want)
 	}
 	if x, y := sel[0], sel[1]; x != r.Start1/d.bin*d.bin || y != r.Start2/d.bin*d.bin {
 		t.Fatalf("picked cell %d,%d for arms at %d,%d", x, y, r.Start1, r.Start2)
@@ -338,61 +318,17 @@ func TestContactExportsAndColourStyle(t *testing.T) {
 		t.Fatalf("both orders %v", got)
 	}
 
-	// White and black: grey cells on white paper, in the exports too.
-	s.palette = "White and black"
-	p.recolor()
-	tt.Frame()
+	// White and black by default: grey cells on white paper, in the exports
+	// too.
+	if s.palette != "White and black" {
+		t.Fatalf("default style %q", s.palette)
+	}
 	if c := s.cmap.Cells()[0].Color; c.R != c.G || c.G != c.B || s.cmap.Colors.Surface != paperWhite {
 		t.Fatalf("cell %v surface %v", c, s.cmap.Colors.Surface)
 	}
 	_, svg := exportMenuClick(t, a, tt, "Map · SVG (vector)…")
 	if !strings.Contains(svg, `<rect width="100%" height="100%" fill="#ffffff"/>`) || !strings.Contains(svg, "Record count (linear)") {
 		t.Fatalf("svg: %.300s", svg)
-	}
-	_, text = exportMenuClick(t, a, tt, "Parameters · JSON…")
-	var params map[string]any
-	if err := json.Unmarshal([]byte(text), &params); err != nil {
-		t.Fatal(err)
-	}
-	got := params["parameters"].(map[string]any)
-	if params["analysis"] != "contact-map" || got["palette"] != "monochrome" || got["binSize"] != float64(d.bin) ||
-		got["effectiveBinSize"] != float64(d.bin) || got["binSizeAdjusted"] != false ||
-		got["rnaX"] != d.gene || got["selectedCell"].(map[string]any)["xStart"] != float64(d.x[0]) || got["measure"] != "record-count" {
-		t.Fatalf("params %s", text)
-	}
-	// A zoom retains its bin edges, but RNA coordinates are bounded by
-	// each drawn RNA's length, not the gene selected in the application.
-	v := s.cmap.View()
-	v.XStart, v.XEnd, v.YStart, v.YEnd = 100, 300, 200, 400
-	s.cmap.SetView(&v)
-	s.cmap.Selection = &[2]int{300, 400}
-	for _, tc := range []struct {
-		name             string
-		lengthX, lengthY int
-		xEnd, yEnd       float64
-	}{
-		{"different-lengths", 355, 438, 355, 438},
-		{"unknown-x", 0, 438, 399, 438},
-		{"unknown-y", 355, 0, 355, 499},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			d.lengthX, d.lengthY = tc.lengthX, tc.lengthY
-			_, text := exportMenuClick(t, a, tt, "Parameters · JSON…")
-			var document struct{ Parameters map[string]any }
-			if err := json.Unmarshal([]byte(text), &document); err != nil {
-				t.Fatal(err)
-			}
-			view := document.Parameters["exportedView"].(map[string]any)
-			if view["xStart"] != 100.0 || view["xEnd"] != tc.xEnd || view["yStart"] != 200.0 || view["yEnd"] != tc.yEnd ||
-				view["firstBinXStart"] != 100.0 || view["lastBinXEnd"] != 399.0 || view["firstBinYStart"] != 200.0 || view["lastBinYEnd"] != 499.0 ||
-				(tc.lengthX == 0) != (view["rnaXLength"] == nil) || (tc.lengthY == 0) != (view["rnaYLength"] == nil) {
-				t.Errorf("view coordinates: %v", view)
-			}
-			cell := document.Parameters["selectedCell"].(map[string]any)
-			if cell["xStart"] != 300.0 || cell["xEnd"] != 399.0 || cell["yStart"] != 400.0 || cell["yEnd"] != 499.0 {
-				t.Errorf("selected cell must keep its grid coordinates: %v", cell)
-			}
-		})
 	}
 }
 
@@ -424,28 +360,12 @@ func TestViewpointAndRegionParityExports(t *testing.T) {
 	if _, err := png.Decode(bytes.NewReader([]byte(img))); err != nil || !strings.HasSuffix(name, "_viewpoint.png") {
 		t.Fatalf("%s: %v", name, err)
 	}
-	_, text := exportMenuClick(t, a, tt, "Parameters · JSON…")
-	var params map[string]any
-	if err := json.Unmarshal([]byte(text), &params); err != nil {
-		t.Fatal(err)
-	}
-	if got := params["parameters"].(map[string]any); params["analysis"] != "viewpoint" || got["rna"] != zikvGene ||
-		got["effectiveBinSize"] != float64(p.vp.data.bin) || got["partner"] != nil || got["chimeraType"] != "all" ||
-		got["rangeMode"] != "coordinates" || got["requestedStart"] != nil || got["requestedEnd"] != nil {
-		t.Fatalf("params %s", text)
-	}
-	p.vp.typ = "Type_2"
-	settle(a, tt)
-	_, text = exportMenuClick(t, a, tt, "Parameters · JSON…")
-	if err := json.Unmarshal([]byte(text), &params); err != nil || params["parameters"].(map[string]any)["chimeraType"] != "Type_2" {
-		t.Fatalf("specific chimera type: %s, %v", text, err)
-	}
 
 	p.exploreRegion(3000, 3600)
 	settle(a, tt)
 	d := p.rg.data
 	f.setAnswer(syntheticHybrids(4))
-	name, text = exportMenuClick(t, a, tt, "Records · CSV…")
+	name, text := exportMenuClick(t, a, tt, "Records · CSV…")
 	sent := f.last("analysis_hybrids")
 	anchor := sent["filters"].(map[string]any)["anchor"].(map[string]any)
 	if !strings.HasSuffix(name, "_records.csv") || anchor["gene"] != zikvGene || anchor["start"] != float64(d.f.start) ||
@@ -460,14 +380,5 @@ func TestViewpointAndRegionParityExports(t *testing.T) {
 	xmlWellFormed(t, svg)
 	if !strings.HasSuffix(name, "_profile.svg") || !strings.Contains(svg, "HYB2 region") {
 		t.Fatalf("%s", name)
-	}
-	_, text = exportMenuClick(t, a, tt, "Parameters · JSON…")
-	params = nil
-	if err := json.Unmarshal([]byte(text), &params); err != nil {
-		t.Fatal(err)
-	}
-	if got := params["parameters"].(map[string]any); params["analysis"] != "region" || got["start"] != float64(d.f.start) ||
-		got["overlapRule"] != "any" || params["result"].(map[string]any)["matchingRecords"] != float64(d.records) {
-		t.Fatalf("params %s", text)
 	}
 }

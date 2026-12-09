@@ -1,8 +1,7 @@
 "use strict";
 
 // Structure controller: one long-lived browser CPLfold worker (Pyodide loads
-// once), the capacity timeout starting after the runtime is ready, and
-// cancellation of desktop native CPLfold jobs.
+// once) and the capacity timeout starting after the runtime is ready.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -151,62 +150,4 @@ assert.notEqual(fresh, fifth);
 S.terminate(remounted);
 assert.equal(fresh.terminated, true, "unmount must stop a running prediction's runtime");
 
-// Desktop native CPLfold: cancel asks the shell to stop the job.
-(async function () {
-  const cancelled = [];
-  let resolveNative;
-  window.Hyb2Desktop = {
-    enabled: true,
-    capabilities: { cplfoldNative: true },
-    limits: { cplfoldMaxLength: 2000 },
-    predictCplfold: function () { return new Promise(function (resolve) { resolveNative = resolve; }); },
-    cancelCplfold: function (job) { cancelled.push(job); return Promise.resolve(true); }
-  };
-  const nativeState = cplfoldState();
-  const beforeNative = workers.length;
-  assert.equal(S.predict(nativeState, api), true);
-  assert.equal(workers.length, beforeNative, "native CPLfold does not start a browser worker");
-  const runId = nativeState.structure.runId;
-  S.cancel(nativeState);
-  assert.equal(cancelled.length, 1, "cancelling a native job calls the desktop cancel hook");
-  assert.equal(cancelled[0].runId, runId);
-  assert.equal(nativeState.structure.status, "idle");
-  resolveNative({ ok: true, engine: "CPLfold", dotBracket: "", pairs: [] });
-  await new Promise(function (resolve) { setImmediate(resolve); });
-  assert.equal(nativeState.structure.result, null, "the cancelled job's late answer is dropped");
-  S.cancel(nativeState);
-  assert.equal(cancelled.length, 1, "an idle cancel does not call the desktop again");
-
-  // A finished native job is not cancelled by a later reset.
-  assert.equal(S.predict(nativeState, api), true);
-  resolveNative({ ok: true, engine: "CPLfold", sequence: nativeState.sequence, dotBracket: "", pairs: [] });
-  await new Promise(function (resolve) { setImmediate(resolve); });
-  assert.equal(nativeState.structure.status, "complete");
-  S.reset(nativeState);
-  assert.equal(cancelled.length, 1);
-
-  // Shells without the hook are tolerated.
-  delete window.Hyb2Desktop.cancelCplfold;
-  assert.equal(S.predict(nativeState, api), true);
-  S.cancel(nativeState);
-  assert.equal(nativeState.structure.status, "idle");
-
-  // desktop-adapter.js exposes the hook and treats a missing command as false.
-  const adapterSource = fs.readFileSync(path.join(repository, "web", "desktop-adapter.js"), "utf8");
-  const invoked = [];
-  const adapterWindow = { __TAURI__: { core: { invoke: function (name, args) {
-    invoked.push({ name: name, args: args });
-    if (name === "runtime_detect") return Promise.resolve({ capabilities: [] });
-    return name === "cplfold_cancel" ? Promise.reject(new Error("unknown command")) : Promise.resolve({});
-  } } } };
-  vm.runInContext(adapterSource, vm.createContext({ window: adapterWindow, Promise: Promise }), { filename: "desktop-adapter.js" });
-  assert.equal(typeof adapterWindow.Hyb2Desktop.cancelCplfold, "function");
-  assert.equal(await adapterWindow.Hyb2Desktop.cancelCplfold({ runId: 7 }), false);
-  const cancelCall = invoked.find(function (call) { return call.name === "cplfold_cancel"; });
-  assert.equal(cancelCall.args.request.run_id, 7);
-
-  process.stdout.write("cplfold-worker-lifecycle: ok\n");
-}()).catch(function (error) {
-  process.stderr.write((error && error.stack) || String(error));
-  process.exit(1);
-});
+process.stdout.write("cplfold-worker-lifecycle: ok\n");

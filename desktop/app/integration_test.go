@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -72,7 +71,7 @@ func TestRealStackHeadless(t *testing.T) {
 	if !tt.HasText("Headless") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
-	app.StartTask(core.TaskStartRequest{Kind: "analysis_index", SampleID: &sample}, "Index · T1", nil)
+	app.StartTask(core.TaskStartRequest{Kind: "sample_pipeline", SampleID: &sample}, "Pipeline · T1", nil)
 	waitFor(t, app, tt, func() bool { return len(app.Tasks) == 1 })
 	// The app polls only with a window; poll by hand here.
 	deadline := time.Now().Add(60 * time.Second)
@@ -103,15 +102,23 @@ func TestRealStackHeadless(t *testing.T) {
 	waitFor(t, app, tt, func() bool { return tt.HasText("Records in map") && tt.HasText("22,416") })
 	previous := views.PickSave
 	t.Cleanup(func() { views.PickSave = previous })
+	// exportFile saves the file of item, a button the page shows or an
+	// item of its Export menu.
 	exportFile := func(t *testing.T, item, name string) []byte {
 		t.Helper()
 		file := filepath.Join(t.TempDir(), name)
 		views.PickSave = func(string, string) string { return file }
-		if err := tt.Click("Export"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tt.ChooseMenuItem(item); err != nil {
-			t.Fatal(err)
+		if _, button := tt.Find(item); button {
+			if err := tt.Click(item); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if err := tt.Click("Export"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.ChooseMenuItem(item); err != nil {
+				t.Fatal(err)
+			}
 		}
 		waitFor(t, app, tt, func() bool { info, err := os.Stat(file); return err == nil && info.Size() > 0 })
 		data, err := os.ReadFile(file)
@@ -176,11 +183,11 @@ func TestRealStackHeadless(t *testing.T) {
 			{"terminal", "coordinates", 10783, 10807, 10783, 10807, 222, 222, 1, 10783, 210.4},
 		}
 		queries := []core.Obj{{"kind": "contact", "query": core.Obj{"rnaX": gene, "rnaY": gene, "binSize": 10},
-			"exportActions": []string{"contact-export-tsv", "contact-export-params"}}}
+			"exportActions": []string{"contact-export-tsv"}, "parameters": "contactParameters"}}
 		for _, v := range viewpoints {
 			queries = append(queries, core.Obj{"kind": "viewpoint", "query": core.Obj{"rna": gene, "rangeMode": v.mode,
 				"start": v.start, "end": v.end, "binSize": 25, "measure": "records"},
-				"exportActions": []string{"viewpoint-export-tsv", "viewpoint-export-params"}})
+				"exportActions": []string{"viewpoint-export-tsv"}, "parameters": "viewpointParameters"})
 		}
 		queries = append(queries, core.Obj{"kind": "region", "query": core.Obj{"rna": gene, "start": 10783, "end": 10807},
 			"exportActions": []string{"region-download-fasta"}})
@@ -265,17 +272,15 @@ func TestRealStackHeadless(t *testing.T) {
 					t.Fatalf("CLI contact cell differs: %v", row)
 				}
 			}
-			native := fields(t, exportFile(t, "Parameters · JSON…", "contact.json"), "parameters")
-			browser := fields(t, []byte(web[0]["contact-map-parameters.json"]), "parameters")
-			for _, parameters := range []map[string]any{native, browser} {
-				checkFields(t, parameters, core.Obj{"binSize": 10, "requestedBinSize": 10, "effectiveBinSize": 20, "binSizeAdjusted": true})
-				view, ok := parameters["exportedView"].(map[string]any)
-				if !ok {
-					t.Fatal("missing exportedView")
-				}
-				checkFields(t, view, core.Obj{"stage": "overview", "xStart": 1, "xEnd": 10807, "yStart": 1, "yEnd": 10807,
-					"firstBinXStart": 0, "lastBinXEnd": 10819, "firstBinYStart": 0, "lastBinYEnd": 10819, "rnaXLength": 10807, "rnaYLength": 10807})
+			// the web report's record of the map's bins and view
+			parameters := fields(t, []byte(web[0]["parameters.json"]), "parameters")
+			checkFields(t, parameters, core.Obj{"binSize": 10, "requestedBinSize": 10, "effectiveBinSize": 20, "binSizeAdjusted": true})
+			view, ok := parameters["exportedView"].(map[string]any)
+			if !ok {
+				t.Fatal("missing exportedView")
 			}
+			checkFields(t, view, core.Obj{"stage": "overview", "xStart": 1, "xEnd": 10807, "yStart": 1, "yEnd": 10807,
+				"firstBinXStart": 0, "lastBinXEnd": 10819, "firstBinYStart": 0, "lastBinYEnd": 10819, "rnaXLength": 10807, "rnaYLength": 10807})
 		})
 		focus := func(t *testing.T, label string) {
 			t.Helper()
@@ -346,23 +351,21 @@ func TestRealStackHeadless(t *testing.T) {
 						t.Fatalf("CLI bin %v differs from desktop %v", row, bins[j+1])
 					}
 				}
-				document := exportFile(t, "Parameters · JSON…", "viewpoint-"+v.name+".json")
-				native := fields(t, document, "parameters")
-				browser := fields(t, []byte(web[i+1]["viewpoint-parameters.json"]), "parameters")
-				if !reflect.DeepEqual(native, browser) {
-					t.Errorf("viewpoint parameters differ: desktop %v, web %v", native, browser)
-				}
-				for _, parameters := range []map[string]any{native, browser} {
-					checkFields(t, parameters, core.Obj{"rangeMode": v.mode, "requestedStart": v.effectiveStart, "requestedEnd": v.effectiveEnd,
-						"effectiveStart": v.effectiveStart, "effectiveEnd": v.effectiveEnd, "chimeraType": "all", "requestedBinSize": 25, "effectiveBinSize": 25})
-				}
+				// the web report's record of this viewpoint
+				document := []byte(web[i+1]["parameters.json"])
+				checkFields(t, fields(t, document, "parameters"), core.Obj{"rangeMode": v.mode, "requestedStart": v.effectiveStart, "requestedEnd": v.effectiveEnd,
+					"effectiveStart": v.effectiveStart, "effectiveEnd": v.effectiveEnd, "chimeraType": "all", "requestedBinSize": 25, "effectiveBinSize": 25})
 				checkFields(t, fields(t, document, "result"), core.Obj{"matchingRecords": v.records, "armContributions": v.arms})
 			})
 		}
 		t.Run("region-fasta", func(t *testing.T) {
 			app.Navigate("explore", core.Obj{"tab": "region", "x": 10783, "xEnd": 10807})
-			waitFor(t, app, tt, func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), "222 matching records") })
-			text := exportFile(t, "Sequence · FASTA…", "region.fasta")
+			// the reference panel's Download FASTA, once it shows the bases
+			waitFor(t, app, tt, func() bool {
+				_, shown := tt.Find("Download FASTA")
+				return shown && strings.Contains(strings.Join(tt.Texts(), "\n"), "222 matching records")
+			})
+			text := exportFile(t, "Download FASTA", "region.fasta")
 			want := fmt.Sprintf(">%s:10783-10807\nCGGUGUGGGGAAAUCCAUGGUUUCU\n", gene)
 			if string(text) != want || web[len(web)-1][gene+"_10783-10807.fasta"] != want {
 				t.Errorf("RNA FASTA differs: desktop %q, web %v", text, web[len(web)-1])
@@ -482,7 +485,7 @@ func TestBatchEnergyRefreshRealStack(t *testing.T) {
 	}
 	app.Open(project)
 	waitFor(t, app, tt, func() bool { return app.Project != nil })
-	app.StartTask(core.TaskStartRequest{Kind: "analysis_index", SampleID: &sample}, "Index", nil)
+	app.StartTask(core.TaskStartRequest{Kind: "sample_pipeline", SampleID: &sample}, "Pipeline", nil)
 	waitTasks(1)
 	waitFor(t, app, tt, func() bool { return app.Project.Sample(sample).IsReady() })
 	oldIndex := filepath.Join(project, app.Project.Sample(sample).Outputs.Index)

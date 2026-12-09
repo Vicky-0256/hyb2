@@ -87,16 +87,6 @@ def resolve_run_dir(project: Path, task_id: str, requested: Any) -> Path:
     return real_child_dir(project / "runs", task_id, exist_ok=False)
 
 
-def project_file(project: Path, relative: Any, label: str) -> Path:
-    """A project-relative input that must stay inside the project."""
-    if not safe_relative_path(relative):
-        raise ValueError(f"{label} must be a project-relative path")
-    target = (project / relative).resolve()
-    if project not in target.parents or not target.is_file():
-        raise ValueError(f"{label} does not exist in the project: {relative}")
-    return target
-
-
 def input_file(project: Path, value: Any, label: str) -> Path:
     """A project-relative path inside the project, or an absolute path (linked data)."""
     if not isinstance(value, str) or not value.strip():

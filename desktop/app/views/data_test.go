@@ -3,6 +3,8 @@ package views
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -939,19 +941,20 @@ func TestDataPageAddsExample(t *testing.T) {
 }
 
 // TestDataPageSampleProgress: a running sample's bar covers the whole
-// pipeline, so it moves while mapping reports no bytes, with the time left.
+// pipeline, so it moves while mapping reports no bytes, with the step it
+// is running and the time left.
 func TestDataPageSampleProgress(t *testing.T) {
 	a, f := dataOpen(t, "data_list_samples_mixed.json")
 	f.mu.Lock()
 	f.tasks = append(f.tasks, core.Obj{"task_id": "sample-pipeline-1791990260455", "kind": "sample_pipeline",
 		"status": "running", "started_at": "2026-10-14T15:00:00Z", "fraction_done": 0.4, "seconds_left": 125.0,
-		"progress": map[string]any{"stage": "map", "detail": ""}})
+		"progress": map[string]any{"stage": "map", "detail": "mapping reads with Bowtie2"}})
 	f.mu.Unlock()
 	a.RefreshTasks()
 	waitFlush(a)
 	tt := ui.NewTester(a.View, 1100, 720)
 	tt.Frame()
-	dataExpect(t, tt, "40% done · about 2 min 5 s left · map")
+	dataExpect(t, tt, "Mapping reads with Bowtie2", "40% done · about 2 min 5 s left")
 	snapshot(t, tt, "data-sample-progress")
 
 	// Past its estimate: no time left, the bar keeps its share.
@@ -965,6 +968,42 @@ func TestDataPageSampleProgress(t *testing.T) {
 	a.RefreshTasks()
 	waitFlush(a)
 	tt.Frame()
-	dataExpect(t, tt, "74% done · map 2 min 30 s so far, longer than estimated")
+	dataExpect(t, tt, "Mapping reads with Bowtie2", "74% done · 2 min 30 s on this step, longer than estimated")
 	snapshot(t, tt, "data-sample-over-estimate")
+}
+
+// A sample whose reads were processed offers its .hyb: Save .hyb… copies
+// the file in the project folder. An imported .hyb is the user's own file
+// and gets no link.
+func TestDataPageSavesHyb(t *testing.T) {
+	a, f := dataOpen(t, "data_list_samples_mixed.json")
+	project := t.TempDir()
+	a.Project.Path = project
+	hyb := "1_10\tACGUACGUACGU\t-7.10\tZIKV\n"
+	if err := os.MkdirAll(filepath.Join(project, "samples", "SUB_REP1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "samples", "SUB_REP1", "SUB_REP1.hyb"), []byte(hyb), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	samples := f.ops["list_samples"]["samples"].([]any)
+	processed := samples[0].(map[string]any) // SUB_REP1, FASTQ reads
+	processed["outputs"].(map[string]any)["hyb"] = "samples/SUB_REP1/SUB_REP1.hyb"
+	for _, stage := range []string{"map", "hyb"} {
+		processed["stages"].(map[string]any)[stage].(map[string]any)["status"] = "succeeded"
+	}
+	imported := samples[2].(map[string]any) // AFR_REP1, a .hyb
+	imported["outputs"].(map[string]any)["hyb"] = "samples/AFR_REP1/AFR_REP1.hyb"
+	a.RefreshProject()
+	waitFlush(a)
+	tt := ui.NewTester(a.View, 1100, 720)
+	tt.Frame()
+	if _, ok := tt.Find("Save AFR_REP1's .hyb file"); ok {
+		t.Fatal("an imported .hyb offers Save .hyb…")
+	}
+	snapshot(t, tt, "data-save-hyb")
+	name, text := exportClick(t, a, tt, "Save SUB_REP1's .hyb file")
+	if name != "SUB_REP1.hyb" || text != hyb {
+		t.Fatalf("saved %q as %q", text, name)
+	}
 }

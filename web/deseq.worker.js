@@ -6,7 +6,7 @@
  *
  * in:  { samples: [{ name, arms: Int32Array [xStart, xEnd, yStart, yEnd]* }
  *                  | { name, x, y, count }], conditionOne: [bool],
- *        options: { minCount, radius, padjCutoff, binSize, helpers? } }
+ *        options: { minCount, radius, padjCutoff, binSize, librarySizes?, normalization?, helpers? } }
  * out: { type: "progress", stage, detail, fraction }
  *      { type: "done", result: { summary, significant, interactions } }
  *      { type: "error", message }

@@ -57,8 +57,6 @@ type Heatmap struct {
 	Background ui.Color
 
 	dragging bool
-	lastX    float32
-	lastY    float32
 }
 
 // NewHeatmap makes an empty map.

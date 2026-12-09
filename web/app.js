@@ -1,14 +1,9 @@
 /*
  * HYB2 Web Lite application controller.
  *
- * Two ways to run it:
- *   - Website (shell:true, the default auto-mount on #app): landing page,
- *     uploads, sidebar navigation, hash routing and help pages. Parsed files
- *     are registered in a BrowserProvider.
- *   - Embedded (shell:false): window.Hyb2Web.mount(host, { provider,
- *     shell: false, ... }) renders only the analysis pages; the host owns
- *     navigation, data selection and cross-page routing. See web/README.md
- *     ("Embedding the analysis pages") and data-provider.js for the contract.
+ * The website, auto-mounted on #app: landing page, uploads, sidebar
+ * navigation, hash routing and help pages. Parsed files are registered in a
+ * BrowserProvider (data-provider.js).
  *
  * Analysis pages read their data exclusively through the DataProvider via
  * page-data.js; only this shell reads files.
@@ -41,7 +36,6 @@
     records: [],
     fasta: null,
     filters: null,
-    interactionResults: [],
     interactionScrollTop: 0,
     selectedRecordIndex: null,
     contact: null,
@@ -71,24 +65,17 @@
     toastTimer: null,
     pointerActionPending: false,
     pendingCommittedInputRender: false,
-    pendingSessionSnapshot: null,
     // Provider-facing view model (see page-data.js).
-    shell: true,
     selection: null,
     datasets: [],
     reference: null,
-    view: null,
-    canRequestFold: false
+    view: null
   };
   const PRIMARY_DATASET_ID = "primary";
   let provider = null;
   let pageData = null;
-  let mountOptions = {};
   let renderedPage = null;
   let dataWaitToken = 0;
-  let mountListeners = Object.create(null);
-  let pendingCalls = [];
-  let dependenciesLoading = null;
   let committedInputRenderTimer = null;
   let pointerSelect = null;
   // the select a key was pressed on since it took focus (its list may be open)
@@ -150,68 +137,9 @@
 
   // ---- Mounting -----------------------------------------------------------
 
-  // data-provider.js and page-data.js are listed in index.html. Hosts that
-  // load an older fixed script list (the current desktop shell) get them
-  // fetched here before the first mount.
+  // data-provider.js and page-data.js are listed in index.html before this file.
   function dependenciesReady() {
     return !!(window.Hyb2Provider && window.Hyb2PageData);
-  }
-
-  function loadDependencies() {
-    if (dependenciesReady()) {
-      return Promise.resolve();
-    }
-    if (dependenciesLoading) {
-      return dependenciesLoading;
-    }
-    const base = window.HYB2_ASSET_BASE || "./";
-    const files = [];
-    if (!window.Hyb2Provider) files.push("data-provider.js");
-    if (!window.Hyb2PageData) files.push("page-data.js");
-    dependenciesLoading = files.reduce(function (chain, file) {
-      return chain.then(function () {
-        return new Promise(function (resolve, reject) {
-          const script = document.createElement("script");
-          script.src = base + file;
-          script.onload = resolve;
-          script.onerror = function () { reject(new Error("Could not load " + file)); };
-          document.head.appendChild(script);
-        });
-      });
-    }, Promise.resolve());
-    return dependenciesLoading;
-  }
-
-  function whenMounted(callback) {
-    if (app && pageData) {
-      return callback();
-    }
-    pendingCalls.push(callback);
-    return undefined;
-  }
-
-  function flushPendingCalls() {
-    const calls = pendingCalls;
-    pendingCalls = [];
-    calls.forEach(function (callback) { callback(); });
-  }
-
-  function emit(name, detail) {
-    const handlerName = "on" + name.charAt(0).toUpperCase() + name.slice(1);
-    if (typeof mountOptions[handlerName] === "function") {
-      try {
-        mountOptions[handlerName](detail);
-      } catch (error) {
-        if (window.console) window.console.error(error);
-      }
-    }
-    (mountListeners[name] || []).slice().forEach(function (listener) {
-      try {
-        listener(detail);
-      } catch (error) {
-        if (window.console) window.console.error(error);
-      }
-    });
   }
 
   function unmount() {
@@ -227,18 +155,16 @@
     hostEvents.forEach(function (entry) { app.removeEventListener(entry[0], entry[1]); });
     app.removeEventListener("toggle", handleSectionToggle, true);
     window.removeEventListener("hashchange", handleHashChange);
-    window.removeEventListener("hyb2:motion-change", handleMotionChange);
     window.removeEventListener("beforeunload", handleBeforeUnload);
     if (pageData) {
       pageData.destroy();
     }
     app.innerHTML = "";
-    app.classList.remove("hyb2-embedded", "is-refreshing-data");
+    app.classList.remove("is-refreshing-data");
     app = null;
     pageData = null;
     provider = null;
     renderedPage = null;
-    mountListeners = Object.create(null);
   }
 
   function resetDataState() {
@@ -248,7 +174,6 @@
     state.primarySummary = null;
     state.fasta = null;
     state.filters = null;
-    state.interactionResults = [];
     state.interactionScrollTop = 0;
     state.selectedRecordIndex = null;
     state.contact = null;
@@ -266,56 +191,25 @@
     state.view = window.Hyb2PageData.freshView();
   }
 
-  /*
-   * mount(host, options) -> controller
-   *   options.provider   DataProvider (data-provider.js). Default: a new
-   *                      BrowserProvider (required for shell:true uploads).
-   *   options.shell      true (default): the full website. false: analysis
-   *                      pages only (no landing, sidebar/nav, uploads, help).
-   *   options.selection  initial selection, e.g. { datasetIds: ["s1"] }.
-   *   options.page       initial page id (shell:false; default "overview").
-   *   options.onNavigate({ pageId, previousPageId, reason })
-   *   options.onRequestFold({ source, region, partnerRegion, arms, selection })
-   *                      when set (shell:false), "fold this region" actions
-   *                      on Contact Map, Region and Compare go to the host.
-   *   options.onError(error)
-   * controller = { navigate(pageId), setSelection(selection) -> Promise,
-   *   refresh() -> Promise, destroy(), on(event, listener) -> off,
-   *   getPageId(), getSelection(), provider }
-   */
-  function mount(host, options) {
+  // Mounts the website on `host` (a second mount replaces the first), with
+  // its parsed files registered in a new BrowserProvider.
+  function mount(host) {
     if (!host || typeof host.addEventListener !== "function") {
       throw new Error("Hyb2Web.mount needs a host element.");
     }
     if (!dependenciesReady()) {
-      throw new Error("Load data-provider.js and page-data.js before mounting (or use Hyb2Web.ready).");
+      throw new Error("Load data-provider.js and page-data.js before mounting.");
     }
     unmount();
-    const settings = options || {};
-    const shell = settings.shell !== false;
-    const nextProvider = settings.provider || new window.Hyb2Provider.BrowserProvider();
-    if (!window.Hyb2Provider.implementsProvider(nextProvider)) {
-      throw new Error("The provider must implement " + window.Hyb2Provider.METHODS.join(", ") + ".");
-    }
-    mountOptions = settings;
     app = host;
-    provider = nextProvider;
+    provider = new window.Hyb2Provider.BrowserProvider();
     resetDataState();
-    state.shell = shell;
-    state.canRequestFold = !shell && typeof settings.onRequestFold === "function";
-    state.analysisEntered = !shell;
-    state.activePage = shell ? "landing" : normaliseEmbeddedPage(settings.page);
-    if (shell) {
-      restoreDisplayPreferences();
-    }
-    if (!shell) {
-      app.classList.add("hyb2-embedded");
-    }
+    state.analysisEntered = false;
+    state.activePage = "landing";
+    restoreDisplayPreferences();
     pageData = window.Hyb2PageData.createController({
       state: state,
-      initialiseOnSelection: !shell,
-      onUpdate: function () { redrawKeepingFocus(); },
-      onError: function (error) { emit("error", error); }
+      onUpdate: function () { redrawKeepingFocus(); }
     });
     pageData.setProvider(provider);
     app.addEventListener("toggle", handleSectionToggle, true);
@@ -331,89 +225,11 @@
     app.addEventListener("dragover", handleDragOver);
     app.addEventListener("dragleave", handleDragLeave);
     app.addEventListener("drop", handleDrop);
-    if (shell) {
-      window.addEventListener("hashchange", handleHashChange);
-      window.addEventListener("hyb2:motion-change", handleMotionChange);
-      // the website keeps files and results only in tab memory; the
-      // embedded mount (shell:false) leaves leaving the page to its host
-      window.addEventListener("beforeunload", handleBeforeUnload);
-      syncRoute();
-    }
-    if (settings.selection) {
-      pageData.setSelection(settings.selection);
-    }
+    window.addEventListener("hashchange", handleHashChange);
+    // the website keeps files and results only in tab memory
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    syncRoute();
     render();
-    flushPendingCalls();
-    return controller();
-  }
-
-  function normaliseEmbeddedPage(pageId) {
-    return workspacePages.some(function (page) { return page.id === pageId; }) ? pageId : "overview";
-  }
-
-  function controller() {
-    const mountedHost = app;
-    const active = function () { return app === mountedHost && !!pageData; };
-    return {
-      provider: provider,
-      navigate: function (pageId) {
-        if (active()) navigate(pageId, "host");
-      },
-      setSelection: function (selection) {
-        if (!active()) return Promise.resolve(false);
-        const loading = pageData.setSelection(selection);
-        render();
-        return loading.then(function () { render(); return true; });
-      },
-      refresh: function () {
-        if (!active()) return Promise.resolve(false);
-        pageData.invalidate();
-        const loading = pageData.ensure(state.analysisEntered ? state.activePage : null);
-        render();
-        return Promise.resolve(loading).then(function () { return true; });
-      },
-      destroy: function () {
-        if (active()) unmount();
-      },
-      on: function (name, listener) {
-        if (!mountListeners[name]) mountListeners[name] = [];
-        mountListeners[name].push(listener);
-        return function () {
-          mountListeners[name] = (mountListeners[name] || []).filter(function (item) { return item !== listener; });
-        };
-      },
-      getPageId: function () { return state.activePage; },
-      getSelection: function () { return state.selection; },
-      // Host cross-page paths (shell:false): open a page focused on a place.
-      //   focus({ page, contact: { rnaX, rnaY, binSize, selection: { x, y } },
-      //           region: { rna, start, end, partner, partnerStart, partnerEnd } })
-      // Call after setSelection() has resolved (page state exists then).
-      focus: function (target) {
-        if (!active() || !target || typeof target !== "object") return false;
-        if (target.contact && state.contact) {
-          ["rnaX", "rnaY"].forEach(function (key) {
-            if (target.contact[key]) state.contact[key] = String(target.contact[key]);
-          });
-          if (Number(target.contact.binSize) > 0) state.contact.binSize = Math.floor(Number(target.contact.binSize));
-          const point = target.contact.selection;
-          state.contact.selection = point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y))
-            ? { x: Number(point.x), y: Number(point.y) }
-            : null;
-          state.contact.overviewSelection = null;
-          state.contact.zoomSelection = null;
-          state.contact.matrix = null;
-        }
-        if (target.region && state.region) {
-          ["rna", "start", "end", "partner", "partnerStart", "partnerEnd"].forEach(function (key) {
-            if (target.region[key] !== undefined && target.region[key] !== null) state.region[key] = target.region[key];
-          });
-          state.region.results = null;
-        }
-        navigate(target.page || state.activePage, "host");
-        render();
-        return true;
-      }
-    };
   }
 
   // Hyb2Confirm asks before a destructive action: it shows a dialog with
@@ -426,128 +242,20 @@
     render();
   };
 
-  // Desktop uses the same analysis engine in the same document. This small
-  // bridge lets the project controller hand imported project inputs directly
-  // to the parser without reopening a file picker.
-  window.Hyb2Web = {
-    mount: mount,
-    // Resolves when mount() can be called (dependencies loaded).
-    ready: function () { return loadDependencies(); },
-    createBrowserProvider: function (options) {
-      return new window.Hyb2Provider.BrowserProvider(options);
-    },
-    pages: workspacePages.map(function (page) { return { id: page.id, label: page.label }; }),
-    // Deprecated: the desktop app will feed data through a DataProvider and
-    // mount({ shell: false }) instead. Kept until the desktop wave 2 lands.
-    loadProjectFiles: function (files) {
-      const accepted = !!(files && (files.hyb || files.fasta));
-      whenMounted(function () { loadProjectFilesNow(files); });
-      return accepted;
-    },
-    getSessionSnapshot: function () {
-      return {
-        route: state.activePage,
-        theme: state.theme,
-        density: state.density,
-        filters: state.filters ? {
-          rna: state.filters.rna || "",
-          partner: state.filters.partner || "",
-          minScore: state.filters.minScore || ""
-        } : {}
-      };
-    },
-    // Deprecated together with loadProjectFiles.
-    restoreSession: function (snapshot) {
-      whenMounted(function () { restoreSessionNow(snapshot); });
-    },
-    refresh: function () {
-      if (app) render();
-    },
-    showSavedStructure: function (result) {
-      if (!app) return false;
-      return showSavedStructureNow(result);
-    }
-  };
+  // the scripts/verify checks mount the website on a stand-in host
+  window.Hyb2Web = { mount: mount };
 
-  function loadProjectFilesNow(files) {
-    if (!state.shell || !canRegisterDatasets()) {
-      return false;
-    }
-    const input = files || {};
-    const makeFile = function (entry, fallback) {
-      if (!entry) return null;
-      if (typeof File === "function" && entry instanceof File) return entry;
-      if (typeof Blob === "function" && entry.file instanceof Blob) {
-        return entry.file instanceof File ? entry.file : new File([entry.file], entry.name || fallback, { type: "text/plain" });
-      }
-      if (typeof entry.content !== "string") return null;
-      return new File([entry.content], entry.name || fallback, { type: "text/plain" });
-    };
-    const hyb = makeFile(input.hyb, "project.hyb");
-    const fasta = makeFile(input.fasta, "reference.fasta");
-    if (hyb) {
-      startParsing(hyb, { referenceFile: fasta });
-    } else if (fasta) {
-      state.landingFastaFile = fasta;
-      render();
-    }
-    return !!(hyb || fasta);
-  }
-
-  function restoreSessionNow(snapshot) {
-    if (!snapshot || typeof snapshot !== "object") return;
-    if (!state.summary) {
-      state.pendingSessionSnapshot = snapshot;
-      return;
-    }
-    if (snapshot.theme === "dark" || snapshot.theme === "light") state.theme = snapshot.theme;
-    if (snapshot.density === "compact" || snapshot.density === "comfortable") state.density = snapshot.density;
-    if (state.filters && snapshot.filters && typeof snapshot.filters === "object") Object.assign(state.filters, snapshot.filters);
-    if (snapshot.route && snapshot.route !== "landing") {
-      if (state.shell) {
-        window.location.hash = "#/workspace/" + String(snapshot.route).replace(/^workspace\//, "");
-      } else {
-        state.activePage = normaliseEmbeddedPage(String(snapshot.route).replace(/^workspace\//, ""));
-      }
-    }
-    render();
-  }
-
-  function showSavedStructureNow(result) {
-    if (!state.summary || !result || typeof result !== "object" || !result.sequence || !result.dotBracket) return false;
-    if (!state.structure) state.structure = window.Hyb2Data.defaultStructureState();
-    state.structure.status = "complete";
-    state.structure.progress = 100;
-    state.structure.operation = null;
-    state.structure.result = result;
-    state.structure.message = "Restored saved structure result.";
-    state.analysisEntered = true;
-    if (state.shell) {
-      state.activePage = "structure";
-      setRouteHash("#/workspace/structure");
-      render();
-    } else {
-      navigate("structure", "saved-structure");
-    }
-    return true;
-  }
-
-  // Website auto-mount on #app (also the current desktop embedding). Set
-  // window.HYB2_AUTO_MOUNT = false to mount manually with Hyb2Web.mount().
+  // Website auto-mount on #app.
   (function autoMount() {
     const host = document.getElementById("app");
-    if (!host || window.HYB2_AUTO_MOUNT === false) {
+    if (!host) {
       return;
     }
-    if (dependenciesReady()) {
-      mount(host, { shell: true });
+    if (!dependenciesReady()) {
+      host.textContent = "HYB2 analysis could not start: missing scripts";
       return;
     }
-    loadDependencies().then(function () {
-      if (!app) mount(host, { shell: true });
-    }).catch(function (error) {
-      host.textContent = "HYB2 analysis could not start: " + (error && error.message ? error.message : "missing scripts");
-    });
+    mount(host);
   }());
 
   function syncRoute() {
@@ -577,7 +285,7 @@
       // name a page that is not shown. A workspace address (a reload, a
       // shared link) is kept for when the data is loaded again: Enter
       // analysis opens it, with its settings checked against that data.
-      if (state.shell && route && route !== "landing") {
+      if (route && route !== "landing") {
         if (route.indexOf("workspace/") === 0) {
           pendingRouteHash = "#/" + hash;
         }
@@ -636,7 +344,7 @@
   // a HYB file, a FASTA or a parse in progress asks first. The empty
   // landing page leaves without a prompt.
   function hasUnsavedSession() {
-    return !!(state.shell && (state.summary || state.fasta || state.loading || state.fastaLoadSession));
+    return !!(state.summary || state.fasta || state.loading || state.fastaLoadSession);
   }
 
   function handleBeforeUnload(event) {
@@ -647,10 +355,6 @@
     // older browsers show the prompt only when returnValue is set
     event.returnValue = "";
     return "";
-  }
-
-  function handleMotionChange() {
-    if (state.dialog === "display") renderKeepingDrawerFocus();
   }
 
   function handleHashChange() {
@@ -664,7 +368,6 @@
     render();
     if (previousPage !== state.activePage) {
       window.scrollTo(0, 0);
-      emit("navigate", { pageId: state.activePage, previousPageId: previousPage, reason: "route" });
     }
   }
 
@@ -674,7 +377,7 @@
     if (!pageData) {
       return null;
     }
-    if (state.shell && !(state.summary && state.analysisEntered)) {
+    if (!(state.summary && state.analysisEntered)) {
       return null;
     }
     const page = state.analysisEntered ? state.activePage : null;
@@ -761,8 +464,8 @@
     }, 350);
   }
 
-  // A drawer redrawn by one of its own controls (Display: theme, motion,
-  // density) keeps focus on that control's place; the control may have
+  // A drawer redrawn by one of its own controls (Display: theme, density)
+  // keeps focus on that control's place; the control may have
   // changed its action, so it is found by position in the page.
   function renderKeepingDrawerFocus() {
     const active = document.activeElement;
@@ -829,7 +532,7 @@
     const nav = pendingNavFocus;
     if (pageNow !== renderedPage) {
       pendingNavFocus = null;
-      if (!state.shell || state.dialog) {
+      if (state.dialog) {
         return;
       }
       const navButton = nav && nav.page === pageNow
@@ -848,7 +551,7 @@
 
   // A redraw around a kept control leaves #app's own children in place, so
   // the render hooks that watch them (interaction.js decorate: header
-  // Search button, sidebar key hints; motion.js) are told by this event.
+  // Search button, sidebar key hints) are told by this event.
   function announceRedraw() {
     if (typeof app.dispatchEvent === "function" && typeof window.CustomEvent === "function") {
       app.dispatchEvent(new window.CustomEvent("hyb2:redrawn"));
@@ -974,10 +677,6 @@
     }
     app.classList.remove("is-refreshing-data");
     const workspaceOpen = !!state.summary && state.analysisEntered;
-    if (!state.shell) {
-      renderEmbedded(workspaceOpen);
-      return;
-    }
     const previousNav = typeof app.querySelector === "function" ? app.querySelector(".mobile-nav") : null;
     const navScrollLeft = previousNav ? previousNav.scrollLeft : 0;
     const previousPage = renderedPage;
@@ -1008,10 +707,6 @@
       window.Hyb2Report.afterRender(state, featureApi());
     }
     returnFocusFromDesktopDrawer();
-    // The first render() runs before window.Hyb2Web is defined below.
-    if (window.Hyb2Web && typeof window.CustomEvent === "function") {
-      window.dispatchEvent(new window.CustomEvent("hyb2:session-change", { detail: window.Hyb2Web.getSessionSnapshot() }));
-    }
   }
 
   // interaction.js gives focus back to the first control with the opener's
@@ -1050,18 +745,13 @@
       "  </header>",
       '  <main id="main-content" tabindex="-1" class="landing-main">',
       '    <section class="landing-copy" aria-labelledby="landing-title">',
-      '      <span class="eyebrow" data-scramble>RNA–RNA interaction analysis · HYB files</span>',
-      '      <h1 id="landing-title" aria-label="HYB2 Web Lite. Explore locally."><span class="headline-line" aria-hidden="true"><span class="headline-inner">HYB2 Web Lite.</span></span><span class="headline-line headline-accent" aria-hidden="true"><span class="headline-inner">Explore locally.</span></span></h1>',
+      '      <span class="eyebrow">RNA–RNA interaction analysis · HYB files</span>',
+      '      <h1 id="landing-title">HYB2 Web Lite. <span>Explore locally.</span></h1>',
       '      <p class="landing-lede">Inspect RNA–RNA interactions, validate records, compare conditions and fold RNA structures, all in this browser tab.</p>',
       '      <ul class="promise-list">',
       "        <li>No account needed</li>",
       "        <li>Built for HYB-format interaction records</li>",
       "      </ul>",
-      '      <figure class="hero-stage" data-hero-stage aria-label="Illustrative arc diagram: many chimeric reads below the sequence, the structure predicted from them above">',
-      '        <figcaption class="hero-stage-caption"><span class="hero-stage-live">Illustrative</span><span>Predicted structure above · chimeric reads below</span></figcaption>',
-      '        <div class="hero-stage-canvas" data-hero-canvas></div>',
-      '        <div class="hero-stage-hud" aria-hidden="true"><span>Chimeric reads <strong data-hero-reads>0</strong></span><span data-hero-probe>Hover the sequence</span></div>',
-      "      </figure>",
       "    </section>",
       '    <section class="landing-panel" aria-label="Open a HYB file">',
       renderFilePanel(),
@@ -1091,8 +781,7 @@
   }
 
   // One sentence wherever raw reads come up (drop zone, parse error, Help):
-  // K9's "raw-reads" link to the Desktop drawer. Inside HYB2 Desktop, which
-  // maps raw reads itself, there is nothing to add.
+  // K9's "raw-reads" link to the Desktop drawer.
   function rawReadsSentenceHtml() {
     const kit = desktopKit();
     if (!kit) {
@@ -1107,10 +796,8 @@
     return window.Hyb2UiKit && window.Hyb2UiKit.desktop || null;
   }
 
-  // Desktop entries are left out inside HYB2 Desktop itself.
   function desktopEntriesShown() {
-    const kit = desktopKit();
-    return !!kit && !kit.isInsideDesktop();
+    return !!desktopKit();
   }
 
   function formatNt(value) {
@@ -1632,47 +1319,6 @@
     ].join("");
   }
 
-  // shell:false — analysis pages only; the host renders navigation and data
-  // selection and switches pages through the mount controller.
-  function renderEmbedded(workspaceOpen) {
-    app.dataset.density = state.density;
-    if (!workspaceOpen) {
-      const error = state.view && state.view.errors && state.view.errors.base;
-      const hasSelection = !!(state.selection && state.selection.datasetIds && state.selection.datasetIds.length);
-      app.innerHTML = [
-        '<div class="embedded-status placeholder-card"><div class="placeholder-inner">',
-        '<span class="placeholder-label">Analysis</span>',
-        "<h2>" + escapeHtml(error ? "The analysis data could not be loaded." : (hasSelection ? "Loading analysis data…" : "Select a dataset to analyse.")) + "</h2>",
-        error ? "<p>" + escapeHtml(error) + "</p>" : "",
-        "</div></div>"
-      ].join("");
-      renderedPage = null;
-      return;
-    }
-    if (!writePage([
-      '<div class="workspace workspace-embedded">',
-      '  <main class="workspace-main" aria-label="' + escapeAttribute(pageTitle(state.activePage)) + '">',
-      '    <div class="content-wrap">',
-      renderPage(),
-      "    </div>",
-      "  </main>",
-      renderToast(),
-      "</div>"
-    ].join(""))) {
-      return;
-    }
-    renderedPage = state.activePage;
-    if (window.Hyb2UI) {
-      window.Hyb2UI.afterRender(state, featureApi());
-    }
-    if (state.activePage === "report" && window.Hyb2Report && typeof window.Hyb2Report.afterRender === "function") {
-      window.Hyb2Report.afterRender(state, featureApi());
-    }
-    if (window.Hyb2Web && typeof window.CustomEvent === "function") {
-      window.dispatchEvent(new window.CustomEvent("hyb2:session-change", { detail: window.Hyb2Web.getSessionSnapshot() }));
-    }
-  }
-
   function renderWorkspace() {
     return [
       '<div class="workspace">',
@@ -2051,8 +1697,7 @@
     }
     const target = Math.max(0, Math.min(nav.scrollWidth - nav.clientWidth,
       active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2));
-    const motion = document.documentElement.dataset.motion;
-    const reduce = motion === "reduced" || (motion !== "full" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (typeof nav.scrollTo === "function") {
       nav.scrollTo({ left: target, behavior: pageChanged && !reduce ? "smooth" : "auto" });
     } else {
@@ -2126,11 +1771,10 @@
     return window.Hyb2Overview.render(state);
   }
 
-  // The Display settings (theme, table density; motion.js keeps motion) are
-  // remembered in this browser for the next visit. Nothing else the user
-  // loads or computes is stored. Storage may be missing or blocked: the
-  // settings then last for this tab only. The embedded desktop view follows
-  // its host instead.
+  // The Display settings (theme, table density) are remembered in this
+  // browser for the next visit. Nothing else the user loads or computes is
+  // stored. Storage may be missing or blocked: the settings then last for
+  // this tab only.
   function restoreDisplayPreferences() {
     Object.keys(DISPLAY_KEYS).forEach(function (name) {
       try {
@@ -2143,9 +1787,6 @@
   }
 
   function saveDisplayPreference(name, value) {
-    if (!state.shell) {
-      return;
-    }
     try {
       window.localStorage.setItem(DISPLAY_KEYS[name], value);
     } catch (error) {
@@ -2163,7 +1804,7 @@
         drawerSection("What happens to your files", "<ul class=\"drawer-list\">" +
           "<li>HYB and FASTA files are read by this tab; there is no upload step and no server.</li>" +
           "<li>Results are kept in this tab’s memory only. Refreshing the page or starting over removes them.</li>" +
-          "<li>Your files and results are never stored in the browser. Only your Display settings (theme, motion, table density) and the measured RNA Structure size limit are kept, so they apply on your next visit. The site has no analytics.</li>" +
+          "<li>Your files and results are never stored in the browser. Only your Display settings (theme, table density) and the measured RNA Structure size limit are kept, so they apply on your next visit. The site has no analytics.</li>" +
           "</ul>"),
         drawerSection("The one exception you control", "<p>Related research on the RNA Structure page is off by default. When you turn it on, only the identifier and species you confirm are sent to EBI (RNAcentral and Europe PMC).</p>"),
         state.analysisEntered ? '<div class="drawer-links"><button class="quiet-button" type="button" data-action="navigate" data-page="privacy">Read the full privacy notes</button></div>' : ""
@@ -2229,10 +1870,8 @@
 
     if (state.dialog === "display") {
       const dark = state.theme === "dark";
-      const reduced = document.documentElement.dataset.motion === "reduced";
       return renderDrawer("display", "Display", "How the workspace looks on this device. Results and exports are not affected.", [
         drawerSection("Theme", '<div class="segmented" role="group" aria-label="Theme"><button type="button" class="segmented-option' + (dark ? "" : " is-selected") + '" aria-pressed="' + !dark + '"' + (dark ? ' data-action="toggle-theme"' : "") + '>Light</button><button type="button" class="segmented-option' + (dark ? " is-selected" : "") + '" aria-pressed="' + dark + '"' + (dark ? "" : ' data-action="toggle-theme"') + ">Dark</button></div>"),
-        drawerSection("Motion", '<div class="segmented" role="group" aria-label="Motion"><button type="button" class="segmented-option' + (reduced ? "" : " is-selected") + '" aria-pressed="' + !reduced + '"' + (reduced ? " data-motion-toggle" : "") + '>Animated</button><button type="button" class="segmented-option' + (reduced ? " is-selected" : "") + '" aria-pressed="' + reduced + '"' + (reduced ? "" : " data-motion-toggle") + ">Reduced</button></div><p>Reduced keeps every change instant; it follows your system setting until you choose here.</p>"),
         drawerSection("Table density", '<label class="control-field"><span class="visually-hidden">Table density</span><select id="density-input"><option value="comfortable"' + (state.density === "comfortable" ? " selected" : "") + '>Comfortable rows</option><option value="compact"' + (state.density === "compact" ? " selected" : "") + ">Compact rows</option></select></label><p>Compact fits more interaction records on screen.</p>")
       ].join(""));
     }
@@ -2302,7 +1941,7 @@
     ]],
     report: ["Report", [
       "One printable page with every analysis you configured, plus the checks to make before reporting.",
-      "Print or save it as PDF, or download the report data as JSON.",
+      "Print or save it as PDF, or export it for people or as a result package.",
       "It reflects the current session; change an analysis and the report follows."
     ]],
     validation: ["Import check", [
@@ -2366,13 +2005,6 @@
     if (dialogLayer && event.target === dialogLayer) {
       state.dialog = null;
       render();
-      return;
-    }
-
-    // motion.js flips the preference after this handler; redraw the
-    // Display panel's choice once it has.
-    if (event.target.closest("[data-motion-toggle]")) {
-      window.setTimeout(renderKeepingDrawerFocus, 0);
       return;
     }
 
@@ -2440,12 +2072,6 @@
 
     const action = actionNode.dataset.action;
 
-    if (action === "app-download-placeholder") {
-      event.preventDefault();
-      showToast("Desktop app download is not available in this preview.");
-      return;
-    }
-
     if (action === "choose-hyb") {
       const input = document.getElementById("hyb-file-input");
       if (input) {
@@ -2492,7 +2118,7 @@
       return;
     }
 
-    if (action === "open-display" || action === "toggle-tweaks") {
+    if (action === "open-display") {
       state.dialog = "display";
       render();
       return;
@@ -2586,11 +2212,6 @@
       return;
     }
 
-    if (action === "download-full-report") {
-      downloadFullReport();
-      return;
-    }
-
     if (action === "report-jump") {
       event.preventDefault();
       // after any redraw this click causes, and instant: a smooth scroll
@@ -2646,35 +2267,8 @@
       return;
     }
 
-    if (action === "report-export-file") {
-      downloadReportFile(actionNode.dataset.audience || "analysis", actionNode.dataset.path || "");
-      return;
-    }
-
-    if (action === "report-export-copy") {
-      if (reportExportCache) {
-        const slot = openClipboardSlot();
-        prepareReportExport(reportExportCache.audience).then(function (cache) {
-          const text = window.Hyb2Results.reportMarkdown(cache.record);
-          const confirmation = "AI summary (report.md) copied to the clipboard.";
-          if (slot) slot.fill(text, confirmation);
-          else copyText(text, confirmation);
-        }).catch(function (error) {
-          if (slot && !slot.settled) slot.cancel();
-          showToast(error && error.message ? error.message : "The summary could not be prepared.");
-        });
-      }
-      return;
-    }
-
     if (action === "report-export-html") {
       downloadOfflineReport();
-      return;
-    }
-
-    if (action === "clear-session") {
-      state.dialog = "clear";
-      render();
       return;
     }
 
@@ -2708,11 +2302,6 @@
 
     if (action === "reload-page") {
       window.location.reload();
-      return;
-    }
-
-    if (action === "show-upcoming") {
-      showToast(actionNode.dataset.target + " is outside this v0 preview.");
     }
   }
 
@@ -2899,7 +2488,7 @@
     if (!isTextEntry(element)) {
       return;
     }
-    window.Hyb2UI.handleInput(state, element);
+    window.Hyb2UI.handleInput(state, element, event);
     followTyping(element);
   }
 
@@ -3488,7 +3077,6 @@
     state.summary = null;
     state.records = [];
     state.filters = null;
-    state.interactionResults = [];
     state.primarySummary = null;
     state.interactionScrollTop = 0;
     state.selectedRecordIndex = null;
@@ -3585,7 +3173,6 @@
             });
             rebuildFastaMapping(summary);
             state.filters = window.Hyb2Data.defaultInteractionFilters();
-            state.interactionResults = state.records;
             state.interactionScrollTop = 0;
             state.selectedRecordIndex = null;
             state.contact = window.Hyb2Data.defaultContactState(summary);
@@ -3623,14 +3210,6 @@
             }
             if (parseSession.example) {
               continueExample(file);
-            }
-            if (state.pendingSessionSnapshot) {
-              const pending = state.pendingSessionSnapshot;
-              state.pendingSessionSnapshot = null;
-              if (pending.theme === "dark" || pending.theme === "light") state.theme = pending.theme;
-              if (pending.density === "compact" || pending.density === "comfortable") state.density = pending.density;
-              setRouteHash(pending.route && pending.route !== "landing" ? "#/workspace/" + String(pending.route).replace(/^workspace\//, "") : "#/workspace/overview");
-              state.analysisEntered = true;
             }
             // The analysed scope may have moved to several merged datasets
             // before the hash is ready: the file is still this session's
@@ -3713,23 +3292,8 @@
     state.fasta.mappingEditorReference = mapping[state.fasta.mappingEditorRna] || "";
   }
 
-  function navigate(page, reason) {
+  function navigate(page) {
     const isAnalysis = workspacePages.some(function (item) { return item.id === page; });
-    if (!state.shell) {
-      // Embedded: no hash routing and no help pages; the host is told so it
-      // can keep its own navigation in sync.
-      if (!isAnalysis) {
-        return;
-      }
-      const previousPage = state.activePage;
-      state.activePage = page;
-      render();
-      if (previousPage !== page) {
-        app.scrollTop = 0;
-        emit("navigate", { pageId: page, previousPageId: previousPage, reason: reason || "page" });
-      }
-      return;
-    }
     const nextHash = isAnalysis ? "#/workspace/" + page : "#/" + page;
     setRouteHash(nextHash);
   }
@@ -3742,7 +3306,7 @@
     // the workspace address the tab was opened or reloaded on
     const pending = pendingRouteHash;
     pendingRouteHash = "";
-    if (pending && state.shell) {
+    if (pending) {
       setRouteHash(pending);
       return;
     }
@@ -3777,7 +3341,7 @@
       updateInteractionHash: updateInteractionHash,
       // DataProvider access for page actions (exports, paging).
       queryHybrids: function (query) { return pageData ? pageData.queryHybrids(query) : Promise.resolve({ total: 0, offset: 0, rows: [] }); },
-      applyEnergyResult: state.shell && canRegisterDatasets() ? applyEnergyResult : null,
+      applyEnergyResult: canRegisterDatasets() ? applyEnergyResult : null,
       getArms: function (selection, query) {
         const current = pageData && pageData.getProvider();
         return current ? current.getArms(selection, query) : Promise.reject(new Error("No data provider is available."));
@@ -3788,16 +3352,13 @@
       },
       followAnalysisScope: analyseAllLoaded,
       removeDataset: function (datasetId) {
-        if (state.shell && provider && typeof provider.removeDataset === "function") provider.removeDataset(datasetId);
+        if (provider && typeof provider.removeDataset === "function") provider.removeDataset(datasetId);
         // A removed dataset leaves the analysis scope at once.
         const scope = currentScopeValue().split(",").filter(Boolean);
         if (scope.indexOf(datasetId) !== -1) {
           const rest = scope.filter(function (id) { return id !== datasetId; });
           applyAnalysisScope((rest.length ? rest : [PRIMARY_DATASET_ID]).join(","), false).catch(function () {});
         }
-      },
-      requestFold: function (request) {
-        emit("requestFold", request);
       }
     };
   }
@@ -4450,7 +4011,7 @@
       }
       if (page === "structure" && state.structure && query.has("view")) {
         const view = query.get("view");
-        if (["folded", "arc", "radial", "circular", "matrix"].indexOf(view) !== -1) state.structure.viewMode = view;
+        if (["varna", "folded", "arc", "matrix"].indexOf(view) !== -1) state.structure.viewMode = view;
       }
     } catch (error) {
       // a malformed address keeps the page's current settings
@@ -4472,7 +4033,7 @@
         if (value !== String(defaults[key] == null ? "" : defaults[key])) parameters.set(CONTACT_QUERY_KEYS[key], value);
       });
     } else if (page === "structure" && state.structure) {
-      if (state.structure.viewMode && state.structure.viewMode !== "folded") parameters.set("view", state.structure.viewMode);
+      if (state.structure.viewMode && state.structure.viewMode !== "varna") parameters.set("view", state.structure.viewMode);
     }
     return parameters.toString();
   }
@@ -4481,7 +4042,7 @@
   // address already names this page: a navigation whose hashchange has not
   // arrived yet keeps its new address.
   function updateRouteQuery() {
-    if (!state.shell || !state.summary || !state.analysisEntered ||
+    if (!state.summary || !state.analysisEntered ||
         ["interactions", "contact-map", "structure"].indexOf(state.activePage) === -1) {
       return;
     }
@@ -4617,7 +4178,6 @@
     state.primarySummary = null;
     state.fasta = null;
     state.filters = null;
-    state.interactionResults = [];
     state.interactionScrollTop = 0;
     state.selectedRecordIndex = null;
     state.contact = null;
@@ -4679,7 +4239,6 @@
     state.primarySummary = null;
     state.fasta = null;
     state.filters = null;
-    state.interactionResults = [];
     state.interactionScrollTop = 0;
     state.selectedRecordIndex = null;
     state.contact = null;
@@ -4794,10 +4353,10 @@
 
   // An open panel remembers file choices, not the result selected when it
   // opened. Rebuild for every export, including a candidate changed in place.
-  function prepareReportExport(audience) {
-    const previous = reportExportCache && reportExportCache.audience === audience ? reportExportCache : null;
+  function prepareReportExport() {
+    const previous = reportExportCache;
     return prepareReportRecord().then(function (record) {
-      const cache = { audience: audience, record: record, exclude: previous ? previous.exclude : {} };
+      const cache = { record: record, exclude: previous ? previous.exclude : {} };
       if (previous && reportExportCache === previous && state.reportExport) {
         reportExportCache = cache;
         state.reportExport.list = listReportFiles(cache);
@@ -4810,12 +4369,12 @@
   // the package as it will be downloaded: without the files left out, with
   // a manifest that lists them
   function reportPackage(cache) {
-    return window.Hyb2Results.withManifest(window.Hyb2Results.files(cache.record, cache.audience, { exclude: cache.exclude }), cache.record);
+    return window.Hyb2Results.withManifest(window.Hyb2Results.files(cache.record, { exclude: cache.exclude }), cache.record);
   }
 
   function listReportFiles(cache) {
-    const all = window.Hyb2Results.files(cache.record, cache.audience);
-    const kept = window.Hyb2Results.files(cache.record, cache.audience, { exclude: cache.exclude });
+    const all = window.Hyb2Results.files(cache.record);
+    const kept = window.Hyb2Results.files(cache.record, { exclude: cache.exclude });
     const keptPaths = {};
     kept.forEach(function (file) { keptPaths[file.path] = file; });
     return all.map(function (file) {
@@ -4838,7 +4397,7 @@
       if (session !== reportExportSession || !state.reportExport) {
         return;
       }
-      reportExportCache = { audience: audience, record: record, exclude: {} };
+      reportExportCache = { record: record, exclude: {} };
       state.reportExport.status = "ready";
       state.reportExport.list = listReportFiles(reportExportCache);
       render(REPORT_NOW);
@@ -4865,28 +4424,13 @@
     if (!reportExportCache) {
       return;
     }
-    prepareReportExport(reportExportCache.audience).then(function (cache) {
+    prepareReportExport().then(function (cache) {
       return reportPackage(cache).then(function (files) {
-        downloadBlob("hyb2-result-" + cache.audience + (cache.record.scope.kind === "selected_results" ? "-selected" : "") + ".zip", window.Hyb2Results.zip(files, "hyb2-result"));
+        downloadBlob("hyb2-result" + (cache.record.scope.kind === "selected_results" ? "-selected" : "") + ".zip", window.Hyb2Results.zip(files, "hyb2-result"));
         showToast("Result package built and downloaded locally.");
       });
     }).catch(function (error) {
       showToast(error && error.message ? error.message : "The package could not be prepared.");
-    });
-  }
-
-  function downloadReportFile(audience, path) {
-    const save = function (files) {
-      const file = files.find(function (item) { return item.path === path; });
-      if (!file) {
-        showToast("That file is not part of the " + audience + " export.");
-        return;
-      }
-      downloadText(path.split("/").pop(), file.text, file.mediaType);
-      showToast(path + " downloaded locally.");
-    };
-    prepareReportExport(audience).then(reportPackage).then(save).catch(function (error) {
-      showToast(error && error.message ? error.message : "The file could not be prepared.");
     });
   }
 
@@ -4935,20 +4479,10 @@
       const title = "HYB2 report · " + (state.summary && state.summary.fileName || "session");
       const html = "<!doctype html>\n<html lang=\"en\" data-theme=\"" + theme + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>" + escapeHtml(title) +
         "</title><style>" + css.join("\n").replace(/<\/style/gi, "<\\/style") + "\nbody{margin:0;background:var(--background,#fff)}.report-offline-main{max-width:1180px;margin:0 auto;padding:24px 16px}</style></head><body><main class=\"report-offline-main\">" +
-        clone.outerHTML + "<p class=\"report-note\">Offline copy of the HYB2 Web Lite report. Data tables and the AI context package are separate exports (For AI, For further analysis).</p></main></body></html>\n";
+        clone.outerHTML + "<p class=\"report-note\">Offline copy of the HYB2 Web Lite report. The data tables and machine-readable files are a separate export (Result package).</p></main></body></html>\n";
       downloadText("hyb2-report.html", html, "text/html");
       showToast("Offline report downloaded locally.");
     });
-  }
-
-  function downloadFullReport() {
-    if (!window.Hyb2Report || typeof window.Hyb2Report.getData !== "function") {
-      showToast("The consolidated report is unavailable in this build.");
-      return;
-    }
-    const report = window.Hyb2Report.getData(state);
-    downloadText("hyb2-analysis-report.json", JSON.stringify(report, null, 2), "application/json");
-    showToast("Consolidated report data downloaded locally.");
   }
 
   function downloadText(fileName, content, type) {
@@ -4965,16 +4499,6 @@
     fileName = window.Hyb2Data && typeof window.Hyb2Data.safeFileName === "function"
       ? window.Hyb2Data.safeFileName(fileName)
       : String(fileName || "download");
-    if (window.Hyb2Desktop && window.Hyb2Desktop.enabled && typeof window.Hyb2Desktop.saveFile === "function") {
-      Promise.resolve(window.Hyb2Desktop.saveFile(fileName, blob)).then(function (handled) {
-        if (!handled) {
-          browserDownloadBlob(fileName, blob);
-        }
-      }).catch(function () {
-        browserDownloadBlob(fileName, blob);
-      });
-      return;
-    }
     browserDownloadBlob(fileName, blob);
   }
 

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -63,5 +64,26 @@ func TestBudgetChangeAppliesBeforeTheNextIsSaved(t *testing.T) {
 	}
 	if got := s.tasks.Budget(); got != (Budget{2, 512}) || got != LoadBudget(s.prefsPath) {
 		t.Fatalf("scheduler %v, saved %v", got, LoadBudget(s.prefsPath))
+	}
+}
+
+// A save while a read of the file is still open (as after the previous
+// save, which reads the preferences back outside the lock) waits for the
+// reader: Windows refuses to replace a file that Go has open.
+func TestSaveWhileTheFileIsBeingRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	if _, err := ApplyPreferences(path, Obj{"theme": "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { reader.Close() })
+	if _, err := ApplyPreferences(path, Obj{"theme": "light"}); err != nil {
+		t.Fatal(err)
+	}
+	if theme := LoadTheme(path); theme != "light" {
+		t.Fatalf("theme %q after the save", theme)
 	}
 }

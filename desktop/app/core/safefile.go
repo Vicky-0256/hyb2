@@ -1,10 +1,13 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"time"
 )
 
 // A project folder may come from someone else, so the files the app reads
@@ -32,6 +35,14 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	if err == nil {
 		err = os.Rename(name, path)
+		// Windows refuses to replace path while another handle has it open
+		// without delete sharing, as every read by Go does ("Access is
+		// denied"). Readers close these small files within milliseconds, so
+		// try again for up to a second.
+		for wait := time.Millisecond; runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) && wait < time.Second; wait *= 2 {
+			time.Sleep(wait)
+			err = os.Rename(name, path)
+		}
 	}
 	if err != nil {
 		_ = os.Remove(name)

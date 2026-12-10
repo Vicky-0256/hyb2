@@ -3,14 +3,18 @@ RNA structure, on your own computer. Your data is not uploaded anywhere. The
 only network use is the optional RNAcentral lookup, which is off until you
 turn it on in Preferences.
 
-## Changes in 0.1.7
+## Changes in 0.1.8
 
-- Security: the app is built with Go 1.27.4 instead of 1.27.2. When you turn
-  on the RNAcentral lookup, the app now refuses a connection whose
-  certificate chain passes through an intermediate certificate known to be
-  compromised (Go advisory GO-2026-6809). Nothing else in the app changes;
-  the changes in 0.1.6 are listed on its
-  [release page](https://github.com/Vicky-0256/hyb2/releases/tag/v0.1.6).
+- Windows: saving preferences no longer fails now and then with "Access is
+  denied", for example after two quick changes in Preferences. A save that
+  came while the app was reading the same file could fail; it now waits for
+  the read to finish. Other files the app saves the same way, such as task
+  status, get the same fix.
+
+Nothing else in the app changes. The changes in
+[0.1.7](https://github.com/Vicky-0256/hyb2/releases/tag/v0.1.7) and
+[0.1.6](https://github.com/Vicky-0256/hyb2/releases/tag/v0.1.6) are listed on
+their release pages.
 
 ## Download
 

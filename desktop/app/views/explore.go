@@ -28,8 +28,12 @@ import (
 // "Fold this region" goes to ⑤ Structure with
 //
 //	{"prefill": {"gene": string, "windows": []map[string]int{{"start": s, "end": e}},
-//	             "selectionKey": "all" | "c:<condition>" | "s:<sample>", "source": "contact map" | "region",
+//	             "selectionKey": "all" | "c:<condition>" | "s:<sample>", "source": "the contact map" | "region",
 //	             "sampleIds": []string (only while Explore shows pinned samples, see pinned)}}
+//
+// and, for two regions folded as two strands (a contact map cell's arms
+// apart, Region's "Send both regions to CPLcofold"), with "regions":
+// []core.Region in place of "gene" and "windows".
 func init() {
 	RegisterPageFactory("explore", func(a *App) Page { return newExplorePage(a) })
 }

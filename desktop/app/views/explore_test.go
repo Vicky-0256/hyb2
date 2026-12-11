@@ -206,15 +206,43 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 	if a.Page != "structure" {
 		t.Fatalf("page %q", a.Page)
 	}
+	// the strongest cell's arms lie apart: each arm's bin, padded by
+	// max(50, 2 bins) and clamped to the RNA, is one of the two regions, X
+	// region 1 and Y region 2
 	pad := max(50, 2*d.bin)
-	start := max(1, min(d.x[best], d.y[best])-pad)
-	end := min(10807, max(d.x[best], d.y[best])+d.bin-1+pad)
+	arm := func(bin int) core.Region {
+		return core.Region{GeneID: zikvGene, Start: uint64(max(1, bin-pad)), End: uint64(min(10807, bin+d.bin-1+pad))}
+	}
 	prefill := structureOptions(a)["prefill"].(map[string]any)
 	// the selection goes along (the merged map pinned nothing)
-	want := fmt.Sprint(map[string]any{"gene": zikvGene, "windows": []map[string]int{{"start": start, "end": end}},
-		"selectionKey": "c:SUB", "source": "contact map"})
+	want := fmt.Sprint(map[string]any{"regions": []core.Region{arm(d.x[best]), arm(d.y[best])},
+		"selectionKey": "c:SUB", "source": "the contact map"})
 	if fmt.Sprint(prefill) != want {
 		t.Fatalf("prefill %v, want %v", prefill, want)
+	}
+	// Arms that overlap or meet are one stretch of the RNA, folded as one
+	// window; apart, they are two regions (bins of 100 nt padded by 200).
+	window := func(start, end int) map[string]any {
+		return map[string]any{"gene": zikvGene, "windows": []map[string]int{{"start": start, "end": end}}}
+	}
+	regions := func(r1, r2 [2]uint64) map[string]any {
+		return map[string]any{"regions": []core.Region{{GeneID: zikvGene, Start: r1[0], End: r1[1]}, {GeneID: zikvGene, Start: r2[0], End: r2[1]}}}
+	}
+	for _, tc := range []struct {
+		cell [2]int
+		want map[string]any
+	}{
+		{[2]int{3900, 3900}, window(3700, 4199)},                                   // the same bin
+		{[2]int{1000, 1500}, window(800, 1799)},                                    // 800-1299 meets 1300-1799
+		{[2]int{1500, 1000}, window(800, 1799)},                                    // Y before X
+		{[2]int{1000, 1600}, regions([2]uint64{800, 1299}, [2]uint64{1400, 1899})}, // 100 nt apart
+		{[2]int{1600, 1000}, regions([2]uint64{1400, 1899}, [2]uint64{800, 1299})},
+	} {
+		p.foldCell(d, tc.cell)
+		tc.want["selectionKey"], tc.want["source"] = "c:SUB", "the contact map"
+		if got := fmt.Sprint(structureOptions(a)["prefill"]); got != fmt.Sprint(tc.want) {
+			t.Fatalf("cell %v: prefill %s, want %v", tc.cell, got, tc.want)
+		}
 	}
 }
 

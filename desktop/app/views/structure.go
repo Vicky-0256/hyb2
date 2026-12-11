@@ -14,6 +14,12 @@ package views
 //	                                        fill the form in windows mode with
 //	                                        pseudoknots on (Explore's "Fold
 //	                                        this region")
+//	{"prefill": {"regions": [region1, region2], "selectionKey": "c:AFR",
+//	             "source": "the contact map"}}
+//	                                        fill the form with two regions,
+//	                                        the strands of a CPLcofold fold
+//	                                        (the contact map's "Fold this
+//	                                        region" for arms apart)
 //	{"pair": [taskIdA, taskIdB], "pairLabels": [labelA, labelB]}
 //	                                        Compare's "Fold A & B": show A, then
 //	                                        A and B, as the two tasks finish

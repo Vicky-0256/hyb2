@@ -852,7 +852,7 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 			if ui.PrimaryButton(c, "Explore region").Clicked() {
 				p.exploreCellRegion(d, *sel)
 			}
-			if ui.Button(c, "Fold this region").Tooltip("Open Structure with a window around this cell").Clicked() {
+			if ui.Button(c, "Fold this region").Tooltip("Open Structure with the ranges around this cell: one window when they overlap, else Region 1 and Region 2").Clicked() {
 				p.foldCell(d, *sel)
 			}
 			if ui.Button(c, "Export records").KeepFocus().Clicked() {
@@ -864,9 +864,6 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 				x0, x1 := cellRange(sel[0], d.bin)
 				y0, y1 := cellRange(sel[1], d.bin)
 				p.showCellHybrids(d, x0, x1, y0, y1)
-			}
-			if ui.Button(c, "Fold both arms (CPLcofold)").Tooltip("Open Structure with the two arms' ranges as two strands").Clicked() {
-				p.cofoldCell(d, *sel)
 			}
 		})
 	})
@@ -959,18 +956,23 @@ func (p *explorePage) exploreCellRegion(d *contactData, sel [2]int) {
 	p.tab = tabRegion
 }
 
-// foldCell opens Structure with each arm's bin padded by max(50, 2 bins)
-// and clamped to the gene: one window spanning both arms on one gene, else
-// arm 1's window (as the web page's fold request), guided by the map's
-// datasets.
+// foldCell opens ⑤ Structure with the cell's two arm ranges (cellArms),
+// guided by the map's datasets. Ranges on one RNA that overlap or meet are
+// one stretch of it, folded as the one window spanning both; apart, they
+// are Region 1 and Region 2, the two strands of a CPLcofold fold, as the
+// web's Explore region and then "Send both regions to RNA Structure".
 func (p *explorePage) foldCell(d *contactData, sel [2]int) {
 	p.pinContactDataset(d)
 	first, second := p.cellArms(d, sel)
-	window := first
-	if d.gene == d.gene2 {
-		window = [2]int{min(first[0], second[0]), max(first[1], second[1])}
+	if d.gene == d.gene2 && first[0] <= second[1]+1 && second[0] <= first[1]+1 {
+		p.foldPrefill(d.gene, [][2]int{{min(first[0], second[0]), max(first[1], second[1])}}, "the contact map")
+		return
 	}
-	p.foldPrefill(d.gene, [][2]int{window}, "contact map")
+	p.toStructure(map[string]any{
+		"regions": []core.Region{{GeneID: d.gene, Start: uint64(first[0]), End: uint64(first[1])},
+			{GeneID: d.gene2, Start: uint64(second[0]), End: uint64(second[1])}},
+		"source": "the contact map",
+	})
 }
 
 // cellArms are the cell's two arm ranges, each padded by max(50, 2 bins)
@@ -993,20 +995,6 @@ func (p *explorePage) cellArms(d *contactData, sel [2]int) (first, second [2]int
 		lengthY = d.lengthY
 	}
 	return clamp(sel[0]-pad, sel[0]+d.bin-1+pad, lengthX), clamp(sel[1]-pad, sel[1]+d.bin-1+pad, lengthY)
-}
-
-// cofoldCell opens ⑤ Structure with the cell's two arm ranges (cellArms)
-// as the two strands of a CPLcofold fold (the web's "Send both regions to
-// CPLcofold"), guided by the map's datasets. Ranges that overlap are
-// folded as two copies.
-func (p *explorePage) cofoldCell(d *contactData, sel [2]int) {
-	p.pinContactDataset(d)
-	first, second := p.cellArms(d, sel)
-	p.toStructure(map[string]any{
-		"regions": []core.Region{{GeneID: d.gene, Start: uint64(first[0]), End: uint64(first[1])},
-			{GeneID: d.gene2, Start: uint64(second[0]), End: uint64(second[1])}},
-		"source": "the contact map",
-	})
 }
 
 // focusCell selects the bin holding (x, y), keeping the view.

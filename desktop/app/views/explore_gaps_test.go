@@ -33,14 +33,12 @@ func TestContactMapDatasets(t *testing.T) {
 	if fmt.Sprint(d.ids) != "[AFR_REP1]" {
 		t.Fatalf("map of %v", d.ids)
 	}
-	// the folds of a cell are guided by the map's dataset
+	// the fold of a cell is guided by the map's dataset
 	sel := [2]int{d.x[0], d.y[0]}
-	for name, fold := range map[string]func(*contactData, [2]int){"Fold this region": p.foldCell, "Fold both arms": p.cofoldCell} {
-		p.pinned = nil
-		fold(d, sel)
-		if got := fmt.Sprint(structureOptions(a)["prefill"].(map[string]any)["sampleIds"]); got != "[AFR_REP1]" {
-			t.Fatalf("%s guided by %s", name, got)
-		}
+	p.pinned = nil
+	p.foldCell(d, sel)
+	if got := fmt.Sprint(structureOptions(a)["prefill"].(map[string]any)["sampleIds"]); got != "[AFR_REP1]" {
+		t.Fatalf("fold guided by %s", got)
 	}
 	a.Navigate("explore", nil)
 	settle(a, tt)

@@ -575,27 +575,41 @@ func (p *explorePage) View(c *ui.Context) {
 	t := c.Theme()
 	p.track()
 	PageRoot(c).Children(func() {
-		ui.Row(c).Gap(Space4).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Column(c).Grow(1).Basis(320).Gap(2).Children(func() {
-				ui.Text(c, "Explore").FontSize(FontPage).Bold()
-				what, change := "Selection: "+a.SelectionLabel(a.Selected.Key), " · change it in the top bar."
-				if p.pinned != nil {
-					what, change = "Samples from "+nameOr(p.pinnedFrom, "Compare")+": "+p.samplesLabel(), ""
+		ui.Column(c).Gap(2).Children(func() {
+			ui.Text(c, "Explore").FontSize(FontPage).Bold()
+			what, change := "Selection: "+a.SelectionLabel(a.Selected.Key), " · change it in the top bar."
+			if p.pinned != nil {
+				what, change = "Samples from "+nameOr(p.pinnedFrom, "Compare")+": "+p.samplesLabel(), ""
+			}
+			note := what + change
+			if p.summary.records > 0 {
+				note = fmt.Sprintf("%s · %s hybrids, %s reads%s", what, FormatNumber(p.summary.records), FormatNumber(p.summary.reads), change)
+			}
+			ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, note).TextColor(t.TextMuted).SingleLine().Shrink(1).MinWidth(0)
+				if p.pinned != nil && ui.Button(c, "Use the selection").
+					Tooltip("Show "+a.SelectionLabel(a.Selected.Key)+", the top bar's selection, instead").Clicked() {
+					p.pinned, p.pinnedKey, p.pinnedFrom = nil, "", ""
+					p.track()
 				}
-				note := what + change
-				if p.summary.records > 0 {
-					note = fmt.Sprintf("%s · %s hybrids, %s reads%s", what, FormatNumber(p.summary.records), FormatNumber(p.summary.reads), change)
-				}
-				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, note).TextColor(t.TextMuted).SingleLine().Shrink(1).MinWidth(0)
-					if p.pinned != nil && ui.Button(c, "Use the selection").
-						Tooltip("Show "+a.SelectionLabel(a.Selected.Key)+", the top bar's selection, instead").Clicked() {
-						p.pinned, p.pinnedKey, p.pinnedFrom = nil, "", ""
-						p.track()
-					}
-				})
 			})
-			ui.Segmented(c.Key("explore-tabs"), &p.tab, exploreTabs...).Label("Explore views")
+		})
+		// The views are the page's sub-pages: large tabs on a bar across the
+		// page, framed as the cards are, the chosen one filled with the
+		// accent, so they read as its navigation (a segmented switch beside
+		// the title was easy to miss).
+		tabs := ui.TabsBase(c.Key("explore-tabs"), &p.tab, len(exploreTabs))
+		tabs.List.Label("Explore views").Wrap().Gap(Space1).Padding(Space1).Radius(RadiusLarge).Background(t.Background).Border(1, t.Border).Children(func() {
+			for i, label := range exploreTabs {
+				tab := tabs.Tab(i).Padding(Space2, Space4).Radius(RadiusSmall).FontSize(FontTitle)
+				switch {
+				case i == p.tab:
+					tab.Background(t.Accent).TextColor(t.AccentText).FontWeight(600)
+				case tab.Hovered():
+					tab.Background(t.SurfaceHover)
+				}
+				tab.Children(func() { ui.Text(c, label).SingleLine() })
+			}
 		})
 		// the binding energies need a sample, not an RNA
 		if len(p.ids) == 0 || (p.gene == "" && p.tab != tabEnergies) {

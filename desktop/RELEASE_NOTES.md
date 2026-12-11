@@ -3,18 +3,25 @@ RNA structure, on your own computer. Your data is not uploaded anywhere. The
 only network use is the optional RNAcentral lookup, which is off until you
 turn it on in Preferences.
 
-## Changes in 0.1.8
+## Changes in 0.1.9
 
-- Windows: saving preferences no longer fails now and then with "Access is
-  denied", for example after two quick changes in Preferences. A save that
-  came while the app was reading the same file could fail; it now waits for
-  the read to finish. Other files the app saves the same way, such as task
-  status, get the same fix.
+- Structure: the choice of one region or two now sits at the top of the
+  Sequence column, above the region inputs it decides, instead of under
+  Method next to them. In What to fold, "Regions (windows)" is now called
+  "Windows of the RNA".
+- Explore, contact map: "Fold this region" now opens Structure with both
+  sequences of the picked cell, as Region 1 and Region 2, when its two arms
+  lie apart. Arms that overlap or meet still open as one window. The
+  separate "Fold both arms (CPLcofold)" button is gone; to fold overlapping
+  arms as two strands, use Explore region, then "Send both regions to
+  CPLcofold".
+- Explore: the five views (Interactions, Contact map, Viewpoint, Region and
+  Binding energies) are now large tabs on a bar under the page title, with
+  the current view in blue, so they are easier to find.
 
 Nothing else in the app changes. The changes in
-[0.1.7](https://github.com/Vicky-0256/hyb2/releases/tag/v0.1.7) and
-[0.1.6](https://github.com/Vicky-0256/hyb2/releases/tag/v0.1.6) are listed on
-their release pages.
+[0.1.8](https://github.com/Vicky-0256/hyb2/releases/tag/v0.1.8) and earlier
+releases are listed on their release pages.
 
 ## Download
 

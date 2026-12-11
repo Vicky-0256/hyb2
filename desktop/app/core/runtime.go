@@ -17,7 +17,7 @@ const (
 )
 
 // AppVersion is reported to Python as HYB2_APP_VERSION.
-var AppVersion = "0.1.8"
+var AppVersion = "0.1.9"
 
 // Bridge locates the Python runtime: the repository root holding
 // desktop/runtime/bridge.py and the interpreter that runs it.

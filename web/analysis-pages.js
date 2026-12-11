@@ -1201,6 +1201,12 @@
     const setupOpen = !result || (window.Hyb2OpenSections && window.Hyb2OpenSections["structure-setup"] === true);
 
     const sequenceColumn = [
+      // The Regions step (analysis-data.js structureSteps) heads the column
+      // whose region inputs it decides, so Method does not ask for them again.
+      renderSelectControl("Regions", "stepRegions", steps.regions, [
+        { value: "one", label: "One region" },
+        { value: "two", label: "Two regions" }
+      ], "structure-control"),
       // Pasting needs no HYB evidence: Sequence source offers it only with Sequence only.
       twoStrands ? '<p class="card-note">Choose two regions of the same RNA or of different RNAs' + (steps.evidence === "guided" ? "; to paste two sequences instead, set Evidence to Sequence only." : ", or set Sequence source to Paste sequence to enter two sequences.") + " " + (cofold ? "CPLcofold" : "RNAcofold") + ' folds them as separate 5′→3′ strands A and B. Only their combined length is folded; the reference sequence between them is excluded.</p>' : "",
       renderSelectControl("Sequence source", "source", structure.source, sourceOptions, "structure-control"),
@@ -1222,8 +1228,8 @@
       renderStructurePreparation(sequenceInfo, structure)
     ].join("");
 
-    // The three setup steps (analysis-data.js structureSteps): Evidence,
-    // Regions, then the Algorithm those two offer.
+    // The other two setup steps (analysis-data.js structureSteps): Evidence,
+    // then the Algorithm that it and the Regions step offer.
     const methodColumn = [
       renderSelectControl("Evidence", "stepEvidence", steps.evidence, [
         { value: "guided", label: "Guided by HYB chimeras" },
@@ -1231,10 +1237,6 @@
       ], "structure-control"),
       // syncDefaultStructureEvidence chose sequence only: say so, with the way back
       structure.evidenceFallback && steps.evidence === "sequence" ? '<div class="notice structure-evidence-fallback" role="note"><span>No HYB row lies fully inside the default region (' + range(structure.start, structure.end) + '), so this fold uses the sequence only. Set a region that holds HYB rows to use them.</span><button class="quiet-button" type="button" data-feature-action="structure-use-hyb-evidence">Switch back to HYB evidence</button></div>' : "",
-      renderSelectControl("Regions", "stepRegions", steps.regions, [
-        { value: "one", label: "One region" },
-        { value: "two", label: "Two regions" }
-      ], "structure-control"),
       renderSelectControl("Algorithm", "stepAlgorithm", steps.algorithm, algorithmOptions, "structure-control"),
       steps.algorithm === "vienna" ? renderSelectControl("Folding mode", "constraintMode", structure.constraintMode || "none", constraintModeOptions, "structure-control") : "",
       cplfold ? renderCplfoldSetup(structure, sequenceInfo, "method") : "",

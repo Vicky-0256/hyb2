@@ -829,6 +829,7 @@ func (p *structurePage) form(c *ui.Context) {
 		}
 		sequence := func() {
 			stColumnTitle(c, "Sequence")
+			p.regionsField(c)
 			p.inputs(c, pl)
 			p.previewPanel(c, pl)
 		}
@@ -1049,7 +1050,7 @@ func (p *structurePage) whatToFold(c *ui.Context, pl foldPlan) {
 	Field(c, "What to fold", func() {
 		ui.RadioGroup(c.Key("st-mode"), func() {
 			ui.Radio(c, &p.mode, "genome", "The whole RNA")
-			ui.Radio(c, &p.mode, "windows", "Regions (windows)")
+			ui.Radio(c, &p.mode, "windows", "Windows of the RNA")
 		}).Label("What to fold")
 		if text := p.limitText(pl); text != "" {
 			ui.Text(c, text).FontSize(FontSmall).TextColor(t.TextMuted)
@@ -1161,33 +1162,17 @@ func (p *structurePage) setSteps(guided, two bool) {
 	p.engineChanged()
 }
 
-// stepFields: 1 Evidence, 2 Regions and 3 the Algorithm they offer.
+// stepFields draws the Method column's steps: 1 Evidence, then 3 the
+// Algorithm that it and the Regions step offer.
 func (p *structurePage) stepFields(c *ui.Context) {
 	t := c.Theme()
 	guided, two := stGuidedEngine(p.engine), p.twoRegionsForm()
-	evidence, regions := map[bool]string{true: "guided", false: "sequence"}[guided], map[bool]string{true: "two", false: "one"}[two]
-	// As the web, the homodimer filter belongs to the evidence and the
-	// regions: a step change drops it, another algorithm for them keeps it
-	// (COMRADES then compares on the same rows).
-	step := func(guided, two bool) func() {
-		return func() {
-			p.homodimerOnly = false
-			p.setSteps(guided, two)
-		}
-	}
+	evidence := map[bool]string{true: "guided", false: "sequence"}[guided]
 	Field(c, "Evidence", func() {
 		ui.RadioGroup(c.Key("st-step-evidence"), func() {
-			ui.Radio(c, &evidence, "guided", "Guided by HYB chimeras").OnChange(step(true, two))
-			ui.Radio(c, &evidence, "sequence", "Sequence only").OnChange(step(false, two))
+			ui.Radio(c, &evidence, "guided", "Guided by HYB chimeras").OnChange(p.changeSteps(true, two))
+			ui.Radio(c, &evidence, "sequence", "Sequence only").OnChange(p.changeSteps(false, two))
 		}).Label("Evidence")
-	})
-	Field(c, "Regions", func() {
-		ui.RadioGroup(c.Key("st-step-regions"), func() {
-			ui.Radio(c, &regions, "one", "One region").OnChange(step(guided, false))
-			ui.Radio(c, &regions, "two", "Two regions").OnChange(step(guided, true))
-		}).Label("Regions")
-		ui.Text(c, "One region: the whole RNA or windows of it. Two regions: of one RNA or of two RNAs.").
-			FontSize(FontSmall).TextColor(t.TextMuted)
 	})
 	Field(c, "Algorithm", func() {
 		ui.RadioGroup(c.Key("st-engine"), func() {
@@ -1197,6 +1182,32 @@ func (p *structurePage) stepFields(c *ui.Context) {
 		}).Label("Algorithm")
 		ui.Text(c, stAlgorithmNotes[p.engine]).FontSize(FontSmall).TextColor(t.TextMuted)
 	})
+}
+
+// regionsField draws step 2, Regions: one region or two. It heads the
+// Sequence column, above the region inputs it decides, so Method beside
+// them does not ask for the regions again.
+func (p *structurePage) regionsField(c *ui.Context) {
+	guided, two := stGuidedEngine(p.engine), p.twoRegionsForm()
+	regions := map[bool]string{true: "two", false: "one"}[two]
+	Field(c, "Regions", func() {
+		ui.RadioGroup(c.Key("st-step-regions"), func() {
+			ui.Radio(c, &regions, "one", "One region").OnChange(p.changeSteps(guided, false))
+			ui.Radio(c, &regions, "two", "Two regions").OnChange(p.changeSteps(guided, true))
+		}).Label("Regions")
+		ui.Text(c, "One region: the whole RNA or windows of it. Two regions: of one RNA or of two RNAs.").
+			FontSize(FontSmall).TextColor(c.Theme().TextMuted)
+	})
+}
+
+// changeSteps sets new Evidence and Regions steps. As the web, the
+// homodimer filter belongs to them: a step change drops it, another
+// algorithm for them keeps it (COMRADES then compares on the same rows).
+func (p *structurePage) changeSteps(guided, two bool) func() {
+	return func() {
+		p.homodimerOnly = false
+		p.setSteps(guided, two)
+	}
 }
 
 // engineChanged keeps the form valid for the algorithm: two regions joined

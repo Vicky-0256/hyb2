@@ -308,7 +308,7 @@ func TestStructureReferenceWindowForm(t *testing.T) {
 				stKernels = parseSupportKernels(changed)
 			}
 			a, f, tt, _ := stSetupPage(t, 1800)
-			mustClick(t, tt, "Regions (windows)")
+			mustClick(t, tt, "Windows of the RNA")
 			mustClick(t, tt, "Windows")
 			tt.Type(tc.input)
 			tt.Frame()
@@ -747,6 +747,14 @@ func TestStructureCofoldForm(t *testing.T) {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
+	}
+	// The Regions step heads the Sequence column, over the two regions it
+	// set, instead of asking again under Method beside them.
+	sequence, _ := tt.Find("SEQUENCE")
+	regions, _ := tt.Find("Regions")
+	region1, _ := tt.Find("Region 1 (strand A)")
+	if regions.X < sequence.X-1 || regions.X > sequence.X+1 || regions.Y <= sequence.Y || regions.Y >= region1.Y {
+		t.Fatalf("Regions step at %+v: not between the Sequence title %+v and region 1 %+v", regions, sequence, region1)
 	}
 	snapshot(t, tt, "structure-cofold")
 	if err := tt.Click("Run fold"); err != nil {

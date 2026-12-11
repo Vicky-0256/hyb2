@@ -422,6 +422,10 @@ assert.doesNotMatch(noEvidence, /RNAcofold|eligible HYB|bonus matrix/);
       assert.deepEqual(plain(data.setStructureSteps(target.structure, { evidence, regions, algorithm })), { evidence, regions, algorithm });
       const html = context.window.Hyb2Pages.renderStructure(providerView(target));
       assert.deepEqual(plain(data.structureSteps(target.structure)), { evidence, regions, algorithm }, key + ": drawing keeps the steps");
+      // the Regions step heads the Sequence column, over the regions it sets; Method does not ask again
+      const at = marker => html.indexOf(marker);
+      assert.ok(at('id="structure-col-sequence"') < at('data-key="stepRegions"') && at('data-key="stepRegions"') < at('id="structure-col-method"'),
+        key + ": Regions in the Sequence column");
       assert.deepEqual([selected(html, "stepEvidence"), selected(html, "stepRegions"), selected(html, "stepAlgorithm")],
         [[evidence], [regions], [algorithm]], key + " " + algorithm);
       assert.deepEqual(options(html, "stepAlgorithm").map(option => [option[0], option[1]]), algorithms, key + ": the algorithms offered");

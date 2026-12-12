@@ -1370,6 +1370,8 @@
       '      <span class="toolbar-divider" aria-hidden="true"></span>',
       '      <button class="text-button" type="button" data-action="open-files">Data</button>',
       '      <button class="text-button report-button" type="button" data-action="navigate" data-page="report">Report</button>',
+      // asks first (the "clear" dialog); a phone shows only the icon
+      '      <button class="text-button start-over-button" type="button" data-action="start-over" aria-label="Start over" title="Clear this analysis and return to the start page"><svg viewBox="0 0 20 20" aria-hidden="true" class="start-over-icon"><path d="M1.75 4v4.5h4.5"/><path d="M3.63 12.25a6.75 6.75 0 1 0 1.6-7.02L1.75 8.5"/></svg><span class="start-over-label">Start over</span></button>',
       '      <span class="toolbar-divider" aria-hidden="true"></span>',
       desktopEntriesShown() ? '      <button class="text-button desktop-entry" type="button" data-action="open-desktop">Desktop app</button>' : "",
       '      <button class="text-button" type="button" data-action="open-help">Help</button>',

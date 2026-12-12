@@ -928,14 +928,15 @@ assert.match(appSource, /action === "start-over"\) \{\s*state\.dialog = "clear";
   "start-over must ask before it discards the session");
 assert.match(appSource, /action === "confirm-clear"\) \{\s*resetToLanding\(\);/,
   "confirming must clear state and return to the landing upload screen");
-// Data, Help, Display and Privacy share one drawer; the header has no
-// destructive control and no bare glyph button.
+// Data, Help, Display and Privacy share one drawer. The header's one
+// destructive control, Start over, asks first (above).
 ["files", "display", "privacy"].forEach(function (id) {
   assert.match(appSource, new RegExp('state\\.dialog === "' + id + '"[\\s\\S]{0,200}?renderDrawer\\("' + id + '"'), id + " must open as a drawer");
 });
 assert.match(appSource, /return renderDrawer\("help"/, "help must open as a drawer");
 const workspaceHeader = appSource.match(/function renderWorkspaceHeader\(\) \{([\s\S]*?)\n  \}/)[1];
-assert.doesNotMatch(workspaceHeader, /start-over|toggle-theme/, "the header keeps Start over and the theme switch in their panels");
+assert.match(workspaceHeader, /data-action="start-over"/, "the header must offer Start over, back to the start page");
+assert.doesNotMatch(workspaceHeader, /toggle-theme/, "the header keeps the theme switch in Display");
 assert.match(workspaceHeader, /data-action="open-files">Data</);
 assert.match(appSource, /const PAGE_HELP = \{[\s\S]*?"contact-map"[\s\S]*?compare[\s\S]*?structure/, "help must explain the analysis pages");
 assert.match(indexSource, /vendor\/d3\/d3\.v3\.min\.js/,

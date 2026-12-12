@@ -267,17 +267,12 @@
         { label: "Help for this page", action: "open-help" },
         { label: "Display settings", action: "open-display" },
         { label: "Privacy", action: "open-privacy" },
-        { label: "Start over…", action: "start-over", fallback: "open-files" }
+        { label: "Start over…", action: "start-over" }
       ];
       general.forEach(function (entry) {
-        // Start over lives in the Data panel: open it, then ask.
-        const opener = app && (app.querySelector('[data-action="' + entry.action + '"]') ? entry.action : entry.fallback && app.querySelector('[data-action="' + entry.fallback + '"]') ? entry.fallback : null);
-        if (opener) {
+        if (app && app.querySelector('[data-action="' + entry.action + '"]')) {
           out.push({ group: "General", label: entry.label, hint: "", icon: "action", run: function () {
-            clickAction('[data-action="' + opener + '"]');
-            if (opener !== entry.action) {
-              window.requestAnimationFrame(function () { clickAction('[data-action="' + entry.action + '"]'); });
-            }
+            clickAction('[data-action="' + entry.action + '"]');
           } });
         }
       });

@@ -16,6 +16,55 @@
   }
 }
 
+/* Start over in the header: a restart icon before its label. Below 1400px
+   the label would squeeze the file name and the dataset choice (and push
+   the dataset choice under Search), so the button keeps its icon; its
+   aria-label and title name it. */
+.start-over-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.start-over-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 1399px) {
+  /* outranks layout.css's padding of the phone header's text buttons */
+  .workspace-header .toolbar-actions .start-over-button {
+    justify-content: center;
+    width: 40px;
+    padding: 0;
+  }
+
+  .workspace-header .start-over-label {
+    display: none;
+  }
+}
+
+/* From 1024 to 1199px the dataset choice keeps its width and "Local only"
+   and "Ready" are back, so the search trigger drops its key hint as
+   layout.css does below 1024px, and no longer covers the dataset choice. */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .workspace-header .cmdk-trigger kbd {
+    display: none;
+  }
+
+  .workspace-header .cmdk-trigger {
+    width: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+}
+
 /* Tap targets on touch screens and narrow layouts are at least 32px tall:
    structure result views, the header dataset select, Compare's "Remove"
    and the landing "Local only" chip were 28-29px. Wide pointer layouts keep

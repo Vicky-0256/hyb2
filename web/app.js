@@ -3578,15 +3578,15 @@
   }
 
   function loadedDatasetRnaNames() {
-    const names = [];
+    const names = new Set();
     if (provider && provider.datasets && typeof provider.datasets.forEach === "function") {
       provider.datasets.forEach(function (dataset) {
         ((dataset.summary && dataset.summary.rnaNames) || []).forEach(function (rna) {
-          if (names.indexOf(rna) === -1) names.push(rna);
+          names.add(rna);
         });
       });
     }
-    return names;
+    return Array.from(names);
   }
 
   function notifyReferenceMetadata() {

@@ -105,6 +105,13 @@ class AnalysisBridgeTest(unittest.TestCase):
         self.assertEqual([both[k] for k in ("total", "support_total", "reads_total")],
                          [2 * one[k] for k in ("total", "support_total", "reads_total")])
 
+    def test_region_from_contact_map_keeps_arm_order_and_homodimer_filter(self):
+        request = dict(operation="analysis_region", sample_ids=["S1"], gene="Zika_virusRNA",
+                       start=1, end=10807, partner="18S_rRNA", limit=0)
+        self.assertEqual(self.call(**request)["result"]["records"], 947 + 607)
+        self.assertEqual(self.call(**request, orientation="oriented")["result"]["records"], 947)
+        self.assertEqual(self.call(**request, homodimer="only")["result"]["records"], 0)
+
     def test_explicit_index_paths_need_a_trusted_link(self):
         from unittest import mock
 

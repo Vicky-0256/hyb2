@@ -309,7 +309,7 @@ func TestContactExportsAndColourStyle(t *testing.T) {
 	filters := sent["filters"].(map[string]any)
 	region := filters["region"].(map[string]any)
 	if !strings.HasSuffix(name, "_records.csv") || filters["gene1"] != d.gene || filters["gene2"] != d.gene2 ||
-		fmt.Sprint(region["x"]) != fmt.Sprint([]any{float64(d.x[0]), float64(d.x[0] + d.bin - 1)}) || strings.Count(text, "\n") != 4 {
+		d.x[0] != 0 || fmt.Sprint(region["x"]) != "[1 99]" || strings.Count(text, "\n") != 4 {
 		t.Fatalf("%s: %v\n%s", name, sent, text)
 	}
 	two := *d

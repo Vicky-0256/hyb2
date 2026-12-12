@@ -634,6 +634,8 @@ def contact_bins(indexes: Sequence[PathLike], gene: str, bin_size: int = 10, reg
         bin_size = min(2 * bin_size, 100_000)  # the largest bin the grid takes
     x, y, count = _cells(grid, bounds, bin_size)
     length, length2 = _lengths_for(lengths, gene, gene2, observed)
+    # Match the Region validator: a short reference cannot hide observed arms.
+    length, length2 = max(length, observed[0]), max(length2, observed[1])
     return {
         "gene": gene, "gene2": gene2 or gene, "bin_size": bin_size, "requested_bin_size": requested,
         "adjusted": bin_size != requested, "measure": measure, "orientation": orientation, "fixed_bin": fixed_bin,
@@ -1433,7 +1435,7 @@ OVERLAP_RULES = ("any", "contained")
 
 
 def _anchor_parts(opened: List[_Index], gene: str, partner: Optional[str], types: Optional[Sequence[str]],
-                  homodimer: Optional[str] = None):
+                  homodimer: Optional[str] = None, *, distinct: bool = False):
     """Rectangles of every pair with ``gene`` on either arm (``partner`` on the other).
 
     Yields ``(rects, on1, on2, name1, name2)``: ``on1`` when arm 1 is the
@@ -1460,7 +1462,17 @@ def _anchor_parts(opened: List[_Index], gene: str, partner: Optional[str], types
             if rects is None or not len(rects["s1"]):
                 continue
             found = [rects]
-            if homodimer == "only":
+            if distinct and homodimer and g1 == g2:
+                # Region ranks distinct interactions. Filter before grouping:
+                # the same coordinates and type can have different scores.
+                predicate = HOMODIMER if homodimer == "only" else "NOT (%s)" % HOMODIMER
+                rows = index.con.execute(
+                    "SELECT s1,e1,s2,e2,type,count(*),sum(reads),sum(%s) FROM hybrids "
+                    "WHERE g1=? AND g2=? AND %s GROUP BY s1,e1,s2,e2,type"
+                    % (index.support_sql, predicate), (g1, g2)).fetchall()
+                keys = ("s1", "e1", "s2", "e2", "type", "count", "reads", "support")
+                found = [dict(zip(keys, np.asarray(rows, dtype=np.int64).T))] if rows else []
+            elif homodimer == "only":
                 found = [_homodimer_rects(index, g1, 1)] if g1 == g2 else []
             elif homodimer == "exclude" and g1 == g2:
                 found.append(_homodimer_rects(index, g1, -1))
@@ -1669,10 +1681,13 @@ def _lookup(part: Dict[str, Any], key: tuple) -> Tuple[int, int]:
 def region(indexes: Sequence[PathLike], gene: str, start: int, end: int, *, partner: Optional[str] = None,
            partner_start: Optional[int] = None, partner_end: Optional[int] = None, overlap: str = "any",
            types: Optional[Sequence[str]] = None, limit: int = 100, measure: str = "support",
-           lengths: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+           lengths: Optional[Dict[str, int]] = None, orientation: str = "both",
+           homodimer: Optional[str] = None) -> Dict[str, Any]:
     """Hybrids with an arm on ``gene:[start, end]`` (and the other arm on
     ``partner``, inside ``[partner_start, partner_end]`` when given), as the
-    web Region Explorer: either arm order matches.
+    web Region Explorer: either arm order matches by default. ``oriented``
+    requires arm 1 on the anchor, as for an unmirrored contact map cell.
+    ``homodimer`` keeps (``only``) or drops (``exclude``) the map's proxy.
 
     ``overlap``: ``any`` (the arm overlaps the range) or ``contained``.
     ``lengths`` supplies mapped reference bounds, as for ``viewpoint``.
@@ -1690,6 +1705,8 @@ def region(indexes: Sequence[PathLike], gene: str, start: int, end: int, *, part
     order, and ``distinct`` (the number of distinct interactions) is only
     given for one index.
     """
+    if orientation not in ("both", "oriented"):
+        raise ValueError("orientation must be 'both' or 'oriented'")
     lo, hi = _span(start, "start"), _span(end, "end")
     if lo is None or hi is None:
         raise ValueError("start and end are required")
@@ -1725,7 +1742,11 @@ def region(indexes: Sequence[PathLike], gene: str, start: int, end: int, *, part
     for index in opened:
         parts = []
         type_names = np.asarray([index.type_names.get(t, "") for t in range(max(index.type_names, default=0) + 1)], dtype=object)
-        for rects, on1, on2, name1, name2 in _anchor_parts([index], gene, partner, types):
+        for rects, on1, on2, name1, name2 in _anchor_parts([index], gene, partner, types, homodimer, distinct=True):
+            if orientation == "oriented":
+                if not on1:
+                    continue
+                on2 = False
             s1 = rects["s1"].astype(np.int64)
             if len(s1) > 1 and not bool(np.all(s1[1:] >= s1[:-1])):  # indexes store them sorted; _lookup needs it
                 order = np.argsort(s1, kind="stable")
@@ -1752,7 +1773,7 @@ def region(indexes: Sequence[PathLike], gene: str, start: int, end: int, *, part
                 if mask.any():
                     _add_partner(partners, name, rects, mask)
             # profile: every anchor arm of a matching hybrid, clipped to the range
-            for anchored, s, e in ((name1 == gene, s1, e1), (name2 == gene, s2, e2)):
+            for anchored, s, e in ((on1, s1, e1), (on2, s2, e2)):
                 if not anchored:
                     continue
                 keep = hit & (s <= hi) & (e >= lo)

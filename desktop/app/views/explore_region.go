@@ -32,10 +32,12 @@ const regionSequencePreview = 300
 var overlapRules = []string{"Any overlap", "Fully contained"}
 
 type regionFilters struct {
-	start, end         int
-	partner            string // "" = any
-	partnerStart, pEnd int
-	overlap, typ       string
+	start, end          int
+	partner             string // "" = any
+	partnerStart, pEnd  int
+	overlap, typ        string
+	mapOrder, homodimer string // empty for independent Region queries
+	includeReverse      bool
 }
 
 type regionState struct {
@@ -102,11 +104,20 @@ func (s *regionState) init() {
 // selectionChanged starts a new gene at the web's default range, set by
 // defaultRange once the summary gives the gene's observed extent.
 func (s *regionState) selectionChanged(geneChanged bool, length int) {
+	s.clearMapScope()
 	if geneChanged || s.applied.end == 0 {
 		s.applied.start, s.applied.end = 0, 0
 		s.start, s.end, s.inputErr = "", "", ""
 		s.partner, s.partnerStart, s.partnerEnd = allPartners, "", ""
 		s.applied.partner, s.applied.partnerStart, s.applied.pEnd = "", 0, 0
+	}
+}
+
+func (s *regionState) clearMapScope() {
+	if s.applied.mapOrder != "" {
+		s.applied.mapOrder, s.applied.homodimer, s.applied.includeReverse = "", "", false
+		s.applied.typ, s.typ = allTypes, allTypes
+		s.data = nil
 	}
 }
 
@@ -134,6 +145,7 @@ func (s *regionState) applyRange(start, end int) {
 // setPartner sets the partner ("" = any) and its range (0, 0 = none),
 // inputs and applied.
 func (s *regionState) setPartner(partner string, start, end int) {
+	s.clearMapScope()
 	s.partner = partner
 	if partner == "" {
 		s.partner = allPartners
@@ -197,6 +209,15 @@ func (p *explorePage) loadRegion() {
 		if types := typesPayload(f.typ); types != nil {
 			payload["types"] = types
 		}
+		if f.mapOrder != "" {
+			payload["orientation"] = "oriented"
+			if f.hybridFilters(gene).bothOrders {
+				payload["orientation"] = "both"
+			}
+			if h := homodimerPayload(f.homodimer); h != "" {
+				payload["homodimer"] = h
+			}
+		}
 		got, err := p.query(path, "analysis_region", ids, payload)
 		if err != nil {
 			return nil, err
@@ -227,6 +248,9 @@ func (p *explorePage) loadRegionRecords(d *regionData) {
 	s := &p.rg
 	path, ids, filters := p.a.Project.Path, p.ids, regionAnchor(d)
 	key := fmt.Sprintf("%s\x00%s\x00%+v", p.sel, d.gene, d.f)
+	if key != s.recLoad.shown {
+		s.records, s.recTotal = nil, 0
+	}
 	p.ensure(&s.recLoad, key, func() (func(), error) {
 		rows, total, err := p.fetchRecords(path, ids, filters)
 		if err != nil {
@@ -368,6 +392,9 @@ func (p *explorePage) regionView(c *ui.Context) {
 			s.inputErr = issue
 			return
 		}
+		if f != s.applied {
+			s.data = nil
+		}
 		s.inputErr, s.applied = "", f
 	}
 	ui.Scroll(c).Grow(1).Children(func() {
@@ -392,7 +419,23 @@ func (p *explorePage) regionView(c *ui.Context) {
 					p.foldRegion(d)
 				}
 			})
-			ui.Text(c, "Coordinates remain inclusive, matching the HYB record display.").FontSize(FontSmall).TextColor(t.TextMuted)
+			if f := s.applied; f.mapOrder != "" {
+				ui.Row(c).Gap(Space2).Wrap().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Contact map selection. Click Explore to search both arm orders without the map’s homodimer filter.").FontSize(FontSmall).TextColor(t.TextMuted)
+					if f.mapOrder == orientOriented {
+						label := "Include reverse orientation"
+						if f.includeReverse {
+							label = "Restore map orientation"
+						}
+						if ui.Button(c, label).Clicked() {
+							s.applied.includeReverse = !f.includeReverse
+							s.data = nil
+						}
+					}
+				})
+			} else {
+				ui.Text(c, "Coordinates remain inclusive, matching the HYB record display.").FontSize(FontSmall).TextColor(t.TextMuted)
+			}
 			if s.inputErr != "" {
 				errorLine(c, s.inputErr)
 			}
@@ -460,6 +503,15 @@ func (p *explorePage) regionExports(d *regionData) []exportItem {
 // regionSubtitle says which hybrids the region holds.
 func regionSubtitle(f regionFilters) string {
 	parts := []string{"either arm"}
+	if f.mapOrder != "" {
+		parts[0] = "Contact map · " + f.mapOrder
+		if f.includeReverse {
+			parts[0] = "Contact map + reverse orientation"
+		}
+		if homodimerPayload(f.homodimer) != "" {
+			parts = append(parts, f.homodimer)
+		}
+	}
 	if f.overlap == overlapRules[1] {
 		parts[0] = "either arm fully inside"
 	}
@@ -626,12 +678,21 @@ func (p *explorePage) regionRecords(c *ui.Context, d *regionData) {
 	})
 }
 
-// showRegionHybrids lists the region's own hybrids (either arm, by its
-// overlap rule, the other on the partner range) in Interactions.
+// Use the same filters for preview, export and Show hybrids.
+func (f regionFilters) hybridFilters(gene string) ixFilters {
+	if f.mapOrder != "" {
+		d := contactData{gene: gene, gene2: f.partner, orientation: f.mapOrder, typ: f.typ, homodimer: f.homodimer}
+		filters := contactHybridFilters(&d, f.start, f.end, f.partnerStart, f.pEnd)
+		filters.bothOrders = filters.bothOrders || f.includeReverse
+		return filters
+	}
+	anchor := ixAnchor{gene: gene, start: f.start, end: f.end, partner: f.partner,
+		pStart: f.partnerStart, pEnd: f.pEnd, contained: f.overlap == overlapRules[1]}
+	return ixFilters{typ: f.typ, minReads: 1, minSupport: 1, anchor: anchor}
+}
+
 func (p *explorePage) showRegionHybrids(d *regionData) {
-	anchor := ixAnchor{gene: d.gene, start: d.f.start, end: d.f.end, partner: d.f.partner,
-		pStart: d.f.partnerStart, pEnd: d.f.pEnd, contained: d.f.overlap == overlapRules[1]}
-	p.ix.apply(ixFilters{typ: d.f.typ, minReads: 1, minSupport: 1, anchor: anchor})
+	p.ix.apply(d.f.hybridFilters(d.gene))
 	p.tab = tabInteractions
 }
 

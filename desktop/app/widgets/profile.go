@@ -129,6 +129,9 @@ func (p *Profile) Show(c *ui.Context, h float32, label string, color ui.Color) P
 func (p *Profile) drawAxes(pt *ui.Painter, r, area ui.Rect, t *ui.Theme) {
 	lo, hi := p.span()
 	for _, x := range niceTicks(lo, hi) {
+		if x >= hi || x != math.Trunc(x) { // hi is the exclusive edge, not a nucleotide
+			continue
+		}
 		px := area.X + float32((x-lo)/(hi-lo))*area.W
 		pt.Line(px, area.Y+area.H, px, area.Y+area.H+4, 1, t.Border)
 		label := fmt.Sprint(int(x))

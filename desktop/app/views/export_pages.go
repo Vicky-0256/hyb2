@@ -598,14 +598,13 @@ func contactMatrixCSV(bin int, x, y, count []int) ([]byte, error) {
 // bins b (both arms over them), as the map counts them: the reverse arm
 // order too for normalised pairs of two RNAs.
 func contactBinFilters(d *contactData, b widgets.BinView) []core.Obj {
-	x0, x1 := b.XStart, b.XEnd+d.bin-1
-	y0, y1 := b.YStart, b.YEnd+d.bin-1
+	x0, x1, y0, y1 := d.ranges(b)
 	cell := func(gene1, gene2 string, x, y []int) core.Obj {
 		f := core.Obj{"gene1": gene1, "gene2": gene2, "region": core.Obj{"x": x, "y": y}}
 		if types := typesPayload(d.typ); types != nil {
 			f["types"] = types
 		}
-		if h := homodimerPayload(d.homodimer); h != "" && d.gene == d.gene2 {
+		if h := homodimerPayload(d.homodimer); h != "" {
 			f["homodimer"] = h
 		}
 		return f
@@ -986,24 +985,9 @@ func (p *explorePage) exportViewpointPNG() {
 	saveExport(p.a, "Export the viewpoint", name+".png", func() ([]byte, error) { return data, err })
 }
 
-// regionAnchor is the analysis_hybrids anchor filter of the region's
-// hybrids (the rows analysis_region counts).
+// regionAnchor selects the rows analysis_region counts.
 func regionAnchor(d *regionData) core.Obj {
-	anchor := core.Obj{"gene": d.gene, "start": d.f.start, "end": d.f.end, "overlap": "any"}
-	if d.f.overlap == overlapRules[1] {
-		anchor["overlap"] = "contained"
-	}
-	if d.f.partner != "" {
-		anchor["partner"] = d.f.partner
-	}
-	if d.f.partnerStart > 0 {
-		anchor["partner_start"], anchor["partner_end"] = d.f.partnerStart, d.f.pEnd
-	}
-	filters := core.Obj{"anchor": anchor}
-	if types := typesPayload(d.f.typ); types != nil {
-		filters["types"] = types
-	}
-	return filters
+	return d.f.hybridFilters(d.gene).payload()
 }
 
 // exportRegionRecords writes every hybrid of the region (not only the

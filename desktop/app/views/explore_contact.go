@@ -832,12 +832,19 @@ func (d *contactData) ranges(b widgets.BinView) (x0, x1, y0, y1 int) {
 	_, x1 = cellRange(b.XEnd, d.bin)
 	y0, _ = cellRange(b.YStart, d.bin)
 	_, y1 = cellRange(b.YEnd, d.bin)
+	if d.lengthX > 0 {
+		x1 = min(x1, d.lengthX)
+	}
+	if d.lengthY > 0 {
+		y1 = min(y1, d.lengthY)
+	}
 	return x0, x1, y0, y1
 }
 
 // binsName is "RNA X:a–b × RNA Y:c–d" for the bins b.
 func (d *contactData) binsName(b widgets.BinView) string {
-	return d.gene + ":" + span(b.XStart, b.XEnd+d.bin-1) + " × " + d.gene2 + ":" + span(b.YStart, b.YEnd+d.bin-1)
+	x0, x1, y0, y1 := d.ranges(b)
+	return d.gene + ":" + span(x0, x1) + " × " + d.gene2 + ":" + span(y0, y1)
 }
 
 // readout describes the bin under the pointer (updateContactStageTooltip).
@@ -871,8 +878,9 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 			})
 			return
 		}
-		ui.Text(c, d.gene+":"+span(b.XStart, b.XEnd+d.bin-1)).FontSize(FontTitle).Bold()
-		ui.Text(c, d.gene2+":"+span(b.YStart, b.YEnd+d.bin-1)).FontSize(FontTitle).Bold()
+		x0, x1, y0, y1 := d.ranges(b)
+		ui.Text(c, d.gene+":"+span(x0, x1)).FontSize(FontTitle).Bold()
+		ui.Text(c, d.gene2+":"+span(y0, y1)).FontSize(FontTitle).Bold()
 		records, support, reads := "0", "0", "0"
 		if s.cmap.Region != nil {
 			records, support, reads = p.regionCounts(d, b)
@@ -899,7 +907,6 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 		})
 		ui.Row(c).Gap(Space2).Wrap().Children(func() {
 			if ui.Button(c, "Show hybrids").Tooltip("Interactions filtered to this selection").Clicked() {
-				x0, x1, y0, y1 := d.ranges(b)
 				p.showCellHybrids(d, x0, x1, y0, y1)
 			}
 		})
@@ -951,7 +958,8 @@ func contactTable(c *ui.Context, d *contactData) {
 			}
 		})
 		for _, i := range order {
-			row := []string{span(d.x[i], d.x[i]+d.bin-1), span(d.y[i], d.y[i]+d.bin-1),
+			x0, x1, y0, y1 := d.ranges(cellBins(d.x[i], d.y[i]))
+			row := []string{span(x0, x1), span(y0, y1),
 				FormatNumber(int64(d.records[i])), FormatNumber(int64(d.support[i]))}
 			ui.Row(c.Key(fmt.Sprint(i))).Gap(0).Padding(Space1, Space2).Border(0, t.Border).Children(func() {
 				for k, v := range row {
@@ -1020,6 +1028,13 @@ func (p *explorePage) exploreBins(d *contactData, b widgets.BinView) {
 	x0, x1, y0, y1 := d.ranges(b)
 	s.applyRange(x0, x1)
 	s.setPartner(d.gene2, y0, y1)
+	s.overlap, s.typ = overlapRules[0], d.typ
+	s.applied.overlap, s.applied.typ = s.overlap, s.typ
+	s.applied.mapOrder, s.applied.homodimer = d.orientation, d.homodimer
+	if d.gene == d.gene2 {
+		s.applied.mapOrder = orientOriented // even normalised maps never mirror the same RNA
+	}
+	s.data = nil
 	s.load.reset()
 	p.tab = tabRegion
 }

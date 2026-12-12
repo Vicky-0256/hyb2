@@ -120,6 +120,90 @@ func settle(a *App, tt *ui.Tester) {
 
 const zikvGene = "ZIKV_African_KX377335-1_virusRNA"
 
+func TestContactRegionScope(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	tt.SetSize(1500, 1400)
+	f.fakeBackend.ops["read_reference_sequence"] = core.Obj{"ok": true, "sequence": strings.Repeat("acgu", 3000)}
+	p.cm.dataset, p.cm.typ, p.cm.homodimer = "AFR_REP1", "Type_1", cmHomodimerOptions[2]
+	settle(a, tt)
+	exports := syntheticHybrids(1)
+	f.setAnswer(func(op string, payload core.Obj) (any, bool) {
+		if op == "analysis_region" {
+			return core.Obj{"start": payload["start"], "end": payload["end"], "records": 1, "support": 1,
+				"partners": []core.Obj{{"name": zikvGene, "records": 1, "support": 1}},
+				"profile":  core.Obj{"bin_size": 10, "start": []any{10800}, "end": []any{10807}, "value": []any{1}}}, true
+		}
+		if op == "analysis_hybrids" && payload["with_raw"] != true {
+			return core.Obj{"total": 1, "rows": []hybridRow{{Gene1: zikvGene, Gene2: zikvGene, Start1: 10800, End1: 10807,
+				Start2: 1, End2: 12, Type: "Type_1", Support: 1, Name: "example_1"}}}, true
+		}
+		return exports(op, payload)
+	})
+	p.rg.overlap, p.rg.typ = overlapRules[1], "Type_2"
+	p.cm.cmap.Selection = &[2]int{10800, 0}
+	tt.Frame()
+	if !tt.HasText(zikvGene+":"+span(10800, 10807)) || !tt.HasText(zikvGene+":"+span(1, 99)) {
+		t.Fatalf("selection: %q", tt.Texts())
+	}
+	if err := tt.Click("Explore region"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	sent := f.last("analysis_region")
+	if sent["orientation"] != "oriented" || sent["overlap"] != "any" || sent["homodimer"] != "exclude" ||
+		fmt.Sprint(sent["types"]) != "[Type_1]" || fmt.Sprint(sent["sample_ids"]) != "[AFR_REP1]" ||
+		sent["start"] != 10800.0 || sent["end"] != 10807.0 || sent["partner_start"] != 1.0 || sent["partner_end"] != 99.0 {
+		t.Fatalf("region: %v", sent)
+	}
+	snapshot(t, tt, "contact-region-scope")
+	want := fmt.Sprint(contactHybridFilters(p.cm.data, 10800, 10807, 1, 99).payload())
+	checkRecords := func() {
+		got := f.last("analysis_hybrids")
+		if fmt.Sprint(got["filters"]) != want || fmt.Sprint(got["sample_ids"]) != "[AFR_REP1]" {
+			t.Fatalf("records: %v, want %s", got, want)
+		}
+	}
+	checkRecords()
+	exportWith(t, a, tt, func() { p.exportRegionRecords(p.rg.data, true) })
+	checkRecords()
+	if err := tt.Click("Include reverse orientation"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	reverse := f.last("analysis_hybrids")["filters"].(map[string]any)
+	if f.last("analysis_region")["orientation"] != "both" || reverse["either"] == nil || reverse["homodimer"] != "exclude" {
+		t.Fatalf("reverse: %v", reverse)
+	}
+	p.showRegionHybrids(p.rg.data)
+	if fmt.Sprint(p.ix.applied.payload()) != fmt.Sprint(reverse) {
+		t.Fatalf("Show hybrids: %v", p.ix.applied.payload())
+	}
+	p.tab = tabRegion
+	manual, err := p.rg.fromInputs()
+	if err != nil || manual.mapOrder != "" || manual.hybridFilters(p.gene).payload()["anchor"] == nil {
+		t.Fatalf("manual scope: %+v %v", manual, err)
+	}
+}
+
+func TestContactLongSelection(t *testing.T) {
+	d := contactData{gene: "X", gene2: "Y", lengthX: 3_000_000_007, lengthY: 401, bin: 100, orientation: orientBoth}
+	b := widgets.BinView{XStart: 0, XEnd: 3_000_000_000, YStart: 200, YEnd: 400}
+	x0, x1, y0, y1 := d.ranges(b)
+	if x0 != 1 || x1 != d.lengthX || y0 != 200 || y1 != d.lengthY {
+		t.Fatalf("ranges: %d %d %d %d", x0, x1, y0, y1)
+	}
+	var p explorePage
+	p.exploreBins(&d, b)
+	if !p.rg.applied.hybridFilters("X").bothOrders {
+		t.Fatal("normalised pairs must include both orders for different RNAs")
+	}
+	d.orientation = orientOriented
+	p.exploreBins(&d, b)
+	if p.rg.applied.hybridFilters("X").bothOrders {
+		t.Fatal("original arms must not include the reverse pair")
+	}
+}
+
 func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 	a, f, p, tt := openExplore(t)
 	tt.SetSize(1400, 1300)

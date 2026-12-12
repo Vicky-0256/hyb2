@@ -634,6 +634,7 @@ def _analysis_op(operation: str, request: dict[str, Any], repo_root: Path | None
         result = query.region(paths, required_gene(), opt_int("start", None), opt_int("end", None), partner=opt_str("partner"),
                               partner_start=opt_int("partner_start", None), partner_end=opt_int("partner_end", None),
                               overlap=opt_str("overlap") or "any", types=opt_types(), limit=opt_int("limit", 100),
+                              orientation=opt_str("orientation") or "both", homodimer=opt_str("homodimer"),
                               measure=opt_str("measure") or "support", lengths=lengths)
     elif operation == "analysis_iris_region":
         # IRIS's check of a region before a run (iris.py diagnose_indexes)

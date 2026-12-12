@@ -860,6 +860,35 @@ class SupportTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=tail):
                 hybfile.parse(self.line("r_1", tail))
 
+    def test_contact_region_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hyb = Path(tmp) / "selection.hyb"
+            hyb.write_bytes(self.line("a_2", "\t7\tType_1", 1, 20, 10800, 10807)
+                            + self.line("b_3", "\t6\tType_1", 1, 20, 10800, 10807)
+                            + self.line("c_4", "\t1\tType_1", 1, 20, 10800, 10807)
+                            + self.line("d_5", "\t8\tType_2", 1, 20, 10800, 10807)
+                            + self.line("e_6", "\t8\tType_1", 10800, 10807, 1, 20))
+            path = Path(tmp) / "selection.hyb2idx"
+            index.build(hyb, path)
+            try:
+                for subset, records, reads in (("only", 2, 5), ("exclude", 1, 4)):
+                    options = dict(types=["Type_1"], homodimer=subset)
+                    cells = query.contact_bins([path], "G", 100, lengths={"G": 10801}, **options)
+                    self.assertEqual(cells["length2"], 10807)
+                    self.assertEqual(dict(zip(zip(cells["x"], cells["y"]), cells["count"]))[0, 10800], records)
+                    result = query.region([path], "G", 1, 99, partner="G", partner_start=10800, partner_end=10807,
+                                          orientation="oriented", lengths={"G": 10807}, **options)
+                    self.assertEqual((result["records"], result["reads"], result["distinct"]), (records, reads, 1))
+                    self.assertEqual(result["rows"][0]["records"], records)
+                    self.assertEqual(result["profile"]["value"][:2], [records, records])
+                    self.assertEqual(result["partners"][0]["reads"], reads)
+                both = query.region([path], "G", 1, 99, partner="G", partner_start=10800, partner_end=10807,
+                                    types=["Type_1"], homodimer="only")
+                self.assertEqual((both["records"], both["reads"]), (3, 11))
+                self.assertEqual(query.region([path], "G", 1, 10807)["records"], 5)
+            finally:
+                query.close_all()
+
     def test_interaction_filters(self):
         """The web's Interactions filters: homodimer proxy, search, min support."""
         with tempfile.TemporaryDirectory() as tmp:

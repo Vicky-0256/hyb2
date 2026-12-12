@@ -461,7 +461,7 @@
 
   function renderContactStage(stage, title, instruction, selection, contact, matrix, toolbar) {
     const unlocked = stage === "overview" || (stage === "zoom" && contact.overviewSelection) || (stage === "detail" && contact.zoomSelection);
-    const rangeText = selection ? contactSelectionLabels(contact, selection, matrix.binSize).join(" × ") : "Waiting for selection";
+    const rangeText = selection ? contactSelectionLabels(contact, selection, matrix).join(" × ") : "Waiting for selection";
     const stageLabel = contact.overviewView ? "Zoomed extent" : "Full extent";
 
     return [
@@ -478,12 +478,11 @@
 
   // "RNA:a–b" for each axis of a Contact Map selection: a cell's bins, or a
   // dragged region's (xEnd and yEnd are its last bins)
-  function contactSelectionLabels(contact, selection, binSize) {
-    const xLast = selection.xEnd == null ? selection.x : selection.xEnd;
-    const yLast = selection.yEnd == null ? selection.y : selection.yEnd;
+  function contactSelectionLabels(contact, selection, matrix) {
+    const bounds = window.Hyb2Data.contactSelectionRange(selection, matrix);
     return [
-      escape(contact.rnaX) + ":" + range(selection.x, xLast + binSize - 1),
-      escape(contact.rnaY) + ":" + range(selection.y, yLast + binSize - 1)
+      escape(contact.rnaX) + ":" + range(bounds.xStart, bounds.xEnd),
+      escape(contact.rnaY) + ":" + range(bounds.yStart, bounds.yEnd)
     ];
   }
 
@@ -511,7 +510,7 @@
       ].join("");
     }
 
-    const labels = contactSelectionLabels(contact, contact.selection, matrix.binSize);
+    const labels = contactSelectionLabels(contact, contact.selection, matrix);
     const value = function (key) {
       return !counts ? "…" : counts.error ? '<span title="' + escape(counts.error) + '">—</span>' : format(counts[key]);
     };
@@ -530,7 +529,8 @@
     return [
       '<div class="contact-data-table data-table-wrap"' + LONG_TABLE_STYLE + '><table class="data-table"><thead class="nowrap"><tr><th class="num">X position <span class="unit">(nt)</span></th><th class="num">Y position <span class="unit">(nt)</span></th><th class="num">Records</th><th class="num">Cluster support</th></tr></thead><tbody>',
       matrix.cells.slice().sort(function (left, right) { return right.value - left.value; }).slice(0, 100).map(function (cell) {
-        return '<tr><td class="num">' + range(cell.x, cell.x + matrix.binSize - 1) + '</td><td class="num">' + range(cell.y, cell.y + matrix.binSize - 1) + '</td><td class="num">' + format(cell.records) + '</td><td class="num">' + format(cell.support) + "</td></tr>";
+        const bounds = window.Hyb2Data.contactSelectionRange(cell, matrix);
+        return '<tr><td class="num">' + range(bounds.xStart, bounds.xEnd) + '</td><td class="num">' + range(bounds.yStart, bounds.yEnd) + '</td><td class="num">' + format(cell.records) + '</td><td class="num">' + format(cell.support) + "</td></tr>";
       }).join(""),
       "</tbody></table></div>"
     ].join("");
@@ -985,9 +985,30 @@
     return Object.keys(names).sort(function (left, right) { return left.localeCompare(right); });
   }
 
+  function renderRegionContactSelection(region) {
+    const contact = region.contactSelection;
+    if (!contact) return "";
+    const normalisedPair = region.rna !== region.partner && contact.orientation !== "original";
+    const direction = normalisedPair ? "Normalised pairs (both arm orders)" : contact.includeReverse ? "Both directions" : "RNA 1 → RNA 2 only";
+    const details = [contact.label, direction];
+    if (contact.chimeraType !== "all") details.push(chimeraLabel(contact.chimeraType));
+    if (contact.homodimer !== "all") details.push(contact.homodimer === "only" ? "Homodimer proxy only" : "Exclude homodimer proxy");
+    return [
+      '<div class="control-actions"><span class="control-hint"><strong>Contact map selection</strong> · ' + escape(details.join(" · ")) + '. Editing the region clears these restrictions.</span>',
+      normalisedPair ? "" : '<button class="quiet-button" type="button" data-feature-action="region-toggle-reverse">' + (contact.includeReverse ? "Use map direction only" : "Include reverse direction") + '</button>',
+      '<button class="quiet-button" type="button" data-feature-action="region-clear-contact">Clear map restrictions</button></div>'
+    ].join("");
+  }
+
   function renderRegion(state) {
     const region = state.region;
-    const rnas = state.summary.rnaNames || [];
+    // A single dataset picked on the map can be outside the header scope.
+    const rnas = (state.summary.rnaNames || []).slice();
+    if (region.contactSelection) {
+      [region.rna, region.partner].forEach(function (rna) {
+        if (rna && !rnas.includes(rna)) rnas.push(rna);
+      });
+    }
     // region.results (DataProvider.queryHybrids({ region })) and the reference
     // slice (DataProvider.getSequence) are prepared by page-data.js.
     const loading = !region.results;
@@ -1003,6 +1024,7 @@
     return [
       '<div class="page-heading"><div><h1>Region explorer</h1><p>Find interactions that overlap a chosen RNA region.</p></div></div>',
       '<section class="analysis-controls data-card">',
+      renderRegionContactSelection(region),
       '<div class="region-control-grid">',
       // B11: anchor, its coordinates and the overlap rule on the first row,
       // the optional partner and its coordinates on the second

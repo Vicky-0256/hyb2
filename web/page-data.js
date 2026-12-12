@@ -578,10 +578,12 @@
         region.partnerEnd = "";
       }
       const params = pick(region, ["rna", "start", "end", "partner", "partnerStart", "partnerEnd", "overlap"]);
+      const contact = region.contactSelection;
+      const rowsSelection = contact && contact.datasetIds.length ? { datasetIds: contact.datasetIds } : sel;
       const limits = regionLimits(state, region);
       const tasks = [{
         name: "region",
-        key: baseKey() + "|" + stableKey(params) + "|" + limits.limit + "|" + limits.partnerLimit,
+        key: baseKey() + "|" + stableKey([params, contact]) + "|" + limits.limit + "|" + limits.partnerLimit,
         present: function () { return !!state.region && !!state.region.results; },
         fetch: function () {
           // An unusable or out-of-range request is not sent; the page says why.
@@ -592,7 +594,13 @@
           if (!data().regionQuery(params)) {
             return Promise.resolve(data().regionResultsFromRecords([], params));
           }
-          return provider.queryHybrids(sel, { region: params, limit: null }).then(function (result) {
+          return provider.queryHybrids(rowsSelection, { region: params, limit: null }).then(function (result) {
+            // Providers return either arm for a Region. Apply the map's
+            // restrictions before aggregation without changing the wire query.
+            if (contact) {
+              const selected = Object.assign({}, params, { contactSelection: contact });
+              return data().regionResultsFromRecords(data().filterRegionRecords(result.rows, selected), selected);
+            }
             return data().regionResultsFromRecords(result.rows || [], params);
           });
         },
@@ -1051,6 +1059,10 @@
       const normalised = providerApi().normaliseSelection(next);
       const changed = !providerApi().sameSelection(normalised, selection());
       state.selection = normalised;
+      if (changed && state.region && state.region.contactSelection) {
+        state.region.contactSelection = null;
+        state.region.results = null;
+      }
       if (options && options.keepState) {
         state.view = freshView();
         invalidate();

@@ -294,6 +294,12 @@ assert.equal(localViewpointReport.parameters.requestedEnd, 40);
 const regionReport = context.window.Hyb2UI.regionParameters(reproducibilityState);
 assert.equal(regionReport.parameters.overlapRule, "contained");
 assert.equal(regionReport.result.clusterSupport, 7);
+assert.equal(regionReport.parameters.contactSelection, null);
+const mapScope = { datasetIds: ["primary"], orientation: "original", homodimer: "all", chimeraType: "all", includeReverse: false };
+const selectedReport = context.window.Hyb2UI.regionParameters({
+  ...reproducibilityState, region: { ...reproducibilityState.region, contactSelection: mapScope }
+});
+assert.deepEqual(selectedReport.parameters.contactSelection, mapScope);
 const comparisonReport = context.window.Hyb2UI.comparisonParameters(reproducibilityState);
 assert.equal(comparisonReport.parameters.conditionALabel, "Control");
 assert.equal(comparisonReport.parameters.conditionBLabel, "Treatment");
@@ -576,7 +582,9 @@ const navigationApi = {
     fastaState.viewpoint.rangeMode = "coordinates";
   }
 };
+vm.runInContext(fs.readFileSync(path.join(repository, "web", "analysis-data.js"), "utf8"), context, { filename: "analysis-data.js" });
 const regionState = {
+  summary: { rnaNames: ["RNA_A", "RNA_B"] },
   records: [],
   region: { results: { stale: true } },
   contact: { rnaX: "RNA_A", rnaY: "RNA_B", selection: { x: 10, y: 30 }, matrix: { binSize: 10 } },
@@ -585,8 +593,10 @@ const regionState = {
 };
 ["record-region", "contact-explore-region", "viewpoint-explore-region", "comparison-explore-region"].forEach(function (action) {
   regionState.region.results = { stale: true };
+  regionState.region.contactSelection = { stale: true };
   context.window.Hyb2UI.handleAction(regionState, { dataset: { featureAction: action, recordIndex: "0", arm: "1" } }, navigationApi);
   assert.equal(regionState.region.results, null, action + " should invalidate cached region results");
+  assert.equal(!!regionState.region.contactSelection, action === "contact-explore-region", action + " should not retain old map restrictions");
 });
 assert.equal(regionState.region.partnerStart, 30,
   "map-to-region navigation must retain the selected Y-bin start");

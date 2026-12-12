@@ -456,7 +456,8 @@
           announceMap(contactStageReadout(state, selection));
         } else {
           const shown = getContactStageView(state, stage);
-          announceMap("Showing " + state.contact.rnaX + ":" + range(shown.xStart, shown.xEnd + state.contact.matrix.binSize - 1) + " × " + state.contact.rnaY + ":" + range(shown.yStart, shown.yEnd + state.contact.matrix.binSize - 1));
+          const bounds = window.Hyb2Data.contactSelectionRange({ x: shown.xStart, y: shown.yStart, xEnd: shown.xEnd, yEnd: shown.yEnd }, state.contact.matrix);
+          announceMap("Showing " + state.contact.rnaX + ":" + range(bounds.xStart, bounds.xEnd) + " × " + state.contact.rnaY + ":" + range(bounds.yStart, bounds.yEnd));
         }
       });
     });
@@ -1062,7 +1063,8 @@
   function contactStageReadout(state, point) {
     const matrix = state.contact.matrix;
     const cell = contactCellAt(matrix, point.x, point.y);
-    const prefix = state.contact.rnaX + ":" + range(point.x, point.x + matrix.binSize - 1) + " × " + state.contact.rnaY + ":" + range(point.y, point.y + matrix.binSize - 1);
+    const bounds = window.Hyb2Data.contactSelectionRange(point, matrix);
+    const prefix = state.contact.rnaX + ":" + range(bounds.xStart, bounds.xEnd) + " × " + state.contact.rnaY + ":" + range(bounds.yStart, bounds.yEnd);
     return cell
       ? prefix + " · " + format(cell.records) + " records · " + format(cell.support) + " cluster support"
       : prefix + " · no records";
@@ -2431,6 +2433,7 @@
     }
 
     if (feature === "region-control") {
+      state.region.contactSelection = null;
       state.region[key] = element.value;
       if (key === "partner") {
         // A typed partner range is kept when it fits the new Partner RNA. It
@@ -2564,6 +2567,7 @@
       return true;
     }
     if (feature === "region-control" && state.region) {
+      state.region.contactSelection = null;
       state.region[key] = element.value;
       state.region.results = null;
       return true;
@@ -2659,6 +2663,7 @@
         return true;
       }
       const armOne = element.dataset.arm === "1";
+      state.region.contactSelection = null;
       state.region.rna = armOne ? record.rnaOne : record.rnaTwo;
       state.region.start = armOne ? record.rnaOneStart : record.rnaTwoStart;
       state.region.end = armOne ? record.rnaOneEnd : record.rnaTwoEnd;
@@ -2740,12 +2745,22 @@
       if (!state.contact.selection || !state.contact.matrix) {
         return true;
       }
-      const picked = contactSelectionRange(state.contact.selection, state.contact.matrix.binSize);
+      const picked = window.Hyb2Data.contactSelectionRange(state.contact.selection, state.contact.matrix);
+      const chosen = window.Hyb2Data.contactDataset(state);
+      state.region.contactSelection = {
+        datasetIds: chosen.ids.slice(),
+        label: chosen.label,
+        orientation: state.contact.orientation,
+        chimeraType: state.contact.chimeraType || "all",
+        homodimer: state.contact.homodimer || "all",
+        includeReverse: false
+      };
+      state.region.overlap = "any";
       state.region.rna = state.contact.rnaX;
-      state.region.start = Math.max(1, picked.xStart);
+      state.region.start = picked.xStart;
       state.region.end = picked.xEnd;
       state.region.partner = state.contact.rnaY;
-      state.region.partnerStart = Math.max(1, picked.yStart);
+      state.region.partnerStart = picked.yStart;
       state.region.partnerEnd = picked.yEnd;
       state.region.results = null;
       api.navigate("region");
@@ -2758,8 +2773,10 @@
         return true;
       }
       const contact = state.contact;
+      const chosen = window.Hyb2Data.contactDataset(state);
+      const datasets = chosen.merged ? window.Hyb2Data.scopeDatasets(state) : null;
       fetchAllRows(api, {
-        datasetIds: window.Hyb2Data && window.Hyb2Data.contactDataset ? (window.Hyb2Data.contactDataset(state).ids || []).filter(Boolean) : undefined,
+        datasetIds: chosen.ids,
         cell: {
           rnaX: contact.rnaX,
           rnaY: contact.rnaY,
@@ -2775,7 +2792,7 @@
         }
       }, function (records) {
         const what = selection.xEnd == null ? "cell" : "region";
-        api.download("contact-" + what + "-records.csv", window.Hyb2Data.recordsToCsv(records), "text/csv");
+        api.download("contact-" + what + "-records.csv", window.Hyb2Data.recordsToCsv(records, datasets), "text/csv");
         api.showToast("Selected " + what + " records downloaded locally.");
       });
       return true;
@@ -2848,6 +2865,7 @@
       if (!selected) {
         return true;
       }
+      state.region.contactSelection = null;
       state.region.rna = state.viewpoint.rna;
       state.region.start = selected.start;
       state.region.end = selected.end;
@@ -3051,6 +3069,7 @@
       if (!selected || !result) {
         return true;
       }
+      state.region.contactSelection = null;
       state.region.rna = state.comparison.rnaX;
       state.region.start = Math.max(1, selected.x);
       state.region.end = selected.x + result.binSize - 1;
@@ -3171,7 +3190,12 @@
       return true;
     }
 
-    if (action === "explore-region") {
+    if (action === "explore-region" || action === "region-toggle-reverse" || action === "region-clear-contact") {
+      const contact = state.region.contactSelection;
+      if (action === "region-toggle-reverse" && contact) {
+        state.region.contactSelection = Object.assign({}, contact, { includeReverse: !contact.includeReverse });
+      }
+      if (action === "region-clear-contact") state.region.contactSelection = null;
       state.region.results = null;
       api.render();
       return true;
@@ -3228,8 +3252,14 @@
     }
 
     if (action === "region-export-csv" || action === "region-export-hyb") {
-      const records = state.region.results ? state.region.results.records : [];
-      const content = action === "region-export-csv" ? window.Hyb2Data.recordsToCsv(records, window.Hyb2Data.scopeDatasets(state)) : window.Hyb2Data.recordsToHyb(records);
+      if (!state.region.results) {
+        api.showToast("Wait for the region results before exporting.");
+        return true;
+      }
+      const records = state.region.results.records;
+      const contact = state.region.contactSelection;
+      const datasets = contact && contact.datasetIds.length === 1 ? null : window.Hyb2Data.scopeDatasets(state);
+      const content = action === "region-export-csv" ? window.Hyb2Data.recordsToCsv(records, datasets) : window.Hyb2Data.recordsToHyb(records);
       const fileName = action === "region-export-csv" ? "region-interactions.csv" : "region-interactions.hyb";
       api.download(fileName, content, action === "region-export-csv" ? "text/csv" : "text/plain");
       api.showToast("Region results downloaded locally.");
@@ -3502,8 +3532,8 @@
           rnaXLength: Number.isFinite(lengthX) && lengthX > 0 ? lengthX : null,
           rnaYLength: Number.isFinite(lengthY) && lengthY > 0 ? lengthY : null
         } : null,
-        selectedCell: selected && selected.xEnd == null ? contactSelectionRange(selected, binSize) : null,
-        selectedRegion: selected && selected.xEnd != null ? contactSelectionRange(selected, binSize) : null
+        selectedCell: selected && selected.xEnd == null ? contactBinEdges(selected, binSize) : null,
+        selectedRegion: selected && selected.xEnd != null ? contactBinEdges(selected, binSize) : null
       }
     };
   }
@@ -3511,7 +3541,7 @@
   // The bin edges a Contact Map selection covers: a cell's { x, y }, or a
   // dragged region's { x, y, xEnd, yEnd }, whose xEnd and yEnd are its last
   // bins.
-  function contactSelectionRange(selection, binSize) {
+  function contactBinEdges(selection, binSize) {
     return {
       xStart: selection.x,
       xEnd: (selection.xEnd == null ? selection.x : selection.xEnd) + binSize - 1,
@@ -3572,6 +3602,7 @@
         partnerStart: nullableNumber(region.partnerStart),
         partnerEnd: nullableNumber(region.partnerEnd),
         overlapRule: region.overlap || "any",
+        contactSelection: region.contactSelection || null,
         effectiveProfileBinSize: nullableNumber(result.profileBinSize)
       },
       result: {

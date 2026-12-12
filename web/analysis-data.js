@@ -1434,6 +1434,22 @@
     return sortedValues[lower] + (sortedValues[upper] - sortedValues[lower]) * (position - lower);
   }
 
+  // Keep the original bin keys for cell queries; only displayed and transferred
+  // intervals use inclusive, one-based RNA coordinates.
+  function contactSelectionRange(selection, matrix) {
+    return {
+      xStart: Math.max(1, selection.x),
+      xEnd: binEnd(selection.xEnd == null ? selection.x : selection.xEnd, matrix.binSize, matrix.lengthX || matrix.length),
+      yStart: Math.max(1, selection.y),
+      yEnd: binEnd(selection.yEnd == null ? selection.y : selection.yEnd, matrix.binSize, matrix.lengthY || matrix.length2 || matrix.length)
+    };
+  }
+
+  function matchesContactFilters(record, contact) {
+    return (!contact.chimeraType || contact.chimeraType === "all" || record.chimeraType === contact.chimeraType) &&
+      matchesHomodimerSubset(record, contact.homodimer);
+  }
+
   // The records whose arms cover the bin at (xBin, yBin) or, with
   // contact.xEnd and contact.yEnd (the last bins of a dragged region), any
   // of the bins from there to those: each record once.
@@ -1442,10 +1458,7 @@
     const xLast = contact.xEnd == null ? xBin : Number(contact.xEnd);
     const yLast = contact.yEnd == null ? yBin : Number(contact.yEnd);
     return records.filter(function (record) {
-      if (contact.chimeraType && contact.chimeraType !== "all" && record.chimeraType !== contact.chimeraType) {
-        return false;
-      }
-      if (!matchesHomodimerSubset(record, contact.homodimer)) {
+      if (!matchesContactFilters(record, contact)) {
         return false;
       }
       const oriented = orientRecordForPair(record, contact.rnaX, contact.rnaY, contact.orientation);
@@ -1547,8 +1560,14 @@
   }
 
   function matchingRegionOrientations(record, region, start, end, partnerRangeSpecified, partnerStart, partnerEnd) {
+    const contact = region.contactSelection;
+    if (contact && !matchesContactFilters(record, contact)) return [];
+    // A normalised pair may swap different RNAs, but never mirrors a
+    // same-RNA cell. Ordinary Region searches still consider either arm.
+    const directed = contact && !contact.includeReverse;
+    const pair = directed && orientRecordForPair(record, region.rna, region.partner, contact.orientation);
     const orientations = [];
-    if (record.rnaOne === region.rna) {
+    if (record.rnaOne === region.rna && (!directed || (pair && !pair.swapped))) {
       orientations.push({
         anchorStart: record.rnaOneStart,
         anchorEnd: record.rnaOneEnd,
@@ -1557,7 +1576,7 @@
         partnerEnd: record.rnaTwoEnd
       });
     }
-    if (record.rnaTwo === region.rna) {
+    if (record.rnaTwo === region.rna && (!directed || (pair && pair.swapped))) {
       orientations.push({
         anchorStart: record.rnaTwoStart,
         anchorEnd: record.rnaTwoEnd,
@@ -3235,6 +3254,7 @@
     buildContactMatrix: buildContactMatrix,
     buildContactBins: buildContactBins,
     contactMatrixFromBins: contactMatrixFromBins,
+    contactSelectionRange: contactSelectionRange,
     getCellRecords: getCellRecords,
     getRegionResults: getRegionResults,
     filterRegionRecords: filterRegionRecords,

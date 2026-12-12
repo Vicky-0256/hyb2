@@ -142,6 +142,71 @@ async function verifyContactWeights(context) {
   await assert.rejects(provider.getContactBins("one", { ...base, measure: "unknown" }), /measure must be/);
 }
 
+async function verifyContactRegion() {
+  const context = loadAnalysisContext();
+  for (const file of ["analysis-pages.js", "analysis-ui.js"]) {
+    vm.runInContext(fs.readFileSync(web(file), "utf8"), context, { filename: file });
+  }
+  const { Hyb2Data: data, Hyb2Provider, Hyb2PageData, Hyb2UI, Hyb2Pages } = context.window;
+  const provider = new Hyb2Provider.BrowserProvider({ data });
+  const forward = { rnaOne: "A", rnaOneStart: 1, rnaOneEnd: 101, rnaTwo: "A", rnaTwoStart: 10800, rnaTwoEnd: 10807,
+    supportCount: 3, chimeraType: "pattern", isHomodimer: true };
+  const reverse = { ...forward, rnaOneStart: 10800, rnaOneEnd: 10807, rnaTwoStart: 1, rnaTwoEnd: 101 };
+  const records = [forward, reverse, { ...forward, chimeraType: "other" }, { ...forward, isHomodimer: false }];
+  for (const id of ["one", "two"]) {
+    provider.addDataset({ id, summary: { rnaNames: ["A"] }, records: records.map((row, index) => ({ ...row, index, id: id + index, raw: id + index })) });
+  }
+  const state = { region: { overlap: "contained" } };
+  const controller = Hyb2PageData.createController({ state });
+  controller.setProvider(provider);
+  await controller.setSelection(["one", "two"]);
+  const downloads = {};
+  const api = { navigate(page) { assert.equal(page, "region"); }, render() {}, showToast() {}, queryHybrids: controller.queryHybrids,
+    download(name, text) { downloads[name] = text; } };
+  const act = featureAction => Hyb2UI.handleAction(state, { dataset: { featureAction } }, api);
+  for (const datasetId of ["two", ""]) {
+    state.contact = { ...data.defaultContactState(state.summary), datasetId, orientation: "normalised", chimeraType: "pattern", homodimer: "only",
+      binSize: 100, selection: { x: 0, xEnd: 100, y: 10800, yEnd: 10800 } };
+    await controller.ensure("contact-map");
+    await controller.ensure("contact-map");
+    const html = Hyb2Pages.renderContactMap(state);
+    assert.match(html, /A:1–199/);
+    assert.match(html, /A:10,800–10,807/);
+    act("contact-export-selected");
+    act("contact-explore-region");
+    await controller.ensure("region");
+    const region = state.region;
+    assert.deepEqual([region.start, region.end, region.partnerStart, region.partnerEnd, region.overlap], [1, 199, 10800, 10807, "any"]);
+    const ids = () => plain(region.results.records.map(row => row.id));
+    assert.deepEqual(ids(), datasetId ? ["two0"] : ["one0", "two0"]);
+    assert.equal(ids().length, state.view.contactRegion.records);
+    assert.equal(region.results.support, datasetId ? 3 : 6);
+    assert.match(Hyb2Pages.renderRegion(state), /Include reverse direction/);
+    act("region-export-csv");
+    assert.ok(downloads["contact-region-records.csv"]);
+    assert.equal(downloads["region-interactions.csv"], downloads["contact-region-records.csv"]);
+    act("region-toggle-reverse");
+    await controller.ensure("region");
+    assert.deepEqual(ids(), datasetId ? ["two0", "two1"] : ["one0", "one1", "two0", "two1"]);
+    act("region-export-hyb");
+    assert.equal(downloads["region-interactions.hyb"], ids().join("\n") + "\n");
+    act("region-clear-contact");
+    await controller.ensure("region");
+    assert.equal(ids().length, 8, "ordinary Region considers either arm and all records in scope");
+  }
+  state.contact.selection = { x: 0, y: 10800 };
+  act("contact-explore-region");
+  assert.deepEqual([state.region.start, state.region.end, state.region.partnerEnd], [1, 99, 10807]);
+  Hyb2UI.handleInput(state, { dataset: { feature: "region-control", key: "start" }, value: "2" });
+  assert.equal(state.region.contactSelection, null);
+  const pair = [{ ...forward, rnaTwo: "B" }, { ...reverse, rnaOne: "B" }];
+  for (const orientation of ["normalised", "original"]) {
+    const region = { ...state.region, partner: "B", contactSelection: { orientation } };
+    assert.deepEqual(data.filterRegionRecords(pair, region), orientation === "original" ? pair.slice(0, 1) : pair);
+  }
+  controller.destroy();
+}
+
 async function verifyContactFiltersAndBudgets(context) {
   const { Hyb2Data: data, Hyb2Provider } = context.window;
   const provider = new Hyb2Provider.BrowserProvider({ data });
@@ -465,6 +530,7 @@ async function main() {
   assert.ok(data && api && pageDataApi, "analysis-data.js, data-provider.js and page-data.js must load in one context");
   await verifyReferenceCoordinates(context);
   await verifyContactWeights(context);
+  await verifyContactRegion();
   await verifyContactFiltersAndBudgets(context);
 
   const records = parsed.records.map(function (record, index) { record.index = index; return record; });

@@ -26,7 +26,6 @@ import argparse
 import functools
 import http.server
 import os
-import socketserver
 import threading
 
 from playwright.sync_api import sync_playwright
@@ -46,9 +45,14 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class PreviewServer(http.server.ThreadingHTTPServer):
+    # Chromium opens several connections at once for the app's scripts and CSS.
+    request_queue_size = 128
+
+
 def serve(root):
     handler = functools.partial(QuietHandler, directory=root)
-    httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    httpd = PreviewServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, "http://127.0.0.1:%d/" % httpd.server_address[1]
 
@@ -84,10 +88,10 @@ def run_tests(page):
         try:
             page.locator('[data-feature-action="energy-download-svg"]').wait_for(state="attached", timeout=180000)
             print("  folding energies done")
-        except Exception:
-            print("  ! folding energies did not finish (is web/vendor/viennarna built?)")
+        except Exception as error:
+            raise RuntimeError("Folding energies did not finish (is web/vendor/viennarna built?)") from error
     else:
-        print("  ! folding energies not available")
+        raise RuntimeError("Folding energies not available")
 
 
 def reveal(page):
@@ -112,7 +116,7 @@ def structure_result(page, out, mode):
         field = page.locator('input[data-key="%s"]' % key)
         if field.count():
             field.first.fill(value)
-            field.first.dispatch_event("change")
+            field.first.press("Tab")
             page.wait_for_timeout(300)
     page.evaluate("window.scrollTo({ top: 0, left: 0, behavior: 'instant' })")
     metrics = {"capacity_top": page.evaluate("""() => {
@@ -170,6 +174,10 @@ def main():
                     context.route(pattern, lambda route: route.fulfill(body=fake, content_type="text/javascript"))
             page = context.new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("requestfailed", lambda r: errors.append(f"{r.url}: {r.failure}")
+                    if r.resource_type in ("script", "stylesheet") else None)
+            page.on("response", lambda r: errors.append(f"{r.url}: HTTP {r.status}")
+                    if r.status >= 400 and r.request.resource_type in ("script", "stylesheet") else None)
             page.goto(base, wait_until="networkidle")
             page.wait_for_timeout(800)
             if "landing" in wanted:
@@ -197,22 +205,24 @@ def main():
                         structure_result(page, args.out, mode)
                         print("%s/%s ok" % (mode, name))
                     except Exception as error:
-                        print("  ! %s/structure-result failed: %s" % (mode, str(error).splitlines()[0]))
+                        errors.append(f"{mode}/structure-result failed: {error}")
+                        shoot(page, args.out, mode, "structure-failed")
                     continue
                 page.evaluate("location.hash = '#/workspace/%s'" % name)
                 page.wait_for_timeout(500)
                 try:
                     wait_ready(page)
-                except Exception:
-                    print("  ! %s/%s: still loading after 90 s; shot taken anyway" % (mode, name))
+                except Exception as error:
+                    errors.append(f"{mode}/{name} still loading: {error}")
                 page.evaluate("window.scrollTo({ top: 0, left: 0, behavior: 'instant' })")
                 shoot(page, args.out, mode, name)
                 print("%s/%s ok" % (mode, name))
             context.close()
         browser.close()
     httpd.shutdown()
+    httpd.server_close()
     if errors:
-        print("page errors:\n  " + "\n  ".join(errors[:20]))
+        raise SystemExit("page errors:\n  " + "\n  ".join(errors[:20]))
 
 
 if __name__ == "__main__":

@@ -42,15 +42,18 @@ self.onmessage = function (event) {
     const f = fold(seq);
     const energy = -Math.round(f.pairs.length * 1.6 * 10) / 10;
     if (m.type === "cplfold") {
+      const comradesPairCounts = f.pairs.map(p => Math.round(p.evidenceSupport * 10));
+      const comradesScore = comradesPairCounts.reduce((score, count) => score + 2 * count, 0);
       const cand = [0, 1, 2].map(function (k) {
-        return { index: k, dotBracket: f.dotBracket, type: "phase1", topology: "nested", energy: energy + k * 1.3, effectiveEnergy: energy + k * 1.3, phase1Energy: energy + k * 1.3, score: -100 + k, crossingPairs: 0, unpaired: f.unpaired, pairs: f.pairs };
+        return { index: k, dotBracket: f.dotBracket, type: "phase1", topology: "nested", energy: energy + k * 1.3, effectiveEnergy: energy + k * 1.3, phase1Energy: energy + k * 1.3, score: -100 + k, crossingPairs: 0, unpaired: f.unpaired, pairs: f.pairs, comradesPairCounts, comradesScore };
       });
       self.postMessage({ type: "complete", result: {
+        comradesPairCounts, comradesScore,
         algorithm: "CPLfold (fake)", engine: "CPLfold", allowPseudoknot: !!m.allowPseudoknot, dotBracket: f.dotBracket, energy: energy, effectiveEnergy: energy,
         elapsedMs: 3900, runtimeLoadMs: 2600, foldElapsedMs: 1300, unpaired: f.unpaired, structureType: "phase1", topology: "nested", crossingPairs: 0,
         constraintMode: "none", constraintCount: 0, constraints: [], evidenceMode: m.evidenceMode, selectedCandidate: 0,
         parameters: { beamSize: m.beamSize, maxPhase1: m.maxPhase1, energyDelta: m.energyDelta, energyModel: m.energyModel, alpha: m.alpha, beta: m.beta, allowPseudoknot: !!m.allowPseudoknot },
-        evidence: { source: m.evidenceMode === "hyb-blocks" ? "hyb-block-intervals" : "none", inputRecords: 8, uniqueBlocks: 6, nonzeroBonusCells: 40, nonzeroUpperTriangleCells: 20, maximumBonus: 1.2,
+        evidence: { supportKernel: m.supportKernel, source: m.evidenceMode === "hyb-blocks" ? "hyb-block-intervals" : "none", inputRecords: 8, uniqueBlocks: 6, nonzeroBonusCells: 40, nonzeroUpperTriangleCells: 20, maximumBonus: 1.2,
           bonusEntries: f.pairs.slice(0, 20).map(function (p) { return { one: p.left, two: p.right, value: p.evidenceSupport + .1 }; }) },
         maximumNucleotideSupport: 1, nucleotideSupport: Array(seq.length).fill(0).map(function (_, i) { return (i * 13 % 10) / 10; }),
         pairs: f.pairs, candidates: cand

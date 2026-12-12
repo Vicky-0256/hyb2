@@ -543,6 +543,7 @@ func (a *App) prefsDialog(c *ui.Context) {
 			})
 			ui.Divider(c)
 			a.themePref(c)
+			a.motionPref(c)
 			if goos != "windows" { // mfold has no Windows build
 				ui.Divider(c)
 				a.mfoldPrefs(c)

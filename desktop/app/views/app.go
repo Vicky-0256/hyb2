@@ -83,6 +83,11 @@ type App struct {
 	lightTheme, darkTheme *ui.Theme
 	palette               paletteState
 	helpOpen              bool
+	// motion is the Motion preference (frame.go): "" follows the
+	// system, "full" or "reduced".
+	motion string
+	// systemReduce is the system's Reduce Motion as of the last frame.
+	systemReduce bool
 	// privacyOpen shows Privacy over the start page (a project shows it as
 	// a page).
 	privacyOpen bool
@@ -139,6 +144,7 @@ func New(b core.Backend, win Poster, dataDir string) *App {
 		labels: map[string]string{}, pages: map[string]Page{},
 		SessionStart: time.Now().UTC().Format(time.RFC3339)}
 	a.recent = a.loadRecent()
+	a.motion = a.loadMotion()
 	for _, p := range append(append([]PageInfo(nil), Pages...), HelpPages...) {
 		a.pages[p.ID] = pageFactories[p.ID](a)
 	}

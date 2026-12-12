@@ -5,7 +5,9 @@ package views
 // and the Methods and File format pages.
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -126,17 +128,82 @@ func (a *App) themePref(c *ui.Context) {
 
 // ---- motion
 
-// reduceMotion reports whether changes show at once: the system asks for
-// less motion (Reduce Motion), which the app follows as the web follows
-// prefers-reduced-motion.
-func (a *App) reduceMotion(c *ui.Context) bool { return c.Preferences().ReduceMotion }
+// The Motion preference is the web's Display › Motion: Animated or
+// Reduced, following the system's Reduce Motion until chosen. It belongs
+// to this computer, so it is kept in DataDir/display.json.
+const (
+	motionFull    = "full"
+	motionReduced = "reduced"
+)
+
+var motionLabels = []string{"Animated", "Reduced"}
+
+func (a *App) loadMotion() string {
+	if a.DataDir == "" {
+		return ""
+	}
+	var stored struct {
+		Motion string `json:"motion"`
+	}
+	raw, err := os.ReadFile(filepath.Join(a.DataDir, "display.json"))
+	if err != nil || json.Unmarshal(raw, &stored) != nil {
+		return ""
+	}
+	if stored.Motion == motionFull || stored.Motion == motionReduced {
+		return stored.Motion
+	}
+	return ""
+}
+
+func (a *App) chooseMotion(motion string) {
+	a.motion = motion
+	if a.DataDir == "" {
+		return
+	}
+	raw, _ := json.MarshalIndent(map[string]string{"motion": motion}, "", "  ")
+	err := os.MkdirAll(a.DataDir, 0o755)
+	if err == nil {
+		err = core.WriteFileAtomic(filepath.Join(a.DataDir, "display.json"), raw)
+	}
+	if err != nil {
+		a.Toast("Could not save the motion setting: %v", err)
+	}
+}
+
+// reduceMotion reports whether changes show at once: Reduced chosen, or
+// nothing chosen and the system asks for less motion. (Animated cannot
+// undo the system's setting: mygo's own transitions follow it.)
+func (a *App) reduceMotion(c *ui.Context) bool {
+	return a.motionReducedWith(c.Preferences().ReduceMotion)
+}
+
+// motionReducedWith is reduceMotion for the system's setting.
+func (a *App) motionReducedWith(system bool) bool {
+	return a.motion == motionReduced || a.motion == "" && system
+}
 
 // applyMotion makes this frame's animations go to their targets at once
 // when motion is reduced.
 func (a *App) applyMotion(c *ui.Context) {
+	a.systemReduce = c.Preferences().ReduceMotion
 	if a.reduceMotion(c) {
 		c.DisableAnimations()
 	}
+}
+
+func (a *App) motionPref(c *ui.Context) {
+	t := c.Theme()
+	selected := 0
+	if a.reduceMotion(c) {
+		selected = 1
+	}
+	ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "Motion").Width(120)
+		if ui.Segmented(c.Key("pref-motion"), &selected, motionLabels...).Label("Motion").Changed() {
+			a.chooseMotion([]string{motionFull, motionReduced}[selected])
+		}
+	})
+	ui.Text(c, "Reduced keeps every change instant; it follows your system setting until you choose here.").FontSize(FontSmall).TextColor(t.TextMuted)
 }
 
 // ---- command palette
@@ -214,6 +281,13 @@ func (a *App) commands() []command {
 	for i, v := range themeValues {
 		theme := v
 		out = append(out, command{group: "General", title: "Appearance: " + themeLabels[i], current: a.theme == theme, run: func() { a.chooseTheme(theme) }})
+	}
+	// the effective setting, the system's Reduce Motion included (the
+	// web's root.dataset.motion)
+	if a.motionReducedWith(a.systemReduce) {
+		out = append(out, command{group: "General", title: "Turn motion on", run: func() { a.chooseMotion(motionFull) }})
+	} else {
+		out = append(out, command{group: "General", title: "Reduce motion", run: func() { a.chooseMotion(motionReduced) }})
 	}
 	if a.Project != nil {
 		// the web's "Start over…"

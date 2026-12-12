@@ -1434,8 +1434,13 @@
     return sortedValues[lower] + (sortedValues[upper] - sortedValues[lower]) * (position - lower);
   }
 
+  // The records whose arms cover the bin at (xBin, yBin) or, with
+  // contact.xEnd and contact.yEnd (the last bins of a dragged region), any
+  // of the bins from there to those: each record once.
   function getCellRecords(records, contact, xBin, yBin) {
     const binSize = Number(contact.binSize) || 10;
+    const xLast = contact.xEnd == null ? xBin : Number(contact.xEnd);
+    const yLast = contact.yEnd == null ? yBin : Number(contact.yEnd);
     return records.filter(function (record) {
       if (contact.chimeraType && contact.chimeraType !== "all" && record.chimeraType !== contact.chimeraType) {
         return false;
@@ -1449,9 +1454,9 @@
       }
 
       return (
-        oriented.xStart <= xBin + binSize - 1 &&
+        oriented.xStart <= xLast + binSize - 1 &&
         oriented.xEnd >= xBin &&
-        oriented.yStart <= yBin + binSize - 1 &&
+        oriented.yStart <= yLast + binSize - 1 &&
         oriented.yEnd >= yBin
       );
     });

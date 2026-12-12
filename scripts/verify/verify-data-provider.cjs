@@ -551,6 +551,23 @@ async function main() {
   const cell = { rnaX: contact.rnaX, rnaY: contact.rnaY, binSize: 10, orientation: "normalised", chimeraType: "all", homodimer: "all", x: providerMatrix.cells[0].x, y: providerMatrix.cells[0].y };
   const cellRows = await provider.queryHybrids(primary, { cell: cell, limit: null });
   assert.equal(cellRows.total, providerMatrix.cells[0].records, "a contact cell's records equal its queryHybrids rows");
+  // A dragged region (xEnd, yEnd: its last bins) holds the union of its
+  // cells' records, each once: arms that span bins must not count twice.
+  {
+    const busiest = providerMatrix.cells.reduce(function (best, item) { return item.records > best.records ? item : best; });
+    const box = Object.assign({}, cell, { x: busiest.x, y: busiest.y, xEnd: busiest.x + 20, yEnd: busiest.y + 20 });
+    const union = new Set();
+    let sum = 0;
+    for (let x = box.x; x <= box.xEnd; x += 10) {
+      for (let y = box.y; y <= box.yEnd; y += 10) {
+        const rows = (await provider.queryHybrids(primary, { cell: Object.assign({}, cell, { x: x, y: y }), limit: null })).rows;
+        sum += rows.length;
+        rows.forEach(function (row) { union.add(row.index); });
+      }
+    }
+    assert.ok(sum > union.size, "the region needs records whose arms span several of its bins");
+    assert.equal((await provider.queryHybrids(primary, { cell: box, limit: null })).total, union.size, "a region's rows are its cells' rows, each once");
+  }
 
   // ---- getTopInteractions ----
   const partners = await provider.getTopInteractions(primary, { by: "partner", rna: zikv, filters: filters, countMode: "support" });

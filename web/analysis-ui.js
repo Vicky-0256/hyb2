@@ -109,8 +109,8 @@
     api.render();
   }
 
-  function renderAndFocus(api, selector) {
-    api.render();
+  function renderAndFocus(api, selector, options) {
+    api.render(options);
     const replacement = document.querySelector(selector);
     if (replacement && typeof replacement.focus === "function") {
       replacement.focus();
@@ -374,8 +374,14 @@
         }
         const reset = !moved && isSecondContactClick(state, stage, event);
         if (moved) {
-          const selectedRegion = { x: Math.min(drag.x, point.x), y: Math.min(drag.y, point.y) };
-          setContactStageView(state, stage, { xStart: selectedRegion.x, xEnd: Math.max(drag.x, point.x), yStart: selectedRegion.y, yEnd: Math.max(drag.y, point.y) });
+          const x0 = Math.min(drag.x, point.x);
+          const y0 = Math.min(drag.y, point.y);
+          const x1 = Math.max(drag.x, point.x);
+          const y1 = Math.max(drag.y, point.y);
+          setContactStageView(state, stage, { xStart: x0, xEnd: x1, yStart: y0, yEnd: y1 });
+          // the drag selects the bins it covers as a region (xEnd and yEnd
+          // are its last bins); within one bin, that cell
+          const selectedRegion = x0 === x1 && y0 === y1 ? { x: x0, y: y0 } : { x: x0, y: y0, xEnd: x1, yEnd: y1 };
           state.contact.overviewSelection = selectedRegion;
           state.contact.selection = selectedRegion;
         } else if (reset) {
@@ -385,7 +391,8 @@
           // wheel or the keys zoom
           selectContactStagePoint(state, stage, point);
         }
-        renderAndFocus(api, "#contact-" + stage + "-canvas");
+        // the zoom shows at once; a region's totals arrive after it
+        renderAndFocus(api, "#contact-" + stage + "-canvas", moved ? { immediate: true } : undefined);
         // A tap has no hover, so show the tapped cell's readout after the render.
         if (!moved && !reset && state.contact.matrix) {
           updateContactStageTooltip(state, stage, point);
@@ -428,8 +435,9 @@
         } else if (arrows.indexOf(event.key) !== -1) {
           moveContactStageSelection(state, stage, event.key);
         } else if (event.key === "Enter" || event.key === "+" || event.key === "=") {
+          // the keys work on cells: a dragged region gives way to the centre cell
           const selected = getContactStageSelection(state, stage);
-          const point = selected && contactPointInView(selected, view) ? selected : centre;
+          const point = selected && selected.xEnd == null && contactPointInView(selected, view) ? selected : centre;
           selectContactStagePoint(state, stage, point);
           zoomContactStageView(state, stage, point, 0.5);
         } else if (event.key === "-" || event.key === "_") {
@@ -656,7 +664,25 @@
     paintContactCells(context, canvas.width / dimensions.width, matrix, geometry, state.contact.scale, theme, state.contact.palette);
 
     const selection = getContactStageSelection(state, stage);
-    if (selection && selection.x >= geometry.xStart && selection.x <= geometry.xEnd && selection.y >= geometry.yStart && selection.y <= geometry.yEnd) {
+    if (selection && selection.xEnd != null) {
+      // a dragged region's frame, drawn as the cell's and clipped to the
+      // plot (zoomed to the region, it lines the plot)
+      const x = geometry.left + (selection.x - geometry.xStart) / matrix.binSize * geometry.cellWidth;
+      const y = geometry.top + rowOffset(geometry, selection.yEnd, matrix.binSize);
+      const width = ((selection.xEnd - selection.x) / matrix.binSize + 1) * geometry.cellWidth;
+      const height = ((selection.yEnd - selection.y) / matrix.binSize + 1) * geometry.cellHeight;
+      context.save();
+      context.beginPath();
+      context.rect(geometry.left, geometry.top, geometry.plotWidth, geometry.plotHeight);
+      context.clip();
+      context.strokeStyle = surface;
+      context.lineWidth = 4;
+      context.strokeRect(x + 2, y + 2, width - 4, height - 4);
+      context.strokeStyle = ink;
+      context.lineWidth = 2;
+      context.strokeRect(x + 2, y + 2, width - 4, height - 4);
+      context.restore();
+    } else if (selection && selection.x >= geometry.xStart && selection.x <= geometry.xEnd && selection.y >= geometry.yStart && selection.y <= geometry.yEnd) {
       // the cell's frame, at least CONTACT_SELECTION_FRAME wide around it and
       // kept in the plot: an ink line between two bands of the paper colour
       // shows it on any cell colour
@@ -2714,13 +2740,13 @@
       if (!state.contact.selection || !state.contact.matrix) {
         return true;
       }
-      const matrix = state.contact.matrix;
+      const picked = contactSelectionRange(state.contact.selection, state.contact.matrix.binSize);
       state.region.rna = state.contact.rnaX;
-      state.region.start = Math.max(1, state.contact.selection.x);
-      state.region.end = state.contact.selection.x + matrix.binSize - 1;
+      state.region.start = Math.max(1, picked.xStart);
+      state.region.end = picked.xEnd;
       state.region.partner = state.contact.rnaY;
-      state.region.partnerStart = Math.max(1, state.contact.selection.y);
-      state.region.partnerEnd = state.contact.selection.y + matrix.binSize - 1;
+      state.region.partnerStart = Math.max(1, picked.yStart);
+      state.region.partnerEnd = picked.yEnd;
       state.region.results = null;
       api.navigate("region");
       return true;
@@ -2742,11 +2768,15 @@
           chimeraType: contact.chimeraType,
           homodimer: contact.homodimer,
           x: selection.x,
-          y: selection.y
+          y: selection.y,
+          // a dragged region's last bins: its records, each once
+          xEnd: selection.xEnd,
+          yEnd: selection.yEnd
         }
       }, function (records) {
-        api.download("contact-cell-records.csv", window.Hyb2Data.recordsToCsv(records), "text/csv");
-        api.showToast("Selected cell records downloaded locally.");
+        const what = selection.xEnd == null ? "cell" : "region";
+        api.download("contact-" + what + "-records.csv", window.Hyb2Data.recordsToCsv(records), "text/csv");
+        api.showToast("Selected " + what + " records downloaded locally.");
       });
       return true;
     }
@@ -3472,13 +3502,21 @@
           rnaXLength: Number.isFinite(lengthX) && lengthX > 0 ? lengthX : null,
           rnaYLength: Number.isFinite(lengthY) && lengthY > 0 ? lengthY : null
         } : null,
-        selectedCell: selected ? {
-          xStart: selected.x,
-          xEnd: selected.x + binSize - 1,
-          yStart: selected.y,
-          yEnd: selected.y + binSize - 1
-        } : null
+        selectedCell: selected && selected.xEnd == null ? contactSelectionRange(selected, binSize) : null,
+        selectedRegion: selected && selected.xEnd != null ? contactSelectionRange(selected, binSize) : null
       }
+    };
+  }
+
+  // The bin edges a Contact Map selection covers: a cell's { x, y }, or a
+  // dragged region's { x, y, xEnd, yEnd }, whose xEnd and yEnd are its last
+  // bins.
+  function contactSelectionRange(selection, binSize) {
+    return {
+      xStart: selection.x,
+      xEnd: (selection.xEnd == null ? selection.x : selection.xEnd) + binSize - 1,
+      yStart: selection.y,
+      yEnd: (selection.yEnd == null ? selection.y : selection.yEnd) + binSize - 1
     };
   }
 

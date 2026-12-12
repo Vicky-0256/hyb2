@@ -11,6 +11,7 @@
  *   state.view.interactions {total, offset, rows, partners}   queryHybrids + getTopInteractions
  *   state.view.selectedRecord                          queryHybrids({ indices })
  *   state.contact.matrix                               getContactBins
+ *   state.view.contactRegion                           queryHybrids({ cell }) of a dragged region
  *   state.viewpoint.results                            getArms (+ reference length)
  *   state.region.results, state.view.regionReference   queryHybrids({ region }) + getSequence
  *   state.comparison.datasets / .result                listDatasets + getContactBins per dataset
@@ -71,7 +72,8 @@
       structureRecords: null,
       structureSelectedRecord: null,
       report: null,
-      contactBins: null
+      contactBins: null,
+      contactRegion: null
     };
   }
 
@@ -477,7 +479,7 @@
       query.maxCells = CONTACT_MAX_CELLS;
       const queryKey = baseKey() + "|" + stableKey(sel.datasetIds) + "|" + stableKey(query);
       const display = pick(contact, ["colourCap", "customCap", "scale"]);
-      return [{
+      const tasks = [{
         name: "contact",
         key: queryKey + "|" + stableKey(display),
         // A stale map (Generate, or a control change) is refetched even when
@@ -501,6 +503,29 @@
           contact.matrix = data().contactMatrixFromBins({ ready: false, limitExceeded: true, reason: errorMessage(error, "The contact map could not be loaded."), binSize: contact.binSize }, contact);
         }
       }];
+      // A dragged region's totals count each record once: summing its cells
+      // would count a record once per bin pair its arms cover.
+      const region = contact.selection;
+      if (region && region.xEnd != null && contact.matrix) {
+        const cell = Object.assign(pick(contact, ["rnaX", "rnaY", "orientation", "chimeraType", "homodimer"]),
+          pick(region, ["x", "y", "xEnd", "yEnd"]), { binSize: contact.matrix.binSize });
+        tasks.push({
+          name: "contactRegion",
+          key: queryKey + "|" + stableKey(cell),
+          present: function () { return !!view().contactRegion; },
+          fetch: function () {
+            return provider.queryHybrids(sel, { cell: cell, limit: null }).then(function (result) {
+              const support = (result.rows || []).reduce(function (total, row) { return total + (Number(row.supportCount) || 0); }, 0);
+              return { region: region, records: result.total, support: support };
+            });
+          },
+          apply: function (value) { view().contactRegion = value; },
+          fallback: function (error) {
+            view().contactRegion = { region: region, error: errorMessage(error, "The region's records could not be counted.") };
+          }
+        });
+      }
+      return tasks;
     }
 
     function viewpointTasks() {

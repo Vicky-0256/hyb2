@@ -363,8 +363,11 @@
       ? "Adaptive browser budget: up to " + format(matrix.resourceBudget.maximumCells) + " cells / " + format(matrix.resourceBudget.maximumBinContributions) + " bin contributions. "
       : "";
     const selection = contact.selection;
-    // A cell's records/support equal the rows whose arms cover that bin pair.
-    const selectedCell = selection && matrix && matrix.cellMap
+    // A cell's records/support equal the rows whose arms cover that bin pair;
+    // a dragged region's come from page-data.js (null while they load).
+    const selectedCounts = selection && selection.xEnd != null
+      ? contactRegionCounts(state, selection)
+      : selection && matrix && matrix.cellMap
       ? matrix.cellMap[selection.x + ":" + selection.y] || { records: 0, support: 0 }
       : { records: 0, support: 0 };
 
@@ -423,7 +426,7 @@
         building ? '<div class="contact-updating" role="status"><span></span>Updating map…</div>' : "",
         "</div>",
         '<aside class="contact-workbench-side">',
-        renderContactSelection(contact, matrix, selectedCell),
+        renderContactSelection(contact, matrix, selectedCounts),
         '<div class="heatmap-card data-card">',
         '<div class="heatmap-topline"><span class="card-kicker">' + escape(contactPaletteOption(contact.palette).kicker) + ' · ' + escape(contact.scale === "log" ? "log1p display" : "linear display") + '</span><span class="heatmap-tooltip">Image exports use the currently visible extent.</span></div>',
         '<div class="heatmap-axis"><span>' + escape(contact.rnaX) + " · X axis</span><span>" + escape(contact.rnaY) + " · Y axis</span></div>",
@@ -458,9 +461,7 @@
 
   function renderContactStage(stage, title, instruction, selection, contact, matrix, toolbar) {
     const unlocked = stage === "overview" || (stage === "zoom" && contact.overviewSelection) || (stage === "detail" && contact.zoomSelection);
-    const rangeText = selection
-      ? escape(contact.rnaX) + ":" + range(selection.x, selection.x + matrix.binSize - 1) + " × " + escape(contact.rnaY) + ":" + range(selection.y, selection.y + matrix.binSize - 1)
-      : "Waiting for selection";
+    const rangeText = selection ? contactSelectionLabels(contact, selection, matrix.binSize).join(" × ") : "Waiting for selection";
     const stageLabel = contact.overviewView ? "Zoomed extent" : "Full extent";
 
     return [
@@ -475,7 +476,33 @@
     ].join("");
   }
 
-  function renderContactSelection(contact, matrix, cell) {
+  // "RNA:a–b" for each axis of a Contact Map selection: a cell's bins, or a
+  // dragged region's (xEnd and yEnd are its last bins)
+  function contactSelectionLabels(contact, selection, binSize) {
+    const xLast = selection.xEnd == null ? selection.x : selection.xEnd;
+    const yLast = selection.yEnd == null ? selection.y : selection.yEnd;
+    return [
+      escape(contact.rnaX) + ":" + range(selection.x, xLast + binSize - 1),
+      escape(contact.rnaY) + ":" + range(selection.y, yLast + binSize - 1)
+    ];
+  }
+
+  // The dragged region's totals from page-data.js, each record once; null
+  // while they load
+  function contactRegionCounts(state, selection) {
+    const view = state.view || {};
+    const counts = view.contactRegion;
+    const region = counts && counts.region;
+    if (!region || (view.loading && view.loading.contactRegion) ||
+        region.x !== selection.x || region.y !== selection.y || region.xEnd !== selection.xEnd || region.yEnd !== selection.yEnd) {
+      return null;
+    }
+    return counts;
+  }
+
+  // counts: { records, support }, { error } when they could not be loaded,
+  // or null while they load
+  function renderContactSelection(contact, matrix, counts) {
     if (!contact.selection) {
       return [
         '<aside class="selection-card data-card"><span class="drawer-kicker">Selected region</span><h2>Select a heatmap cell</h2>',
@@ -484,12 +511,15 @@
       ].join("");
     }
 
-    const selection = contact.selection;
+    const labels = contactSelectionLabels(contact, contact.selection, matrix.binSize);
+    const value = function (key) {
+      return !counts ? "…" : counts.error ? '<span title="' + escape(counts.error) + '">—</span>' : format(counts[key]);
+    };
     return [
       '<aside class="selection-card data-card"><span class="drawer-kicker">Selected region</span>',
-      "<h2>" + escape(contact.rnaX) + ":" + range(selection.x, selection.x + matrix.binSize - 1) + "</h2>",
-      "<h2>" + escape(contact.rnaY) + ":" + range(selection.y, selection.y + matrix.binSize - 1) + "</h2>",
-      '<dl class="selection-stats"><div><dt>Records</dt><dd>' + format(cell.records) + "</dd></div><div><dt>Cluster support</dt><dd>" + format(cell.support) + "</dd></div></dl>",
+      "<h2>" + labels[0] + "</h2>",
+      "<h2>" + labels[1] + "</h2>",
+      '<dl class="selection-stats"><div><dt>Records</dt><dd>' + value("records") + "</dd></div><div><dt>Cluster support</dt><dd>" + value("support") + "</dd></div></dl>",
       '<button class="button" type="button" data-feature-action="contact-explore-region">Explore region</button>',
       '<button class="quiet-button" type="button" data-feature-action="contact-export-selected">Export records</button>',
       "</aside>"

@@ -540,7 +540,9 @@
     });
     const ready = !!(matrix && matrix.ready !== false && Array.isArray(matrix.cells) && matrix.cells.length);
     const status = stepBadge(context, "contact_map");
-    const selectedCell = findMatrixCell(matrix, contact.selection);
+    // a dragged region (xEnd and yEnd are its last bins), or a cell
+    const region = contact.selection && contact.selection.xEnd != null ? contact.selection : null;
+    const selectedCell = region ? null : findMatrixCell(matrix, contact.selection);
     const visual = ready ? visualBlock(renderHeatmap(matrix, contact), matrix.cells.length > MAX_VISUAL_CELLS ? "Inline heatmap capped at " + formatNumber(MAX_VISUAL_CELLS) + " cells for printing." : "") : "";
     return section(
       "contact-map",
@@ -557,7 +559,9 @@
           ["Total support", formatNumber(matrix.totalSupport)],
           ["Bin contributions", formatNumber(matrix.cellContributions)],
           ["Display cap", formatNumber(matrix.cap)],
-          ["Selected cell", selectedCell ? range(selectedCell.x, selectedCell.x + number(matrix.binSize, 1) - 1) + " x " + range(selectedCell.y, selectedCell.y + number(matrix.binSize, 1) - 1) : "None"]
+          region
+            ? ["Selected region", range(region.x, region.xEnd + number(matrix.binSize, 1) - 1) + " x " + range(region.y, region.yEnd + number(matrix.binSize, 1) - 1)]
+            : ["Selected cell", selectedCell ? range(selectedCell.x, selectedCell.x + number(matrix.binSize, 1) - 1) + " x " + range(selectedCell.y, selectedCell.y + number(matrix.binSize, 1) - 1) : "None"]
         ]) : '<div class="report-empty">' + escape(matrix && matrix.reason || "Generate a Contact Map from the workspace to include its result here.") + '</div>') + '</div>',
         "</div>",
         ready ? '<div class="report-visual-wrap"><div class="report-subsection-heading"><h3>Printable heatmap</h3><span class="report-note-inline">' + escape(contact.rnaX || "RNA X") + ' x ' + escape(contact.rnaY || "RNA Y") + ' · ' + escape(contactPaletteName(contact)) + '</span></div>' + visual + dataNote(context, "tables/contact_map_cells.tsv") + '</div>' : "",

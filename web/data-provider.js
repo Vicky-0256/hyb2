@@ -69,7 +69,9 @@
  *   query = { filters?: InteractionFilters (defaultInteractionFilters()),
  *     region?: { rna, start, end, partner, partnerStart, partnerEnd,
  *       overlap: "any"|"contained" },
- *     cell?: { rnaX, rnaY, binSize, orientation, chimeraType, homodimer, x, y },
+ *     cell?: { rnaX, rnaY, binSize, orientation, chimeraType, homodimer, x, y,
+ *       xEnd?, yEnd? },       // the bin at (x, y), or the bins from there to
+ *                             // (xEnd, yEnd): each matching row once
  *     indices?: number[],     // fetch specific rows by index
  *     order?: "file"|"reads"|"support"|"position"|"dg" (alias: sort),
  *     offset = 0, limit = 100 (null = all rows) }

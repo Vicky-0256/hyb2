@@ -445,7 +445,10 @@ func (a *App) paletteItem(c *ui.Context, cmd command, active, showGroup, reveal 
 	t := c.Theme()
 	item := ui.ButtonBase(c).FillWidth().Justify(ui.Start).Gap(Space2).Padding(6, 8).Radius(RadiusSmall).Label(cmd.title).Selected(active)
 	if active {
-		item.Background(t.Accent.Alpha(0.14))
+		// Selected fills the row with the accent and white text; on this
+		// lighter tint the title keeps the text colour, as on the web
+		// (white on it read at 1.2:1 in the light appearance).
+		item.Background(t.Accent.Alpha(0.14)).TextColor(t.Text)
 		if reveal {
 			item.ScrollIntoView()
 		}

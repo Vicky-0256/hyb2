@@ -131,7 +131,8 @@
     margin: var(--space-3) 0;
   }
 
-  .landing-copy > .promise-list {
+  .landing-copy > .promise-list,
+  .landing-copy > .hero-stage {
     order: 2;
   }
 
@@ -341,7 +342,7 @@
     opacity: 0;
     content: "";
     pointer-events: none;
-    transition: opacity 150ms var(--ease);
+    transition: opacity var(--dur-feedback) var(--ease-out);
   }
 
   .mobile-nav::before {
@@ -455,12 +456,10 @@
   }
 }
 
-/* The system's reduced-motion setting: no smooth scrolling, transitions or
-   animations anywhere (loops stop after one instant cycle). */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :root:not([data-motion="full"]) *,
+  :root:not([data-motion="full"]) *::before,
+  :root:not([data-motion="full"]) *::after {
     scroll-behavior: auto !important;
     transition-duration: .001ms !important;
     animation-duration: .001ms !important;

@@ -70,7 +70,7 @@
   border-radius: 999px;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  transition: border-color 150ms var(--ease), background 150ms var(--ease);
+  transition: border-color var(--dur-feedback) var(--ease-out), background var(--dur-feedback) var(--ease-out);
 }
 
 .evidence-chip.is-selected {

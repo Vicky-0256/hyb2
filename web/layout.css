@@ -641,7 +641,7 @@ html:has(:focus-visible) {
   border-right: 2px solid var(--muted);
   border-bottom: 2px solid var(--muted);
   transform: rotate(45deg);
-  transition: transform 240ms var(--ease);
+  transition: transform var(--dur-quick, 240ms) var(--ease);
 }
 
 .drawer-fold[open] > summary::after {

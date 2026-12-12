@@ -190,7 +190,7 @@
 .structure-setup-summary::before {
   color: var(--muted);
   content: "▸";
-  transition: transform 240ms var(--ease);
+  transition: transform var(--dur-quick, .15s) var(--ease-out, ease-out);
 }
 
 .structure-setup-panel[open] > .structure-setup-summary::before {

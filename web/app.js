@@ -155,6 +155,7 @@
     hostEvents.forEach(function (entry) { app.removeEventListener(entry[0], entry[1]); });
     app.removeEventListener("toggle", handleSectionToggle, true);
     window.removeEventListener("hashchange", handleHashChange);
+    window.removeEventListener("hyb2:motion-change", handleMotionChange);
     window.removeEventListener("beforeunload", handleBeforeUnload);
     if (pageData) {
       pageData.destroy();
@@ -226,6 +227,7 @@
     app.addEventListener("dragleave", handleDragLeave);
     app.addEventListener("drop", handleDrop);
     window.addEventListener("hashchange", handleHashChange);
+    window.addEventListener("hyb2:motion-change", handleMotionChange);
     // the website keeps files and results only in tab memory
     window.addEventListener("beforeunload", handleBeforeUnload);
     syncRoute();
@@ -357,6 +359,10 @@
     return "";
   }
 
+  function handleMotionChange() {
+    if (state.dialog === "display") renderKeepingDrawerFocus();
+  }
+
   function handleHashChange() {
     const previousPage = state.activePage;
     // Back or Forward while a drawer is open leaves the drawer: it belongs
@@ -464,8 +470,8 @@
     }, 350);
   }
 
-  // A drawer redrawn by one of its own controls (Display: theme, density)
-  // keeps focus on that control's place; the control may have
+  // A drawer redrawn by one of its own controls (Display: theme, motion,
+  // density) keeps focus on that control's place; the control may have
   // changed its action, so it is found by position in the page.
   function renderKeepingDrawerFocus() {
     const active = document.activeElement;
@@ -551,7 +557,7 @@
 
   // A redraw around a kept control leaves #app's own children in place, so
   // the render hooks that watch them (interaction.js decorate: header
-  // Search button, sidebar key hints) are told by this event.
+  // Search button, sidebar key hints; motion.js) are told by this event.
   function announceRedraw() {
     if (typeof app.dispatchEvent === "function" && typeof window.CustomEvent === "function") {
       app.dispatchEvent(new window.CustomEvent("hyb2:redrawn"));
@@ -745,13 +751,18 @@
       "  </header>",
       '  <main id="main-content" tabindex="-1" class="landing-main">',
       '    <section class="landing-copy" aria-labelledby="landing-title">',
-      '      <span class="eyebrow">RNA–RNA interaction analysis · HYB files</span>',
-      '      <h1 id="landing-title">HYB2 Web Lite. <span>Explore locally.</span></h1>',
+      '      <span class="eyebrow" data-scramble>RNA–RNA interaction analysis · HYB files</span>',
+      '      <h1 id="landing-title" aria-label="HYB2 Web Lite. Explore locally."><span class="headline-line" aria-hidden="true"><span class="headline-inner">HYB2 Web Lite.</span></span><span class="headline-line headline-accent" aria-hidden="true"><span class="headline-inner">Explore locally.</span></span></h1>',
       '      <p class="landing-lede">Inspect RNA–RNA interactions, validate records, compare conditions and fold RNA structures, all in this browser tab.</p>',
       '      <ul class="promise-list">',
       "        <li>No account needed</li>",
       "        <li>Built for HYB-format interaction records</li>",
       "      </ul>",
+      '      <figure class="hero-stage" data-hero-stage aria-label="Illustrative arc diagram: many chimeric reads below the sequence, the structure predicted from them above">',
+      '        <figcaption class="hero-stage-caption"><span class="hero-stage-live">Illustrative</span><span>Predicted structure above · chimeric reads below</span></figcaption>',
+      '        <div class="hero-stage-canvas" data-hero-canvas></div>',
+      '        <div class="hero-stage-hud" aria-hidden="true"><span>Chimeric reads <strong data-hero-reads>0</strong></span><span data-hero-probe>Hover the sequence</span></div>',
+      "      </figure>",
       "    </section>",
       '    <section class="landing-panel" aria-label="Open a HYB file">',
       renderFilePanel(),
@@ -1697,7 +1708,8 @@
     }
     const target = Math.max(0, Math.min(nav.scrollWidth - nav.clientWidth,
       active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2));
-    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = document.documentElement.dataset.motion;
+    const reduce = motion === "reduced" || (motion !== "full" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (typeof nav.scrollTo === "function") {
       nav.scrollTo({ left: target, behavior: pageChanged && !reduce ? "smooth" : "auto" });
     } else {
@@ -1771,10 +1783,10 @@
     return window.Hyb2Overview.render(state);
   }
 
-  // The Display settings (theme, table density) are remembered in this
-  // browser for the next visit. Nothing else the user loads or computes is
-  // stored. Storage may be missing or blocked: the settings then last for
-  // this tab only.
+  // The Display settings (theme, table density; motion.js keeps motion) are
+  // remembered in this browser for the next visit. Nothing else the user
+  // loads or computes is stored. Storage may be missing or blocked: the
+  // settings then last for this tab only.
   function restoreDisplayPreferences() {
     Object.keys(DISPLAY_KEYS).forEach(function (name) {
       try {
@@ -1804,7 +1816,7 @@
         drawerSection("What happens to your files", "<ul class=\"drawer-list\">" +
           "<li>HYB and FASTA files are read by this tab; there is no upload step and no server.</li>" +
           "<li>Results are kept in this tab’s memory only. Refreshing the page or starting over removes them.</li>" +
-          "<li>Your files and results are never stored in the browser. Only your Display settings (theme, table density) and the measured RNA Structure size limit are kept, so they apply on your next visit. The site has no analytics.</li>" +
+          "<li>Your files and results are never stored in the browser. Only your Display settings (theme, motion, table density) and the measured RNA Structure size limit are kept, so they apply on your next visit. The site has no analytics.</li>" +
           "</ul>"),
         drawerSection("The one exception you control", "<p>Related research on the RNA Structure page is off by default. When you turn it on, only the identifier and species you confirm are sent to EBI (RNAcentral and Europe PMC).</p>"),
         state.analysisEntered ? '<div class="drawer-links"><button class="quiet-button" type="button" data-action="navigate" data-page="privacy">Read the full privacy notes</button></div>' : ""
@@ -1870,8 +1882,10 @@
 
     if (state.dialog === "display") {
       const dark = state.theme === "dark";
+      const reduced = document.documentElement.dataset.motion === "reduced";
       return renderDrawer("display", "Display", "How the workspace looks on this device. Results and exports are not affected.", [
         drawerSection("Theme", '<div class="segmented" role="group" aria-label="Theme"><button type="button" class="segmented-option' + (dark ? "" : " is-selected") + '" aria-pressed="' + !dark + '"' + (dark ? ' data-action="toggle-theme"' : "") + '>Light</button><button type="button" class="segmented-option' + (dark ? " is-selected" : "") + '" aria-pressed="' + dark + '"' + (dark ? "" : ' data-action="toggle-theme"') + ">Dark</button></div>"),
+        drawerSection("Motion", '<div class="segmented" role="group" aria-label="Motion"><button type="button" class="segmented-option' + (reduced ? "" : " is-selected") + '" aria-pressed="' + !reduced + '"' + (reduced ? " data-motion-toggle" : "") + '>Animated</button><button type="button" class="segmented-option' + (reduced ? " is-selected" : "") + '" aria-pressed="' + reduced + '"' + (reduced ? "" : " data-motion-toggle") + ">Reduced</button></div><p>Reduced keeps every change instant; it follows your system setting until you choose here.</p>"),
         drawerSection("Table density", '<label class="control-field"><span class="visually-hidden">Table density</span><select id="density-input"><option value="comfortable"' + (state.density === "comfortable" ? " selected" : "") + '>Comfortable rows</option><option value="compact"' + (state.density === "compact" ? " selected" : "") + ">Compact rows</option></select></label><p>Compact fits more interaction records on screen.</p>")
       ].join(""));
     }
@@ -2005,6 +2019,13 @@
     if (dialogLayer && event.target === dialogLayer) {
       state.dialog = null;
       render();
+      return;
+    }
+
+    // motion.js flips the preference after this handler; redraw the
+    // Display panel's choice once it has.
+    if (event.target.closest("[data-motion-toggle]")) {
+      window.setTimeout(renderKeepingDrawerFocus, 0);
       return;
     }
 

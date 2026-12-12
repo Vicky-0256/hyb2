@@ -535,11 +535,27 @@ def add_sample(root: Path, source: Optional[Path] = None, *, input_id: Any = Non
             reference_prep[0].discard()
 
 
-_UPDATABLE = ("name", "condition", "replicate", "reference_id", "gene_id", "settings", "metadata")
+_UPDATABLE = ("name", "condition", "replicate", "reference_id", "gene_id", "settings", "metadata", "read_counts")
+
+
+def _entered_read_counts(counts: Any) -> Optional[Dict[str, Any]]:
+    """The ``read_counts`` of an imported .hyb, which lists no single reads,
+    as the user typed them in: single_reads and chimeric_reads, stored with
+    their sum as mapped_reads and ``source: entered``. None clears them."""
+    if counts is None:
+        return None
+    if not isinstance(counts, dict) or set(counts) != {"single_reads", "chimeric_reads"} or any(
+            type(value) is not int or value < 0 for value in counts.values()):
+        raise ValueError("read_counts must give single_reads and chimeric_reads as non-negative integers")
+    return {"mapped_reads": counts["single_reads"] + counts["chimeric_reads"], "single_reads": counts["single_reads"],
+            "chimeric_reads": counts["chimeric_reads"], "source": "entered"}
 
 
 def update_sample(root: Path, sample_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
-    """Edit sample fields; ``reads_path`` relinks the raw file, ``reset_stages`` clears progress."""
+    """Edit sample fields; ``reads_path`` relinks the raw file, ``reset_stages`` clears progress.
+
+    ``read_counts`` (single_reads and chimeric_reads, or None) are entered by
+    hand, only for an imported .hyb: a run counts the reads of the others."""
     root = _project_root(root)
     if not isinstance(changes, dict):
         raise ValueError("changes must be an object")
@@ -552,6 +568,7 @@ def update_sample(root: Path, sample_id: str, changes: Dict[str, Any]) -> Dict[s
         prepared = _prepare_file(root, new_source, "linked", fmt=detect_read_format(new_source))
     settings = _check_settings(changes["settings"]) if "settings" in changes else None
     metadata = _check_metadata(changes["metadata"]) if "metadata" in changes else None
+    read_counts = _entered_read_counts(changes["read_counts"]) if "read_counts" in changes else None
 
     def mutate(manifest: Dict[str, Any]) -> Dict[str, Any]:
         sample = _find(manifest["samples"], sample_id, "sample")
@@ -571,6 +588,13 @@ def update_sample(root: Path, sample_id: str, changes: Dict[str, Any]) -> Dict[s
             sample["reads"] = {key: record[key] for key in ("path", "mode", "format", "size_bytes", "mtime", "quick_hash", "sha256")}
         if changes.get("reset_stages") is True or prepared is not None:
             sample["stages"] = _default_stages(sample["reads"]["format"])
+        if "read_counts" in changes:
+            if sample["reads"]["format"] != "hyb":
+                raise ValueError("read counts can be entered only for an imported .hyb: a run counts the reads of the others")
+            if read_counts is None:
+                sample.pop("read_counts", None)
+            else:
+                sample["read_counts"] = read_counts
         return sample
     try:
         return _mutate_manifest(root, mutate)
@@ -618,7 +642,9 @@ def set_sample_stage(root: Path, sample_id: str, stage: str, status: str, *, tas
     ``energy`` (when given) replaces the sample's ``energy`` record: how its
     .hyb dG column was computed (sample_run.energy_record); None removes it.
     ``read_counts`` likewise replaces ``read_counts``: the reads the run
-    mapped, single and chimeric (sample_run.read_counts_record).
+    mapped, single and chimeric (sample_run.read_counts_record). None
+    removes a run's, not the ones entered by hand for an imported .hyb
+    (update_sample).
 
     A task's first update claims the sample (``claim``); later ones
     (``claim=False``) need a stage of the sample to still carry ``task_id``,
@@ -643,10 +669,10 @@ def set_sample_stage(root: Path, sample_id: str, stage: str, status: str, *, tas
             else:
                 sample["energy"] = dict(energy)
         if read_counts is not _KEEP:
-            if read_counts is None:
-                sample.pop("read_counts", None)
-            else:
+            if read_counts is not None:
                 sample["read_counts"] = dict(read_counts)
+            elif (sample.get("read_counts") or {}).get("source") != "entered":
+                sample.pop("read_counts", None)
         return sample
     return _mutate_manifest(Path(root), mutate)
 

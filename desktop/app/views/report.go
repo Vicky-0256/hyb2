@@ -197,12 +197,14 @@ func gatherReport(b core.Backend, in reportInput) *reportData {
 			rep = dataReplicate(s.Replicate)
 		}
 		d.Samples = append(d.Samples, reportSample{ID: s.ID, Label: s.Label(), Condition: s.Condition, Replicate: rep,
-			Reads: s.Reads.Path, Format: s.Reads.Format, Stages: s.StageSummary, Ready: s.IsReady(), Counts: counts[s.ID], DG: hybDGSource(s)})
+			Reads: s.Reads.Path, Format: s.Reads.Format, Stages: s.StageSummary, Ready: s.IsReady(), Counts: counts[s.ID], DG: hybDGSource(s),
+			ReadCounts: s.ReadCounts})
 	}
 	d.Inputs, d.Settings = reportProvenance(pr)
 	for _, c := range pr.Conditions {
 		rc := reportCondition{Name: c.Name}
 		var parts []qcStats
+		var analysed []string
 		for _, id := range c.SampleIDs {
 			rc.Samples = append(rc.Samples, label(id))
 			if s := counts[id]; s != nil {
@@ -210,11 +212,15 @@ func gatherReport(b core.Backend, in reportInput) *reportData {
 			}
 			if s := pr.Sample(id); s != nil && s.IsReady() {
 				rc.Analysed++
+				analysed = append(analysed, id)
 			}
 		}
 		if len(parts) > 0 {
 			merged := qcMerge(parts)
 			rc.Counts = &merged
+		}
+		if n, ok := sumReadCounts(pr, analysed); ok {
+			rc.ReadCounts = &n
 		}
 		d.Conditions = append(d.Conditions, rc)
 	}
@@ -559,7 +565,7 @@ func (p *reportPage) View(c *ui.Context) {
 			Card(c, "References", left("references", func() { reportTable(c, "references", d.referenceTable(), "No reference in this project.") }))
 			Card(c, "Samples", func() {
 				reportTable(c, "samples", d.sampleTable(), "No sample in this project.")
-				ui.Text(c, "Hybrids and reads from each analysed sample's index; intra / inter are shares of hybrids.").FontSize(FontSmall).TextColor(t.TextMuted)
+				ui.Text(c, "Hybrids and reads from each analysed sample's index; intra / inter are shares of hybrids. "+reportChimericNote).FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 			Card(c, "Conditions", func() {
 				reportTable(c, "conditions", d.conditionTable(), "No condition: samples have no condition set.")

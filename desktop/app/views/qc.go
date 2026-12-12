@@ -269,7 +269,7 @@ func (p *qcPage) page(c *ui.Context, ready []string) {
 			p.summaryTable(c, ready)
 			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Chimeric / mapped: chimeric reads out of mapped reads (single + chimeric) in the sample's last run. "+
-					"It shows — for an imported .hyb, which lists no single reads, and for a sample run before reads were counted: run it again. "+
+					"It shows — for an imported .hyb, which lists no single reads, until you enter them under Data, and for a sample run before reads were counted: run it again. "+
 					"The other percentages are of HYB records.").
 					FontSize(12).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 				if ui.Button(c, "Export TSV…").Tooltip("Save the table, every chimera type as a column").Disabled(len(p.stats) == 0).Clicked() && len(p.stats) > 0 {
@@ -578,22 +578,30 @@ func qcCell(s qcStats, col int, types []string) string {
 	return ""
 }
 
-// readCounts are a row's mapped reads from its samples' pipeline runs
-// (samples[].read_counts), added up for a condition; ok is false while a
-// sample has none: an imported .hyb, or one run before they were counted.
-func (p *qcPage) readCounts(r qcRow) (model.SampleReadCounts, bool) {
+// sumReadCounts adds up the samples' mapped reads (samples[].read_counts);
+// ok is false when there is no sample or one has none: an imported .hyb no
+// one entered them for, or a sample run before they were counted. The sum's
+// Source is "entered" when some of them were entered by hand.
+func sumReadCounts(pr *model.Project, ids []string) (model.SampleReadCounts, bool) {
 	var sum model.SampleReadCounts
-	members := p.members(r)
-	for _, id := range members {
-		s := p.a.Project.Sample(id)
+	for _, id := range ids {
+		s := pr.Sample(id)
 		if s == nil || s.ReadCounts == nil {
 			return model.SampleReadCounts{}, false
 		}
 		sum.Mapped += s.ReadCounts.Mapped
 		sum.Single += s.ReadCounts.Single
 		sum.Chimeric += s.ReadCounts.Chimeric
+		if s.ReadCounts.Source == "entered" {
+			sum.Source = "entered"
+		}
 	}
-	return sum, len(members) > 0
+	return sum, len(ids) > 0
+}
+
+// readCounts are a row's mapped reads, added up for a condition.
+func (p *qcPage) readCounts(r qcRow) (model.SampleReadCounts, bool) {
+	return sumReadCounts(p.a.Project, p.members(r))
 }
 
 // chimeric is a row's Chimeric / mapped cell, chimeric reads out of single
@@ -602,13 +610,20 @@ func (p *qcPage) chimeric(r qcRow) (string, string) {
 	n, ok := p.readCounts(r)
 	switch {
 	case ok:
-		return qcShare(n.Chimeric, n.Single+n.Chimeric), FormatNumber(n.Chimeric) + " chimeric of " +
-			FormatNumber(n.Mapped) + " mapped reads (" + FormatNumber(n.Single) + " single)"
+		tip := FormatNumber(n.Chimeric) + " chimeric of " + FormatNumber(n.Mapped) + " mapped reads (" + FormatNumber(n.Single) + " single)"
+		switch {
+		case n.Source != "entered":
+		case r.cond != "":
+			tip += ", some entered by hand"
+		default:
+			tip += ", entered by hand"
+		}
+		return qcShare(n.Chimeric, n.Single+n.Chimeric), tip
 	case r.cond != "":
 		return "—", "Some of its samples have no read counts"
 	}
 	if s := p.a.Project.Sample(r.sample); s != nil && s.Reads.Format == "hyb" {
-		return "—", "Not known: an imported .hyb lists the hybrids, not the single reads"
+		return "—", "Not known: an imported .hyb lists the hybrids, not the single reads. Enter them under Data (click the sample's name)."
 	}
 	return "—", "Not counted: run this sample again to count its mapped reads"
 }
@@ -674,7 +689,7 @@ func (p *qcPage) exportTable(ready []string) {
 	}
 	comments := []string{"HYB2 quality control · " + a.Project.Name,
 		"Counts of hybrids (records); condition rows add up their analysed replicates; one column per chimera type",
-		"Mapped, single and chimeric reads from the pipeline runs (empty when not counted); chimeric_fraction = chimeric_reads / (single_reads + chimeric_reads)"}
+		"Mapped, single and chimeric reads from the pipeline runs, or entered by hand for an imported .hyb (empty when not known); chimeric_fraction = chimeric_reads / (single_reads + chimeric_reads)"}
 	saveExport(a, "Export the QC table", exportName(".tsv", a.Project.Name, "qc"), func() ([]byte, error) {
 		return tsvTable{Comments: comments, Header: header, Rows: rows}.Bytes()
 	})

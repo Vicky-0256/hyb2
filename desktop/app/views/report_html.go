@@ -122,6 +122,8 @@ type reportSample struct {
 	DG hybDG
 	// Counts is the sample's analysis_summary part (nil when not analysed).
 	Counts *qcStats
+	// ReadCounts are its mapped reads, samples[].read_counts (nil when not known).
+	ReadCounts *model.SampleReadCounts
 }
 
 type reportFile struct {
@@ -159,6 +161,9 @@ type reportCondition struct {
 	Samples  []string // labels
 	Analysed int
 	Counts   *qcStats // replicates merged (nil when none analysed)
+	// ReadCounts add up the analysed replicates' mapped reads (nil when one
+	// has none).
+	ReadCounts *model.SampleReadCounts
 }
 
 type reportTest struct {
@@ -317,11 +322,21 @@ func reportTypes(s *qcStats) string {
 	return nameOr(strings.Join(parts, ", "), "—")
 }
 
-func reportCounts(s *qcStats) []string {
-	if s == nil {
-		return []string{"—", "—", "—", "—"}
+// reportCounts are the Hybrids, Reads, Chimeric / mapped, Intra and Inter
+// cells. Chimeric / mapped is chimeric reads out of the mapped ones (single
+// + chimeric), marked "entered" when some were entered by hand.
+func reportCounts(s *qcStats, n *model.SampleReadCounts) []string {
+	chimeric := "—"
+	if n != nil {
+		chimeric = qcShare(n.Chimeric, n.Single+n.Chimeric)
+		if n.Source == "entered" {
+			chimeric += "\nentered"
+		}
 	}
-	return []string{reportCount(s.Records), reportCount(s.Reads), reportPercent(s.Intra, s.Records), reportPercent(s.Inter, s.Records)}
+	if s == nil {
+		return []string{"—", "—", chimeric, "—", "—"}
+	}
+	return []string{reportCount(s.Records), reportCount(s.Reads), chimeric, reportPercent(s.Intra, s.Records), reportPercent(s.Inter, s.Records)}
 }
 
 func (d *reportData) referenceTable() reportTableData {
@@ -350,7 +365,7 @@ func (d *reportData) referenceTable() reportTableData {
 
 func (d *reportData) sampleTable() reportTableData {
 	t := reportTableData{Cols: []reportCol{{Title: "Sample", Width: 120}, {Title: "Reads file · stages", Width: 190},
-		{Title: "Hybrids", Width: 80, Num: true}, {Title: "Reads", Width: 80, Num: true},
+		{Title: "Hybrids", Width: 80, Num: true}, {Title: "Reads", Width: 80, Num: true}, {Title: "Chimeric / mapped", Width: 120, Num: true},
 		{Title: "Intra", Width: 64, Num: true}, {Title: "Inter", Width: 56, Num: true}, {Title: "Main types", Width: 0}}}
 	for _, s := range d.Samples {
 		reads := "—"
@@ -362,7 +377,7 @@ func (d *reportData) sampleTable() reportTableData {
 			sub += " · rep " + s.Replicate
 		}
 		row := []string{s.Label + "\n" + sub, reads + "\n" + nameOr(s.Stages, "—")}
-		row = append(row, reportCounts(s.Counts)...)
+		row = append(row, reportCounts(s.Counts, s.ReadCounts)...)
 		t.Rows = append(t.Rows, append(row, reportTypes(s.Counts)))
 	}
 	return t
@@ -370,10 +385,11 @@ func (d *reportData) sampleTable() reportTableData {
 
 func (d *reportData) conditionTable() reportTableData {
 	t := reportTableData{Cols: []reportCol{{Title: "Condition", Width: 110}, {Title: "Samples", Width: 0}, {Title: "Analysed", Width: 76, Num: true},
-		{Title: "Hybrids", Width: 84, Num: true}, {Title: "Reads", Width: 84, Num: true}, {Title: "Intra", Width: 60, Num: true}, {Title: "Inter", Width: 60, Num: true}}}
+		{Title: "Hybrids", Width: 84, Num: true}, {Title: "Reads", Width: 84, Num: true}, {Title: "Chimeric / mapped", Width: 120, Num: true},
+		{Title: "Intra", Width: 60, Num: true}, {Title: "Inter", Width: 60, Num: true}}}
 	for _, c := range d.Conditions {
 		row := []string{c.Name, nameOr(strings.Join(c.Samples, ", "), "—"), fmt.Sprintf("%d of %d", c.Analysed, len(c.Samples))}
-		t.Rows = append(t.Rows, append(row, reportCounts(c.Counts)...))
+		t.Rows = append(t.Rows, append(row, reportCounts(c.Counts, c.ReadCounts)...))
 	}
 	return t
 }
@@ -498,6 +514,10 @@ func (d *reportData) settingsTable() reportTableData {
 const reportFingerprintNote = "Quick fingerprint: SHA-256 of the file size and its first and last MiB, recorded when the file was added; " +
 	"it tells a changed file from the same file without reading all of it. Settings are those recorded in each sample's run checkpoint " +
 	"(samples/<sample>/<name>.checkpoint.json), named as in the hyb2pipe options."
+
+// reportChimericNote explains the Samples table's Chimeric / mapped column.
+const reportChimericNote = "Chimeric / mapped: chimeric reads out of mapped reads (single + chimeric) in the sample's last run, " +
+	"or entered by hand for an imported .hyb, which lists no single reads (marked entered); — when not known."
 
 // Line describes a structure in one line.
 func (s *reportStructure) Line() string {
@@ -716,7 +736,7 @@ func renderReportHTML(d *reportData) ([]byte, error) {
 		Facts, Runtime                                         [][2]string
 		ReferenceTable, SampleTable, ConditionTable, TestTable reportTableData
 		StructureTable, InputTable, SettingsTable              reportTableData
-		FingerprintNote, EnergyNote                            string
+		FingerprintNote, EnergyNote, ChimericNote              string
 		TestDetails                                            []reportHTMLTest
 		StructureDetails                                       []reportHTMLStructure
 		EvidenceNote                                           string
@@ -725,7 +745,8 @@ func renderReportHTML(d *reportData) ([]byte, error) {
 		MethodNote                                             string
 	}{reportData: d, LeftNote: reportLeftNote, MethodNote: reportMethodNote, Checks: d.reviewChecks(), EvidenceNote: reportEvidenceNote, Facts: d.exportFacts(), Runtime: d.runtimeFacts(), ReferenceTable: d.referenceTable(),
 		SampleTable: d.sampleTable(), ConditionTable: d.conditionTable(), TestTable: d.testTable(), StructureTable: d.structureTable(),
-		InputTable: d.inputTable(), SettingsTable: d.settingsTable(), FingerprintNote: reportFingerprintNote, EnergyNote: d.energyNote()}
+		InputTable: d.inputTable(), SettingsTable: d.settingsTable(), FingerprintNote: reportFingerprintNote, EnergyNote: d.energyNote(),
+		ChimericNote: reportChimericNote}
 	for i := range d.Tests {
 		x := &d.Tests[i]
 		fig, caption := x.figure(fmt.Sprintf("test%d", i+1))
@@ -839,14 +860,14 @@ footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line);
 <section id="samples">
 <h2>Samples</h2>
 {{if .SampleTable.Rows}}{{template "table" .SampleTable}}
-<p class="meta">Hybrids and reads from the analysis index of each analysed sample; intra / inter are shares of hybrids within one RNA / between two.</p>
+<p class="meta">Hybrids and reads from the analysis index of each analysed sample; intra / inter are shares of hybrids within one RNA / between two. {{.ChimericNote}}</p>
 {{else}}<p class="muted">No sample in this project.</p>{{end}}
 </section>
 
 <section id="conditions">
 <h2>Conditions</h2>
 {{if .ConditionTable.Rows}}{{template "table" .ConditionTable}}
-<p class="meta">Counts add up the analysed replicates of each condition.</p>
+<p class="meta">Counts add up the analysed replicates of each condition; Chimeric / mapped shows — when one of them has no read counts.</p>
 {{else}}<p class="muted">No condition: samples have no condition set.</p>{{end}}
 </section>
 

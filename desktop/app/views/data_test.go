@@ -716,8 +716,64 @@ func TestDataPageEditSample(t *testing.T) {
 		changes["reference_id"] != "ZAFR" || changes["gene_id"] != "ZIKV_African_KX377335-1_virusRNA" || changes["name"] != "SUB_REP1" {
 		t.Fatalf("changes %v", changes)
 	}
+	// A run counts the mapped reads of a sample with reads.
+	if _, sent := changes["read_counts"]; sent {
+		t.Fatalf("read counts sent for a FASTQ sample: %v", changes)
+	}
 	if page.edit.open {
 		t.Fatal("dialog still open")
+	}
+}
+
+// An imported .hyb lists no single reads, so its dialog takes the mapped
+// reads by hand: it shows the ones entered before (not a run's), needs both
+// or neither, and sends them as read_counts.
+func TestDataPageEditHybReadCounts(t *testing.T) {
+	a, f := dataOpen(t, "list_samples.json")
+	for _, s := range f.ops["list_samples"]["samples"].([]any) {
+		switch m := s.(map[string]any); m["name"] {
+		case "AFR_REP1":
+			m["read_counts"] = map[string]any{"mapped_reads": 400, "single_reads": 260, "chimeric_reads": 140, "source": "entered"}
+		case "AFR_REP2": // a run's, from before it was relinked to its .hyb
+			m["read_counts"] = map[string]any{"mapped_reads": 10, "single_reads": 7, "chimeric_reads": 3}
+		}
+	}
+	a.RefreshProject()
+	waitFlush(a)
+	tt := ui.NewTester(a.View, 1100, 720)
+	tt.Frame()
+	page := a.PageFor("data").(*dataPage)
+	dataClick(t, tt, a, "Edit sample AFR_REP1")
+	dataExpect(t, tt, "Single reads", "Chimeric reads", "a .hyb lists the hybrids, not the single reads")
+	if page.edit.single != "260" || page.edit.chimeric != "140" {
+		t.Fatalf("entered counts %q %q", page.edit.single, page.edit.chimeric)
+	}
+	snapshot(t, tt, "data-edit-hyb")
+	page.edit.single, page.edit.chimeric = "5,299", ""
+	tt.Frame()
+	dataClick(t, tt, a, "Save")
+	dataExpect(t, tt, "Enter single and chimeric reads as whole numbers (0 or more), or leave both empty.")
+	page.edit.chimeric = "757"
+	tt.Frame()
+	dataClick(t, tt, a, "Save")
+	calls := f.callsOf("update_sample")
+	if len(calls) != 1 {
+		t.Fatalf("update calls %v", calls)
+	}
+	if counts, _ := calls[0]["changes"].(core.Obj)["read_counts"].(core.Obj); len(counts) != 2 ||
+		counts["single_reads"] != int64(5299) || counts["chimeric_reads"] != int64(757) {
+		t.Fatalf("read counts %v", calls[0]["changes"])
+	}
+
+	// A run's counts are not shown, and saving with both empty clears them.
+	dataClick(t, tt, a, "Edit sample AFR_REP2")
+	if page.edit.single != "" || page.edit.chimeric != "" {
+		t.Fatalf("a run's counts shown: %q %q", page.edit.single, page.edit.chimeric)
+	}
+	dataClick(t, tt, a, "Save")
+	calls = f.callsOf("update_sample")
+	if counts, sent := calls[len(calls)-1]["changes"].(core.Obj)["read_counts"]; len(calls) != 2 || !sent || counts != nil {
+		t.Fatalf("clear %v", calls)
 	}
 }
 

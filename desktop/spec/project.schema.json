@@ -1014,7 +1014,7 @@
             "object",
             "null"
           ],
-          "description": "Raw reads the last pipeline run mapped (hyb2pipe Result.counts): mapped_reads = single_reads + chimeric_reads, chimeric reads counted as the hybrids are called. Absent for imported .hyb files and samples analysed before it was recorded.",
+          "description": "Raw reads the last pipeline run mapped (hyb2pipe Result.counts): mapped_reads = single_reads + chimeric_reads, chimeric reads counted as the hybrids are called. For an imported .hyb, which lists no single reads, only the counts the user entered (source: entered). Absent when not known, and for samples analysed before it was recorded.",
           "properties": {
             "mapped_reads": {
               "type": "integer",
@@ -1027,6 +1027,12 @@
             "chimeric_reads": {
               "type": "integer",
               "minimum": 0
+            },
+            "source": {
+              "enum": [
+                "entered"
+              ],
+              "description": "entered: typed in by the user for an imported .hyb; absent: counted by the last pipeline run."
             }
           },
           "additionalProperties": {

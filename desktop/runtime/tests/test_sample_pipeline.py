@@ -163,6 +163,12 @@ class SamplePipelineTest(unittest.TestCase):
         result, _ = self.run_sample(sample_id, "sample-hyb")
         self.assertTrue(result["ok"], result)
         self.assertNotIn("read_counts", self.sample(sample_id))
+        # the counts entered for it stay when it runs again
+        entered = self.call("update_sample", sample_id=sample_id,
+                            changes={"read_counts": {"single_reads": 30, "chimeric_reads": 10}})["sample"]["read_counts"]
+        result, _ = self.run_sample(sample_id, "sample-hyb-again")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.sample(sample_id)["read_counts"], entered)
 
     def test_missing_input_fails_without_running(self):
         moved = self.dir / "moved.sam"

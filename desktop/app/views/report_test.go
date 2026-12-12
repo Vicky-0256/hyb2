@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -134,7 +135,7 @@ func TestReportPageSections(t *testing.T) {
 	tt.SetDark(false)
 
 	// A narrower window: the wide tables scroll sideways, and come back
-	// when the window grows again.
+	// when the window grows again, to the default width.
 	tt.SetSize(900, 2600)
 	tt.Frame()
 	tt.Frame()
@@ -142,7 +143,7 @@ func TestReportPageSections(t *testing.T) {
 	if !tt.HasText(reportScrollHint) {
 		t.Fatalf("narrow report has no scroll hint: %q", tt.Texts())
 	}
-	tt.SetSize(1100, 2600)
+	tt.SetSize(1280, 2600)
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText(reportScrollHint) {
@@ -150,6 +151,62 @@ func TestReportPageSections(t *testing.T) {
 	}
 	if !tt.HasText("Type 2 55.0%, Type 1 43.2%, Type 7 1.3%") {
 		t.Fatalf("types: %q", tt.Texts())
+	}
+}
+
+// The Samples and Conditions tables give chimeric reads out of the mapped
+// ones (single + chimeric), samples[].read_counts: a condition adds up its
+// analysed replicates' reads, not their shares, and shows "—" unless each
+// has them; counts entered for an imported .hyb are marked.
+func TestReportChimericMapped(t *testing.T) {
+	a, f := openReport(t)
+	listed := fixture(t, "list_samples.json")
+	for _, s := range listed["samples"].([]any) {
+		m := s.(map[string]any)
+		counts := map[string][]int{"SUB_REP1": {875, 125}, "SUB_REP2": {2370, 630}, "AFR_REP1": {260, 140}}[m["name"].(string)]
+		if counts != nil {
+			m["read_counts"] = map[string]any{"mapped_reads": counts[0] + counts[1], "single_reads": counts[0], "chimeric_reads": counts[1]}
+		}
+		if m["name"] == "AFR_REP1" { // an imported .hyb; AFR_REP2 has none
+			m["read_counts"].(map[string]any)["source"] = "entered"
+		}
+	}
+	f.ops["list_samples"] = listed
+	tt := ui.NewTester(a.View, 1280, 2600)
+	a.Navigate("report", nil)
+	csSettle(a, tt)
+	d := a.PageFor("report").(*reportPage).data
+	cell := func(table reportTableData, label string) string {
+		t.Helper()
+		col := slices.IndexFunc(table.Cols, func(c reportCol) bool { return c.Title == "Chimeric / mapped" })
+		for _, row := range table.Rows {
+			if strings.Split(row[0], "\n")[0] == label && col >= 0 {
+				return row[col]
+			}
+		}
+		t.Fatalf("no %s cell of Chimeric / mapped: %q", label, table.Rows)
+		return ""
+	}
+	for label, want := range map[string]string{"SUB_REP1": "12.5%", "SUB_REP2": "21%", "AFR_REP1": "35%\nentered", "AFR_REP2": "—"} {
+		if got := cell(d.sampleTable(), label); got != want {
+			t.Errorf("%s: %q, want %q", label, got, want)
+		}
+	}
+	// SUB: 755 of 4,000 (the shares' mean would be 16.8%)
+	for name, want := range map[string]string{"SUB": "18.9%", "AFR": "—"} {
+		if got := cell(d.conditionTable(), name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	snapshot(t, tt, "report-chimeric")
+	html, err := renderReportHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<th class="num">Chimeric / mapped</th>`, `35%<br><span class="sub">entered</span>`, "or entered by hand for an imported .hyb"} {
+		if !strings.Contains(string(html), want) {
+			t.Errorf("HTML lacks %q", want)
+		}
 	}
 }
 

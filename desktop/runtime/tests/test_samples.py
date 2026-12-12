@@ -300,6 +300,25 @@ class FileRecordTests(ProjectTestCase):
         self.assertEqual(self.manifest()["samples"], [])
         self.assertTrue(self.reads().is_file(), "raw data is never deleted")
 
+    def test_read_counts_are_entered_only_for_an_imported_hyb(self):
+        hyb = self.call("add_sample", source=str(self.reads("given.hyb", "1_5\tACGU\t.\tGene_A\t1\t2\t1\t2\tGene_A\t3\t4\t3\t4\n")),
+                        reference=str(self.reference()))["sample"]
+        entered = self.call("update_sample", sample_id=hyb["id"], changes={"read_counts": {"single_reads": 30, "chimeric_reads": 10}})
+        self.assertEqual(entered["sample"]["read_counts"], {"mapped_reads": 40, "single_reads": 30, "chimeric_reads": 10, "source": "entered"})
+        self.assertEqual(validate_project_directory(self.project), [])
+        for bad in ({"single_reads": 30}, {"single_reads": -1, "chimeric_reads": 10}, {"single_reads": 3.0, "chimeric_reads": 1},
+                    {"single_reads": True, "chimeric_reads": 1}, {"mapped_reads": 4, "single_reads": 3, "chimeric_reads": 1}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.call("update_sample", sample_id=hyb["id"], changes={"read_counts": bad})
+        manifest = self.manifest()
+        manifest["samples"][0]["read_counts"]["source"] = "guessed"
+        self.assertTrue(any(".read_counts" in error for error in validate_manifest(manifest)))
+        self.assertNotIn("read_counts", self.call("update_sample", sample_id=hyb["id"], changes={"read_counts": None})["sample"])
+        # a run counts the reads of the others
+        fastq = self.call("add_sample", source=str(self.reads()), reference_id=hyb["reference_id"])["sample"]
+        with self.assertRaisesRegex(ValueError, "only for an imported .hyb"):
+            self.call("update_sample", sample_id=fastq["id"], changes={"read_counts": {"single_reads": 3, "chimeric_reads": 1}})
+
     def test_disk_estimate(self):
         gz = self.reads("big.fastq.gz", "@r\n" + "A" * 1000 + "\n+\n" + "I" * 1000 + "\n")
         plain = self.reads("plain.fastq", "@r\nACGT\n+\nIIII\n")

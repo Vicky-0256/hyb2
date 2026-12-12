@@ -356,8 +356,9 @@ def _validate_references_samples(manifest: Dict[str, Any], errors: List[str]) ->
                     if value is not None and not isinstance(value, str): errors.append(where + ".energy." + str(key) + " must be a string or null")
         if item.get("read_counts") is not None:
             counts = item.get("read_counts")
-            if not isinstance(counts, dict) or any(type(value) is not int or value < 0 for value in counts.values()):
-                errors.append(where + ".read_counts must be an object of non-negative integers")
+            if not isinstance(counts, dict) or counts.get("source", "entered") != "entered" or any(
+                    type(value) is not int or value < 0 for key, value in counts.items() if key != "source"):
+                errors.append(where + ".read_counts must be an object of non-negative integers (and source \"entered\")")
         if "stages" in item:
             stages = item.get("stages")
             if not isinstance(stages, dict): errors.append(where + ".stages must be an object")

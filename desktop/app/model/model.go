@@ -82,11 +82,13 @@ type SampleEnergy struct {
 
 // SampleReadCounts is samples[].read_counts: the raw reads hyb2pipe mapped
 // in the run that wrote the sample's .hyb, Mapped = Single + Chimeric
-// (chimeric reads counted as the hybrids were called).
+// (chimeric reads counted as the hybrids were called), or for an imported
+// .hyb the ones the user entered (Source "entered").
 type SampleReadCounts struct {
-	Mapped   int64 `json:"mapped_reads"`
-	Single   int64 `json:"single_reads"`
-	Chimeric int64 `json:"chimeric_reads"`
+	Mapped   int64  `json:"mapped_reads"`
+	Single   int64  `json:"single_reads"`
+	Chimeric int64  `json:"chimeric_reads"`
+	Source   string `json:"source"`
 }
 
 type Sample struct {
@@ -105,8 +107,9 @@ type Sample struct {
 	Ready        bool          `json:"ready"`
 	StageSummary string        `json:"stage_summary"`
 	CreatedAt    string        `json:"created_at"`
-	// ReadCounts are the last pipeline run's mapped reads (nil for an
-	// imported .hyb or a sample analysed before they were counted).
+	// ReadCounts are the last pipeline run's mapped reads, or the ones
+	// entered for an imported .hyb (nil when not known, or for a sample
+	// analysed before they were counted).
 	ReadCounts *SampleReadCounts `json:"read_counts"`
 }
 

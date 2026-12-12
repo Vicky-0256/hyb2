@@ -116,8 +116,11 @@ type dataEditDialog struct {
 	reference string // label shown in the select
 	refID     string // the reference it stands for (syncRef)
 	gene      string
-	status    string
-	busy      bool
+	// single and chimeric are the mapped reads entered for an imported
+	// .hyb, which lists no single reads ("" when not known).
+	single, chimeric string
+	status           string
+	busy             bool
 }
 
 // dataSetRefDialog sets one reference for several samples that have none.
@@ -1469,8 +1472,29 @@ func (p *dataPage) openEdit(id string) {
 	if s.Replicate != nil {
 		replicate = dataReplicate(s.Replicate)
 	}
+	single, chimeric := "", ""
+	if n := s.ReadCounts; n != nil && n.Source == "entered" {
+		single, chimeric = strconv.FormatInt(n.Single, 10), strconv.FormatInt(n.Chimeric, 10)
+	}
 	p.edit = dataEditDialog{open: true, id: id, name: s.Label(), condition: s.Condition, replicate: replicate,
-		reference: reference, refID: refID, gene: s.GeneID}
+		reference: reference, refID: refID, gene: s.GeneID, single: single, chimeric: chimeric}
+}
+
+// dataParseReadCounts is the read_counts change of an imported .hyb: nil
+// when both are empty; ok is false unless both are whole numbers of 0 or
+// more (with or without thousands commas) or both are empty.
+func dataParseReadCounts(single, chimeric string) (any, bool) {
+	clean := func(text string) string { return strings.ReplaceAll(strings.TrimSpace(text), ",", "") }
+	single, chimeric = clean(single), clean(chimeric)
+	if single == "" && chimeric == "" {
+		return nil, true
+	}
+	s, errS := strconv.ParseInt(single, 10, 64)
+	c, errC := strconv.ParseInt(chimeric, 10, 64)
+	if errS != nil || errC != nil || s < 0 || c < 0 {
+		return nil, false
+	}
+	return core.Obj{"single_reads": s, "chimeric_reads": c}, true
 }
 
 // dataParseReplicate: "" is none; otherwise a positive whole number.
@@ -1552,6 +1576,22 @@ func (p *dataPage) editDialog(c *ui.Context) {
 			Field(c, "Gene", func() {
 				rnaPicker(c.Key("edit-gene"), &d.gene, p.geneOptions(d.reference, d.gene, "—"), "Gene", nil)
 			})
+			if s.Reads.Format == "hyb" {
+				ui.Row(c).Gap(Space3).Children(func() {
+					ui.Column(c).Grow(1).Basis(0).Children(func() {
+						Field(c, "Single reads", func() {
+							ui.TextInput(c.Key("edit-single"), &d.single).Placeholder("not known").Label("Single reads")
+						})
+					})
+					ui.Column(c).Grow(1).Basis(0).Children(func() {
+						Field(c, "Chimeric reads", func() {
+							ui.TextInput(c.Key("edit-chimeric"), &d.chimeric).Placeholder("not known").Label("Chimeric reads")
+						})
+					})
+				})
+				ui.Text(c, "Mapped reads for Chimeric / mapped in QC and the Report: a .hyb lists the hybrids, not the single reads. "+
+					"Enter both from the pipeline that made it, or leave both empty.").FontSize(FontSmall).TextColor(t.TextMuted)
+			}
 			ui.Text(c, s.Reads.Path).FontSize(FontSmall).TextColor(t.TextMuted)
 			if d.status != "" {
 				ui.Text(c, d.status).TextColor(t.Danger)
@@ -1587,6 +1627,14 @@ func (p *dataPage) saveEdit() {
 	}
 	changes := core.Obj{"name": strings.TrimSpace(d.name), "condition": dataNullable(d.condition), "replicate": replicate,
 		"reference_id": referenceID, "gene_id": dataNullable(gene)}
+	if s := a.Project.Sample(d.id); s != nil && s.Reads.Format == "hyb" {
+		counts, ok := dataParseReadCounts(d.single, d.chimeric)
+		if !ok {
+			d.status = "Enter single and chimeric reads as whole numbers (0 or more), or leave both empty."
+			return
+		}
+		changes["read_counts"] = counts
+	}
 	path, id := a.Project.Path, d.id
 	d.busy, d.status = true, ""
 	a.Go(func() func() {

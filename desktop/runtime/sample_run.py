@@ -510,7 +510,8 @@ def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Pa
         # ---- map + hyb (hyb2pipe) -------------------------------------------
         if fmt == "hyb":
             hyb_path = reads_path
-            # An imported .hyb lists no single reads: drop an earlier run's.
+            # An imported .hyb lists no single reads: drop an earlier run's
+            # (the ones entered by hand stay).
             mark("map", "skipped", extra_stages={"hyb": "skipped"}, read_counts=None)
         else:
             if not (package / "hyb2pipe" / "__init__.py").is_file():

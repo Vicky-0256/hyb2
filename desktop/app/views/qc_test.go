@@ -300,6 +300,22 @@ func TestQCChimericFraction(t *testing.T) {
 			t.Fatalf("row %d %q: %q, want %q", i, rows[i][:3], got, want)
 		}
 	}
+
+	// The counts entered for an imported .hyb are used, and its tooltip says so.
+	for _, s := range samples {
+		if m := s.(map[string]any); m["name"] == "AFR_REP1" {
+			m["read_counts"] = map[string]any{"mapped_reads": 400, "single_reads": 260, "chimeric_reads": 140, "source": "entered"}
+		}
+	}
+	f.ops["list_samples"] = listed
+	a.RefreshProject()
+	waitFlush(a)
+	tt.Move(0, 0)
+	tt.Frame()
+	if _, ok := tt.Find("35%"); !ok {
+		t.Fatalf("no share from the entered counts: %q", tt.Texts())
+	}
+	tip("AFR_REP1", "140 chimeric of 400 mapped reads (260 single), entered by hand")
 }
 
 // Shares are written as the web's Intl percent (at most one decimal).

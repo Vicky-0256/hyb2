@@ -443,12 +443,15 @@ func (a *App) paletteDialog(c *ui.Context) {
 // paletteItem is one entry; the highlighted one has the accent's tint.
 func (a *App) paletteItem(c *ui.Context, cmd command, active, showGroup, reveal bool, run, hover func()) {
 	t := c.Theme()
+	muted := t.TextMuted
 	item := ui.ButtonBase(c).FillWidth().Justify(ui.Start).Gap(Space2).Padding(6, 8).Radius(RadiusSmall).Label(cmd.title).Selected(active)
 	if active {
 		// Selected fills the row with the accent and white text; on this
 		// lighter tint the title keeps the text colour, as on the web
-		// (white on it read at 1.2:1 in the light appearance).
+		// (white on it read at 1.2:1 in the light appearance), and the
+		// grey labels go halfway to it (TextMuted read at 4.0:1).
 		item.Background(t.Accent.Alpha(0.14)).TextColor(t.Text)
+		muted = t.TextMuted.Mix(t.Text, 0.5)
 		if reveal {
 			item.ScrollIntoView()
 		}
@@ -456,13 +459,13 @@ func (a *App) paletteItem(c *ui.Context, cmd command, active, showGroup, reveal 
 	item.Children(func() {
 		ui.Text(c, cmd.title).Grow(1).Shrink(1).MinWidth(0).SingleLine()
 		if cmd.current {
-			ui.Text(c, "Current").FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, "Current").FontSize(11).TextColor(muted)
 		}
 		if cmd.hint != "" {
-			ui.Text(c, cmd.hint).FontSize(11).Padding(1, 5).Radius(4).Border(1, t.Border).TextColor(t.TextMuted)
+			ui.Text(c, cmd.hint).FontSize(11).Padding(1, 5).Radius(4).Border(1, t.Border).TextColor(muted)
 		}
 		if showGroup {
-			ui.Text(c, cmd.group).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, cmd.group).FontSize(11).TextColor(muted)
 		}
 	})
 	if item.Hovered() && !active {

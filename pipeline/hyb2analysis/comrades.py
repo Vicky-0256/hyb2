@@ -34,7 +34,9 @@ ORIGINAL_EVIDENCE_LIMIT = 1001
 STEM_TRIM_FRACTION = 0.05
 SCORE_ENDPOINT_CAP = 1_000_000  # Lau bp_score.sh: make_VARNA_scores_2.sh -m
 MAX_EVIDENCE_RECORDS = 50_000
-# At most 3,000 nt: each accepted stem refolds the region.
+# At most 3,000 nt: each stem tried refolds the region. Once the desktop
+# user confirms the estimated time (allow_long), ViennaRNA fits a longer
+# region, up to its MAX_VIENNA_NT; mfold stays at 3,000 nt (max_nt).
 MAX_COMRADES_NT = 3000
 CANONICAL = vienna.CANONICAL
 # the program the stem constraints are fitted with, and the engine name it gives
@@ -58,7 +60,8 @@ def fold_program_version(params: Dict[str, Any]) -> str:
 def parameters(raw: Any) -> Dict[str, Any]:
     """The COMRADES settings, checked, with their defaults filled in."""
     raw = raw if isinstance(raw, dict) else {}
-    known = {"temperature", "min_loop", "constraint_limit", "random_folds", "seed", "homodimer_only", "fold_program", "evidence_engine"}
+    known = {"temperature", "min_loop", "constraint_limit", "random_folds", "seed", "homodimer_only", "fold_program", "evidence_engine",
+             "allow_long"}
     unknown = set(raw) - known
     if unknown:
         raise ValueError("unknown COMRADES parameter: " + ", ".join(sorted(unknown)))
@@ -72,7 +75,7 @@ def parameters(raw: Any) -> Dict[str, Any]:
         thermo.setdefault("min_loop", mfold.MIN_LOOP)
     base = vienna.parameters(thermo, settings=_SETTINGS)
     out = dict(temperature=base["temperature"], min_loop=base["min_loop"], seed="HYB2-Web",
-               homodimer_only=False, fold_program="viennarna", evidence_engine="rnaduplex")
+               homodimer_only=False, fold_program="viennarna", evidence_engine="rnaduplex", allow_long=False)
     for key, catalog_key, label in (("constraint_limit", "constraintLimit", "Evidence stem constraints"),
                                     ("random_folds", "randomFoldCount", "Randomised folds")):
         value = raw.get(key, _SETTINGS["defaults"][catalog_key])
@@ -84,10 +87,11 @@ def parameters(raw: Any) -> Dict[str, Any]:
         if not isinstance(raw["seed"], str) or not raw["seed"].strip(_JS_SPACE):
             raise ValueError("Enter a reproducibility seed for randomised constraint ordering.")
         out["seed"] = js_seed(raw["seed"])
-    if "homodimer_only" in raw:
-        if not isinstance(raw["homodimer_only"], bool):
-            raise ValueError("homodimer_only must be a boolean")
-        out["homodimer_only"] = raw["homodimer_only"]
+    for key in ("homodimer_only", "allow_long"):
+        if key in raw:
+            if not isinstance(raw[key], bool):
+                raise ValueError(f"{key} must be a boolean")
+            out[key] = raw[key]
     if "fold_program" in raw:
         if raw["fold_program"] not in FOLD_PROGRAMS:
             raise ValueError("fold_program must be viennarna or mfold")
@@ -99,6 +103,14 @@ def parameters(raw: Any) -> Dict[str, Any]:
             raise ValueError(f"mfold folds at {mfold.TEMPERATURE:g} °C only (its version 3.0 energies); "
                              f"set Temperature to {mfold.TEMPERATURE:g} or fold with ViennaRNA.")
     return out
+
+
+def max_nt(params: Dict[str, Any]) -> int:
+    """The longest sequence these settings fold: :data:`MAX_COMRADES_NT`, or
+    ViennaRNA's limit for a confirmed longer fold (``allow_long``)."""
+    if params.get("allow_long") and params.get("fold_program") != "mfold":
+        return vienna.MAX_VIENNA_NT
+    return MAX_COMRADES_NT
 
 
 # ---------------------------------------------------------------------------
@@ -249,14 +261,15 @@ def paired_arms(hyb_paths: Sequence[Path], regions: Sequence[Dict[str, Any]], pr
     return arms, skipped
 
 
-def paired_sequence(regions: Sequence[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
-    """The two-region assembly: region 1 + :data:`LINKER` + region 2,
-    and the regions with their ``prepared_start`` for :func:`paired_arms`."""
+def paired_sequence(regions: Sequence[Dict[str, Any]], limit: int = MAX_COMRADES_NT) -> Tuple[str, List[Dict[str, Any]]]:
+    """The two-region assembly: region 1 + :data:`LINKER` + region 2, at
+    most ``limit`` nt (:func:`max_nt`), and the regions with their
+    ``prepared_start`` for :func:`paired_arms`."""
     one, two = regions[0]["sequence"], regions[1]["sequence"]
     prepared = one + checked_fold_text(LINKER, "COMRADES spacer") + two
-    if len(prepared) > MAX_COMRADES_NT:
+    if len(prepared) > limit:
         raise ValueError(f"{len(prepared)} nt (both regions and the 100-nt spacer) exceeds the COMRADES "
-                         f"limit of {MAX_COMRADES_NT} nt; choose shorter regions")
+                         f"limit of {limit} nt; choose shorter regions")
     return prepared, [dict(regions[0], prepared_start=1), dict(regions[1], prepared_start=len(one) + len(LINKER) + 1)]
 
 
@@ -506,7 +519,10 @@ def _folder(params: Dict[str, Any]) -> Callable[..., Dict[str, Any]]:
     return lambda sequence, p, pairs: mfold.fold(sequence, p, pairs, executable=executable)
 
 
-def _fit(sequence: str, ordered, params: Dict[str, Any], folder: Optional[Callable[..., Dict[str, Any]]] = None):
+def _fit(sequence: str, ordered, params: Dict[str, Any], folder: Optional[Callable[..., Dict[str, Any]]] = None,
+         tried: Optional[Callable[[], None]] = None):
+    """Each stem of ``ordered`` added to the accepted ones and fitted;
+    ``tried()`` after each stem."""
     folder = folder or vienna.fold
     program = "mfold" if params.get("fold_program") == "mfold" else "vienna"
     accepted, rejected, result = [], [], None
@@ -514,12 +530,14 @@ def _fit(sequence: str, ordered, params: Dict[str, Any], folder: Optional[Callab
         ok, reason, pairs = validate_constraint_set(accepted + [candidate], sequence, params["min_loop"])
         if not ok:
             rejected.append({"id": candidate["id"], "rank": candidate["rank"], "reason": reason})
-            continue
-        try:
-            result = folder(sequence, params, pairs)
-            accepted.append(candidate)
-        except ValueError:
-            rejected.append({"id": candidate["id"], "rank": candidate["rank"], "reason": program + "-incompatible"})
+        else:
+            try:
+                result = folder(sequence, params, pairs)
+                accepted.append(candidate)
+            except ValueError:
+                rejected.append({"id": candidate["id"], "rank": candidate["rank"], "reason": program + "-incompatible"})
+        if tried:
+            tried()
     if result is None:
         result = folder(sequence, params, [])
     return result, accepted, rejected
@@ -530,8 +548,9 @@ def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
     """The COMRADES(ViennaRNA) result for one region: a record in the
     shape of structure.fold_one's, with the evidence and the ensemble.
     ``progress(stage, done, total)`` follows the arm evidence
-    ("RNAduplex evidence") then the constrained fits
-    ("constrained folds": the rank-order fit and each randomised one)."""
+    ("RNAduplex evidence") then the constrained fits ("constrained folds":
+    each stem tried, in the rank order and in each randomised one), so a
+    long region shows its fold moving."""
     started = time.monotonic()
     sequence = checked_fold_text(sequence)
     if not arms:
@@ -574,13 +593,17 @@ def fold(sequence: str, arms: Sequence[Dict[str, Any]], params: Dict[str, Any],
 
     fits = params["random_folds"] + 1
     folder = _folder(params)
-    annotate(_fit(sequence, constraints, params, folder), 0, False)
-    if progress:
-        progress("constrained folds", 1, fits)
-    for run in range(1, fits):
-        annotate(_fit(sequence, seeded_shuffle(constraints, f"{params['seed']}:{run}"), params, folder), run, True)
+    tried = 0
+
+    def step():
+        nonlocal tried
+        tried += 1
         if progress:
-            progress("constrained folds", run + 1, fits)
+            progress("constrained folds", tried, fits * len(constraints))
+
+    annotate(_fit(sequence, constraints, params, folder, step), 0, False)
+    for run in range(1, fits):
+        annotate(_fit(sequence, seeded_shuffle(constraints, f"{params['seed']}:{run}"), params, folder, step), run, True)
     candidates.sort(key=lambda c: (-c["score"]["score"], -c["score"]["matched_pairs"], c["result"]["energy"], c["run"]))
     best = candidates[0]
     result = dict(best["result"])

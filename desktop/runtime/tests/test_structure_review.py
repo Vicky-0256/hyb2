@@ -355,6 +355,20 @@ class ComradesEvidenceTests(ComradesFixture):
         self.assertEqual((ensemble["selectedRun"], ev["matchedEvidencePairs"], ev["comradesScore"]), (1, 2, 10))
         self.assertEqual(record["pairs"], [(1, 20, "()", 3), (2, 19, "()", 2), (3, 18, "()", 0)])
 
+    def test_progress_counts_each_stem_tried(self):
+        from hyb2analysis import comrades
+
+        # two separate hairpin stems, three chimeras each
+        sequence = "GGGGAAAACCCC" + "A" * 8 + "GGGGAAAACCCC"
+        arms = [{"one": "GGGG", "two": "CCCC", "oneStart": start, "twoStart": start + 8} for start in (1, 21) for _ in range(3)]
+        seen = []
+        record = comrades.fold(sequence, arms, comrades.parameters({"constraint_limit": 2, "random_folds": 1}),
+                               lambda stage, done, total: seen.append((stage, done, total)))
+        self.assertEqual(len(record["hard_pairs"]), 8)
+        # both fits (ranked, randomised) try both stems: a report per stem, so
+        # a long fold moves between fits
+        self.assertEqual([s for s in seen if s[0] == "constrained folds"], [("constrained folds", k, 4) for k in range(1, 5)])
+
     def test_windows_read_the_hyb_once_with_progress(self):
         from hyb2analysis import comrades
         windows = [(1, 130), (100, 260), (1, 260)]

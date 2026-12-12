@@ -510,7 +510,7 @@ class ComradesRunTests(unittest.TestCase):
     def test_rejects(self):
         for extra in ({"parameters": {"random_folds": 1001}}, {"parameters": {"constraint_limit": 0}},
                       {"parameters": {"seed": " "}}, {"parameters": {"homodimer_only": 1}},
-                      {"parameters": {"hard_pairs": []}}):
+                      {"parameters": {"hard_pairs": []}}, {"parameters": {"allow_long": 1}}):
             with self.assertRaises(ValueError, msg=extra):
                 self._run(task_id="bad", **extra)
         # no chimera inside the window: the task fails and says why
@@ -518,6 +518,15 @@ class ComradesRunTests(unittest.TestCase):
         failed = self._run(task_id="empty")
         self.assertFalse(failed["ok"])
         self.assertIn("chimeras have both arms inside", failed["error"])
+        # over 3,000 nt only once the desktop user confirmed it (allow_long),
+        # and with ViennaRNA only: it then reads the (empty) evidence
+        (self.project / "data" / "ref.fa").write_text(f">{GENE} test\n{_sequence(3001)}\n")
+        with self.assertRaisesRegex(ValueError, r"3001 nt exceeds the COMRADES\(ViennaRNA\) limit of 3000 nt"):
+            self._run(task_id="long")
+        with self.assertRaisesRegex(ValueError, r"3001 nt exceeds the COMRADES\(mfold\) limit of 3000 nt"):
+            self._run(task_id="long", parameters={"allow_long": True, "fold_program": "mfold"})
+        confirmed = self._run(task_id="long", parameters={"allow_long": True})
+        self.assertIn("chimeras have both arms inside 1-3001", confirmed["error"])
 
 
 @unittest.skipIf(sys.platform == "win32", "mfold 3.6 has no Windows build")
@@ -984,6 +993,9 @@ class PairedComradesTests(CofoldRunTests):
             long = "".join(random.Random(1).choice("ACGU") for _ in range(3000))
             (self.project / "data" / "ref.fa").write_text(f">{GENE} test\n{long}\n")
             self._paired([(GENE, 1, 1500), (GENE, 1501, 3000)], task_id="long")
+        # confirmed on the desktop (allow_long): 3,100 nt joined, then the evidence
+        confirmed = self._paired([(GENE, 1, 1500), (GENE, 1501, 3000)], task_id="long", parameters={"allow_long": True})
+        self.assertIn("one arm in each", confirmed["error"])
         from hyb2analysis.fold_text import FOLD_TEXT
         (self.project / "data" / "ref.fa").write_text(f">{GENE}\n{'G' * 10}{'C' * 10}\n")
         with mock.patch.dict(FOLD_TEXT, alphabet="ACG"), self.assertRaisesRegex(ValueError, "spacer contains unsupported symbols: U"):

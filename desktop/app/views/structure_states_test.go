@@ -223,6 +223,9 @@ func TestStructureFoldStates(t *testing.T) {
 			Progress: &model.Progress{Stage: "fold", BytesDone: f64(3), BytesTotal: f64(8), Units: "windows"}},
 			[]string{"Folding: 3 of 8 windows done", "about 40 s left. You can keep working; the fold continues in the background.", "Cancel"}},
 		{model.Task{Status: "running", Progress: &model.Progress{Stage: "evidence"}}, []string{"Reading the chimeric reads…"}},
+		// COMRADES of one long region: each stem tried
+		{model.Task{Status: "running", Progress: &model.Progress{Stage: "fold", Detail: "folding: constrained folds 1031/1500",
+			BytesDone: f64(0.84), BytesTotal: f64(1), Units: "windows"}}, []string{"Folding: 1,031 of 1,500 constrained folds done"}},
 		{model.Task{Status: "failed", FinishedAt: at(0), Error: "10807 nt exceeds the CPLfold limit of 5331 nt for this memory budget (pseudoknot-free)."},
 			[]string{"The fold failed", "The region is longer than CPLfold can fold with the memory tasks may use.",
 				"Next: fold shorter windows, or raise Memory in Preferences.", "Technical details", "Run fold"}},

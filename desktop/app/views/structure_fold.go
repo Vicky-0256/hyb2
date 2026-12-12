@@ -1316,6 +1316,7 @@ func (p *structurePage) check(c *ui.Context, pl foldPlan) {
 		for _, l := range pl.limits {
 			ui.Text(c, "• "+l).FontSize(FontSmall).TextColor(t.TextMuted)
 		}
+		p.comradesLong(c, pl)
 		if len(pl.problems) > 0 {
 			ui.Text(c, "Cannot run yet:").FontSize(FontSmall).Bold().TextColor(t.Danger)
 			for _, msg := range pl.problems {
@@ -1362,12 +1363,8 @@ func (p *structurePage) checkLines(pl foldPlan) [][2]string {
 		mfeTime([]int{pl.lengths[0] + pl.lengths[1]}) // folded joined
 	}
 	if p.engine == engineComrades && len(pl.lengths) > 0 {
-		lengths := pl.lengths
-		if p.mode == "paired" && len(lengths) == 2 {
-			lengths = []int{lengths[0] + stSpacerNT + lengths[1]} // folded joined
-		}
 		line("Algorithm", fmt.Sprintf("%s, %g °C, minimum loop %d", p.comradesName(), p.temperature, int(p.minLoop)))
-		line("Time", "up to about "+FormatDuration(p.comradesSeconds(lengths))+" (one "+p.comradesProgramName()+" fold per stem tried, per order)")
+		line("Time", "up to about "+FormatDuration(p.comradesSeconds(p.comradesLengths(pl)))+" (one "+p.comradesProgramName()+" fold per stem tried, per order)")
 	}
 	if p.engine == engineIRIS && len(pl.lengths) > 0 {
 		p.irisCheckLines(line, pl)
@@ -1650,6 +1647,13 @@ func stStageText(task model.Task) string {
 	case "fold":
 		if pr.BytesTotal != nil && *pr.BytesTotal > 1 && pr.BytesDone != nil {
 			return fmt.Sprintf("Folding: %.0f of %.0f windows done", math.Floor(*pr.BytesDone), *pr.BytesTotal) // a window counts once finished
+		}
+		// COMRADES reports each stem tried ("folding: constrained folds 31/75")
+		var done, total int64
+		if _, n, ok := strings.Cut(pr.Detail, "constrained folds "); ok {
+			if _, err := fmt.Sscanf(n, "%d/%d", &done, &total); err == nil {
+				return fmt.Sprintf("Folding: %s of %s constrained folds done", FormatNumber(done), FormatNumber(total))
+			}
 		}
 		return "Folding…"
 	case "write":

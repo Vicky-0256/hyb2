@@ -613,7 +613,12 @@ type structurePage struct {
 	foldProgram string
 	// allowLargeEnsemble confirms more than 100 randomised folds, as the web.
 	allowLargeEnsemble bool
-	workers            float64
+	// allowLongComrades confirms a COMRADES fold over 3,000 nt and its
+	// estimated time; longComrades is the fold it was given for
+	// (comradesLongKey), so another fold asks again.
+	allowLongComrades bool
+	longComrades      string
+	workers           float64
 	// estKey is the form state est was computed for (time and memory of
 	// the fold the form describes).
 	estKey      string

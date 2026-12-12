@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -211,16 +212,85 @@ func (p *structurePage) comradesPlan(pl *foldPlan) {
 	}
 	if p.mode == "paired" {
 		p.pairedPlan(pl)
+	} else {
+		viennaMemory(pl)
+	}
+	p.comradesLength(pl)
+}
+
+// comradesLengths are the lengths COMRADES folds: each window, or the two
+// regions joined by the spacer.
+func (p *structurePage) comradesLengths(pl foldPlan) []int {
+	if p.mode == "paired" && len(pl.lengths) == 2 {
+		return []int{pl.lengths[0] + stSpacerNT + pl.lengths[1]}
+	}
+	return pl.lengths
+}
+
+// comradesLongKey is the fold a long-fold confirmation is for: its lengths
+// and what its time depends on.
+func (p *structurePage) comradesLongKey(lengths []int) string {
+	return fmt.Sprint(lengths, p.stems, p.randomFolds)
+}
+
+// comradesLength: COMRADES folds at most 3,000 nt at a time. With
+// ViennaRNA a longer fold, up to its 30,000 nt, runs once its estimated
+// time is confirmed under Check before running (comradesLong); mfold,
+// slower and allowed an hour a fit, stays at 3,000 nt.
+func (p *structurePage) comradesLength(pl *foldPlan) {
+	lengths := p.comradesLengths(*pl)
+	if len(lengths) == 0 || slices.Max(lengths) <= stComradesMaxNT {
 		return
 	}
-	for _, n := range pl.lengths {
-		if n > stComradesMaxNT {
-			pl.problems = append(pl.problems, fmt.Sprintf("%s folds at most %s nt at a time, as the web: fold windows of that size.",
-				p.comradesName(), FormatNumber(stComradesMaxNT)))
-			break
-		}
+	n, limit, fix := slices.Max(lengths), stViennaMaxNT, "fold windows of that size"
+	if p.mode == "paired" {
+		fix = "choose shorter regions"
 	}
-	viennaMemory(pl)
+	if p.comradesProgram() == foldMfold {
+		limit, fix = stComradesMaxNT, fix+", or fit the stems with ViennaRNA"
+	}
+	switch {
+	case n > limit && p.mode == "paired":
+		pl.problems = append(pl.problems, fmt.Sprintf("Both regions and the 100-nt spacer are %s nt; %s folds at most %s nt: %s.",
+			FormatNumber(int64(n)), p.comradesName(), FormatNumber(int64(limit)), fix))
+	case n > limit:
+		pl.problems = append(pl.problems, fmt.Sprintf("%s folds at most %s nt at a time: %s.", p.comradesName(), FormatNumber(int64(limit)), fix))
+	case !p.allowLongComrades || p.longComrades != p.comradesLongKey(lengths):
+		pl.problems = append(pl.problems, fmt.Sprintf("Confirm the fold over %s nt under Check before running (up to about %s) to run it.",
+			FormatNumber(stComradesMaxNT), FormatDuration(p.comradesSeconds(lengths))))
+	default:
+		pl.req.Parameters.(map[string]any)["allow_long"] = true // comradesPlan's
+	}
+}
+
+// comradesLong is the confirmation of a COMRADES fold over 3,000 nt, with
+// its estimated time; a different fold unticks it.
+func (p *structurePage) comradesLong(c *ui.Context, pl foldPlan) {
+	lengths := p.comradesLengths(pl)
+	if p.engine != engineComrades || p.comradesProgram() == foldMfold || len(lengths) == 0 {
+		return
+	}
+	n := slices.Max(lengths)
+	if n <= stComradesMaxNT || n > stViennaMaxNT {
+		return
+	}
+	if key := p.comradesLongKey(lengths); p.longComrades != key {
+		p.allowLongComrades, p.longComrades = false, key
+	}
+	t := c.Theme()
+	what := "This fold is " + FormatNumber(int64(n)) + " nt"
+	switch {
+	case p.mode == "paired":
+		what = "Both regions and the 100-nt spacer are " + FormatNumber(int64(n)) + " nt"
+	case len(lengths) > 1:
+		what = "The longest window is " + FormatNumber(int64(n)) + " nt"
+	}
+	about := FormatDuration(p.comradesSeconds(lengths))
+	ui.Column(c.Key("st-comrades-long")).Gap(Space2).Padding(Space2, Space3).Radius(RadiusSmall).Background(t.Warning.Alpha(0.10)).Children(func() {
+		ui.Text(c, fmt.Sprintf("%s; COMRADES usually folds at most %s nt. Each stem tried is another ViennaRNA fold of that length, "+
+			"so this fold may take up to about %s.", what, FormatNumber(stComradesMaxNT), about)).FontSize(FontSmall)
+		ui.Checkbox(c.Key("st-comrades-long-ok"), &p.allowLongComrades, "I understand that this fold may take up to about "+about+"; Cancel stops it.")
+	})
 }
 
 // stSpacerNT is the length of the spacer between two COMRADES regions (50 A + 50 U).
@@ -240,10 +310,6 @@ func (p *structurePage) pairedPlan(pl *foldPlan) {
 		return
 	}
 	n1, n2 := int(r1.End-r1.Start+1), int(r2.End-r2.Start+1)
-	if n := n1 + stSpacerNT + n2; n > stComradesMaxNT {
-		pl.problems = append(pl.problems, fmt.Sprintf("Both regions and the 100-nt spacer are %s nt; %s folds at most %s nt, as the web.",
-			FormatNumber(int64(n)), p.comradesName(), FormatNumber(stComradesMaxNT)))
-	}
 	// the memory of the joined fold; the form shows the two regions
 	pl.lengths = []int{n1 + stSpacerNT + n2}
 	viennaMemory(pl)
@@ -299,7 +365,7 @@ func (p *structurePage) resetViennaSettings() {
 	}
 	p.temperature, p.minLoop = thermo.Temperature, thermo.MinLoopSize
 	p.stems, p.randomFolds = cm.ConstraintLimit, cm.RandomFoldCount
-	p.seed, p.homodimerOnly, p.allowLargeEnsemble, p.foldProgram = stDefaultSeed, false, false, foldViennaRNA
+	p.seed, p.homodimerOnly, p.allowLargeEnsemble, p.allowLongComrades, p.foldProgram = stDefaultSeed, false, false, false, foldViennaRNA
 }
 
 func (p *structurePage) viennaSettingsChanged() bool {

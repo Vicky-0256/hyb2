@@ -149,7 +149,7 @@ Hyb2's own structure algorithms are CPLfold and CPLcofold. COMRADES and IRIS, tw
 |---|---|---|---|---|---|
 | **CPLfold** | Hyb2's own | One region | 500 nt | Limited by memory (Preferences) | `bin/cplfold`, 1,000 nt |
 | **CPLcofold** | Hyb2's own | Two regions as two strands: of one RNA, of two RNAs, or two copies of one region (homodimer) | 500 nt in all | Limited by memory (Preferences) | `bin/cplcofold`, 1,000 nt in all |
-| COMRADES | Other, for comparison | One region, or two joined by a 100-nt spacer | — | 3,000 nt | `bin/comrades`, 3,000 nt |
+| COMRADES | Other, for comparison | One region, or two joined by a 100-nt spacer | — | 3,000 nt; 30,000 with ViennaRNA if you confirm the estimated time | `bin/comrades`, 3,000 nt |
 | IRIS | Other, for comparison | One region | — | 1,000 nt | `bin/iris`, 1,000 nt |
 | ViennaRNA MFE | Control | One region, from its sequence alone | 2,000 nt; 3,000 if you confirm | 30,000 nt | — |
 | RNAcofold | Control | Two regions as two strands, from their sequences alone | 2,000 nt in all; 3,000 if you confirm | 30,000 nt in all | — |

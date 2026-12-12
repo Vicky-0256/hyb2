@@ -679,7 +679,8 @@ func TestStructureComradesForm(t *testing.T) {
 	p.advancedOpen = true
 	tt.Frame()
 	for _, text := range []string{"Ranked stem constraints", "Strongest RNAduplex stems tried as hard pairs, 1 to 75. Default 75.", "Randomised folds", "Seed", "Evidence", "SUB · 2 datasets merged",
-		"75 stems · 0 randomised folds · seed HYB2-Web", "• COMRADES(ViennaRNA) folds at most 3,000 nt at a time, as the web: fold windows of that size."} {
+		"75 stems · 0 randomised folds · seed HYB2-Web", "• Confirm the fold over 3,000 nt under Check before running (up to about 5 h 56 min) to run it.",
+		"This fold is 10,807 nt; COMRADES usually folds at most 3,000 nt. Each stem tried is another ViennaRNA fold of that length, so this fold may take up to about 5 h 56 min."} {
 		if !strings.Contains(strings.Join(tt.Texts(), "\n"), text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
@@ -688,6 +689,25 @@ func TestStructureComradesForm(t *testing.T) {
 		t.Fatal("hard pairs shown for COMRADES")
 	}
 	snapshot(t, tt, "structure-comrades")
+	// the whole RNA, over 3,000 nt, runs once its time is confirmed (under
+	// Check before running, below the settings opening)
+	csSettle(a, tt)
+	tt.Scroll(700, 500, 0, 4000)
+	csSettle(a, tt)
+	mustClick(t, tt, "I understand that this fold may take up to about 5 h 56 min; Cancel stops it.")
+	tt.Frame()
+	if pl := p.plan(); len(pl.problems) != 0 || pl.req.Parameters.(map[string]any)["allow_long"] != true {
+		t.Fatalf("confirmed long fold: %q %+v", pl.problems, pl.req.Parameters)
+	}
+	snapshot(t, tt, "structure-comrades-long")
+	// another fold asks again, with its own time
+	p.stems = 10
+	tt.Frame()
+	if p.allowLongComrades || !tt.HasText("• Confirm the fold over 3,000 nt under Check before running (up to about 48 min) to run it.") ||
+		!tt.HasText("I understand that this fold may take up to about 48 min; Cancel stops it.") {
+		t.Fatalf("the confirmation outlived its fold: %q", tt.Texts())
+	}
+	p.stems = 75
 	// more than 100 randomised folds wait for the large-ensemble consent
 	p.mode, p.windows, p.randomFolds = "windows", "2800-3300", 150
 	tt.Frame()
@@ -711,7 +731,8 @@ func TestStructureComradesForm(t *testing.T) {
 		t.Fatalf("started %+v", started)
 	}
 	params := started[0].Parameters.(map[string]any)
-	if params["random_folds"] != 5 || params["seed"] != "run1" || params["constraint_limit"] != 75 || params["homodimer_only"] != true {
+	if params["random_folds"] != 5 || params["seed"] != "run1" || params["constraint_limit"] != 75 || params["homodimer_only"] != true ||
+		params["allow_long"] != nil {
 		t.Fatalf("params %+v", params)
 	}
 }
@@ -823,10 +844,23 @@ func TestStructureCofoldForm(t *testing.T) {
 		len(pl.req.Windows) != 0 || pl.span() != "45 + 49 nt" {
 		t.Fatalf("paired plan %+v %q", pl.req, pl.problems)
 	}
+	// over 3,000 nt joined: run once confirmed, with the joined length's time
 	p.region1, p.region2 = "1-1500", "2000-3500"
-	if pl := p.plan(); !slices.Contains(pl.problems, "Both regions and the 100-nt spacer are 3,101 nt; COMRADES(ViennaRNA) folds at most 3,000 nt, as the web.") {
+	tt.Frame()
+	if pl := p.plan(); !slices.Contains(pl.problems, "Confirm the fold over 3,000 nt under Check before running (up to about 16 min) to run it.") ||
+		!tt.HasText("Both regions and the 100-nt spacer are 3,101 nt; COMRADES usually folds at most 3,000 nt. "+
+			"Each stem tried is another ViennaRNA fold of that length, so this fold may take up to about 16 min.") {
 		t.Fatalf("too long %q", pl.problems)
 	}
+	tt.Scroll(700, 500, 0, 4000)
+	csSettle(a, tt)
+	mustClick(t, tt, "I understand that this fold may take up to about 16 min; Cancel stops it.")
+	tt.Frame()
+	if pl := p.plan(); len(pl.problems) != 0 || pl.req.Parameters.(map[string]any)["allow_long"] != true {
+		t.Fatalf("confirmed paired fold %q %+v", pl.problems, pl.req.Parameters)
+	}
+	tt.Scroll(700, 500, 0, -4000)
+	csSettle(a, tt)
 	// a large ensemble needs the confirmation in this layout too
 	p.region1, p.region2, p.randomFolds = "1-45", "1086-1134", 500
 	if pl := p.plan(); !slices.Contains(pl.problems, "Confirm the large ensemble under COMRADES settings (more than 100 randomised folds) to run it.") {

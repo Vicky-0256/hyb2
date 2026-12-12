@@ -1096,7 +1096,7 @@ def _vienna_run(request: Dict[str, Any], project: Path, task_id: str, mode: str,
     gene_id, sequence = _fold_sequence(request, inputs)
     windows = _windows(request.get("windows"), len(sequence), source=state["source"]) if mode == "windows" else [(1, len(sequence))]
     longest = max(end - start + 1 for start, end in windows)
-    limit = _comrades.MAX_COMRADES_NT if comrades else _vienna.MAX_VIENNA_NT
+    limit = _comrades.max_nt(params) if comrades else _vienna.MAX_VIENNA_NT
     if longest > limit:
         raise ValueError(f"{longest} nt exceeds the {_comrades.engine_name(params) if comrades else 'ViennaRNA'} limit of {limit} nt; fold windows")
     if comrades:
@@ -1547,7 +1547,7 @@ def _paired_run(request: Dict[str, Any], project: Path, task_id: str, state: Dic
     inputs = _evidence_inputs(project, request)
     regions = _two_regions(request, inputs, cofold=False)
     one, two = regions[0]["sequence"], regions[1]["sequence"]
-    prepared, layout = _comrades.paired_sequence(regions)
+    prepared, layout = _comrades.paired_sequence(regions, _comrades.max_nt(params))
     _comrades._folder(params)  # a missing mfold fails before the evidence is read
 
     run_dir = _resolve_run_dir(project, task_id, request.get("run_dir"))

@@ -108,6 +108,16 @@ type contactState struct {
 	// focus, when set, is a gene position {x, y} whose cell is selected,
 	// on the full extent, once the map loads (from Compare or Interactions).
 	focus *[2]int
+	// counts are the dragged region's totals (regionCounts).
+	counts     contactCounts
+	countsLoad loader
+}
+
+// contactCounts are a dragged region's totals for key: the records,
+// cluster support and reads of the hybrids Show hybrids lists for it.
+type contactCounts struct {
+	key                     string
+	records, support, reads int
 }
 
 // contactData is one analysis_contact_bins answer, ready to draw, with the
@@ -709,8 +719,8 @@ func (p *explorePage) contactStage(c *ui.Context, d *contactData) {
 				}
 				ui.Text(c, heading).FontSize(FontTitle).Bold()
 				rangeText := "Waiting for selection"
-				if sel := s.cmap.Selection; sel != nil {
-					rangeText = d.cellName(sel[0], sel[1])
+				if b, ok := s.picked(); ok {
+					rangeText = d.binsName(b)
 				}
 				ui.Text(c, rangeText).FontSize(FontSmall).TextColor(t.TextMuted)
 			})
@@ -799,14 +809,40 @@ func (p *explorePage) recolor() {
 	s.cmap.XTitle, s.cmap.YTitle = d.gene+" position (nt)", d.gene2+" position (nt)"
 }
 
-// cellName is "RNA X:a–b × RNA Y:c–d" for the bin at (x, y).
-func (d *contactData) cellName(x, y int) string {
-	return d.gene + ":" + span(x, x+d.bin-1) + " × " + d.gene2 + ":" + span(y, y+d.bin-1)
+// cellBins are the bins of the cell at (x, y).
+func cellBins(x, y int) widgets.BinView {
+	return widgets.BinView{XStart: x, XEnd: x, YStart: y, YEnd: y}
+}
+
+// picked is what the map has selected: the bins a drag covered, or the
+// selected cell's; false for nothing.
+func (s *contactState) picked() (widgets.BinView, bool) {
+	if r := s.cmap.Region; r != nil {
+		return *r, true
+	}
+	if sel := s.cmap.Selection; sel != nil {
+		return cellBins(sel[0], sel[1]), true
+	}
+	return widgets.BinView{}, false
+}
+
+// ranges are the gene ranges of the bins b, inclusive (cellRange).
+func (d *contactData) ranges(b widgets.BinView) (x0, x1, y0, y1 int) {
+	x0, _ = cellRange(b.XStart, d.bin)
+	_, x1 = cellRange(b.XEnd, d.bin)
+	y0, _ = cellRange(b.YStart, d.bin)
+	_, y1 = cellRange(b.YEnd, d.bin)
+	return x0, x1, y0, y1
+}
+
+// binsName is "RNA X:a–b × RNA Y:c–d" for the bins b.
+func (d *contactData) binsName(b widgets.BinView) string {
+	return d.gene + ":" + span(b.XStart, b.XEnd+d.bin-1) + " × " + d.gene2 + ":" + span(b.YStart, b.YEnd+d.bin-1)
 }
 
 // readout describes the bin under the pointer (updateContactStageTooltip).
 func (d *contactData) readout(x, y int) string {
-	prefix := d.cellName(x, y)
+	prefix := d.binsName(cellBins(x, y))
 	i, ok := d.at[[2]int{x, y}]
 	if !ok {
 		return prefix + " · no records"
@@ -824,8 +860,8 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 	t := c.Theme()
 	Card(c, "", func() {
 		ui.Text(c, "SELECTED REGION").FontSize(FontSmall).Bold().TextColor(t.TextMuted)
-		sel := s.cmap.Selection
-		if sel == nil {
+		b, ok := s.picked()
+		if !ok {
 			ui.Text(c, "Select a heatmap cell").FontSize(FontTitle).Bold()
 			ui.Text(c, "Hover to inspect a bin. Click a cell to load its local record summary and continue into the Region Explorer.").
 				FontSize(FontSmall).TextColor(t.TextMuted)
@@ -835,34 +871,35 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 			})
 			return
 		}
-		ui.Text(c, d.gene+":"+span(sel[0], sel[0]+d.bin-1)).FontSize(FontTitle).Bold()
-		ui.Text(c, d.gene2+":"+span(sel[1], sel[1]+d.bin-1)).FontSize(FontTitle).Bold()
-		records, support, reads := 0, 0, 0
-		if i, ok := d.at[*sel]; ok {
-			records, support, reads = d.records[i], d.support[i], d.count[i]
+		ui.Text(c, d.gene+":"+span(b.XStart, b.XEnd+d.bin-1)).FontSize(FontTitle).Bold()
+		ui.Text(c, d.gene2+":"+span(b.YStart, b.YEnd+d.bin-1)).FontSize(FontTitle).Bold()
+		records, support, reads := "0", "0", "0"
+		if s.cmap.Region != nil {
+			records, support, reads = p.regionCounts(d, b)
+		} else if i, ok := d.at[[2]int{b.XStart, b.YStart}]; ok {
+			records, support, reads = FormatNumber(int64(d.records[i])), FormatNumber(int64(d.support[i])), FormatNumber(int64(d.count[i]))
 		}
 		ui.Row(c).Gap(Space4).Wrap().Children(func() {
-			stat(c, "Records", FormatNumber(int64(records)))
-			stat(c, "Cluster support", FormatNumber(int64(support)))
+			stat(c, "Records", records)
+			stat(c, "Cluster support", support)
 			if d.measure == cmReads {
-				stat(c, "Reads", FormatNumber(int64(reads)))
+				stat(c, "Reads", reads)
 			}
 		})
 		ui.Row(c).Gap(Space2).Wrap().Children(func() {
 			if ui.PrimaryButton(c, "Explore region").Clicked() {
-				p.exploreCellRegion(d, *sel)
+				p.exploreBins(d, b)
 			}
-			if ui.Button(c, "Fold this region").Tooltip("Open Structure with the ranges around this cell: one window when they overlap, else Region 1 and Region 2").Clicked() {
-				p.foldCell(d, *sel)
+			if ui.Button(c, "Fold this region").Tooltip("Open Structure with the ranges around this selection: one window when they overlap, else Region 1 and Region 2").Clicked() {
+				p.foldBins(d, b)
 			}
 			if ui.Button(c, "Export records").KeepFocus().Clicked() {
 				p.exportContactCellRecords()
 			}
 		})
 		ui.Row(c).Gap(Space2).Wrap().Children(func() {
-			if ui.Button(c, "Show hybrids").Tooltip("Interactions filtered to this cell").Clicked() {
-				x0, x1 := cellRange(sel[0], d.bin)
-				y0, y1 := cellRange(sel[1], d.bin)
+			if ui.Button(c, "Show hybrids").Tooltip("Interactions filtered to this selection").Clicked() {
+				x0, x1, y0, y1 := d.ranges(b)
 				p.showCellHybrids(d, x0, x1, y0, y1)
 			}
 		})
@@ -925,13 +962,38 @@ func contactTable(c *ui.Context, d *contactData) {
 	})
 }
 
-// showCellHybrids switches to Interactions filtered to the cell's ranges,
-// in both arm orders when the map counts them (normalised pairs of two
-// RNAs, as contactCellFilters), so the list matches the cell's count.
-func (p *explorePage) showCellHybrids(d *contactData, x0, x1, y0, y1 int) {
-	p.pinContactDataset(d)
-	typ := d.typ
-	f := ixFilters{gene1: d.gene, gene2: d.gene2, typ: typ, x0: x0, x1: x1, y0: y0, y1: y1, minReads: 1, minSupport: 1,
+// regionCounts are the totals of the dragged bins b, formatted: "…" while
+// analysis_hybrids counts them, "—" when it could not. Summing the cells
+// would count a hybrid once per bin pair its arms cover.
+func (p *explorePage) regionCounts(d *contactData, b widgets.BinView) (records, support, reads string) {
+	s := &p.cm
+	key := p.contactKey() + fmt.Sprint(b)
+	if n := s.counts; n.key == key {
+		return FormatNumber(int64(n.records)), FormatNumber(int64(n.support)), FormatNumber(int64(n.reads))
+	}
+	x0, x1, y0, y1 := d.ranges(b)
+	filters := contactHybridFilters(d, x0, x1, y0, y1).payload()
+	path, ids := d.path, d.ids
+	p.ensure(&s.countsLoad, key, func() (func(), error) {
+		got, err := p.query(path, "analysis_hybrids", ids, core.Obj{"filters": filters, "limit": 0, "totals": true})
+		if err != nil {
+			return nil, err
+		}
+		n := contactCounts{key: key, records: int(num(got["total"])), support: int(num(got["support_total"])), reads: int(num(got["reads_total"]))}
+		return func() { s.counts = n }, nil
+	})
+	if s.countsLoad.shown == key && s.countsLoad.err != "" {
+		return "—", "—", "—"
+	}
+	return "…", "…", "…"
+}
+
+// contactHybridFilters are the Interactions filters of the hybrids with
+// arms over the gene ranges x0-x1 and y0-y1, in both arm orders when the
+// map counts them (normalised pairs of two RNAs, as contactBinFilters), so
+// the list matches the map's count.
+func contactHybridFilters(d *contactData, x0, x1, y0, y1 int) ixFilters {
+	f := ixFilters{gene1: d.gene, gene2: d.gene2, typ: d.typ, x0: x0, x1: x1, y0: y0, y1: y1, minReads: 1, minSupport: 1,
 		exactArms: true, bothOrders: d.orientation == orientBoth && d.gene != d.gene2}
 	switch homodimerPayload(d.homodimer) {
 	case "only":
@@ -939,31 +1001,38 @@ func (p *explorePage) showCellHybrids(d *contactData, x0, x1, y0, y1 int) {
 	case "exclude":
 		f.scope = scopeLabels[4]
 	}
-	p.ix.apply(f)
+	return f
+}
+
+// showCellHybrids switches to Interactions filtered to the selection's
+// ranges (contactHybridFilters).
+func (p *explorePage) showCellHybrids(d *contactData, x0, x1, y0, y1 int) {
+	p.pinContactDataset(d)
+	p.ix.apply(contactHybridFilters(d, x0, x1, y0, y1))
 	p.tab = tabInteractions
 }
 
-// exploreCellRegion opens Region on the cell's X range with its Y range as
-// the partner (the web's Explore region), on the map's dataset.
-func (p *explorePage) exploreCellRegion(d *contactData, sel [2]int) {
+// exploreBins opens Region on the X range of the bins b with their Y range
+// as the partner (the web's Explore region), on the map's dataset.
+func (p *explorePage) exploreBins(d *contactData, b widgets.BinView) {
 	p.pinContactDataset(d)
 	s := &p.rg
-	x0, x1 := cellRange(sel[0], d.bin)
-	y0, y1 := cellRange(sel[1], d.bin)
+	x0, x1, y0, y1 := d.ranges(b)
 	s.applyRange(x0, x1)
 	s.setPartner(d.gene2, y0, y1)
 	s.load.reset()
 	p.tab = tabRegion
 }
 
-// foldCell opens ⑤ Structure with the cell's two arm ranges (cellArms),
-// guided by the map's datasets. Ranges on one RNA that overlap or meet are
-// one stretch of it, folded as the one window spanning both; apart, they
-// are Region 1 and Region 2, the two strands of a CPLcofold fold, as the
-// web's Explore region and then "Send both regions to RNA Structure".
-func (p *explorePage) foldCell(d *contactData, sel [2]int) {
+// foldBins opens ⑤ Structure with the two arm ranges of the bins b (a cell
+// or a dragged region; binArms), guided by the map's datasets. Ranges on
+// one RNA that overlap or meet are one stretch of it, folded as the one
+// window spanning both; apart, they are Region 1 and Region 2, the two
+// strands of a CPLcofold fold, as the web's Explore region and then "Send
+// both regions to RNA Structure".
+func (p *explorePage) foldBins(d *contactData, b widgets.BinView) {
 	p.pinContactDataset(d)
-	first, second := p.cellArms(d, sel)
+	first, second := p.binArms(d, b)
 	if d.gene == d.gene2 && first[0] <= second[1]+1 && second[0] <= first[1]+1 {
 		p.foldPrefill(d.gene, [][2]int{{min(first[0], second[0]), max(first[1], second[1])}}, "the contact map")
 		return
@@ -975,9 +1044,9 @@ func (p *explorePage) foldCell(d *contactData, sel [2]int) {
 	})
 }
 
-// cellArms are the cell's two arm ranges, each padded by max(50, 2 bins)
-// and clamped to its gene.
-func (p *explorePage) cellArms(d *contactData, sel [2]int) (first, second [2]int) {
+// binArms are the X and Y ranges of the bins b, each padded by max(50, 2
+// bins) and clamped to its gene.
+func (p *explorePage) binArms(d *contactData, b widgets.BinView) (first, second [2]int) {
 	pad := max(50, 2*d.bin)
 	clamp := func(start, end, length int) [2]int {
 		start = max(1, start)
@@ -994,7 +1063,7 @@ func (p *explorePage) cellArms(d *contactData, sel [2]int) (first, second [2]int
 	if lengthY == 0 {
 		lengthY = d.lengthY
 	}
-	return clamp(sel[0]-pad, sel[0]+d.bin-1+pad, lengthX), clamp(sel[1]-pad, sel[1]+d.bin-1+pad, lengthY)
+	return clamp(b.XStart-pad, b.XEnd+d.bin-1+pad, lengthX), clamp(b.YStart-pad, b.YEnd+d.bin-1+pad, lengthY)
 }
 
 // focusCell selects the bin holding (x, y), keeping the view.
@@ -1005,5 +1074,5 @@ func (p *explorePage) focusCell(x, y int) {
 		return
 	}
 	sel := [2]int{x / d.bin * d.bin, y / d.bin * d.bin}
-	s.cmap.Selection = &sel
+	s.cmap.Selection, s.cmap.Region = &sel, nil
 }

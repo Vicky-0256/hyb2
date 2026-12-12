@@ -314,7 +314,7 @@ func TestContactExportsAndColourStyle(t *testing.T) {
 	}
 	two := *d
 	two.gene2 = "other"
-	if got := contactCellFilters(&two, [2]int{d.x[0], d.y[0]}); len(got) != 2 || got[1]["gene1"] != "other" {
+	if got := contactBinFilters(&two, cellBins(d.x[0], d.y[0])); len(got) != 2 || got[1]["gene1"] != "other" {
 		t.Fatalf("both orders %v", got)
 	}
 

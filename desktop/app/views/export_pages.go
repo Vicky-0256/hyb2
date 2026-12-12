@@ -321,6 +321,10 @@ func (p *explorePage) contactExportMap() (*widgets.ContactMap, widgets.MapGeomet
 		copied := *sel
 		m.Selection = &copied
 	}
+	if r := s.cmap.Region; r != nil {
+		copied := *r
+		m.Region = &copied
+	}
 	colors := contactPaper(style)
 	if colors.Surface.A == 0 {
 		colors = lightExportColors
@@ -590,12 +594,12 @@ func contactMatrixCSV(bin int, x, y, count []int) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// contactCellFilters are the analysis_hybrids filters of the hybrids in the
-// bin at sel (both arms over its bins), as the map counts them: the reverse
-// arm order too for normalised pairs of two RNAs.
-func contactCellFilters(d *contactData, sel [2]int) []core.Obj {
-	x0, x1 := sel[0], sel[0]+d.bin-1
-	y0, y1 := sel[1], sel[1]+d.bin-1
+// contactBinFilters are the analysis_hybrids filters of the hybrids in the
+// bins b (both arms over them), as the map counts them: the reverse arm
+// order too for normalised pairs of two RNAs.
+func contactBinFilters(d *contactData, b widgets.BinView) []core.Obj {
+	x0, x1 := b.XStart, b.XEnd+d.bin-1
+	y0, y1 := b.YStart, b.YEnd+d.bin-1
 	cell := func(gene1, gene2 string, x, y []int) core.Obj {
 		f := core.Obj{"gene1": gene1, "gene2": gene2, "region": core.Obj{"x": x, "y": y}}
 		if types := typesPayload(d.typ); types != nil {
@@ -613,19 +617,22 @@ func contactCellFilters(d *contactData, sel [2]int) []core.Obj {
 	return out
 }
 
-// exportContactCellRecords writes the selected cell's hybrids as the web's
-// contact-cell-records.csv (Export records).
+// exportContactCellRecords writes the selected cell's or region's hybrids
+// as the web's contact-cell-records.csv (Export records).
 func (p *explorePage) exportContactCellRecords() {
 	s := &p.cm
 	d := s.data
-	if d == nil || s.cmap.Selection == nil {
+	b, ok := s.picked()
+	if d == nil || !ok {
 		return
 	}
-	sel := *s.cmap.Selection
-	x0, x1 := cellRange(sel[0], d.bin)
-	y0, y1 := cellRange(sel[1], d.bin)
-	name := exportName(".csv", selectionName(p.a.Selected.Key), "cell", fmt.Sprintf("%d-%d_x_%d-%d", x0, x1, y0, y1), "records")
-	p.exportRecordsOf(d.ids, "Export the cell's records", name, contactCellFilters(d, sel), "file", false)
+	x0, x1, y0, y1 := d.ranges(b)
+	what, title := "cell", "Export the cell's records"
+	if s.cmap.Region != nil {
+		what, title = "region", "Export the region's records"
+	}
+	name := exportName(".csv", selectionName(p.a.Selected.Key), what, fmt.Sprintf("%d-%d_x_%d-%d", x0, x1, y0, y1), "records")
+	p.exportRecordsOf(d.ids, title, name, contactBinFilters(d, b), "file", false)
 }
 
 // ---- ④ Compare: the selected test

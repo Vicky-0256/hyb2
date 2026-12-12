@@ -97,6 +97,13 @@ class AnalysisBridgeTest(unittest.TestCase):
         self.assertEqual(result["total"], 947)
         self.assertEqual(len(result["rows"]), 3)
         self.assertTrue(result["rows"][0]["name"])
+        # totals (a contact map region's counts) reach the query, summed over the samples (S2 is S1's copy)
+        pair = {"gene1": "Zika_virusRNA", "gene2": "18S_rRNA"}
+        one = self.call(operation="analysis_hybrids", sample_ids=["S1"], filters=pair, limit=0, totals=True)["result"]
+        both = self.call(operation="analysis_hybrids", sample_ids=["S1", "S2"], filters=pair, limit=0, totals=True)["result"]
+        self.assertGreater(one["reads_total"], one["total"])
+        self.assertEqual([both[k] for k in ("total", "support_total", "reads_total")],
+                         [2 * one[k] for k in ("total", "support_total", "reads_total")])
 
     def test_explicit_index_paths_need_a_trusted_link(self):
         from unittest import mock

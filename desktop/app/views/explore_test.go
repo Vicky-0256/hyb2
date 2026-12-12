@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hyb2desktop/core"
+	"hyb2desktop/widgets"
 )
 
 // exploreFake answers the analysis queries from testdata/explore_*.json
@@ -238,11 +239,86 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 		{[2]int{1000, 1600}, regions([2]uint64{800, 1299}, [2]uint64{1400, 1899})}, // 100 nt apart
 		{[2]int{1600, 1000}, regions([2]uint64{1400, 1899}, [2]uint64{800, 1299})},
 	} {
-		p.foldCell(d, tc.cell)
+		p.foldBins(d, cellBins(tc.cell[0], tc.cell[1]))
 		tc.want["selectionKey"], tc.want["source"] = "c:SUB", "the contact map"
 		if got := fmt.Sprint(structureOptions(a)["prefill"]); got != fmt.Sprint(tc.want) {
 			t.Fatalf("cell %v: prefill %s, want %v", tc.cell, got, tc.want)
 		}
+	}
+}
+
+// A drag selects the bins it covers, not one cell of them: Selected region
+// names their ranges and counts their hybrids (each once, by one query),
+// and Show hybrids, Export records and Fold this region take the whole
+// region.
+func TestExploreContactMapDragSelectsRegion(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	tt.SetSize(1400, 1800) // the whole map shows under the Data card
+	settle(a, tt)
+	d := p.cm.data
+	exports := syntheticHybrids(2)
+	f.setAnswer(func(operation string, payload core.Obj) (any, bool) {
+		if operation == "analysis_hybrids" && payload["totals"] == true {
+			return map[string]any{"total": 12.0, "support_total": 15.0, "reads_total": 40.0, "rows": []any{}}, true
+		}
+		return exports(operation, payload)
+	})
+	// from bin (1000, 1600) to bin (1400, 1300): 1,000-1,499 x 1,300-1,699
+	x0, y0 := contactCellPoint(t, p, tt, 1000, 1600)
+	x1, y1 := contactCellPoint(t, p, tt, 1400, 1300)
+	tt.Press(x0, y0)
+	tt.Move(x1, y1)
+	tt.Release(x1, y1)
+	settle(a, tt)
+	want := widgets.BinView{XStart: 1000, XEnd: 1400, YStart: 1300, YEnd: 1600}
+	if r := p.cm.cmap.Region; r == nil || *r != want || p.cm.cmap.View() != want || p.cm.cmap.Selection != nil {
+		t.Fatalf("region %v view %+v cell %v", r, p.cm.cmap.View(), p.cm.cmap.Selection)
+	}
+	region := "map[x:[1000 1499] y:[1300 1699]]"
+	var counted []core.Obj
+	for _, sent := range f.all("analysis_hybrids") {
+		if sent["totals"] == true {
+			counted = append(counted, sent)
+		}
+	}
+	if len(counted) != 1 || fmt.Sprint(counted[0]["filters"].(map[string]any)["region"]) != region {
+		t.Fatalf("counted by %v", counted)
+	}
+	for _, text := range []string{"Zoomed extent", d.gene + ":" + span(1000, 1499), d.gene2 + ":" + span(1300, 1699), "12", "15"} {
+		if !tt.HasText(text) {
+			t.Fatalf("selected region lacks %q: %q", text, tt.Texts())
+		}
+	}
+	snapshot(t, tt, "explore-contact-region")
+
+	if err := tt.Click("Show hybrids"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	if got := fmt.Sprint(f.last("analysis_hybrids")["filters"].(map[string]any)["region"]); p.tab != tabInteractions || got != region {
+		t.Fatalf("tab %d hybrids of %s", p.tab, got)
+	}
+	if err := tt.Click("Contact map"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	name, _ := exportWith(t, a, tt, func() {
+		if err := tt.Click("Export records"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := fmt.Sprint(f.last("analysis_hybrids")["filters"].(map[string]any)["region"]); got != region || !strings.Contains(name, "region_1000-1499_x_1300-1699") {
+		t.Fatalf("%s: records of %s", name, got)
+	}
+
+	// padded by 200 nt, 800-1,699 and 1,100-1,899 overlap: one window
+	if err := tt.Click("Fold this region"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	fold := map[string]any{"gene": zikvGene, "windows": []map[string]int{{"start": 800, "end": 1899}}, "selectionKey": "c:SUB", "source": "the contact map"}
+	if got := fmt.Sprint(structureOptions(a)["prefill"]); a.Page != "structure" || got != fmt.Sprint(fold) {
+		t.Fatalf("page %q prefill %s, want %v", a.Page, got, fold)
 	}
 }
 

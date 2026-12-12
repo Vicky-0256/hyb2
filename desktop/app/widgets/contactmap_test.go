@@ -87,7 +87,14 @@ func TestContactMapZoomsOnlyWhenAsked(t *testing.T) {
 	tt.Move(x1, y1)
 	tt.Release(x1, y1)
 	tt.Frame()
-	if v := m.View(); v != (BinView{XStart: 10, XEnd: 40, YStart: 50, YEnd: 80}) {
-		t.Fatalf("a drag showed %+v", v)
+	region := BinView{XStart: 10, XEnd: 40, YStart: 50, YEnd: 80}
+	if v := m.View(); v != region || m.Region == nil || *m.Region != region || m.Selection != nil {
+		t.Fatalf("a drag showed %+v, selected region %v and cell %v", v, m.Region, m.Selection)
+	}
+	// a click in the region selects that cell instead
+	tt.ClickAt(g.Left+g.PlotWidth/2, g.Top+g.PlotHeight/2)
+	tt.Frame()
+	if m.Region != nil || m.Selection == nil || !m.Zoomed() {
+		t.Fatalf("after a click: region %v, cell %v, zoomed %v", m.Region, m.Selection, m.Zoomed())
 	}
 }

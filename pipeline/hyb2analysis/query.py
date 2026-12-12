@@ -1274,7 +1274,8 @@ def _after(expression: str, descending: bool, cursor: Tuple[Any, int]) -> Tuple[
 
 def hybrids(indexes: Sequence[PathLike], filters: Optional[Dict[str, Any]] = None, limit: int = 100, offset: int = 0, *,
             order: str = "file", with_sequence: bool = True, with_raw: bool = False,
-            partners: bool = False, count_mode: str = "support", with_line: bool = False) -> Dict[str, Any]:
+            partners: bool = False, count_mode: str = "support", with_line: bool = False,
+            totals: bool = False) -> Dict[str, Any]:
     """Filtered hybrid rows across indexes.
 
     ``filters``: ``gene1``, ``gene2``, ``gene`` (either arm), ``partner`` (with
@@ -1306,7 +1307,10 @@ def hybrids(indexes: Sequence[PathLike], filters: Optional[Dict[str, Any]] = Non
     (a scan of the file up to the row, so meant for a row or a few). ``partners`` with a ``gene`` filter adds
     ``partners: [{name, records, support}]``, the web's partner panel: the
     other arm's RNA of each matching row, most first by ``count_mode``
-    (``support`` or ``records``).
+    (``support`` or ``records``). ``totals`` adds ``support_total`` and
+    ``reads_total``, the cluster support and raw reads of all the matching
+    rows (a contact map region's counts: its cells' sum would count a row
+    once per bin pair its arms cover).
     """
     filters = dict(filters or {})
     if isinstance(limit, bool) or not isinstance(limit, int) or not 0 <= limit <= MAX_LIMIT:
@@ -1329,6 +1333,7 @@ def hybrids(indexes: Sequence[PathLike], filters: Optional[Dict[str, Any]] = Non
         cursors = known["ends"][base] if base else [None] * len(opened)
     skip = offset - base
     counted = 0
+    sums = [0, 0]  # support, reads
     streams = []
     for number, index in enumerate(opened):
         where = _filter_sql(index, filters)
@@ -1337,6 +1342,11 @@ def hybrids(indexes: Sequence[PathLike], filters: Optional[Dict[str, Any]] = Non
         clause, params = where
         if total is None:
             counted += index.meta["records"] if not clause else index.con.execute("SELECT count(*) FROM hybrids" + clause, params).fetchone()[0]
+        if totals:
+            support, reads = index.con.execute("SELECT coalesce(sum(%s), 0), coalesce(sum(reads), 0) FROM hybrids%s"
+                                               % (index.support_sql, clause), params).fetchone()
+            sums[0] += support
+            sums[1] += reads
         if limit == 0:
             continue
         expression = index.support_sql if column == "support" else column
@@ -1385,6 +1395,8 @@ def hybrids(indexes: Sequence[PathLike], filters: Optional[Dict[str, Any]] = Non
             item["line"] = read.get("line")
         out.append(item)
     result = {"total": total, "limit": limit, "offset": offset, "order": order, "rows": out}
+    if totals:
+        result["support_total"], result["reads_total"] = sums
     if partners and filters.get("gene") is not None:
         result["partners"] = _partner_counts(opened, filters, count_mode)
     return result

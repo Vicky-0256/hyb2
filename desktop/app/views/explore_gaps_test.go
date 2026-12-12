@@ -36,7 +36,7 @@ func TestContactMapDatasets(t *testing.T) {
 	// the fold of a cell is guided by the map's dataset
 	sel := [2]int{d.x[0], d.y[0]}
 	p.pinned = nil
-	p.foldCell(d, sel)
+	p.foldBins(d, cellBins(sel[0], sel[1]))
 	if got := fmt.Sprint(structureOptions(a)["prefill"].(map[string]any)["sampleIds"]); got != "[AFR_REP1]" {
 		t.Fatalf("fold guided by %s", got)
 	}
@@ -45,7 +45,7 @@ func TestContactMapDatasets(t *testing.T) {
 	// the other samples of the selection do not matter to the map
 	n := f.count("analysis_contact_bins")
 	p.cm.cmap.Selection = &sel
-	p.exploreCellRegion(d, sel)
+	p.exploreBins(d, cellBins(sel[0], sel[1]))
 	settle(a, tt)
 	if got := fmt.Sprint(f.last("analysis_region")["sample_ids"]); got != "[AFR_REP1]" || fmt.Sprint(p.pinned) != "[AFR_REP1]" {
 		t.Fatalf("region of %s, pinned %v", got, p.pinned)

@@ -13,9 +13,10 @@ import (
 // ContactMap is the Explore page's contact map, drawn and driven as the web
 // page's (web/analysis-ui.js drawContactStageCanvas): one nucleotide is the
 // same length on both axes, the view is a range of bins, a drag zooms to the
-// bins it covers, a click selects a cell and keeps the view, the wheel
-// zooms, a double click returns to the full extent, and the arrow keys move
-// the selection. A colour bar sits over the top right of the plot.
+// bins it covers and selects them as a region, a click selects a cell and
+// keeps the view, the wheel zooms, a double click returns to the full
+// extent, and the arrow keys move the selection. A colour bar sits over the
+// top right of the plot.
 //
 // Keep it in the page's state; Show builds it, Paint draws it into an
 // export.
@@ -28,6 +29,9 @@ type ContactMap struct {
 	view *BinView
 	// Selection is the selected cell's bin starts, nil for none.
 	Selection *[2]int
+	// Region is the bins a drag selected, nil for none; it and Selection
+	// are never both set (a drag within one bin selects that cell).
+	Region *BinView
 	// XTitle and YTitle name the axes; Legend is the colour bar.
 	XTitle, YTitle string
 	Legend         Legend
@@ -104,7 +108,7 @@ func (m *ContactMap) SetCells(cells []Cell, bin int, base BinView) {
 
 // Reset shows the full extent with no selection.
 func (m *ContactMap) Reset() {
-	m.view, m.Selection, m.drag = nil, nil, nil
+	m.view, m.Selection, m.Region, m.drag = nil, nil, nil, nil
 }
 
 // Cells returns the cells shown.
@@ -225,7 +229,7 @@ func (m *ContactMap) moveSelection(key ui.Key) bool {
 		return false
 	}
 	next := [2]int{clampBin(cur[0], v.XStart, v.XEnd, m.bin), clampBin(cur[1], v.YStart, v.YEnd, m.bin)}
-	m.Selection = &next
+	m.Selection, m.Region = &next, nil
 	return true
 }
 
@@ -278,11 +282,17 @@ func (m *ContactMap) Show(c *ui.Context, width, height float32, label string) Co
 			if d.moved {
 				x0, x1 := min(d.start[0], d.end[0]), max(d.start[0], d.end[0])
 				y0, y1 := min(d.start[1], d.end[1]), max(d.start[1], d.end[1])
-				m.view = &BinView{x0, x1, y0, y1}
-				m.Selection = &[2]int{x0, y0}
+				view := BinView{x0, x1, y0, y1}
+				region := view
+				m.view = &view
+				if x0 == x1 && y0 == y1 {
+					m.Selection, m.Region = &[2]int{x0, y0}, nil
+				} else {
+					m.Selection, m.Region = nil, &region
+				}
 			} else {
 				p := d.start
-				m.Selection = &p
+				m.Selection, m.Region = &p, nil
 			}
 			m.changed = true
 			return true
@@ -378,6 +388,16 @@ func (m *ContactMap) Paint(p *ui.Painter, r ui.Rect, g MapGeometry) {
 			frame := ui.Rect{X: min(max(x, area.X), area.X+area.W-side), Y: min(max(y, area.Y), area.Y+area.H-side), W: side, H: side}
 			p.Stroke(frame, col.Surface, 0, 4)
 			p.Stroke(ui.Rect{X: frame.X + 1, Y: frame.Y + 1, W: side - 2, H: side - 2}, col.Ink, 0, 2)
+		}
+		if s := m.Region; s != nil {
+			// the region's frame, drawn as the cell's (the clip keeps the
+			// part in view; zoomed to the region, it lines the plot)
+			x := area.X + float32(s.XStart-g.View.XStart)/bin*g.Cell
+			y := area.Y + float32(g.View.YEnd-s.YEnd)/bin*g.Cell
+			w := (float32(s.XEnd-s.XStart)/bin + 1) * g.Cell
+			h := (float32(s.YEnd-s.YStart)/bin + 1) * g.Cell
+			p.Stroke(ui.Rect{X: x, Y: y, W: w, H: h}, col.Surface, 0, 4)
+			p.Stroke(ui.Rect{X: x + 1, Y: y + 1, W: w - 2, H: h - 2}, col.Ink, 0, 2)
 		}
 		if d := m.drag; d != nil && d.moved {
 			x := area.X + float32(min(d.start[0], d.end[0])-g.View.XStart)/bin*g.Cell

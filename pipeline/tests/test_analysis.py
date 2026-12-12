@@ -345,6 +345,13 @@ class IndexQueryTest(unittest.TestCase):
         expected = [i for i, r in enumerate(recs, 1) if r.gene1 == r.gene2 == b"Zika_virusRNA" and r.end1 >= 3000 and r.start1 <= 3200]
         self.assertEqual(result["total"], len(expected))
         self.assertEqual([row["id"] for row in result["rows"]], expected[:5])
+        self.assertNotIn("support_total", result)
+        # totals: the matching rows' support and reads (each row once), also on a cached count
+        for _ in range(2):
+            summed = query.hybrids([self.index], {"gene1": "Zika_virusRNA", "gene2": "Zika_virusRNA", "region": {"x": [3000, 3200]}},
+                                   limit=0, totals=True)
+            self.assertEqual((summed["total"], summed["support_total"], summed["reads_total"]),
+                             (len(expected), sum(recs[i - 1].support for i in expected), sum(recs[i - 1].reads for i in expected)))
         first = result["rows"][0]
         line = HYB.read_text().splitlines()[expected[0] - 1].split("\t")
         self.assertEqual((first["name"], first["sequence"], first["start1"], first["type"]), (line[0], line[1], int(line[6]), line[17]))

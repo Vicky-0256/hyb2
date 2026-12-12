@@ -273,23 +273,6 @@ func TestServiceRegistrationRecoveryIsIdempotentAcrossInstances(t *testing.T) {
 	}
 }
 
-// waitRegistration polls until the task's registration_status is want.
-func waitRegistration(t *testing.T, s *Service, project, id, want string) {
-	t.Helper()
-	var snap Obj
-	for range 200 {
-		var err error
-		if snap, err = s.TaskStatus(project, id); err != nil {
-			t.Fatal(err)
-		}
-		if snap["registration_status"] == want {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("registration of %s: %v, want %s", id, snap["registration_status"], want)
-}
-
 // waitRegistering polls until a registerTask call holds runDir's
 // registration lock (its register_task_run is under way).
 func waitRegistering(t *testing.T, runDir string) {

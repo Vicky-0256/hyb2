@@ -24,10 +24,11 @@ lock_timeout="${HYB2_CPLFOLD_LOCK_TIMEOUT:-600}"
 lock_held=0
 build_directory=""
 
+# Hash stdin so Windows backslashes in a filename cannot escape the digest.
 if command -v sha256sum >/dev/null 2>&1; then
-  hyb2_sha256() { sha256sum "$1" | awk '{print $1}'; }
+  hyb2_sha256() { sha256sum < "$1" | awk '{print $1}'; }
 elif command -v shasum >/dev/null 2>&1; then
-  hyb2_sha256() { shasum -a 256 "$1" | awk '{print $1}'; }
+  hyb2_sha256() { shasum -a 256 < "$1" | awk '{print $1}'; }
 else
   printf 'Missing SHA-256 tool: install coreutils or use macOS shasum.\n' >&2
   exit 1

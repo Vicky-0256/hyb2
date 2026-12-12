@@ -203,7 +203,8 @@ class SamplePipelineTest(unittest.TestCase):
         fake_root = self.dir / "repo"
         package = fake_root / "pipeline" / "hyb2analysis"
         package.mkdir(parents=True)
-        (fake_root / "pipeline" / "hyb2pipe").symlink_to(ROOT / "pipeline" / "hyb2pipe")
+        shutil.copytree(ROOT / "pipeline" / "hyb2pipe", fake_root / "pipeline" / "hyb2pipe",
+                        ignore=shutil.ignore_patterns("__pycache__"))
         (package / "__init__.py").write_text("")
         (package / "coverage.py").write_text(textwrap.dedent("""
             from pathlib import Path

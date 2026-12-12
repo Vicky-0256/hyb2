@@ -16,6 +16,7 @@ from unittest import mock
 
 from desktop.runtime.bridge import handle
 from desktop.runtime.project import new_project
+from desktop.runtime.tests.symlinks import try_symlink
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -110,14 +111,16 @@ class TrustedLinksTest(unittest.TestCase):
                          {"copied"})
         # The received project swaps the copied file (or a parent folder) for a link outside it.
         (inside / "ref.fasta").unlink()
-        os.symlink(self.fasta, inside / "ref.fasta")
+        if not try_symlink(inside / "ref.fasta", self.fasta):
+            self.skipTest("File symlink privilege unavailable (WinError 1314)")
         reference_id = self.manifest()["references"][0]["id"]
         with self.assertRaisesRegex(ValueError, "outside the project folder"):
             self.call("read_reference_sequence", self.here, reference_id=reference_id, name="Gene_A")
         statuses = {item["path"]: item for item in self.call("check_inputs", self.here)["items"]}
         self.assertEqual(statuses["data/ref.fasta"]["status"], "missing", statuses)
         shutil.rmtree(inside)
-        os.symlink(self.data, inside)
+        if not try_symlink(inside, self.data, target_is_directory=True):
+            self.skipTest("Directory symlink privilege unavailable (WinError 1314)")
         statuses = self.call("check_inputs", self.here)["items"]
         self.assertEqual({item["status"] for item in statuses}, {"missing"}, statuses)
 

@@ -425,9 +425,17 @@ func TestDataMissingIndexReadiness(t *testing.T) {
 				t.Fatalf("readiness changed historical output or stage: %+v", got)
 			}
 			a.Navigate("report", nil)
-			waitFlush(a)
-			tt.Frame()
-			dataExpect(t, tt, fmt.Sprintf("6 (%d analysed)", tc.analysed))
+			want := fmt.Sprintf("6 (%d analysed)", tc.analysed)
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				a.Flush()
+				tt.Frame()
+				if tt.HasText(want) || time.Now().After(deadline) {
+					break
+				}
+				sleepMS(5)
+			}
+			dataExpect(t, tt, want)
 		})
 	}
 }

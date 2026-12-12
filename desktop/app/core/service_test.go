@@ -203,6 +203,23 @@ func waitTask(t *testing.T, s *Service, project, id string, timeout time.Duratio
 	}
 }
 
+// waitRegistration polls until the task's registration_status is want.
+func waitRegistration(t *testing.T, s *Service, project, id, want string) {
+	t.Helper()
+	var snap Obj
+	for range 200 {
+		var err error
+		if snap, err = s.TaskStatus(project, id); err != nil {
+			t.Fatal(err)
+		}
+		if snap["registration_status"] == want {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("registration of %s: %v (%v), want %s", id, snap["registration_status"], snap["registration_error"], want)
+}
+
 // waitRun polls project.json until runs[] holds id with the given status.
 func waitRun(t *testing.T, project, id, status string) map[string]any {
 	t.Helper()
@@ -246,6 +263,9 @@ func TestServiceValidateTaskEndToEnd(t *testing.T) {
 		stderr, _ := os.ReadFile(filepath.Join(project, "runs", id, "stderr.log"))
 		t.Fatalf("%v\n%s", snap, stderr)
 	}
+	// Execution finishes before registration replaces project.json. Opening
+	// the manifest during that replacement can fail on Windows.
+	waitRegistration(t, s, project, id, "registered")
 	run := waitRun(t, project, id, "succeeded")
 	if run["kind"] != "validate_project" {
 		t.Fatalf("registered run %v", run)

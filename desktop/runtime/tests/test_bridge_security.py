@@ -4,6 +4,7 @@ from pathlib import Path
 
 from desktop.runtime.bridge import handle
 from desktop.runtime.project import new_project
+from desktop.runtime.tests.symlinks import try_symlink
 
 
 def sample_pipeline_run(project, repo_root, **request):
@@ -32,7 +33,8 @@ class BridgeSecurityTests(unittest.TestCase):
             outside = Path(tmp) / 'outside'
             outside.mkdir()
             (project / 'runs').rmdir()
-            (project / 'runs').symlink_to(outside, target_is_directory=True)
+            if not try_symlink(project / 'runs', outside, target_is_directory=True):
+                self.skipTest('Directory symlink privilege unavailable (WinError 1314)')
             with self.assertRaisesRegex(ValueError, 'escapes project'):
                 sample_pipeline_run(project, Path(tmp))
             self.assertEqual(list(outside.iterdir()), [])

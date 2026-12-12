@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from desktop.runtime.tests.symlinks import try_symlink
+
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / 'scripts' / 'verify-native-release.py'
 
@@ -239,11 +241,21 @@ class PackagedSourceTests(unittest.TestCase):
             self.web.stage_web_sources(self.repo, self.root / 'browser', self.root / 'assets')
 
     def test_browser_ignores_symlinks_in_excluded_docs_but_rejects_package_symlinks(self):
+        def track_link(name, target):
+            link = self.repo / name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if try_symlink(link, target):
+                subprocess.run(['git', 'add', '--', name], cwd=self.repo, check=True)
+            else:
+                # Git checks out the target text as a regular file without symlink privileges.
+                self.write(name, target)
+                oid = subprocess.check_output(['git', 'hash-object', '-w', name], cwd=self.repo, text=True).strip()
+                subprocess.run(['git', 'update-index', '--add', '--cacheinfo', f'120000,{oid},{name}'],
+                               cwd=self.repo, check=True)
+
         self.write('third_party/cplfold/README.md')
-        docs_link = self.repo / 'third_party/cplfold/docs/README.md'
-        docs_link.parent.mkdir(parents=True)
-        docs_link.symlink_to('../README.md')
         self.track_sources()
+        track_link('third_party/cplfold/docs/README.md', '../README.md')
         package, assets = self.root / 'browser', self.root / 'assets'
         self.web.stage_web_sources(self.repo, package, assets)
         self.assertFalse((package / 'docs/README.md').exists())
@@ -252,9 +264,7 @@ class PackagedSourceTests(unittest.TestCase):
         sources = {name: self.repo / name for name in paths.keys() | self.web.NOTICE_PATHS.keys()}
         self.assertEqual(self.web.browser_build_commit(self.repo, sources, head), head)
 
-        package_link = self.repo / 'third_party/cplfold/cplfold/_internal/package.py'
-        package_link.symlink_to('../../README.md')
-        subprocess.run(['git', 'add', '--', 'third_party/cplfold/cplfold/_internal/package.py'], cwd=self.repo, check=True)
+        track_link('third_party/cplfold/cplfold/_internal/package.py', '../../README.md')
         with self.assertRaisesRegex(ValueError, 'unsupported Git mode 120000.*_internal/package.py'):
             self.web.stage_web_sources(self.repo, package, assets)
 

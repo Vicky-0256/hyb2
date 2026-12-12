@@ -807,6 +807,52 @@ for (const [partner, start, end] of [["A", "13", ""], ["A", "", "18"], ["A", "0"
   assert.match(api.toasts.at(-1), /valid 1-based start\/end coordinates/);
 }
 
+// Fold this region on the Contact Map, as on the desktop: the selection's X
+// and Y ranges padded by max(50 nt, 2 bins) and kept on their RNA; on one
+// RNA, ranges that overlap or meet fold as one window, else as Region 1 and
+// Region 2. Without a mapped reference it says so and stays on the map.
+{
+  const pageData = context.window.Hyb2PageData;
+  const lengths = {A: 1000, B: 1020};
+  context.window.Hyb2PageData = {referenceLength: (target, rna) => lengths[rna] || null};
+  const foldFromMap = (contact, extra = {}) => {
+    const target = Object.assign(localState({evidenceDatasets: "all"}), extra), navigations = api.navigations.length;
+    target.contact = {rnaX: "A", ...contact};
+    controls.handleAction(target, {dataset: {featureAction: "contact-fold-region"}}, api);
+    assert.equal(api.navigations.length, navigations + 1);
+    assert.equal(api.navigations.at(-1), "structure");
+    return target;
+  };
+  for (const [rnaY, selection, binSize, fields] of [
+    // 50-159 and 160-269 meet: one window
+    ["A", {x: 100, y: 210}, 10, ["A", 50, 269, "", "", ""]],
+    // a dragged region to its last bins: 50-199 and 550-709 are apart
+    ["A", {x: 100, y: 600, xEnd: 140, yEnd: 650}, 10, ["A", 50, 199, "A", 550, 709]],
+    // ranges on two RNAs are never one window
+    ["B", {x: 100, y: 120}, 10, ["A", 50, 159, "B", 70, 179]],
+    // 50 nt bins pad by 100 nt, kept on each RNA (A 1,000 nt, B 1,020 nt)
+    ["B", {x: 0, y: 950}, 50, ["A", 1, 149, "B", 850, 1020]]
+  ]) {
+    const target = foldFromMap({rnaY, selection, matrix: {binSize}}), label = JSON.stringify({rnaY, selection, binSize});
+    assert.deepEqual(regionFields(target), fields, label);
+    assert.deepEqual(steps(target), fields[3] ? {evidence: "guided", regions: "two", algorithm: "cplcofold"} : {evidence: "guided", regions: "one", algorithm: "cplfold"}, label);
+    assert.equal(target.structure.evidenceDatasets, "all", "with one dataset loaded the evidence choice is kept");
+  }
+  // the map's dataset, or the scope it merges, is the evidence
+  const datasets = [{id: "primary", primary: true, rnaNames: ["A", "B"]}, {id: "rep2", rnaNames: ["A", "B"]}];
+  const cell = {rnaY: "A", selection: {x: 100, y: 210}, matrix: {binSize: 10}};
+  assert.equal(foldFromMap({...cell, datasetId: "rep2"}, {datasets, selection: {datasetIds: ["primary"]}}).structure.evidenceDatasets, "rep2");
+  assert.equal(foldFromMap({...cell, datasetId: ""}, {datasets, selection: {datasetIds: ["primary", "rep2"]}}).structure.evidenceDatasets, "scope");
+  const unmapped = localState(), navigations = api.navigations.length;
+  unmapped.contact = {rnaX: "A", rnaY: "C", selection: {x: 100, y: 210}, matrix: {binSize: 10}};
+  const before = plain(unmapped.structure);
+  controls.handleAction(unmapped, {dataset: {featureAction: "contact-fold-region"}}, api);
+  assert.equal(api.navigations.length, navigations, "an RNA without a mapped reference cannot be folded");
+  assert.deepEqual(plain(unmapped.structure), before);
+  assert.match(api.toasts.at(-1), /Reference sequence is unavailable for this map's RNAs/);
+  context.window.Hyb2PageData = pageData;
+}
+
 // Two regions with an empty Region 2 RNA start on region 1's RNA.
 const emptySecondRna = localState({cplfoldMode: "single", secondRna: ""});
 change(emptySecondRna, "stepRegions", "two");

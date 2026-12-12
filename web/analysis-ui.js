@@ -2767,6 +2767,53 @@
       return true;
     }
 
+    // Fold this region, as on the desktop: RNA Structure gets the selection's
+    // X and Y ranges, each padded by max(50 nt, 2 bins) and kept on its RNA.
+    // On one RNA, ranges that overlap or meet are one window; apart, or on
+    // two RNAs, they are Region 1 and Region 2. The map's data guides the fold.
+    if (action === "contact-fold-region") {
+      const contact = state.contact;
+      const selection = contact.selection;
+      const matrix = contact.matrix;
+      if (!selection || !matrix) {
+        return true;
+      }
+      const referenceLength = window.Hyb2PageData && window.Hyb2PageData.referenceLength;
+      const lengthX = referenceLength ? referenceLength(state, contact.rnaX) : null;
+      const lengthY = referenceLength ? referenceLength(state, contact.rnaY) : null;
+      if (!lengthX || !lengthY) {
+        api.showToast("Reference sequence is unavailable for this map's RNAs. Load a reference FASTA and map them to it on the Data page, then try again.");
+        return true;
+      }
+      const binSize = matrix.binSize;
+      const pad = Math.max(50, 2 * binSize);
+      const first = [Math.max(1, selection.x - pad), Math.min(lengthX, (selection.xEnd == null ? selection.x : selection.xEnd) + binSize - 1 + pad)];
+      const second = [Math.max(1, selection.y - pad), Math.min(lengthY, (selection.yEnd == null ? selection.y : selection.yEnd) + binSize - 1 + pad)];
+      const oneWindow = contact.rnaX === contact.rnaY && first[0] <= second[1] + 1 && second[0] <= first[1] + 1;
+      if (window.Hyb2Structure) {
+        window.Hyb2Structure.reset(state, { clearConstraints: true });
+      }
+      const structure = state.structure;
+      structure.source = "reference";
+      structure.rna = contact.rnaX;
+      structure.start = oneWindow ? Math.min(first[0], second[0]) : first[0];
+      structure.end = oneWindow ? Math.max(first[1], second[1]) : first[1];
+      delete structure.defaultRegionEnd;
+      // the Evidence and the Algorithm are kept where the Regions allow
+      window.Hyb2Data.setStructureSteps(structure, { regions: oneWindow ? "one" : "two" });
+      structure.secondRna = oneWindow ? "" : contact.rnaY;
+      structure.secondStart = oneWindow ? "" : second[0];
+      structure.secondEnd = oneWindow ? "" : second[1];
+      structure.homodimerOnly = false;
+      // HYB evidence from the map's dataset, or the scope it merges
+      if ((state.datasets || []).length > 1) {
+        const chosen = window.Hyb2Data.contactDataset(state);
+        structure.evidenceDatasets = chosen.merged ? "scope" : chosen.id || "all";
+      }
+      api.navigate("structure");
+      return true;
+    }
+
     if (action === "contact-export-selected") {
       const selection = state.contact.selection;
       if (!selection) {

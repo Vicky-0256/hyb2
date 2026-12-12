@@ -520,6 +520,7 @@
       "<h2>" + labels[1] + "</h2>",
       '<dl class="selection-stats"><div><dt>Records</dt><dd>' + value("records") + "</dd></div><div><dt>Cluster support</dt><dd>" + value("support") + "</dd></div></dl>",
       '<button class="button" type="button" data-feature-action="contact-explore-region">Explore region</button>',
+      '<button class="quiet-button" type="button" data-feature-action="contact-fold-region" title="Open RNA Structure with the ranges around this selection: one window when they overlap, else Region 1 and Region 2">Fold this region</button>',
       '<button class="quiet-button" type="button" data-feature-action="contact-export-selected">Export records</button>',
       "</aside>"
     ].join("");

@@ -321,6 +321,7 @@ thead.nowrap th {
   [data-feature-action="reset-contact-zoom"],
   [data-feature-action="toggle-contact-data"],
   [data-feature-action="contact-export-selected"],
+  [data-feature-action="contact-fold-region"],
   [data-feature-action="reset-viewpoint-selection"],
   [data-feature-action="toggle-viewpoint-data"],
   [data-feature-action="region-toggle-records"]) {
@@ -342,6 +343,7 @@ thead.nowrap th {
   [data-feature-action="reset-contact-zoom"],
   [data-feature-action="toggle-contact-data"],
   [data-feature-action="contact-export-selected"],
+  [data-feature-action="contact-fold-region"],
   [data-feature-action="reset-viewpoint-selection"],
   [data-feature-action="toggle-viewpoint-data"],
   [data-feature-action="region-toggle-records"]):hover {
@@ -355,8 +357,8 @@ thead.nowrap th {
   padding: 0 var(--space-4);
 }
 
-/* in the selection side panel it spans the card like the primary action */
-.selection-card > .quiet-button[data-feature-action="contact-export-selected"] {
+/* in the selection side panel they span the card */
+.selection-card > .quiet-button:is([data-feature-action="contact-export-selected"], [data-feature-action="contact-fold-region"]) {
   display: flex;
   width: 100%;
 }

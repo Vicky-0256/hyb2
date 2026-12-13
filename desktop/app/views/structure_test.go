@@ -206,7 +206,7 @@ func TestStructureFormPrefillAndRun(t *testing.T) {
 
 	// Evidence mapped to another reference than the RNA's: the check says
 	// why and Run fold stays disabled.
-	mismatch := "BRA · 2 datasets merged is mapped to ZBRA, not to ZAFR (the reference of this RNA). Choose evidence mapped to ZAFR."
+	mismatch := "BRA · 2 samples merged is mapped to ZBRA, not to ZAFR (the reference of this RNA). Choose evidence mapped to ZAFR."
 	if !tt.HasText("Cannot run yet:") || !tt.HasText("• "+mismatch) {
 		t.Fatalf("no mismatch notice: %q", tt.Texts())
 	}
@@ -269,7 +269,7 @@ func TestStructureFormPrefillAndRun(t *testing.T) {
 		len(req.Windows) != 2 || req.Windows[1] != (core.Window{Start: 5000, End: 5600}) {
 		t.Fatalf("request %+v params %+v", req, params)
 	}
-	if a.TaskLabel(a.Tasks["structure-2"]) != "Structure · BRA · 2 datasets merged · 2 windows" || p.prefillNote != "" {
+	if a.TaskLabel(a.Tasks["structure-2"]) != "Structure · BRA · 2 samples merged · 2 windows" || p.prefillNote != "" {
 		t.Fatalf("label %q note %q", a.TaskLabel(a.Tasks["structure-2"]), p.prefillNote)
 	}
 	// No evidence.
@@ -678,7 +678,7 @@ func TestStructureComradesForm(t *testing.T) {
 	stPick(t, tt, engineComrades, false)
 	p.advancedOpen = true
 	tt.Frame()
-	for _, text := range []string{"Ranked stem constraints", "Strongest RNAduplex stems tried as hard pairs, 1 to 75. Default 75.", "Randomised folds", "Seed", "Evidence", "SUB · 2 datasets merged",
+	for _, text := range []string{"Ranked stem constraints", "Strongest RNAduplex stems tried as hard pairs, 1 to 75. Default 75.", "Randomised folds", "Seed", "Evidence", "SUB · 2 samples merged",
 		"75 stems · 0 randomised folds · seed HYB2-Web", "• Confirm the fold over 3,000 nt under Check before running (up to about 5 h 56 min) to run it.",
 		"This fold is 10,807 nt; COMRADES usually folds at most 3,000 nt. Each stem tried is another ViennaRNA fold of that length, so this fold may take up to about 5 h 56 min."} {
 		if !strings.Contains(strings.Join(tt.Texts(), "\n"), text) {
@@ -804,7 +804,7 @@ func TestStructureCofoldForm(t *testing.T) {
 		t.Fatalf("RNAcofold parameters %s", got)
 	}
 	// guided again: CPLcofold, the energy model and beam it supports
-	mustClick(t, tt, "Guided by HYB chimeras")
+	mustClick(t, tt, "Guided by chimeric reads")
 	tt.Frame()
 	if p.engine != engineCPLcofold {
 		t.Fatalf("guided two regions: %q", p.engine)
@@ -978,7 +978,7 @@ func TestStructureCofoldViewer(t *testing.T) {
 	// pseudoknot energy warning only for a "heuristic" energy
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"CPLcofold · two RNA molecules · A 81 nt + B 120 nt. Chain break after position 81; coordinates exclude &. Arc view shows the separate backbones.",
-		"phase-1 secondary-structure candidate", "No crossing Phase 2 layer was generated. Only Phase 1 secondary structures are ranked; beta is ignored."} {
+		"phase-1 secondary-structure candidate", "Phase 2 was skipped, so no pairs cross; beta is ignored."} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("lacks %q: %q", want, tt.Texts())
 		}

@@ -33,7 +33,7 @@ func TestStructureComradesMfold(t *testing.T) {
 	stPick(t, tt, engineComrades, false)
 	p.advancedOpen, p.mode, p.windows, p.temperature = true, "windows", "2800-3300", 25
 	tt.Frame()
-	if !tt.HasText("Fits the stems with ViennaRNA's constrained MFE, as the web.") {
+	if !tt.HasText("Fits the stems with ViennaRNA's constrained MFE.") {
 		t.Fatalf("no folding program: %q", tt.Texts())
 	}
 	if err := tt.Click("mfold 3.6 (installed separately)"); err != nil {

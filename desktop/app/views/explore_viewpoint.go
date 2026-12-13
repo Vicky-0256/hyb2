@@ -18,7 +18,7 @@ import (
 
 // resolutions are the web's Resolution options; each starts with its bin
 // size in nt.
-var resolutions = []string{"1 nt (legacy viewpoint)", "5 nt mean", "10 nt mean", "25 nt mean", "50 nt mean", "100 nt mean"}
+var resolutions = []string{"1 nt", "5 nt mean", "10 nt mean", "25 nt mean", "50 nt mean", "100 nt mean"}
 
 // rangeModes are the web's Coordinate range options; the full mapped
 // reference needs the gene's reference length.
@@ -203,7 +203,7 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 					s.profile.Picked = -1
 				}
 			})
-			hint := "At 1 nt resolution, each plotted value is the number of overlapping interaction arms, matching the legacy viewpoint interpretation."
+			hint := "With a mapped reference FASTA, Full mapped reference plots the whole RNA, zero-coverage positions included."
 			if s.fullReference() {
 				hint = "The full mapped reference uses coordinates 1 through its FASTA length; Start and End are ignored."
 			}
@@ -216,7 +216,7 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 				return
 			}
 			if d.adjusted {
-				notice(c, fmt.Sprintf("Requested %s nt resolution; the plot uses %s nt to keep this plot responsive.",
+				notice(c, fmt.Sprintf("Requested %s nt resolution; the plot uses %s nt to stay responsive.",
 					FormatNumber(int64(d.requested)), FormatNumber(int64(d.bin))))
 			}
 			Card(c, "", func() {
@@ -256,7 +256,7 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 					i := s.profile.Picked
 					if i < 0 || i >= s.profile.Len() {
 						ui.Text(c, "Select a viewpoint bar").Bold()
-						ui.Text(c, "Click a plotted interval to send its coordinates to Region Explorer.").FontSize(FontSmall).TextColor(t.TextMuted)
+						ui.Text(c, "Its interval and mean coverage then appear here, ready to explore as a region.").FontSize(FontSmall).TextColor(t.TextMuted)
 						ui.Row(c).Gap(Space6).Children(func() {
 							stat(c, "Maximum coverage", webFormatValue(d.max))
 							stat(c, "Resolution", FormatNumber(int64(d.bin))+" nt")
@@ -275,7 +275,6 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 				})
 				partnerCard(c, "Partners in range", d.partners, d.measure, 8)
 			})
-			methodNote(c, "Each matching arm contributes across all of its inclusive RNA coordinates. One-nucleotide bins reproduce the original HYB2 viewpoint count; larger bins display mean coverage per nucleotide. A mapped FASTA can extend the graph across the complete reference, including zero-coverage positions.")
 		})
 	})
 }

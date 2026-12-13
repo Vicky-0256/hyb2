@@ -186,7 +186,7 @@ func (p *structurePage) irisPlan(pl *foldPlan) {
 	}
 	pl.req.Parameters = map[string]any{"K": k, "C": c, "fraction": s.fraction, "kRange": stems}
 	pl.limits = []string{
-		fmt.Sprintf("IRIS desktop adaptation · up to %s nt and %s evidence rows · 37 °C · nested structures.",
+		fmt.Sprintf("HYB2's IRIS adaptation · up to %s nt and %s records · 37 °C · nested structures.",
 			FormatNumber(stIrisMaxNT), FormatNumber(stIrisMaxRows)),
 		"Only chimeras with both arms inside the region are evidence; each adds one Gaussian support block.",
 		fmt.Sprintf("At most %s constrained folds and %s candidate ensembles per run.", FormatNumber(int64(stIrisMaxFoldsFor(pl.lengths))), FormatNumber(stIrisMaxSets)),
@@ -199,11 +199,11 @@ func (p *structurePage) irisPlan(pl *foldPlan) {
 	case pl.length == 0 || len(pl.lengths) == 0:
 		return
 	case pl.lengths[0] > stIrisMaxNT:
-		pl.problems = append(pl.problems, fmt.Sprintf("IRIS desktop limit is %s nt; select a smaller region.", FormatNumber(stIrisMaxNT)))
+		pl.problems = append(pl.problems, fmt.Sprintf("IRIS folds at most %s nt; select a smaller region.", FormatNumber(stIrisMaxNT)))
 	}
 	p.irisCheck(pl.gene, pl.ids, region[0][0], region[0][1])
 	if d := s.diag; d != nil && s.diagKey == p.irisKey(pl.gene, pl.ids, region[0][0], region[0][1]) && d.Counts.Contained == 0 {
-		pl.problems = append(pl.problems, "IRIS requires HYB evidence inside the selected reference region.")
+		pl.problems = append(pl.problems, "IRIS needs chimeric reads inside the selected reference region.")
 	}
 	viennaMemory(pl)
 	// the support matrix and stem sums: a few n x n float64 arrays
@@ -270,15 +270,15 @@ func (p *structurePage) irisRecovery(c *ui.Context, pl foldPlan) {
 		if d.Message != "" {
 			ui.Text(c, d.Message).FontSize(FontSmall)
 		}
-		ui.Text(c, fmt.Sprintf("HYB evidence: %s loaded; %s with both arms on this RNA; %s with forward coordinates; %s fully inside this region.",
+		ui.Text(c, fmt.Sprintf("Records: %s loaded; %s with both arms on this RNA; %s with forward coordinates; %s fully inside this region.",
 			FormatNumber(int64(d.Counts.Total)), FormatNumber(int64(d.Counts.SameRNA)), FormatNumber(int64(d.Counts.Forward)),
 			FormatNumber(int64(d.Counts.Contained)))).FontSize(FontSmall).TextColor(t.TextMuted)
 		if g := d.Suggestion; g != nil {
-			label := fmt.Sprintf("Use nearby HYB-supported region %s:%d-%d", g.RNA, g.Start, g.End)
+			label := fmt.Sprintf("Use nearby supported region %s:%d-%d", g.RNA, g.Start, g.End)
 			if ui.Button(c, label).Tooltip(label).Disabled(p.running()).Clicked() {
 				p.useIrisRegion()
 			}
-			ui.Text(c, "Changes the interval only. Review it, then run IRIS. Having HYB evidence does not guarantee enough "+
+			ui.Text(c, "Changes the interval only; review it, then run IRIS. Its chimeric reads may still give too few "+
 				"candidate structures for an ensemble.").FontSize(FontSmall).TextColor(t.TextMuted)
 		} else {
 			ui.Text(c, fmt.Sprintf("Choose another RNA or other samples with a complete arm pair within %s nt. "+
@@ -334,7 +334,7 @@ func (p *structurePage) irisAdvanced(c *ui.Context) {
 		s.defaults()
 	}
 	ui.Column(c).Gap(Space1).Padding(Space2, Space3).Radius(RadiusSmall).Background(t.Surface).Children(func() {
-		ui.Text(c, "IRIS redistributes HYB evidence, generates constrained structures, then selects a weighted ensemble. "+
+		ui.Text(c, "IRIS redistributes the support of the chimeric reads, generates constrained structures, then selects a weighted ensemble. "+
 			"Uses one reference region; nothing leaves this computer.").FontSize(FontSmall)
 		ui.Row(c).Gap(Space3).Children(func() {
 			if ui.Link(c, "IRIS source", "").Tooltip(stIrisSourceURL).Clicked() {
@@ -361,7 +361,7 @@ func (p *structurePage) irisAdvanced(c *ui.Context) {
 				ui.Text(c, fmt.Sprintf("Stem lengths to enumerate, %s, separated by spaces or commas. Default %s.", r["stemLength"], d.KRange)).FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 			ui.Text(c, fmt.Sprintf("K selects %g–%g representative structures. C retains up to %g candidates; higher values increase work. ", kr[0], kr[1], cr[1])+
-				"All compatible single- and double-stem constraints are considered within the desktop limits.").FontSize(FontSmall).TextColor(t.TextMuted)
+				"All compatible single- and double-stem constraints are considered, within the run limits.").FontSize(FontSmall).TextColor(t.TextMuted)
 			if ui.Button(c, "Reset to defaults").Disabled(!changed).Clicked() {
 				s.defaults()
 			}
@@ -389,7 +389,7 @@ func stIrisExplain(err string) (what, next string, ok bool) {
 	what = err
 	switch {
 	case strings.Contains(low, "complete hyb arm pair") || strings.Contains(low, "no hyb") || strings.Contains(low, "requires hyb evidence"):
-		next = "use the nearby HYB-supported region the form suggests, or choose other samples or another RNA."
+		next = "use the nearby supported region the form suggests, or choose other samples or another RNA."
 	case strings.Contains(low, "constrained folds") || strings.Contains(low, "no supported canonical stems"):
 		next = "select a smaller region, or change the support quantile or stem lengths under IRIS settings."
 	case strings.Contains(low, "only") && strings.Contains(low, "candidate"):

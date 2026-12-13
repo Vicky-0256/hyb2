@@ -30,11 +30,11 @@ const cmpValidation = "On the ZIKV virion comparison (ZAFR_REP1/2 vs ZILM_REP2/3
 // sent the test (deseq-card.js arcMapFed), worded for the desktop: here the
 // enriched regions and folding energy cards read the selected test
 // themselves, not the arc map.
-const cmpArcMapNote = "The Structure page's arc map now draws these HYB-derived merged interactions as its differential arcs, with its own padj cutoff. The enriched regions and folding energy below use this test directly, with their own padj cutoff (0.01 by default), so they can show fewer interactions than this table."
+const cmpArcMapNote = "The Structure page's arc map now draws these merged interactions, and the enriched regions and folding energy below read this test directly. Each uses its own padj cutoff (0.01 by default), so they can show fewer interactions than this table."
 
 // cmpStaleNotice is the web card's notice on a stale result (deseq-card.js
 // renderResult).
-const cmpStaleNotice = "Datasets, conditions or parameters changed after this result was computed; run the test again to update it."
+const cmpStaleNotice = "Samples, conditions or parameters changed after this result was computed; run the test again to update it."
 
 // cmpCell is one significant cell as drawn: Up is higher in A (red),
 // Alpha 0.2 + 0.8 × min(1, −log10 padj / 20).

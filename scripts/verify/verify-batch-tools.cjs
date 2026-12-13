@@ -300,7 +300,7 @@ lifecycleTest.then(async()=>{
   s.filters={search:'empty_1'};await run();
   assert.match(B.renderEnergy(s),/Cij is 0 for all pairs/);
   s.filters={search:'none'};r=await run();
-  assert.equal(r.cijTsv,header);assert.match(B.renderEnergy(s),/No eligible rows were calculated/);
+  assert.equal(r.cijTsv,header);assert.match(B.renderEnergy(s),/No eligible records were calculated/);
   delete r.cij;
   assert.match(B.renderEnergy(s),/Cij was not recorded for this run/);
   assert.equal(await s.file.text(),original,'source HYB remains unchanged');

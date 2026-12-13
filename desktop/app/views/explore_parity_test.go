@@ -242,7 +242,7 @@ func TestInteractionRecordActions(t *testing.T) {
 	settle(a, tt)
 	s.chosen = 0
 	tt.Frame()
-	if err := tt.Click("Open in contact map"); err != nil {
+	if err := tt.Click("Open in Contact map"); err != nil {
 		t.Fatal(err)
 	}
 	settle(a, tt)

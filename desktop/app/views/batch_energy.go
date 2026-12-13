@@ -25,8 +25,8 @@ import (
 
 // batchEngines are the web's engines: value, label and what to know.
 var batchEngines = [][3]string{
-	{"rnaduplex", "RNAduplex (ViennaRNA), intermolecular pairs only", "The HYB2 pipeline's default: only pairs between the two arms (bundled, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy."},
-	{"rnacofold", "RNAcofold (ViennaRNA), including arm-internal pairs", "ViennaRNA's MFE cofold (bundled, 37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt."},
+	{"rnaduplex", "RNAduplex (ViennaRNA), intermolecular pairs only", "The HYB2 pipeline's default (37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy."},
+	{"rnacofold", "RNAcofold (ViennaRNA), including arm-internal pairs", "ViennaRNA's MFE cofold (37 °C); combined arms up to 2,000 nt."},
 }
 
 // batchCost is an engine's records per job and time per record, for the
@@ -116,8 +116,7 @@ func (p *explorePage) batchSampleLabels() ([]string, map[string]string) {
 	return p.sampleLabels(ids)
 }
 
-const batchNoImports = "Only imported .hyb samples are offered: a sample run through the pipeline already has these energies from that run. " +
-	"None of the samples in the top bar's selection is an imported .hyb."
+const batchNoImports = "None of the samples in the top bar's selection is an imported .hyb; a sample run through the pipeline already has these energies."
 
 // batchHasReference: the sample's reference is in the project, so its arms
 // can be cut from it.
@@ -228,7 +227,7 @@ func (p *explorePage) batchEnergyView(c *ui.Context) {
 	ui.Scroll(c.Key("be-scroll")).Grow(1).Children(func() {
 		ui.Column(c).Gap(Space3).Children(func() {
 			Card(c, "HYB binding energies", func() {
-				ui.Text(c, "Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) of an imported .hyb from its reference's arm sequences. "+
+				ui.Text(c, "Recalculate the ΔG of each record from its two arms, in column 3 of an imported .hyb, using the sample's reference. "+
 					"When complete, the analysis table uses the updated HYB and its new index. The original file stays unchanged; the updated HYB, audit and parameters are saved in the run folder.").
 					FontSize(12).TextColor(t.TextMuted)
 				running := cmpTaskRows(c, p.a, "batch_energy")
@@ -254,7 +253,7 @@ func (p *explorePage) batchEnergyView(c *ui.Context) {
 					note += " Records: " + nameOr(describeFilters(p.ix.applied), "the Interactions filters (none set: every record)") + "."
 				}
 				ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
-				status := "Unmapped, antisense, ambiguous, over-limit or unselected rows retain their original energy and are listed in the audit."
+				status := "Unmapped, antisense, ambiguous, over-limit or unselected records keep their original energy and are listed in the audit."
 				if !hasReference {
 					status = batchNoReference
 				}
@@ -376,10 +375,10 @@ func (p *explorePage) batchCijCard(c *ui.Context, res *batchEnergyResult) {
 				saveExport(p.a, "Save the Cij pair counts", batchEnergyBase(res)+"-cij.tsv", func() ([]byte, error) { return os.ReadFile(path) })
 			}
 		})
-		ui.Text(c, "Cij counts cross-arm pair observations, with weight 1 per HYB row, not read multiplicity. It is not ΔG or a candidate structure score.").
+		ui.Text(c, "Cij counts cross-arm pair observations, each pair once per record, not weighted by reads. It is not ΔG or a candidate structure score.").
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		if cij.EvaluatedRecords == 0 {
-			ui.Text(c, "No eligible rows were calculated in this run; Cij is unavailable.").FontSize(FontSmall).TextColor(t.TextMuted)
+			ui.Text(c, "No eligible records were calculated in this run; Cij is unavailable.").FontSize(FontSmall).TextColor(t.TextMuted)
 			return
 		}
 		ui.Text(c, fmt.Sprintf("%s supported pairs · %s records with pairs · %s pair observations · maximum Cij %s",

@@ -89,7 +89,7 @@ func (p *structurePage) varnaButton(c *ui.Context, a *structureResult) {
 		return
 	}
 	records := stPickRecords(a.Records, p.record)
-	tip := "Open this window in VARNA, coloured by chimera support as the original Hyb2"
+	tip := "Open this window in VARNA, coloured by chimera support"
 	if len(records) != 1 {
 		tip = "Choose one window above to open it in VARNA"
 	}
@@ -227,9 +227,9 @@ func (p *structurePage) varnaView(c *ui.Context, a *structureResult) {
 	} else {
 		ui.Image(c, d.bitmap).FillWidth().MaxWidth(fitW).AspectRatio(float32(w) / float32(h)).Label(label)
 	}
-	note := "VARNA's drawing, as the original Hyb2's plot_VARNA; this result has no chimera counts to colour its bases."
+	note := "VARNA's drawing. This result has no chimera counts, so its bases are not coloured by support."
 	if scores, _, _ := varnaColorMap(src); scores != nil {
-		note = "VARNA's drawing, as the original Hyb2's plot_VARNA: each base is coloured by log2(count + 1), count the chimeras supporting the pair it forms, on Lau's scale."
+		note = "VARNA's drawing. Each paired base is coloured by log2(count + 1) of the chimeras supporting its pair, on Lau's scale; white bases have none."
 	}
 	ui.Text(c, note+" Open in VARNA to edit it.").FontSize(11).TextColor(t.TextMuted)
 }

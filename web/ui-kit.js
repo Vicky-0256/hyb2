@@ -419,8 +419,8 @@
     limits: DESKTOP_LIMITS,
     tagline: "The full HYB2 pipeline on your computer: from raw reads to .hyb files, analysis and longer RNA structures.",
     capabilities: [
-      { title: "Raw reads → .hyb", text: "FASTQ, FASTA or SAM, mapped with Bowtie2, hybrids called and checked" },
-      { title: "Same analysis pages", text: "The same analysis pages as Web, saved as projects on disk" },
+      { title: "Raw reads → .hyb", text: "FASTQ, FASTA or SAM: Bowtie2 mapping, hybrid calling and checks" },
+      { title: "Same analysis pages", text: "The same analysis pages as HYB2 Web Lite, saved as projects on disk" },
       { title: "Native CPLfold", text: "Set by memory, " + DESKTOP_LIMITS.cplfoldText + " (browser: " + formatTick(DESKTOP_LIMITS.webCplfoldNt) + "\u00a0nt), no capacity test" },
       { title: "Comparisons", text: "DESeq2 comparisons and QC" },
       { title: "Offline", text: "Works offline; data stays on your computer" }
@@ -531,9 +531,9 @@
     code: chimeraCode,
     diagram: chimeraDiagram,
     guide: function () {
-      return '<details class="chimera-guide"><summary>How to read these patterns</summary><p>5′ and 3′ identify the two arms in the read. Their positions are shown on the reference, not as a predicted fold. Shared boundaries follow the source coordinate comparisons exactly.</p><div class="chimera-guide-grid">' +
+      return '<details class="chimera-guide"><summary>How to read these patterns</summary><p>5′ and 3′ name the two arms in the read; the diagrams place them on the reference, not on a predicted fold.</p><div class="chimera-guide-grid">' +
         Object.keys(chimeraPatterns).map(function (key) { const info = chimeraInfo(key); return '<div><span class="chimera-code">' + escapeText(chimeraCode(key)) + '</span><strong>' + escapeText(info[0]) + '</strong>' + chimeraDiagram(key) + '<p>' + escapeText(info[2]) + '</p></div>'; }).join("") +
-        '</div><p>Source: HYB2 bin/chim_types and bin/hyb_chim_types.awk (Lau). Each pattern shows its HYB2 classification code (Type 1 to Type 13, Intermolecular), the code the data exports, the .hyb files and HYB2 Desktop use.</p></details>';
+        '</div><p>The code of each pattern (Type 1 to Type 13, Intermolecular) is the one exports and .hyb files use. Source: HYB2 bin/chim_types and bin/hyb_chim_types.awk (Lau).</p></details>';
     }
   };
 

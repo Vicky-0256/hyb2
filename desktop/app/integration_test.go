@@ -491,7 +491,7 @@ func TestBatchEnergyRefreshRealStack(t *testing.T) {
 	oldIndex := filepath.Join(project, app.Project.Sample(sample).Outputs.Index)
 	oldIndexHash := sha256.Sum256(read(oldIndex))
 	app.Navigate("explore", core.Obj{"tab": "interactions"})
-	waitFor(t, app, tt, func() bool { return tt.HasText("Showing 24 of 24 hybrids") })
+	waitFor(t, app, tt, func() bool { return tt.HasText("Showing 24 of 24 records") })
 	if tt.HasText("-28.1") || !tt.HasText("—") {
 		t.Fatalf("fixture must start without energies: %q", tt.Texts())
 	}

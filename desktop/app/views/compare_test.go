@@ -336,10 +336,10 @@ func TestCompareRunTestAndValidation(t *testing.T) {
 	params := req.Parameters.(map[string]any)
 	if req.Kind != "compare" || strings.Join(req.SamplesOne, ",") != "AFR_REP1,AFR_REP2" || strings.Join(req.SamplesTwo, ",") != "ZBRA_REP1,ZBRA_REP2" ||
 		params["min_count"] != 3 || params["range"] != 50 || params["padj_cutoff"] != 0.01 || params["similarity_min"] != 1 ||
-		params["label_one"] != "AFR · 2 datasets merged" || params["label_two"] != "BRA · 2 datasets merged" || req.ProjectPath != "/projects/zikv.hyb2proj" {
+		params["label_one"] != "AFR · 2 samples merged" || params["label_two"] != "BRA · 2 samples merged" || req.ProjectPath != "/projects/zikv.hyb2proj" {
 		t.Fatalf("request %+v params %+v", req, params)
 	}
-	for _, text := range []string{"Differential test · AFR · 2 datasets merged vs BRA · 2 datasets merged", "The test is running; results appear here when it finishes.", "Cancel"} {
+	for _, text := range []string{"Differential test · AFR · 2 samples merged vs BRA · 2 samples merged", "The test is running; results appear here when it finishes.", "Cancel"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
@@ -385,7 +385,7 @@ func TestCompareSimilarityHeatmap(t *testing.T) {
 	a.Navigate("compare", nil)
 	csSettle(a, tt)
 	for _, text := range []string{"Similarity heatmap", "Similar cells", "40",
-		"(count ≥ 10 in each); green = the smaller of the two summed counts, capped at the 95% quantile (40). As hyb2's plot_similarity_map."} {
+		"(count ≥ 10 in each); green = the smaller of the two summed counts, capped at the 95% quantile (40)."} {
 		if !tt.HasText(text) && !strings.Contains(strings.Join(tt.Texts(), "\n"), text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
@@ -414,7 +414,7 @@ func TestCompareQuickView(t *testing.T) {
 		t.Fatal(err)
 	}
 	csSettle(a, tt)
-	if !tt.HasText("Quick view · SUB · 2 datasets merged vs AFR · 2 datasets merged") {
+	if !tt.HasText("Quick view · SUB · 2 samples merged vs AFR · 2 samples merged") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	rows := p.quickRows()

@@ -29,7 +29,7 @@ func stPick(t *testing.T, tt *ui.Tester, engine string, two bool) {
 	t.Helper()
 	two = two || engine == engineCPLcofold || engine == engineRNAcofold
 	for _, label := range []string{
-		map[bool]string{true: "Guided by HYB chimeras", false: "Sequence only"}[stGuidedEngine(engine)],
+		map[bool]string{true: "Guided by chimeric reads", false: "Sequence only"}[stGuidedEngine(engine)],
 		map[bool]string{true: "Two regions", false: "One region"}[two],
 		stAlgorithmLabels[engine],
 	} {
@@ -525,7 +525,7 @@ func TestStructureResultProvenance(t *testing.T) {
 	csSettle(a, tt)
 	p := a.PageFor("structure").(*structurePage)
 	// the result's samples, shown as the web's provenance
-	if !tt.HasText("HYB evidence from AFR_REP1 + AFR_REP2.") && !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "HYB evidence from ") }) {
+	if !tt.HasText("Chimeric reads from AFR_REP1 + AFR_REP2.") && !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "Chimeric reads from ") }) {
 		t.Fatalf("no provenance: %q", tt.Texts())
 	}
 	// the evidence chosen now is not the result's: the web's warning
@@ -542,7 +542,7 @@ func TestStructureResultProvenance(t *testing.T) {
 	p.evidence = other
 	tt.Frame()
 	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
-		return strings.HasPrefix(s, "The HYB evidence has changed since this fold: it would now come from ") &&
+		return strings.HasPrefix(s, "The chimeric reads have changed since this fold: they would now come from ") &&
 			strings.HasSuffix(s, ". Run again to update the structure.")
 	}) {
 		t.Fatalf("no evidence warning: %q", tt.Texts())
@@ -551,7 +551,7 @@ func TestStructureResultProvenance(t *testing.T) {
 	// sequence only in the form: nothing to compare
 	p.setSteps(false, false)
 	tt.Frame()
-	if slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "The HYB evidence has changed") }) {
+	if slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "The chimeric reads have changed") }) {
 		t.Fatal("warning for a sequence-only form")
 	}
 }

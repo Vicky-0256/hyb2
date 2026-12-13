@@ -875,7 +875,7 @@ func (p *comparePage) runQuick() {
 func (p *comparePage) View(c *ui.Context) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).Padding(Space6).Gap(Space4).Children(func() {
-			PageHeader(c, "Compare", "Differential contacts between two conditions: DESeq2 on the 10-nt contact maps of the replicates (as hyb2_compare), merged into interactions.")
+			PageHeader(c, "Compare", "Find contacts that differ between two conditions, using replicates.")
 			p.controls(c)
 			p.list(c)
 			if p.mode == cmpModeQuick {
@@ -899,9 +899,9 @@ func (p *comparePage) controls(c *ui.Context) {
 		}
 		// A and B share the room equally; the run buttons keep their width.
 		ui.Grid(c).ColumnTracks(ui.Fr(1), ui.FitContent(), ui.Fr(1), ui.FitContent()).Gap(Space3).AlignItems(ui.End).Children(func() {
-			p.groupPicker(c.Key("cmp-a"), "A (condition one)", &p.keyA, cmpRed, options)
+			p.groupPicker(c.Key("cmp-a"), "Condition A", &p.keyA, cmpRed, options)
 			ui.Text(c, "vs").TextColor(t.TextMuted).Margin(0, 0, Space2, 0)
-			p.groupPicker(c.Key("cmp-b"), "B (condition two)", &p.keyB, cmpBlue, options)
+			p.groupPicker(c.Key("cmp-b"), "Condition B", &p.keyB, cmpBlue, options)
 			ui.Column(c).Gap(Space1).Margin(0, 0, 0, Space3).Children(func() {
 				ui.Text(c, fmt.Sprintf("%d + %d replicates", len(a.SelectionIDs(p.keyA)), len(a.SelectionIDs(p.keyB)))).
 					FontSize(FontSmall).Bold().TextColor(t.TextMuted)
@@ -928,13 +928,13 @@ func (p *comparePage) controls(c *ui.Context) {
 		ui.Collapsible(c.Key("cmp-settings"), "Settings", &p.settings, func() {
 			ui.Column(c).Gap(Space3).Padding(Space2, 0, 0, 0).Children(func() {
 				FieldGrid(c, p.cardWidth(), func() {
-					Field(c, "Keep cells with total count >", func() {
+					Field(c, "Test cells with total count above", func() {
 						ui.NumberInput(c.Key("cmp-min"), &p.minCount, 0, 1e6, 1).FillWidth().Label("Minimum count")
 					})
 					Field(c, "Merge range (nt)", func() {
 						ui.NumberInput(c.Key("cmp-range"), &p.mergeRange, 0, 100000, 10).FillWidth().Label("Merge range")
 					})
-					Field(c, "padj cutoff", func() {
+					Field(c, "Significant if padj below", func() {
 						ui.NumberInput(c.Key("cmp-padj"), &p.padj, 0.0001, 1, 0.01).FillWidth().Label("padj cutoff")
 					})
 					Field(c, "Similarity: keep cells with count ≥", func() {
@@ -971,9 +971,9 @@ func (p *comparePage) controls(c *ui.Context) {
 						ui.Select(c.Key("cmp-sim-panel"), &p.simPanel, cmpSimPanels).FillWidth().Label("Similarity panel")
 					})
 				}).AlignItems(ui.End)
-				ui.Text(c, "Labels and RNAs apply to the next test and quick view. With RNA Y set to another RNA the test compares the inter-RNA map: x on RNA X, y on RNA Y, hybrids written Y × X counted with their arms swapped (as the web app). Measure and normalisation change the quick view only: the test always uses raw record counts. The similarity panel is display only: on white, as similarity_heatmap.R, cells at the smallest count barely show; the grey panel shows them.").
+				ui.Text(c, "Labels and RNAs apply to the next test and quick view; with RNA Y set to another RNA the test compares the inter-RNA map (x on RNA X, y on RNA Y; records written Y × X count with their arms swapped). Measure and normalisation change the quick view only: the test always uses raw record counts. The similarity panel changes the display only: on white, cells at the smallest count barely show; the grey panel shows them.").
 					FontSize(FontSmall).TextColor(t.TextMuted)
-				ui.Text(c, "Only the differential test says whether a contact differs: it uses the replicates as the noise estimate and gives a padj per 10-nt cell, so it needs at least two biological replicates per condition. The quick view and the similarity heatmap only describe counts. The test follows hyb2_compare: DESeq2 Wald test (condition one vs two, alpha 0.01, independent filtering), but its size factors come from each sample's target-RNA library size: its .hyb records with either arm on RNA X (median-of-ratios when a sample has no .hyb). Cells with padj below the cutoff are significant, and significant cells within the merge range of a stronger one are merged into it. The similarity heatmap follows plot_similarity_map: each condition's replicates are summed into one map (as if their .hyb files were concatenated), cells below the similarity minimum are dropped from each map, and a cell in both maps shows the smaller count (1 keeps every cell, as hyb2 does).").
+				ui.Text(c, "Only the differential test says whether a contact differs: it uses the replicates to estimate noise and reports a padj for every 10-nt cell, so use at least two biological replicates per condition; the quick view and the similarity heatmap only describe the counts. The test compares condition A with B (independent filtering at alpha 0.01), with size factors from each sample's target-RNA library size, its .hyb records with either arm on RNA X (median-of-ratios for a sample without a .hyb); cells with padj below the cutoff are significant, and each merges into a stronger one within the merge range. The similarity heatmap follows plot_similarity_map: each condition's replicates are summed into one map (as if their .hyb files were concatenated), cells below the similarity minimum are dropped from each map, and a cell in both maps shows the smaller count (1 keeps every cell).").
 					FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 		})
@@ -1027,7 +1027,7 @@ func (p *comparePage) list(c *ui.Context) {
 			}
 		}
 		if len(p.comparisons) == 0 && running == 0 {
-			msg := "No differential tests yet. Pick A and B, then Run differential test."
+			msg := "No differential tests yet: choose Condition A and Condition B, then Run differential test."
 			if p.loading {
 				msg = "Loading…"
 			}
@@ -1169,7 +1169,7 @@ func (p *comparePage) results(c *ui.Context) {
 				cmpFact(c, "Run time", cmpSeconds(*s.Timings.TotalS), t.Text)
 			}
 		})
-		ui.Text(c, "padj is corrected over every tested cell. Before reporting an interaction, check that each replicate supports it (open the region in Explore for each sample): a small padj with a low mean count can still come from one replicate.").
+		ui.Text(c, "padj is corrected over every tested cell. Before reporting an interaction, check that every replicate supports it (open the region in Explore for each sample): a small padj with a low mean count can still come from one replicate.").
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		if result.Truncated {
 			ui.Text(c, fmt.Sprintf("The map shows the %s strongest of %s significant cells.",
@@ -1283,7 +1283,7 @@ func (p *comparePage) similarityCard(c *ui.Context, e *comparisonEntry, result *
 		if minimum > 1 {
 			note += fmt.Sprintf(" (count ≥ %g in each)", minimum)
 		}
-		note += fmt.Sprintf("; green = the smaller of the two summed counts, capped at the 95%% quantile (%g). As hyb2's plot_similarity_map.", result.Summary.SimilarityCap)
+		note += fmt.Sprintf("; green = the smaller of the two summed counts, capped at the 95%% quantile (%g).", result.Summary.SimilarityCap)
 		ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
 		TileGrid(c, 3, func() {
 			cmpStat(c, "Similar cells", FormatNumber(result.Summary.SimilarityCells), cmpGreen)
@@ -1534,7 +1534,7 @@ func (p *comparePage) actionRow(c *ui.Context, target *cmpTarget, ctx cmpContext
 		}
 		// a window fold is on one RNA: not for an inter-RNA cell
 		pair := ctx.Partner != ""
-		tip := "Fold the window spanning both arms with A's and with B's evidence"
+		tip := "Fold the window spanning both arms, guided by A's and by B's chimeric reads"
 		if pair {
 			tip = "The arms are on two RNAs; a window fold needs both on one"
 		}
@@ -1558,7 +1558,7 @@ func (p *comparePage) foldDialog(c *ui.Context) {
 	ui.Modal(c.Key("cmp-fold"), &p.foldOpen, func() {
 		ui.Column(c).Gap(Space3).Width(420).Children(func() {
 			ui.Text(c, fmt.Sprintf("Fold %s:%d–%d", plan.ctx.GeneA, plan.start, plan.end)).FontSize(FontTitle).Bold()
-			ui.Text(c, fmt.Sprintf("Two window folds (pseudoknots allowed) of %d nt: one with %s evidence, one with %s evidence. They appear on the Structure page.",
+			ui.Text(c, fmt.Sprintf("Two window folds (pseudoknots allowed) of %d nt: one guided by %s chimeric reads, one by %s chimeric reads. They appear on the Structure page.",
 				plan.end-plan.start+1, plan.ctx.LabelA, plan.ctx.LabelB)).TextColor(t.TextMuted)
 			ui.Row(c).Gap(Space2).Justify(ui.End).Children(func() {
 				if ui.Button(c, "Cancel").Clicked() {
@@ -1737,7 +1737,7 @@ func (p *comparePage) quickView(c *ui.Context) {
 			ui.Column(c).Gap(Space2).MinWidth(0).Children(func() {
 				ui.Text(c, "Bins ("+FormatNumber(int64(len(rows)))+")").Bold()
 				if len(rows) == 0 {
-					ui.Text(c, "No bin has hybrids in either group.").TextColor(t.TextMuted)
+					ui.Text(c, "No bin has records in either group.").TextColor(t.TextMuted)
 				} else {
 					unit := "per M"
 					if d.Normalisation == "none" {
@@ -1783,15 +1783,15 @@ func (p *comparePage) quickView(c *ui.Context) {
 // quickValueNote says what the quick view's values are, as the web's
 // comparisonValueDescription and its effect's pseudocount.
 func quickValueNote(d *cmpQuickResult) string {
-	unit := "HYB records"
+	unit := "records"
 	if d.Measure == "support" {
 		unit = "cluster-support units"
 	}
 	pseudo := trimFloat(d.Pseudocount)
 	if d.Normalisation == "none" {
-		return fmt.Sprintf("raw mean %s of each group's datasets, log2((A + %s) / (B + %s))", unit, pseudo, pseudo)
+		return fmt.Sprintf("raw mean %s of each group's samples, log2((A + %s) / (B + %s))", unit, pseudo, pseudo)
 	}
-	return fmt.Sprintf("mean per million %s of each group's datasets, log2((A + %s) / (B + %s))", unit, pseudo, pseudo)
+	return fmt.Sprintf("mean per million %s of each group's samples, log2((A + %s) / (B + %s))", unit, pseudo, pseudo)
 }
 
 // cmpQuickCells colours bins by the effect over its cap, as the web's

@@ -42,7 +42,7 @@ func cplSettings(cofold bool) foldEngine {
 
 // stReadSupport is the read support of every CPLfold and CPLcofold fold,
 // stKernels.DefaultKernel, as the web states it.
-const stReadSupport = "Read support (B_ij): RNAduplex pairs between the two arms of each chimera, with no arm-internal pairing. " +
+const stReadSupport = "Read support (B_ij): RNAduplex pairs between the two arms of each read, with no arm-internal pairing. " +
 	"The raw counts C give candidate scores and colours, and 3.6 C / (C + q) kcal/mol the folding bonus."
 
 // stKernelLabel is a kernel's short name in summaries. New folds always use
@@ -353,7 +353,7 @@ func (p *structurePage) cofoldPlan(pl *foldPlan) {
 	pl.limits = append(pl.limits, "Chimeras with one arm in each region join the strands; chimeras with both arms in one region are evidence within it.",
 		stReadSupport)
 	if p.cplcofoldHomodimerChoice() && p.homodimerOnly {
-		pl.limits = append(pl.limits, "Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute.")
+		pl.limits = append(pl.limits, "Homodimer filter active: only records marked as homodimers (overlap score ≥ 5) contribute.")
 	}
 	if !p.pseudoknot {
 		pl.limits = append(pl.limits, "Pseudoknots are off: crossing pairs are not predicted.")
@@ -575,12 +575,12 @@ func (p *structurePage) sequencePlan() foldPlan {
 	var strands []string
 	switch {
 	case record && cofold:
-		pl.problems = append(pl.problems, "A HYB record is one chimeric read, not two strands: paste RNA A and RNA B for RNAcofold, or choose One region.")
+		pl.problems = append(pl.problems, "A record is one chimeric read, not two strands: paste RNA A and RNA B for RNAcofold, or choose One region.")
 	case record:
 		r := p.src.record
 		switch {
 		case r == nil:
-			pl.problems = append(pl.problems, "Choose the HYB record whose sequence to fold.")
+			pl.problems = append(pl.problems, "Choose the record whose sequence to fold.")
 		case r.Sequence == "":
 			pl.problems = append(pl.problems, "This record's sequence cannot be read: its .hyb file changed after the index was built. "+
 				"Rebuild the index on the Data page, or paste the sequence.")
@@ -712,14 +712,14 @@ func (p *structurePage) recordChoice(c *ui.Context) {
 	p.loadRecords()
 	switch {
 	case p.src.loading:
-		ui.Spinner(c).Label("Loading the HYB records…")
+		ui.Spinner(c).Label("Loading the records…")
 		return
 	case p.src.recordsErr != "":
-		ui.Text(c, "Could not read the HYB records: "+p.src.recordsErr+". Check that the samples' index is built (Data page).").
+		ui.Text(c, "Could not read the records: "+p.src.recordsErr+". Check that the samples' index is built (Data page).").
 			FontSize(12).TextColor(t.Danger)
 		return
 	case len(p.src.records) == 0:
-		ui.Text(c, "No HYB records for these samples. Choose other samples, or paste the sequence.").
+		ui.Text(c, "No records for these samples. Choose other samples, or paste the sequence.").
 			FontSize(12).TextColor(t.TextMuted)
 		return
 	}
@@ -814,16 +814,6 @@ func (p *structurePage) form(c *ui.Context) {
 	pl := p.plan()
 	w, _ := p.a.ContentSize()
 	ui.Column(c).Gap(Space3).Children(func() {
-		intro := "Predict the secondary structure of one RNA"
-		if p.twoRegionsForm() {
-			intro = "Fold two regions, of one RNA or of two RNAs"
-		}
-		if stGuidedEngine(p.engine) {
-			intro += ", guided by the chimeric reads of your samples."
-		} else {
-			intro += ", from the sequence alone."
-		}
-		ui.Text(c, intro).FontSize(FontSmall).TextColor(t.TextMuted)
 		if p.prefillNote != "" {
 			Notice(c, p.prefillNote, t.Accent)
 		}
@@ -1015,7 +1005,7 @@ func (p *structurePage) samplesField(c *ui.Context, pl foldPlan) {
 			currentEv = evLabels[i]
 		}
 	}
-	evidenceLabel := "Samples: their chimeric reads guide the fold"
+	evidenceLabel := "Chimeric reads from"
 	switch {
 	case !stGuidedEngine(p.engine) && p.src.kind != stSourceReference:
 		evidenceLabel = "Samples (their chimeric reads are not used)"
@@ -1129,7 +1119,7 @@ var stAlgorithmLabels = map[string]string{
 var stAlgorithmNotes = map[string]string{
 	engineCPLfold:   "Hyb2's fold: the chimeras become a bonus matrix that guides a beam search of Turner energies; pseudoknots are optional.",
 	engineCPLcofold: "Hyb2's fold of two strands: chimeras with one arm in each region join them.",
-	engineComrades:  "HYB2 COMRADES variant: RNAduplex arm-pair stems, fitted as hard pairs with ViennaRNA, or with mfold on macOS and Linux (COMRADES settings); two regions are joined by the original 100-nt spacer.",
+	engineComrades:  "Stems of RNAduplex pairs between read arms, fitted as hard pairs with ViennaRNA (or mfold on macOS and Linux); two regions are joined by a 100-nt spacer.",
 	engineIRIS:      "A weighted ensemble of one to three structures built from the stems the chimeras support.",
 	engineVienna:    "The minimum-free-energy structure of the sequence alone, with optional hard pairs.",
 	engineRNAcofold: "The minimum-free-energy structure of the two strands, from their sequences alone.",
@@ -1170,7 +1160,7 @@ func (p *structurePage) stepFields(c *ui.Context) {
 	evidence := map[bool]string{true: "guided", false: "sequence"}[guided]
 	Field(c, "Evidence", func() {
 		ui.RadioGroup(c.Key("st-step-evidence"), func() {
-			ui.Radio(c, &evidence, "guided", "Guided by HYB chimeras").OnChange(p.changeSteps(true, two))
+			ui.Radio(c, &evidence, "guided", "Guided by chimeric reads").OnChange(p.changeSteps(true, two))
 			ui.Radio(c, &evidence, "sequence", "Sequence only").OnChange(p.changeSteps(false, two))
 		}).Label("Evidence")
 	})
@@ -1257,7 +1247,7 @@ func (p *structurePage) advanced(c *ui.Context) {
 			foldNumberRow(c, "st-alpha", "Evidence weight (alpha)", &p.alpha, r["alpha"], 0.05,
 				fmt.Sprintf("How strongly chimeric reads pull bases together, %s. 0 ignores them (energy only). Default %g.", r["alpha"], stDefaultAlpha))
 			foldNumberRow(c, "st-beam", "Beam size", &p.beam, r["beamSize"], 10,
-				fmt.Sprintf("How many partial structures CPLfold keeps per position. Larger is slower. Default %g, as on the web.", stDefaultBeam))
+				fmt.Sprintf("How many partial structures CPLfold keeps per position. Larger is slower. Default %g.", stDefaultBeam))
 			foldNumberRow(c, "st-phase1", "Phase-1 candidates", &p.phase1, r["maxPhase1"], 1,
 				fmt.Sprintf("Candidate structures carried from the first phase into the second. Default %g.", stDefaultPhase1))
 			foldNumberRow(c, "st-delta", "Energy window", &p.delta, r["energyDelta"], 0.5,

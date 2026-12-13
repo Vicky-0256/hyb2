@@ -40,7 +40,7 @@ func TestStructureOutput(t *testing.T) {
 	mustClick(t, tt, "All windows")
 	mustClick(t, tt, "Window 101-109")
 	csSettle(a, tt)
-	mustHave(t, tt, gene+"101-109  dG -1.50 kcal/mol  Cij sum 5  COMRADES score 10", "Cij is the number of chimeras supporting a base pair.",
+	mustHave(t, tt, gene+"101-109  dG -1.50 kcal/mol  Cij sum 5  COMRADES score 10", "Cij is the number of chimeras supporting a base pair; Cij sum counts it once per pair",
 		"Each pair's i, j and Cij, tab-separated.", "109 C | primary · Cij 3 · HYB bonus 0.9000", "108 C | primary · Cij 0 · HYB bonus 0.0000")
 	tt.SetSize(1100, 1100)
 	tt.Scroll(700, 500, 0, 4000)

@@ -101,11 +101,11 @@
   const analysisPages = [
     { id: "overview", label: "Overview", shortLabel: "OV" },
     { id: "interactions", label: "Interactions", shortLabel: "IX" },
-    { id: "contact-map", label: "Contact Map", shortLabel: "CM" },
+    { id: "contact-map", label: "Contact map", shortLabel: "CM" },
     { id: "viewpoint", label: "Viewpoint", shortLabel: "VP" },
-    { id: "region", label: "Region Explorer", shortLabel: "RX" },
+    { id: "region", label: "Region explorer", shortLabel: "RX" },
     { id: "compare", label: "Compare", shortLabel: "CP" },
-    { id: "structure", label: "RNA Structure", shortLabel: "RS" }
+    { id: "structure", label: "RNA structure", shortLabel: "RS" }
   ];
   const reportPage = { id: "report", label: "Report", shortLabel: "RP" };
   const workspacePages = analysisPages.concat([reportPage]);
@@ -832,7 +832,7 @@
       '  <h2 id="landing-ways-title" class="landing-ways-title">Two ways to run HYB2</h2>',
       '  <div class="ways-grid">',
       '    <section class="ways-col ways-web" aria-labelledby="ways-web-title">',
-      '      <header class="ways-head"><h3 id="ways-web-title">Web</h3><span class="ways-where">in this browser</span></header>',
+      '      <header class="ways-head"><h3 id="ways-web-title">HYB2 Web Lite</h3><span class="ways-where">in this browser</span></header>',
       row("Start from", ".hyb or .hyb.gz files"),
       row("Pipeline", '<span aria-hidden="true">—</span><span class="visually-hidden">None; it reads finished .hyb files</span>'),
       row("Analysis", "All analysis pages"),
@@ -877,9 +877,9 @@
       status(hasFiles, 'File reading'),
       status(hasWorker, 'Background parsing workers'),
       status(hasWasm, 'ViennaRNA WebAssembly folding', 'Load on first run'),
-      status(hasWorker && hasWasm, 'CPLfold Pyodide worker · capacity measured when needed', 'Load on first run'),
+      status(hasWorker && hasWasm, 'CPLfold Pyodide worker', 'Load on first run'),
       '</ul>',
-      '<p class="web-capability-note">These checks confirm browser support. Folding engines are loaded and verified when first used; CPLfold capacity is measured separately.</p>',
+      '<p class="web-capability-note">Folding engines load and are checked when first used; CPLfold capacity is measured on the RNA structure page.</p>',
       "</details>"
     ].join("");
   }
@@ -977,7 +977,7 @@
       "<summary>First launch (unsigned app)</summary>",
       hasMac || hasWindows ? "<p>HYB2 Desktop is not yet signed with an Apple or Microsoft developer certificate, so macOS and Windows warn the first time it opens." +
         (checksums ? " You can verify the download using the checksums below." : "") + "</p>" : "",
-      hasMac ? "<p><strong>macOS:</strong> drag HYB2 Desktop to Applications and open it once. When macOS says it cannot verify the app, choose Done. Then open System Settings → Privacy &amp; Security, scroll down and choose Open Anyway next to HYB2 Desktop, and confirm with your password. Later launches open normally. Alternatively, run <code>xattr -dr com.apple.quarantine \"/Applications/HYB2 Desktop.app\"</code> in Terminal.</p>" : "",
+      hasMac ? "<p><strong>macOS:</strong> drag HYB2 Desktop to Applications and open it once; when macOS says it cannot verify the app, choose Done. Then, in System Settings → Privacy &amp; Security, scroll down, choose Open Anyway next to HYB2 Desktop and confirm with your password; later launches open normally. Or run <code>xattr -dr com.apple.quarantine \"/Applications/HYB2 Desktop.app\"</code> in Terminal.</p>" : "",
       hasWindows ? "<p><strong>Windows:</strong> if the browser holds the download, choose Keep. When SmartScreen shows “Windows protected your PC”, choose More info → Run anyway.</p>" : "",
       linuxInstall.length ? "<p><strong>Linux:</strong> " + linuxInstall.join(", or ") + ".</p>" : "",
       "</details>"
@@ -1071,7 +1071,7 @@
       '  <div class="file-card-header">',
       "    <div>",
       "      <h2>Start with interaction data</h2>",
-      "      <p>Choose one HYB file. After it is parsed, you can add a reference FASTA before entering analysis.</p>",
+      "      <p>Choose one HYB file; a reference FASTA is optional.</p>",
       "    </div>",
       "  </div>",
       '  <input id="hyb-file-input" class="visually-hidden" type="file" tabindex="-1" accept=".hyb,.txt,.gz,text/plain" aria-label="Choose a HYB file">',
@@ -1091,7 +1091,7 @@
       '    <div class="reference-upload-copy">',
       '      <span class="reference-upload-kicker">Optional reference</span>',
       '      <h3 id="reference-upload-title">Add a FASTA for RNA structure</h3>',
-      '      <p>Choose it now, after HYB parsing, or later from the workspace.</p>',
+      '      <p>Choose it now, after parsing or later in the Data panel.</p>',
       "    </div>",
       '    <div class="reference-upload-actions">',
       '      <span class="reference-file-name' + (landingFastaFile ? "" : " is-empty") + '" title="' + escapeAttribute(landingFastaFile ? landingFastaFile.name : "No FASTA selected") + '">' + escapeHtml(landingFastaFile ? landingFastaFile.name : "No FASTA selected") + "</span>",
@@ -1099,8 +1099,8 @@
       landingFastaFile ? '      <button class="quiet-button" type="button" data-action="remove-landing-fasta">Remove</button>' : "",
       "    </div>",
       "  </section>",
-      '  <p class="privacy-note">Files are read and processed locally in this browser. This page has no upload endpoint.</p>',
-      '  <p class="card-footnote">Recommended working size: up to 50&nbsp;MB. Larger files are streamed to a dedicated worker to keep the interface responsive.</p>',
+      '  <p class="privacy-note">Files are read and processed in this browser tab; nothing you load is uploaded.</p>',
+      '  <p class="card-footnote">Recommended working size: up to 50&nbsp;MB. Larger files load in a background worker, so the page stays responsive.</p>',
       "</div></div>"
     ].join("");
   }
@@ -1118,7 +1118,7 @@
       '    <details class="example-more" data-open-key="landing-example"' + (window.Hyb2OpenSections && window.Hyb2OpenSections["landing-example"] ? " open" : "") + '>',
       '      <summary>What the example contains</summary>',
       '      <span class="example-badge">1-in-10 subset · 4 replicates</span>',
-      '      <p class="example-copy">ZIKV virion RNA of the African lineage (ZAFR, replicates 1 and 2) and the Asian lineage (ZASI = ZILM, French Polynesian isolate, replicates 2 and 3): every 10th record of each replicate .hyb (133,457 records, 6.9&nbsp;MB compressed), each on its own genome. The primary file is ZAFR replicate 1; the Compare page gets all four replicates (10&#8209;nt bins, similarity minimum 10) and an arc map preloaded with CPLfold pseudoknot-free genome folds of both lineages and the NC_035889 gene track. Running the differential test there fills every panel of the summary figure. Because the data are a subset, the panels reproduce the method, not the published numbers.</p>',
+      '      <p class="example-copy">ZIKV virion RNA of the African lineage (ZAFR, replicates 1 and 2) and the Asian lineage (ZASI = ZILM, French Polynesian isolate, replicates 2 and 3): every 10th record of each replicate .hyb (133,457 records, 6.9&nbsp;MB compressed), each on its own genome. The primary file is ZAFR replicate 1; Compare gets all four replicates (10&#8209;nt bins, similarity minimum 10) and an arc map with CPLfold pseudoknot-free genome folds of both lineages and the NC_035889 gene track. Because the data are a subset, the results reproduce the method, not the published numbers.</p>',
       '      <div class="example-files" aria-label="Included example files">',
       example.downloads.map(function (item) {
         return '        <div class="example-file"><span class="example-file-kind">' + escapeHtml(item.kind) + '</span><code title="' + escapeAttribute(item.note) + '">' + escapeHtml(item.file) +
@@ -1139,7 +1139,7 @@
     const text = setup.error
       ? "Example comparison setup stopped: " + setup.error
       : (setup.ready
-        ? "Compare page ready: " + example.labels.A + " (ZAFR_REP1, ZAFR_REP2) vs " + example.labels.B + " (ZILM_REP2, ZILM_REP3), 10\u2011nt bins, similarity minimum 10; the arc map has both CPLfold structures and the gene track. On the Compare page, run the differential test to find which contacts differ and to fill the figure panels that depend on it."
+        ? "Compare page ready: " + example.labels.A + " (ZAFR_REP1, ZAFR_REP2) vs " + example.labels.B + " (ZILM_REP2, ZILM_REP3), 10\u2011nt bins, similarity minimum 10; the arc map has both CPLfold structures and the gene track. Run the differential test there to find which contacts differ and fill the figure panels that depend on it."
         : setup.stage + (setup.total ? " (" + formatNumber(setup.done) + " of " + formatNumber(setup.total) + ")" : "") + "…");
     return '  <p class="prepared-file-note example-setup' + (setup.error ? " is-error" : "") + '" aria-live="polite"><strong>Example.</strong> ' + escapeHtml(text) + "</p>" +
       (setup.error
@@ -1231,26 +1231,26 @@
       ? (fasta ? "Updating…" : "Reading…")
       : (fasta ? "Ready" : "Optional");
     const fastaDetail = fastaLoad
-      ? "The reference file will remain available while you enter the workspace."
-      : (fasta ? formatNumber(sequenceCount) + " sequence" + (sequenceCount === 1 ? "" : "s") + " · " + formatNumber(mappedCount) + " RNA mapping" + (mappedCount === 1 ? "" : "s") : "Needed for reference-based RNA structure and full-reference Viewpoint.");
+      ? "It keeps loading if you enter analysis now."
+      : (fasta ? formatNumber(sequenceCount) + " sequence" + (sequenceCount === 1 ? "" : "s") + " · " + formatNumber(mappedCount) + " RNA mapping" + (mappedCount === 1 ? "" : "s") : "Needed for region sequences, reference-based RNA structure and full-reference Viewpoint.");
     return [
       '<div class="file-card"><div class="file-card-inner prepared-file-card">',
       '  <div class="file-card-header">',
       "    <div>",
       '      <span class="file-card-kicker">Step 1 complete</span>',
       '      <h2>Review files before analysis</h2>',
-      '      <p>The HYB file is parsed. Add an optional reference FASTA now, then open the analysis workspace when you are ready.</p>',
+      '      <p>The HYB file is parsed; add a reference FASTA now if you need one.</p>',
       "    </div>",
       '    <span class="status-chip">Files ready</span>',
       "  </div>",
       '  <section class="prepared-next-step" aria-label="Enter analysis workspace">',
-      '    <div><span class="file-card-kicker">Step 2</span><strong>Open the analysis workspace</strong><span>Overview, interactions, contact maps, Compare, RNA structure and the report.</span></div>',
+      '    <div><span class="file-card-kicker">Step 2</span><strong>Open the analysis workspace</strong><span>Overview, Interactions, Contact map, Compare, RNA structure and the Report.</span></div>',
       '    <button class="button" type="button" data-action="enter-analysis">Enter analysis</button>',
       "  </section>",
       '  <section class="prepared-file-list" aria-label="Files ready for analysis">',
       '    <div class="prepared-file-row">',
       '      <span class="prepared-file-kind prepared-file-kind-hyb">HYB</span>',
-      '      <div class="prepared-file-details"><strong title="' + escapeAttribute(summary.fileName || "HYB file") + '">' + escapeHtml(summary.fileName || "HYB file") + '</strong><span>' + (example && state.exampleSetup ? escapeHtml("Primary dataset, condition " + example.primary.condition + " (" + example.labels[example.primary.condition] + ")") + " · " : "") + formatBytes(summary.fileSize) + " · " + formatNumber(summary.validRecords) + ' valid records</span></div>',
+      '      <div class="prepared-file-details"><strong title="' + escapeAttribute(summary.fileName || "HYB file") + '">' + escapeHtml(summary.fileName || "HYB file") + '</strong><span>' + (example && state.exampleSetup ? escapeHtml("Primary sample, condition " + example.primary.condition + " (" + example.labels[example.primary.condition] + ")") + " · " : "") + formatBytes(summary.fileSize) + " · " + formatNumber(summary.validRecords) + ' valid records</span></div>',
       '      <span class="prepared-file-status is-ready">Ready</span>',
       "    </div>",
       '    <div class="prepared-file-row prepared-file-row-reference">',
@@ -1262,11 +1262,11 @@
       "    </div>",
       "  </section>",
       renderExampleFileRows(),
-      '  <p class="prepared-file-note"><strong>FASTA is optional.</strong> Interaction tables and contact maps can run without it; reference-based structure and full-reference coordinate views need a mapped sequence. With several genomes, choose one FASTA per genome (several files at once); you can add or replace FASTA files later in the Data panel.</p>',
+      '  <p class="prepared-file-note"><strong>FASTA is optional.</strong> Interactions and Contact map work without it. With several genomes, choose one FASTA per genome (several files at once); add or replace them later in the Data panel.</p>',
       renderExampleSetup(),
       '  <div class="prepared-file-actions"><button class="button button-secondary" type="button" data-action="reset-file">Choose another HYB</button></div>',
       '  <input id="fasta-file-input" class="visually-hidden" type="file" tabindex="-1" accept=".fa,.fasta,.fna,.fas,text/plain" multiple aria-label="Choose an optional reference FASTA file">',
-      '  <p class="privacy-note">Files are read and processed locally in this browser. This page has no upload endpoint.</p>',
+      '  <p class="privacy-note">Files are read and processed in this browser tab; nothing you load is uploaded.</p>',
       "</div></div>"
     ].join("");
   }
@@ -1318,7 +1318,7 @@
       '<div class="file-card"><div class="file-card-inner load-state">',
       '  <p class="load-file-name" title="' + escapeAttribute(load.fileName) + '">' + escapeHtml(load.fileName) + "</p>",
       '  <p class="load-status">' + escapeHtml(load.stage) + "… · " + formatNumber(load.parsedRecords || 0) + " valid records found</p>",
-      '  <div class="progress-bar" role="progressbar" aria-label="Local HYB parsing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + percent + '"><span style="width:' + percent + '%"></span></div>',
+      '  <div class="progress-bar" role="progressbar" aria-label="HYB parsing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + percent + '"><span style="width:' + percent + '%"></span></div>',
       '  <ol class="parse-steps">',
       stages.map(function (stage, index) {
         const className = index < stageIndex ? " is-complete" : index === stageIndex ? " is-current" : "";
@@ -1343,7 +1343,7 @@
       renderMobileNav(),
       renderDialog(),
       '  <input id="hyb-file-input" class="visually-hidden" type="file" tabindex="-1" accept=".hyb,.txt,.gz,text/plain" aria-label="Replace HYB file">',
-      '  <input id="comparison-file-input" class="visually-hidden" type="file" tabindex="-1" accept=".hyb,.txt,.gz,text/plain" multiple aria-label="Add HYB datasets for comparison">',
+      '  <input id="comparison-file-input" class="visually-hidden" type="file" tabindex="-1" accept=".hyb,.txt,.gz,text/plain" multiple aria-label="Add HYB files for comparison">',
       '  <input id="fasta-file-input" class="visually-hidden" type="file" tabindex="-1" accept=".fa,.fasta,.fna,.fas,text/plain" multiple aria-label="Choose a reference FASTA file">',
       renderToast(),
       "</div>"
@@ -1389,12 +1389,12 @@
       return [];
     }
     const ids = function (list) { return list.map(function (dataset) { return dataset.id; }).join(","); };
-    const scopes = [{ value: ids(datasets), kind: "all", label: "All " + datasets.length + " datasets merged" }];
+    const scopes = [{ value: ids(datasets), kind: "all", label: "All " + datasets.length + " samples merged" }];
     ["A", "B"].forEach(function (condition) {
       const members = datasets.filter(function (dataset) { return dataset.condition === condition; });
       if (members.length > 1 && members.length < datasets.length) {
         const name = condition === "A" ? state.comparison.conditionALabel : state.comparison.conditionBLabel;
-        scopes.push({ value: ids(members), kind: condition, label: (name || "Condition " + condition) + " · " + members.length + " datasets merged" });
+        scopes.push({ value: ids(members), kind: condition, label: (name || "Condition " + condition) + " · " + members.length + " samples merged" });
       }
     });
     datasets.forEach(function (dataset) {
@@ -1428,7 +1428,7 @@
     if (!options) {
       return "";
     }
-    return '        <label class="header-scope"><span class="visually-hidden">Datasets analysed</span><select id="analysis-scope" title="Datasets merged by Overview, Interactions, Viewpoint, Region Explorer and the Report. Contact Map draws one dataset of its choice, RNA Structure takes its evidence as set by HYB evidence from, and Compare keeps its own conditions.">' +
+    return '        <label class="header-scope"><span class="visually-hidden">Samples analysed</span><select id="analysis-scope" title="Samples merged by Overview, Interactions, Viewpoint, Region explorer and the Report; Contact map, RNA structure and Compare keep their own choice.">' +
       options + "</select></label>";
   }
 
@@ -1440,8 +1440,8 @@
     if (!options) {
       return "";
     }
-    return drawerSection("Datasets analysed", '<label class="control-field drawer-scope"><span class="visually-hidden">Datasets analysed</span><select id="analysis-scope-drawer">' + options + "</select></label>" +
-      "<p>Overview, Interactions, Viewpoint, Region Explorer and the Report merge these datasets. Contact Map, RNA Structure and Compare keep their own choice.</p>");
+    return drawerSection("Samples analysed", '<label class="control-field drawer-scope"><span class="visually-hidden">Samples analysed</span><select id="analysis-scope-drawer">' + options + "</select></label>" +
+      "<p>Overview, Interactions, Viewpoint, Region explorer and the Report merge these samples; Contact map, RNA structure and Compare keep their own choice.</p>");
   }
 
   // The header's scope list while the page keeps its old markup during a data
@@ -1500,7 +1500,7 @@
     pageData.setSelection(selection, { keepState: true });
     render();
     updateInteractionHash();
-    showToast("Analysing " + (ids.length === 1 ? "one dataset" : ids.length + " datasets merged") + ".");
+    showToast("Analysing " + (ids.length === 1 ? "one sample" : ids.length + " samples merged") + ".");
   }
 
   // A scope change keeps each page's settings while its RNA is still in the
@@ -1818,9 +1818,9 @@
         drawerSection("What happens to your files", "<ul class=\"drawer-list\">" +
           "<li>HYB and FASTA files are read by this tab; there is no upload step and no server.</li>" +
           "<li>Results are kept in this tab’s memory only. Refreshing the page or starting over removes them.</li>" +
-          "<li>Your files and results are never stored in the browser. Only your Display settings (theme, motion, table density) and the measured RNA Structure size limit are kept, so they apply on your next visit. The site has no analytics.</li>" +
+          "<li>Your files and results are never stored in the browser; only the Display settings (theme, motion, table density) and the measured RNA structure size limit are kept for your next visit. The site has no analytics.</li>" +
           "</ul>"),
-        drawerSection("The one exception you control", "<p>Related research on the RNA Structure page is off by default. When you turn it on, only the identifier and species you confirm are sent to EBI (RNAcentral and Europe PMC).</p>"),
+        drawerSection("The one exception you control", "<p>Related research on the RNA structure page is off by default. When you turn it on, only the identifier and species you confirm are sent to EBI (RNAcentral and Europe PMC).</p>"),
         state.analysisEntered ? '<div class="drawer-links"><button class="quiet-button" type="button" data-action="navigate" data-page="privacy">Read the full privacy notes</button></div>' : ""
       ].join(""));
     }
@@ -1854,7 +1854,7 @@
     }
 
     if (state.dialog === "files" && state.summary) {
-      return renderDrawer("files", "Data", "The files this session is analysing, how their RNA names match the reference, and how to reproduce the results.",
+      return renderDrawer("files", "Data", "The files analysed, how their RNA names match the reference and how to reproduce the results.",
         renderDrawerScope() +
         window.Hyb2Pages.getFilesDialogBody(state) +
         drawerSection("Start over", '<p>Removes every loaded file and result from this tab and returns to the start page.</p><div class="inline-actions"><button class="button button-danger" type="button" data-action="start-over">Start over…</button></div>', "drawer-danger"));
@@ -1917,47 +1917,47 @@
   const PAGE_HELP = {
     landing: ["Start a session", [
       "Drop a .hyb file (the output of the hyb pipeline) or press Try example to load the ZIKV virion comparison.",
-      "Add a reference FASTA if you want sequences, region extraction and RNA structure prediction.",
+      "Add a reference FASTA for region sequences, reference-based RNA structure and full-reference Viewpoint.",
       { html: rawReadsSentenceHtml }
     ]],
     overview: ["Overview", [
-      "A summary of the loaded file: how many records, which RNAs and chimera types it contains.",
+      "Counts and data quality of the samples analysed.",
       "Top interacting RNAs counts each record once per arm, so an RNA paired with itself counts twice.",
-      "Next: open Interactions to filter records, or Contact Map to see where on the RNA they fall."
+      "Next: open Interactions to filter records, or Contact map to see where on the RNA they fall."
     ]],
     interactions: ["Interactions", [
-      "Every chimeric record in the file, one row each. Filter by RNA, partner or score.",
-      "Click a row to see both arms, their coordinates and the read it came from.",
-      "Export the filtered rows as CSV or HYB to continue in other tools."
+      "Filter, inspect and export records.",
+      "Filter by RNA, partner or score; click a row to see both arms, their coordinates and the read it came from.",
+      "Export the filtered records as CSV or HYB to continue in other tools."
     ]],
-    "contact-map": ["Contact Map", [
-      "Each cell counts records whose two arms fall in that pair of position bins (X: first RNA, Y: second).",
+    "contact-map": ["Contact map", [
+      "Each cell counts the records whose two arms fall in that pair of bins (X: first RNA, Y: second).",
       "Bright cells are frequent contacts; a diagonal band is local folding, off-diagonal spots are long-range.",
-      "Drag to zoom, click a cell to list its records, then send it to Region Explorer or RNA Structure."
+      "Drag to zoom, click a cell to list its records, then send it to Region explorer or RNA structure."
     ]],
     viewpoint: ["Viewpoint", [
+      "How many record arms cover each position along one RNA.",
       "Pick one region of an RNA and see where along the RNA its partners bind.",
-      "Peaks are positions that pair with your viewpoint more often than elsewhere.",
-      "Select a bar to inspect those records."
+      "Peaks are positions that pair with your viewpoint more often than elsewhere; select a bar to inspect those records."
     ]],
-    region: ["Region Explorer", [
-      "Enter a range of an RNA to list every record that touches it and its main partners.",
-      "With a reference FASTA you also get the sequence, ready to copy or fold.",
-      "Send the region to RNA Structure to predict its fold with these interactions as evidence."
+    region: ["Region explorer", [
+      "Find interactions that overlap a chosen RNA region.",
+      "Enter a range to list every record that touches it and its main partners; with a reference FASTA, also its sequence to copy or fold.",
+      "Send the region to RNA structure to predict its fold with these interactions as evidence."
     ]],
     compare: ["Compare", [
-      "Contrast two conditions, each with biological replicates (the example: ZAFR vs ZASI).",
+      "Find contacts that differ between two conditions, using replicates.",
       "Only the differential test (panel A) says whether a contact differs; the other maps describe counts.",
       "Below it: arc maps of both structures, the strongest regions (D, E) and their folding energies (F, G)."
     ]],
-    structure: ["RNA Structure", [
-      "Predict a secondary structure for a region, optionally guided by the HYB contacts.",
-      "Short sequences fold instantly; longer ones need the local capacity test first (the page says why).",
+    structure: ["RNA structure", [
+      "Fold one region or two, guided by chimeric reads or from the sequence alone.",
+      "Short sequences fold instantly; longer ones need the capacity test first (the page says why).",
       "Related research, at the bottom, looks up public records for the RNA only if you turn it on."
     ]],
     report: ["Report", [
-      "One printable page with every analysis you configured, plus the checks to make before reporting.",
-      "Print or save it as PDF, or export it for people or as a result package.",
+      "The analysis at a glance, to save as HTML, as a PDF or as a ZIP of tables and figures.",
+      "It shows every analysis you configured and the checks to make before reporting.",
       "It reflects the current session; change an analysis and the report follows."
     ]],
     validation: ["Import check", [
@@ -1966,11 +1966,11 @@
       "Nothing here changes your data; it explains what was used."
     ]],
     methods: ["Methods", [
-      "How each number on the analysis pages is calculated, in the order of the pages.",
-      "Use it to describe the analysis in a paper or to check a result."
+      "How each result is computed.",
+      "Sections follow the order of the pages; use them to describe the analysis in a paper or to check a result."
     ]],
     "file-format": ["File format", [
-      "The columns HYB2 expects in a .hyb file, and which optional columns it uses.",
+      "The tab-separated .hyb layouts HYB2 reads.",
       "Check this when a file is rejected or a column looks wrong."
     ]],
     privacy: ["Privacy", [
@@ -2000,7 +2000,7 @@
         '<button class="quiet-button" type="button" data-action="navigate" data-page="validation">Import check</button>' +
         '<button class="quiet-button" type="button" data-action="navigate" data-page="privacy">Privacy</button></div>'));
     }
-    return renderDrawer("help", "Help", "What this page shows, how to read it, and where to go next.", body.join(""));
+    return renderDrawer("help", "Help", "What this page shows, how to read it and where to go next.", body.join(""));
   }
 
   function handleClick(event) {
@@ -2436,7 +2436,7 @@
     }
     if (event.target.id === "analysis-scope" || event.target.id === "analysis-scope-drawer") {
       applyAnalysisScope(event.target.value, true).catch(function (error) {
-        showToast("Could not change the datasets analysed: " + (error && error.message ? error.message : "unknown error"));
+        showToast("Could not change the samples analysed: " + (error && error.message ? error.message : "unknown error"));
       });
       return;
     }
@@ -2864,7 +2864,7 @@
       withHeading ? '<span class="dropzone-kicker">' + escapeHtml(RAW_READ_LABELS[raw.kind] || "Raw reads") + "</span>" : "",
       withHeading ? '<h2 id="raw-reads-title" tabindex="-1">This is a raw-read file</h2>' : "",
       '<p class="raw-reads-file"><code title="' + escapeAttribute(raw.name) + '">' + escapeHtml(raw.name) + "</code>" + (withHeading ? "" : " · " + escapeHtml(RAW_READ_LABELS[raw.kind] || "raw reads")) + "</p>",
-      "<p>Web reads .hyb files, the output of the hyb pipeline." + (shown ? " HYB2 Desktop maps raw reads like these and turns them into .hyb files." : "") + "</p>",
+      "<p>HYB2 Web Lite reads .hyb files, the output of the hyb pipeline." + (shown ? " HYB2 Desktop maps raw reads like these and turns them into .hyb files." : "") + "</p>",
       raw.kind === "fasta" ? '<p class="raw-reads-fasta">If this is your reference sequence, add it as the FASTA after the HYB file.</p>' : "",
       shown && !kit.downloadsAvailable ? '<p class="raw-reads-note">' + escapeHtml(kit.notAvailable) + "</p>" : "",
       '<div class="raw-reads-actions">' + actions.join("") + "</div>"
@@ -3461,7 +3461,7 @@
     const arcMap = state.arcMap || {};
     const arcFiles = ["a", "b", "interactions", "annotation"].filter(function (key) { return arcMap[key]; }).length;
     const items = [];
-    if (others) items.push(others + (others === 1 ? " Compare dataset" : " Compare datasets"));
+    if (others) items.push(others + (others === 1 ? " Compare sample" : " Compare samples"));
     if (!replacing && state.fasta) items.push("the reference FASTA");
     if (arcFiles) items.push(arcFiles + (arcFiles === 1 ? " arc map file" : " arc map files"));
     items.push("every result");
@@ -3479,7 +3479,7 @@
       '<div class="pop-layer">',
       '  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="primary-file-dialog-title" data-dialog>',
       '    <h2 id="primary-file-dialog-title">' + (replacing ? "Replace " : "Remove ") + escapeHtml(name) + "?</h2>",
-      "    <p>" + escapeHtml(text) + (dependents.others ? " To drop a single Compare dataset, use Remove on the Compare page instead." : "") + " Export anything you want to keep first.</p>",
+      "    <p>" + escapeHtml(text) + (dependents.others ? " To drop a single Compare sample, use Remove on the Compare page instead." : "") + " Export anything you want to keep first.</p>",
       '    <div class="dialog-actions"><button class="button button-secondary" type="button" data-action="close-dialog">Cancel</button>' +
         (replacing
           ? '<button class="button" type="button" data-action="confirm-replace-hyb">Choose a new file</button>'
@@ -3632,7 +3632,7 @@
 
     let loadedFasta = null;
     try {
-      showToast("Reading reference FASTA locally…");
+      showToast("Reading reference FASTA…");
       const text = await file.text();
       if (!fastaLoadSessionIsCurrent()) {
         return;
@@ -3686,7 +3686,7 @@
       render();
       showToast(unsupportedEntries.length
         ? "Reference FASTA loaded with unsupported symbols preserved; affected regions cannot be folded until corrected."
-        : "Reference FASTA loaded locally.");
+        : "Reference FASTA loaded.");
       const hash = await digestFile(file);
       if (state.fasta !== loadedFasta) {
         return;
@@ -3815,7 +3815,7 @@
         if (!comparisonSessionIsCurrent()) {
           return;
         }
-        failures.push((file.name || "one dataset") + ": " + (error && error.message ? error.message : "local parsing failed."));
+        failures.push((file.name || "one file") + ": " + (error && error.message ? error.message : "parsing failed."));
         comparisonSession.error = "Could not add " + failures.join(" · ");
       }
     }
@@ -3832,7 +3832,7 @@
     const added = files.length - failures.length;
     const message = failures.length
       ? "Added " + added + " of " + files.length + (files.length === 1 ? " file" : " files") + ". Could not add " + failures.join(" · ")
-      : (files.length === 1 ? "Comparison dataset parsed locally." : "Comparison datasets were parsed locally.");
+      : (files.length === 1 ? "Comparison file parsed." : "Comparison files parsed.");
     Promise.resolve(analyseAllLoaded()).then(function (scopeApplied) {
       const scope = scopeApplied && analysisScopes().find(function (item) { return item.value === currentScopeValue(); });
       showToast(scope ? message + " Analysing: " + scope.label + "." : message);
@@ -4312,7 +4312,7 @@
       summary: state.summary
     };
     downloadText("hyb2-overview-summary.json", JSON.stringify(payload, null, 2), "application/json");
-    showToast("Summary JSON downloaded locally.");
+    showToast("Summary JSON downloaded.");
   }
 
   // Complete record-derived CSVs; every row comes from the DataProvider.
@@ -4330,14 +4330,14 @@
   function downloadRnaCounts() {
     withAllRows(function (rows) {
       downloadText("rna_counts.csv", window.Hyb2Data.rnaCountsToCsv(rows), "text/csv");
-      showToast("RNA counts CSV downloaded locally.");
+      showToast("RNA counts CSV downloaded.");
     });
   }
 
   function downloadRnaPairs() {
     withAllRows(function (rows) {
       downloadText("rna_pairs.csv", window.Hyb2Data.rnaPairsToCsv(rows), "text/csv");
-      showToast("RNA-pair counts CSV downloaded locally.");
+      showToast("RNA-pair counts CSV downloaded.");
     });
   }
 
@@ -4351,8 +4351,8 @@
     const sampled = !!state.summary.errorSampleTruncated;
     downloadText(sampled ? "hyb2-validation-error-sample.csv" : "hyb2-validation-report.csv", csv, "text/csv");
     showToast(sampled
-      ? "Validation error sample downloaded locally; the Import check page shows how many details were omitted."
-      : "Validation report downloaded locally.");
+      ? "First invalid rows downloaded; the Import check page shows how many were omitted."
+      : "Validation report downloaded.");
   }
 
   // ---- Report exports: files built from one result record (results.js)
@@ -4450,7 +4450,7 @@
     prepareReportExport().then(function (cache) {
       return reportPackage(cache).then(function (files) {
         downloadBlob("hyb2-result" + (cache.record.scope.kind === "selected_results" ? "-selected" : "") + ".zip", window.Hyb2Results.zip(files, "hyb2-result"));
-        showToast("Result package built and downloaded locally.");
+        showToast("Result package built and downloaded.");
       });
     }).catch(function (error) {
       showToast(error && error.message ? error.message : "The package could not be prepared.");
@@ -4504,7 +4504,7 @@
         "</title><style>" + css.join("\n").replace(/<\/style/gi, "<\\/style") + "\nbody{margin:0;background:var(--background,#fff)}.report-offline-main{max-width:1180px;margin:0 auto;padding:24px 16px}</style></head><body><main class=\"report-offline-main\">" +
         clone.outerHTML + "<p class=\"report-note\">Offline copy of the HYB2 Web Lite report. The data tables and machine-readable files are a separate export (Result package).</p></main></body></html>\n";
       downloadText("hyb2-report.html", html, "text/html");
-      showToast("Offline report downloaded locally.");
+      showToast("Offline report downloaded.");
     });
   }
 

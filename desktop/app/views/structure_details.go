@@ -380,7 +380,7 @@ func (p *structurePage) cijPanel(c *ui.Context, a *structureResult) {
 			return
 		}
 		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, fmt.Sprintf("%s · %s · %s HYB rows", stRecordLabel(stGene(a), r),
+			ui.Text(c, fmt.Sprintf("%s · %s · %s records", stRecordLabel(stGene(a), r),
 				stKernels.option(evidence.SupportKernel).PairModel, FormatNumber(int64(evidence.InputRecords)))).FontSize(FontSmall).Grow(1).Shrink(1).MinWidth(0)
 			if ui.Button(c, "Cij TSV…").Disabled(r.CijPath == "").Tooltip("All input Cij counts saved with this prediction").Clicked() {
 				saveExport(p.a, "Save this prediction's input Cij", stExportFiles["cij"], func() ([]byte, error) { return os.ReadFile(r.CijPath) })
@@ -393,7 +393,7 @@ func (p *structurePage) cijPanel(c *ui.Context, a *structureResult) {
 			note("No cross-arm support was found. Cij is 0 for all pairs.")
 			return
 		}
-		note(fmt.Sprintf("These counts build B = %g × Cij / (Cij + q), q = %.3g. One observation per HYB row, not read multiplicity. Cij is not ΔG or the candidate score.",
+		note(fmt.Sprintf("These counts give the bonus B = %g × Cij / (Cij + q), q = %.3g. One observation per record, whatever its read count; Cij is not ΔG or the candidate score.",
 			evidence.SaturatingScale, evidence.SaturatingQ))
 		coordinates := "1-based in this prepared sequence"
 		if r.Cutpoint > 0 {
@@ -532,7 +532,7 @@ func (p *structurePage) comradesPanel(c *ui.Context, a *structureResult) {
 				label, tip, file string
 				rows             func(*stComrades) [][]string
 			}{
-				{"Shortlist TSV…", cm.model() + " evidence pairs shortlisted for stem constraints, with their HYB-row observations", "evidence", stEvidenceRows},
+				{"Shortlist TSV…", cm.model() + " evidence pairs shortlisted for stem constraints, with the records supporting each", "evidence", stEvidenceRows},
 				{"Scored evidence TSV…", "All orientation-combined raw counts used to score every ensemble structure", "scored_evidence", stScoredEvidenceRows},
 				{"Constraints TSV…", "The F stem constraints, accepted and rejected", "constraints", stConstraintRows},
 				{"Ensemble TSV…", "Every fold of the ensemble with its COMRADES score", "ensemble", stEnsembleRows},
@@ -578,7 +578,7 @@ func (p *structurePage) comradesPanel(c *ui.Context, a *structureResult) {
 				ui.Text(c, "No evidence pair list in this result (folded by an older version); the count is above.").TextColor(t.TextMuted)
 				return
 			}
-			stSmallTable(c, "", []string{"Region left", "Region right", "HYB-row observations"}, min(len(ev.Pairs), 100), func(i int) []string {
+			stSmallTable(c, "", []string{"Region left", "Region right", "Supporting records"}, min(len(ev.Pairs), 100), func(i int) []string {
 				e := ev.Pairs[i]
 				return []string{strconv.Itoa(e.One), strconv.Itoa(e.Two), strconv.Itoa(e.Count)}
 			})

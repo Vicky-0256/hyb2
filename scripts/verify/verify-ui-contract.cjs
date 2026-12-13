@@ -424,11 +424,11 @@ assert.match(analysisPagesSource, /data-feature-action="comparison-export-hyb2-n
   "Compare must expose the two-column headerless names.table required by the legacy HYB2 CLI");
 assert.doesNotMatch(overviewPageSource, /single-region HYB block bonus matrix/,
   "the Overview structure text must not imply that CPLfold uses one HYB block only");
-assert.match(overviewPageSource, /bonus matrix built from all eligible HYB rows in the selected regions/,
+assert.match(overviewPageSource, /bonus matrix built from all eligible records in the selected regions/,
   "the Overview structure text must describe the full eligible-row bonus-matrix scope");
 assert.doesNotMatch(overviewPageSource, /structure workspace accepts reference regions, HYB record sequences, and pasted sequences/,
   "the Overview structure text must not imply that every structure mode exposes every sequence source");
-assert.match(overviewPageSource, /Folds guided by HYB chimeras read reference regions[^<]*Sequence-only folds also accept a HYB record \(one region\) or pasted sequences/,
+assert.match(overviewPageSource, /Folds guided by chimeric reads use reference regions[^<]*Sequence-only folds also accept a record \(one region\) or pasted sequences/,
   "the Overview structure text must qualify sequence-source availability by the Evidence step");
 assert.doesNotMatch(overviewPageSource, /CPLfold\/Pyodide engine predicts[^<]*from a sequence or a bonus matrix/,
   "the Overview structure text must not offer sequence-only CPLfold");
@@ -930,7 +930,7 @@ assert.match(appSource, /HYB2_BUILD\.commit \|\| "unknown"/);
 // the Region FASTA uses RNA letters, like the Structure FASTA
 assert.match(fs.readFileSync(path.join(repository, "web", "analysis-ui.js"), "utf8"), /region-download-fasta[\s\S]{0,400}\.replace\(\/T\/g, "U"\)\.replace\(\/t\/g, "u"\)/);
 // the Contact Map names the datasets it reads; merged scope is the default option
-assert.match(analysisPagesSource, /datasets in scope merged/);
+assert.match(analysisPagesSource, /samples in scope merged/);
 assert.match(analysisPagesSource, /data-contact-scope>Map data: /);
 assert.match(appSource, /data-action="start-over"/,
   "the Data panel must expose a start-over action");
@@ -1422,7 +1422,7 @@ console.log('skip-link-routing: ok');
     page.view.structureEvidence.guided = sandbox.window.Hyb2Data.structureSteps(page.structure).evidence === "guided";
   };
   const disabledPredict = /data-feature-action="predict-structure"[^>]* disabled/;
-  const fallbackNote = /class="notice structure-evidence-fallback"[^>]*>.*No HYB row lies fully inside the default region \(1–75\).*data-feature-action="structure-use-hyb-evidence"/;
+  const fallbackNote = /class="notice structure-evidence-fallback"[^>]*>.*No record lies fully inside the default region \(1–75\).*data-feature-action="structure-use-hyb-evidence"/;
 
   const supported = structurePage({ defaultRegionEnd: 201 });
   assert.equal(sync(supported), false, "a default region that holds HYB rows keeps the HYB evidence");
@@ -1452,7 +1452,7 @@ console.log('skip-link-routing: ok');
   assert.equal(sync(empty), false, "a region the user set is never given the fallback");
   const userRegionDraw = pages.renderStructure(empty);
   assert.match(userRegionDraw, disabledPredict, "a user-set region without HYB rows keeps Predict disabled");
-  assert.match(userRegionDraw, /Cannot run yet: No forward-strand HYB rows are fully contained/, "and says why");
+  assert.match(userRegionDraw, /Cannot run yet: No forward-strand records lie fully inside/, "and says why");
   assert.doesNotMatch(userRegionDraw, /structure-evidence-fallback/);
 
   // the Evidence step is set by hand: from then on it is the user's
@@ -1495,7 +1495,7 @@ console.log('skip-link-routing: ok');
 
   assert.match(appSource, /let pendingData = requestPageData\(\);[\s\S]{0,400}if \(!pendingData && \(state\.activePage === "structure" \|\| state\.activePage === "report"\)[\s\S]{0,200}syncDefaultStructureEvidence\(state\)\) \{\s*pendingData = requestPageData\(\);/,
     "app.js settles the default evidence on current data, on RNA Structure and on the Report that shows the same setup, and then loads what the new mode needs");
-  assert.match(analysisPagesSource, /Sequence only: no HYB evidence guided this fold\./, "a CPLfold result without HYB evidence is labelled sequence only");
+  assert.match(analysisPagesSource, /Sequence only: no chimeric reads guided this fold\./, "a CPLfold result without HYB evidence is labelled sequence only");
 }
 console.log('structure-default-region-cap: ok');
 

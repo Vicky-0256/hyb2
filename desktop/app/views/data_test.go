@@ -752,7 +752,7 @@ func TestDataPageEditHybReadCounts(t *testing.T) {
 	tt.Frame()
 	page := a.PageFor("data").(*dataPage)
 	dataClick(t, tt, a, "Edit sample AFR_REP1")
-	dataExpect(t, tt, "Single reads", "Chimeric reads", "a .hyb lists the hybrids, not the single reads")
+	dataExpect(t, tt, "Single reads", "Chimeric reads", "a .hyb lists the records, not the single reads")
 	if page.edit.single != "260" || page.edit.chimeric != "140" {
 		t.Fatalf("entered counts %q %q", page.edit.single, page.edit.chimeric)
 	}

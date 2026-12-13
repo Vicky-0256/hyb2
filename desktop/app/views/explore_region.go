@@ -434,7 +434,7 @@ func (p *explorePage) regionView(c *ui.Context) {
 					}
 				})
 			} else {
-				ui.Text(c, "Coordinates remain inclusive, matching the HYB record display.").FontSize(FontSmall).TextColor(t.TextMuted)
+				ui.Text(c, "Coordinates are inclusive, as in the records.").FontSize(FontSmall).TextColor(t.TextMuted)
 			}
 			if s.inputErr != "" {
 				errorLine(c, s.inputErr)
@@ -461,12 +461,12 @@ func (p *explorePage) regionView(c *ui.Context) {
 					stat(c, "Partner RNAs", FormatNumber(int64(len(d.partners))))
 				})
 				if d.adjusted {
-					notice(c, fmt.Sprintf("The profile resolution was increased to %s nt per bin to keep this plot responsive.", FormatNumber(int64(d.bin))))
+					notice(c, fmt.Sprintf("The profile resolution was increased to %s nt per bin to keep the plot responsive.", FormatNumber(int64(d.bin))))
 				}
 				ui.Column(c).Gap(Space2).Children(func() {
 					ev := s.profile.Show(c, 160, "Cluster support along "+d.gene, profileColor(t))
 					s.hover = ev.Hover
-					readout := fmt.Sprintf("Cluster support of the matching hybrids per %d nt bin of the anchor arm.", d.bin)
+					readout := fmt.Sprintf("Cluster support of the matching records per %d nt bin of the anchor arm.", d.bin)
 					if i := s.hover; i >= 0 && i < s.profile.Len() {
 						start, end, v := s.profile.Bin(i)
 						readout = fmt.Sprintf("%s · %s support", span(start, end), webFormatValue(v))
@@ -474,7 +474,7 @@ func (p *explorePage) regionView(c *ui.Context) {
 					ui.Text(c, readout).FontSize(FontSmall).TextColor(t.TextMuted)
 				})
 				ui.Row(c).Gap(Space2).Children(func() {
-					if ui.PrimaryButton(c, "Show hybrids").Tooltip("The region's records in Interactions").Clicked() {
+					if ui.PrimaryButton(c, "Open in Interactions").Tooltip("The region's records in Interactions").Clicked() {
 						p.showRegionHybrids(d)
 					}
 					ui.Row(c).Grow(1)
@@ -552,7 +552,7 @@ func (p *explorePage) regionReference(c *ui.Context, d *regionData) {
 		if s.seq == "" {
 			ui.Text(c, "Reference sequence unavailable").FontSize(FontSmall).TextColor(t.TextMuted)
 			ui.Text(c, "Add a reference FASTA to extract this region.").FontSize(FontTitle).Bold()
-			ui.Text(c, "Observed HYB coordinates remain available without a FASTA, but they do not provide the full reference sequence.").
+			ui.Text(c, "Records stay available without a FASTA, but the region's sequence needs one.").
 				FontSize(FontSmall).TextColor(t.TextMuted)
 			return
 		}
@@ -666,10 +666,10 @@ func (p *explorePage) regionRecords(c *ui.Context, d *regionData) {
 				if ui.Button(c, label).Clicked() {
 					s.showAll = !s.showAll
 				}
-				note := fmt.Sprintf("Showing %s of %s. Export includes all local matches.",
+				note := fmt.Sprintf("Showing %s of %s. Export includes all matches.",
 					FormatNumber(int64(min(limit, s.recTotal))), FormatNumber(int64(s.recTotal)))
 				if s.showAll && s.recTotal > regionRecordsLong {
-					note = fmt.Sprintf("Showing the first %s of %s matching records. Export includes all local matches.",
+					note = fmt.Sprintf("Showing the first %s of %s matching records. Export includes all matches.",
 						FormatNumber(regionRecordsLong), FormatNumber(int64(s.recTotal)))
 				}
 				ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
@@ -678,7 +678,7 @@ func (p *explorePage) regionRecords(c *ui.Context, d *regionData) {
 	})
 }
 
-// Use the same filters for preview, export and Show hybrids.
+// Use the same filters for preview, export and Open in Interactions.
 func (f regionFilters) hybridFilters(gene string) ixFilters {
 	if f.mapOrder != "" {
 		d := contactData{gene: gene, gene2: f.partner, orientation: f.mapOrder, typ: f.typ, homodimer: f.homodimer}

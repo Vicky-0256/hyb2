@@ -432,10 +432,6 @@
   line-height: 1.55;
 }
 
-.structure-about .legacy-workflow-note {
-  margin: 0;
-}
-
 .guided-fold-controls .guided-input-summary {
   padding: 10px 0 0;
   border-top: 1px solid var(--line);
@@ -588,10 +584,6 @@
   margin: 0;
   color: var(--ink);
   line-height: 1.5;
-}
-
-.structure-length-footnote {
-  color: var(--muted);
 }
 
 /* E4: run bar across the bottom of the setup; it scrolls with the page on

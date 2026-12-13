@@ -259,7 +259,7 @@ const genbank = [
   state.a = arc.parseStructure(">fixture\n" + "ACGU".repeat(25) + "\n" + "(" + ".".repeat(98) + ")\n", "prediction.dbn");
   // (with nothing to draw the card is folded; Show opens it)
   state.cardOpen = true;
-  assert.match(arc.renderCard(state), /Structure files alone do not supply HYB interactions/);
+  assert.match(arc.renderCard(state), /Structure files alone hold no HYB interactions/);
   state.cardOpen = null;
   state.interactions = arc.parseInteractions("x\ty\tpadj\tdirection\n10\t70\t0.001\tup\n20\t80\t0.000001\tdown\n30\t90\t0.5\tup\n", "HYB comparison.tsv");
   const model = arc.build(state);

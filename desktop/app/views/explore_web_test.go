@@ -50,7 +50,7 @@ func TestInteractionRecordDrawerMatchesWeb(t *testing.T) {
 		t.Fatalf("line query %v", sent)
 	}
 	for _, text := range []string{"Interaction record", "100001_1", "Read coordinates", "3–42", "E-value", "0", "Source reads", "1",
-		"Homodimer proxy", "Yes (overlap ≥ 5)", "Type source", "Column 17", "Dataset", "SUB_REP1 · SUB_REP1.hyb",
+		"Homodimer proxy", "Yes (overlap ≥ 5)", "Type source", "Column 17", "Sample", "SUB_REP1 · SUB_REP1.hyb",
 		"Source line", "1,234", "ΔG (kcal/mol)", "-23.46"} {
 		if !tt.HasText(text) {
 			t.Fatalf("drawer lacks %q: %q", text, tt.Texts())
@@ -144,7 +144,7 @@ func TestRegionReferenceErrorRetryAndVersion(t *testing.T) {
 }
 
 // Region: the matching records (the region's own anchor set, 20 shown,
-// 100 on request), Show hybrids with that set, the reference panel and the
+// 100 on request), Open in Interactions with that set, the reference panel and the
 // CPLcofold request; the partner bars show their values.
 func TestRegionRecordsReferenceAndShowHybrids(t *testing.T) {
 	a, f, p, tt := openExplore(t)
@@ -174,7 +174,7 @@ func TestRegionRecordsReferenceAndShowHybrids(t *testing.T) {
 	}
 	for _, text := range []string{"Reference sequence", "3,000", "UACGUACGUA CGUACGUACG UACGUACGUA CGUACGUACG UACGUACGUA",
 		"Showing the first 300 of 601 nt. Copy sequence and Download FASTA use the whole region.", "Send both regions to CPLcofold",
-		"Coordinates remain inclusive, matching the HYB record display.", "either arm fully inside · partner " + shortGene(zikvGene) + ":5,000–5,100"} {
+		"Coordinates are inclusive, as in the records.", "either arm fully inside · partner " + shortGene(zikvGene) + ":5,000–5,100"} {
 		if !tt.HasText(text) {
 			t.Fatalf("region lacks %q: %q", text, tt.Texts())
 		}
@@ -196,7 +196,7 @@ func TestRegionRecordsReferenceAndShowHybrids(t *testing.T) {
 	a.Navigate("explore", nil)
 	p.tab = tabRegion
 	settle(a, tt)
-	if err := tt.Click("Show hybrids"); err != nil {
+	if err := tt.Click("Open in Interactions"); err != nil {
 		t.Fatal(err)
 	}
 	settle(a, tt)
@@ -254,9 +254,9 @@ func TestViewpointWebControls(t *testing.T) {
 	if sent["start"] != nil || sent["end"] != nil || sent["full_reference"] != nil {
 		t.Fatalf("payload %v", sent)
 	}
-	for _, text := range []string{"Coordinate range", "Selected coordinates", "1 nt (legacy viewpoint)", "Record count", "All records",
-		"At 1 nt resolution, each plotted value is the number of overlapping interaction arms, matching the legacy viewpoint interpretation.",
-		zikvGene + " interaction coverage", "Select a viewpoint bar", "Maximum coverage", "57.56", "Resolution", "25 nt", "Method"} {
+	for _, text := range []string{"Coordinate range", "Selected coordinates", "1 nt", "Record count", "All records",
+		"With a mapped reference FASTA, Full mapped reference plots the whole RNA, zero-coverage positions included.",
+		zikvGene + " interaction coverage", "Select a viewpoint bar", "Maximum coverage", "57.56", "Resolution", "25 nt"} {
 		if !tt.HasText(text) {
 			t.Fatalf("viewpoint lacks %q: %q", text, tt.Texts())
 		}
@@ -293,7 +293,7 @@ func TestViewpointWebControls(t *testing.T) {
 	// the backend widened the bins: the picker and a notice say so
 	p.vp.data.adjusted, p.vp.data.requested, p.vp.data.bin = true, 1, 2
 	tt.Frame()
-	if !tt.HasText("1 nt (legacy viewpoint) · using 2 nt") || !tt.HasText("Requested 1 nt resolution; the plot uses 2 nt to keep this plot responsive.") {
+	if !tt.HasText("1 nt · using 2 nt") || !tt.HasText("Requested 1 nt resolution; the plot uses 2 nt to stay responsive.") {
 		t.Fatalf("adjusted: %q", tt.Texts())
 	}
 	p.vp.partner, p.vp.start = "X", "50"

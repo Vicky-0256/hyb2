@@ -303,7 +303,7 @@ func (p *structurePage) pairedPlan(pl *foldPlan) {
 	mode := "paired"
 	pl.req.Mode, pl.req.Windows, pl.req.Regions = &mode, nil, []core.Region{r1, r2}
 	pl.what, pl.windows, pl.lengths = "2 regions joined by the spacer", nil, nil
-	pl.limits = []string{"The regions are joined by the web's 100-nt A/U spacer and folded together; the result keeps the two regions.",
+	pl.limits = []string{"The regions are joined by a 100-nt A/U spacer and folded together; the result keeps the two regions.",
 		"Only chimeras with one arm in each region are evidence; RNAduplex predicts their intermolecular pairs.",
 		"No pseudoknots: " + p.comradesProgramName() + " returns a nested structure."}
 	if !ok {
@@ -484,7 +484,7 @@ func (p *structurePage) foldProgramField(c *ui.Context) {
 		ui.Radio(c, &p.foldProgram, foldViennaRNA, "ViennaRNA (bundled)").OnChange(changed)
 		ui.Radio(c, &p.foldProgram, foldMfold, "mfold 3.6 (installed separately)").OnChange(changed)
 		if p.comradesProgram() != foldMfold {
-			ui.Text(c, "Fits the stems with ViennaRNA's constrained MFE, as the web.").FontSize(FontSmall).TextColor(t.TextMuted)
+			ui.Text(c, "Fits the stems with ViennaRNA's constrained MFE.").FontSize(FontSmall).TextColor(t.TextMuted)
 			return
 		}
 		path, problem := p.a.appMfold()

@@ -766,8 +766,8 @@
           down += 1;
         }
       });
-      const labelOne = s.labelOne || "condition one";
-      const labelTwo = s.labelTwo || "condition two";
+      const labelOne = s.labelOne || "condition A";
+      const labelTwo = s.labelTwo || "condition B";
       notes.push("Differential arcs: " + formatNumber(up + down) + " interactions with padj < " + cutoff + ", " + formatNumber(up) +
         " higher in " + labelOne + " (above) and " + formatNumber(down) + " higher in " + labelTwo + " (below)" +
         (lost ? "; " + formatNumber(lost) + " with an unaligned end left out." : "."));
@@ -901,7 +901,7 @@
       const opacity = Math.max(0.08, Math.min(1, -Math.log10(Math.max(o.padj, 1e-300)) / 20));
       parts.push('<path data-layer="hyb-interaction" d="' + arcPath(o.i, o.j, o.up, true) + '" stroke="' +
         (o.up ? c.up : c.down) + '" stroke-opacity="' + opacity.toFixed(3) + '" stroke-width="1.3"><title>' +
-        escapeXml((o.up ? s.labelOne || "condition one" : s.labelTwo || "condition two") + ": " + o.i + "–" + o.j + "; padj " + o.padj) + '</title></path>');
+        escapeXml((o.up ? s.labelOne || "condition A" : s.labelTwo || "condition B") + ": " + o.i + "–" + o.j + "; padj " + o.padj) + '</title></path>');
     });
     parts.push("</g>");
     parts.push('<line x1="' + left + '" y1="' + base + '" x2="' + (left + plotW) + '" y2="' + base + '" stroke="' + c.line + '"/>');
@@ -938,10 +938,10 @@
       legend.push([mono ? c.structureB : c.b, "B · " + s.b.name + " (below)"]);
     }
     if (model.overlay.some(function (o) { return o.up; })) {
-      legend.push([c.up, "higher in " + (s.labelOne || "condition one")]);
+      legend.push([c.up, "higher in " + (s.labelOne || "condition A")]);
     }
     if (model.overlay.some(function (o) { return !o.up; })) {
-      legend.push([c.down, "higher in " + (s.labelTwo || "condition two")]);
+      legend.push([c.down, "higher in " + (s.labelTwo || "condition B")]);
     }
     let lx = left;
     legend.forEach(function (item) {
@@ -959,8 +959,8 @@
     const shown = model.overlay.filter(function (o) { return o.j >= start && o.i <= end; });
     const up = shown.filter(function (o) { return o.up; }).length;
     return "Arc map of " + formatNumber(start) + "–" + formatNumber(end) + " nt: " + formatNumber(shown.length) + " HYB differential arcs, " +
-      formatNumber(up) + " higher in " + (s.labelOne || "condition one") + " (above, red) and " + formatNumber(shown.length - up) + " higher in " +
-      (s.labelTwo || "condition two") + " (below, cyan)" +
+      formatNumber(up) + " higher in " + (s.labelOne || "condition A") + " (above, red) and " + formatNumber(shown.length - up) + " higher in " +
+      (s.labelTwo || "condition B") + " (below, cyan)" +
       (s.showStructures ? "; predicted structure pairs: " + formatNumber(model.pairsA.length) + " in A" + (s.b ? ", " + formatNumber(model.pairsB.length) + " in B" : "") : "") +
       (model.features.length ? "; gene track with " + formatNumber(model.features.length) + " features" : "") + ".";
   }
@@ -978,7 +978,7 @@
       (rows.length > ARC_TABLE_ROWS ? '<p class="card-note">The ' + formatNumber(ARC_TABLE_ROWS) + " with the smallest padj are listed; the differential test's Interactions TSV has all.</p>" : "") +
       '<div class="data-table-wrap"><table class="data-table"><thead class="nowrap"><tr><th>Higher in</th><th class="num">Arc start <span class="unit">nt</span></th><th class="num">Arc end <span class="unit">nt</span></th><th class="num">padj</th></tr></thead><tbody>' +
       rows.slice(0, ARC_TABLE_ROWS).map(function (o) {
-        return "<tr><td>" + esc(o.up ? s.labelOne || "condition one" : s.labelTwo || "condition two") + '</td><td class="num">' + formatNumber(o.i) + '</td><td class="num">' + formatNumber(o.j) +
+        return "<tr><td>" + esc(o.up ? s.labelOne || "condition A" : s.labelTwo || "condition B") + '</td><td class="num">' + formatNumber(o.i) + '</td><td class="num">' + formatNumber(o.j) +
           '</td><td class="num">' + esc(Number.isFinite(o.padj) ? (o.padj < 1e-3 ? o.padj.toExponential(2) : o.padj.toPrecision(3)) : "NA") + "</td></tr>";
       }).join("") + "</tbody></table></div></details>";
   }
@@ -987,7 +987,7 @@
   const FILE_FORMATS = {
     a: "Choose a dot-bracket file (.dbn: a >name line, the sequence, then the structure in ( and .) or a .ct connect table.",
     b: "Choose a dot-bracket file (.dbn: a >name line, the sequence, then the structure in ( and .) or a .ct connect table.",
-    interactions: "Choose a tab-separated table whose header row names x, y, padj and direction or log2FoldChange, such as the Interactions TSV exported from panel A.",
+    interactions: "Choose a tab-separated table with columns x, y, padj and direction or log2FoldChange, such as panel A's Interactions TSV.",
     annotation: "Choose a GenBank (.gb), GFF3 / GTF, BED or tab-separated file (name, start, end) with at least one feature."
   };
 
@@ -1039,7 +1039,7 @@
     const key = stateKey(s) + "|" + JSON.stringify(colours);
     if (!lastCard || lastCard.key !== key) {
       const model = !s.interactions && !s.showStructures
-        ? { ready: false, reason: "Use the merged interactions from panel A, or load a HYB-derived differential interactions TSV. Structure files alone do not supply HYB interactions." }
+        ? { ready: false, reason: "Press Use in arc map in panel A, or load a differential interactions TSV. Structure files alone hold no HYB interactions." }
         : build(s);
       lastCard = { key: key, model: model, svg: model.ready ? svg(s, model, colours) : "" };
     }
@@ -1092,7 +1092,7 @@
     }
     const out = [
       '<section class="data-card arcmap-card" id="arcmap-card">',
-      '<div class="card-title-row card-fold-row"><div><h2>C · Arc map</h2><span class="card-note">HYB-derived merged differential interactions: condition one above in red, condition two below in cyan. Arc height follows span; opacity follows −log10(padj), full at 20. Structures are optional overlays. Its padj cutoff is separate from the differential test\'s and also drives panels D to G. Files stay in this browser.</span></div>' + actions + "</div>",
+      '<div class="card-title-row card-fold-row"><div><h2>C · Arc map</h2><span class="card-note">HYB-derived merged differential interactions: condition A above in red, condition B below in cyan; arc height follows span, opacity −log10(padj) (full at 20). Its padj cutoff is separate from the differential test\'s; structures are optional overlays. Files stay in this browser.</span></div>' + actions + "</div>",
       '<div class="arcmap-files">',
       fileRow("a", "Reference structure A (optional; .dbn / .ct)", ".dbn,.db,.ct,.txt", s.a && s.a.name, s.a ? formatNumber(s.a.pairs.length) + " pairs · " + formatNumber(s.a.length) + " nt" : ""),
       fileRow("b", "Reference structure B (optional)", ".dbn,.db,.ct,.txt", s.b && s.b.name, s.b ? formatNumber(s.b.pairs.length) + " pairs" : ""),
@@ -1101,12 +1101,12 @@
       "</div>",
       '<div class="comparison-control-grid arcmap-control-grid">',
       control("padj <", "padj", s.padj, "e.g. 0.01…", "decimal"),
-      control("Condition one", "labelOne", s.labelOne, "Label, e.g. ZAFR…"),
-      control("Condition two", "labelTwo", s.labelTwo, "Label, e.g. ZASI…"),
-      select("Condition one cells are on", "oneOn", s.oneOn, [["a", "A's reference"], ["b", "B's reference"]]),
-      select("Condition two cells are on", "twoOn", s.twoOn, [["a", "A's reference"], ["b", "B's reference"]]),
+      control("Condition A", "labelOne", s.labelOne, "Label, e.g. ZAFR…"),
+      control("Condition B", "labelTwo", s.labelTwo, "Label, e.g. ZASI…"),
+      select("Condition A cells are on", "oneOn", s.oneOn, [["a", "A's reference"], ["b", "B's reference"]]),
+      select("Condition B cells are on", "twoOn", s.twoOn, [["a", "A's reference"], ["b", "B's reference"]]),
       select("Structure overlay", "showStructures", s.showStructures ? "yes" : "no", [["no", "Off · HYB interactions only"], ["yes", "Show predicted structures"]]),
-      select("Structure colours", "mono", s.mono ? "mono" : "colour", [["mono", "Default colours"], ["colour", "A red, B blue"]]),
+      select("Structure colours", "mono", s.mono ? "mono" : "colour", [["mono", "Default colours"], ["colour", "A red, B cyan"]]),
       // empty means the whole structure: the placeholder says so in words,
       // so that an empty field does not read as a disabled one
       control("From (nt)", "start", s.start, "Start, e.g. 1…", "numeric"),
@@ -1122,9 +1122,9 @@
       out.push('<div class="arcmap-figure" data-arcmap-figure>' + cached.svg.replace('role="img"', 'role="img" aria-describedby="arcmap-summary"') + "</div>");
       out.push('<p class="card-note" id="arcmap-summary">' + esc(arcSummary(s, model, start, end)) + "</p>");
       out.push(arcTable(s, model, esc, start, end));
-      out.push('<dl class="selection-stats stats-compact"><div><dt>Higher in ' + esc(s.labelOne || "condition one") + '</dt><dd>' +
+      out.push('<dl class="selection-stats stats-compact"><div><dt>Higher in ' + esc(s.labelOne || "condition A") + '</dt><dd>' +
         formatNumber(model.overlay.filter(function (o) { return o.up; }).length) + '</dd></div><div><dt>Higher in ' +
-        esc(s.labelTwo || "condition two") + '</dt><dd>' + formatNumber(model.overlay.filter(function (o) { return !o.up; }).length) +
+        esc(s.labelTwo || "condition B") + '</dt><dd>' + formatNumber(model.overlay.filter(function (o) { return !o.up; }).length) +
         '</dd></div><div><dt>HYB differential arcs</dt><dd>' + formatNumber(model.overlay.length) + '</dd></div></dl>');
       if (!model.overlay.length && !s.showStructures) {
         out.push('<p class="card-note">No HYB interactions pass the current padj cutoff.</p>');

@@ -257,11 +257,11 @@
       return { ready: false, reason: "The arc map modules are not loaded." };
     }
     if (!s.interactions) {
-      return { ready: false, reason: "No differential interactions yet: run the differential test above and press Use in arc map, or load a differential interaction table in the Arc map card (C)." };
+      return { ready: false, reason: "No differential interactions yet: run the differential test (A) and press Use in arc map, or load an interactions TSV in the Arc map card (C)." };
     }
     const seq = panels.sequences(s, rp);
     if (!seq.a || !seq.b) {
-      return { ready: false, reason: "Folding needs the full sequence of both lineages: load genome-wide structures A and B (with their sequence) in the Arc map card, or the FASTA references below." };
+      return { ready: false, reason: "Folding needs the full sequence of both lineages: load genome-wide structures A and B with their sequences in the Arc map card, or FASTA references below." };
     }
     const cutoff = numberOr(e.padj, 0.01);
     const length = Math.max(4, Math.round(numberOr(e.length, 40)));
@@ -275,7 +275,7 @@
       } catch (error) {
         return { ready: false, reason: "B could not be aligned to A: " + error.message + ". Check that A and B are the same gene or genome, or load FASTA references of matching length below." };
       }
-      notes.push("Fragments are centred on condition one's reference (A) and moved onto B by alignment (" + fixed(100 * mapAB.identity, 1) + "% identity).");
+      notes.push("Fragments are centred on condition A's reference and moved onto B by alignment (" + fixed(100 * mapAB.identity, 1) + "% identity).");
     }
     const jobs = [];
     let skipped = 0;
@@ -588,7 +588,7 @@
   }
 
   function labelsOf(arcMap) {
-    return { one: (arcMap && arcMap.labelOne) || "condition one", two: (arcMap && arcMap.labelTwo) || "condition two" };
+    return { one: (arcMap && arcMap.labelOne) || "condition A", two: (arcMap && arcMap.labelTwo) || "condition B" };
   }
 
   function renderCard(arcMap, rp, fe, escape) {
@@ -629,7 +629,7 @@
         (empty ? '<span class="card-fold-reason" title="' + esc(empty) + '">' + esc(empty) + "</span>" : "") + actions + "</div></section>";
     }
     const out = ['<section class="data-card folding-energy-card" id="folding-energy-card">',
-      '<div class="card-title-row card-fold-row"><div><h2>F, G · Folding energy</h2><span class="card-note">' + model + ' of the two arms of every significant interaction, once with each lineage\'s sequence (A = condition one, B = condition two, at aligned positions), as violin plots with a paired t-test. ViennaRNA runs in this browser (WebAssembly).</span></div>' + actions + "</div>",
+      '<div class="card-title-row card-fold-row"><div><h2>F, G · Folding energy</h2><span class="card-note">' + model + ' energy of the two arms of each interaction with padj below the cutoff, once with each lineage\'s sequence at aligned positions, as violin plots with a paired t-test per direction. ViennaRNA runs in this browser.</span></div>' + actions + "</div>",
       '<div class="comparison-control-grid">', control("padj <", "padj", e.padj, "e.g. 0.01…", "decimal"), control("Fragment length per arm (nt)", "length", e.length, "e.g. 40…", "numeric"),
       // fixed, so said as text rather than shown in a disabled field
       '<div class="control-field"><span>Temperature</span><span class="card-note">' + TEMPERATURE + '&nbsp;°C, default parameters</span></div></div>'];
@@ -647,7 +647,7 @@
           "</div>" + (rp && rp.errors && rp.errors[key] ? '<p class="notice notice-error">Could not read this file: ' + esc(rp.errors[key]) +
             '. Choose a FASTA file: a line starting with ">" and a name, then the sequence (A, C, G, U or T) on the lines after it.</p>' : "") + "</div>";
       };
-      out.push('<div class="arcmap-files">', fasta("fastaA", "Reference of condition one / A (FASTA)"), fasta("fastaB", "Reference of condition two / B (FASTA)"), "</div>");
+      out.push('<div class="arcmap-files">', fasta("fastaA", "Reference of A (FASTA)"), fasta("fastaB", "Reference of B (FASTA)"), "</div>");
     }
     if (!plan.ready) {
       out.push('<p class="card-note">' + esc(plan.reason) + "</p></section>");
@@ -680,7 +680,7 @@
       const stats = summarise(r.rows);
       const excluded = stats.reduce((n, st) => n + st.excludedMissing, 0);
       if (excluded) {
-        out.push('<p class="card-note">' + numberFormat.format(excluded) + ' interactions excluded from both lineages\' plots and paired tests because at least one arm pair formed no duplex. Missing energies remain NA in the exported table.</p>');
+        out.push('<p class="card-note">' + numberFormat.format(excluded) + ' interactions with an arm pair that formed no duplex are left out of both lineages\' plots and paired tests; their energies stay NA in the exported table.</p>');
       }
       out.push('<div class="data-table-wrap"><table class="data-table energy-table"><thead><tr><th>Enriched in</th><th class="num">n</th><th class="num">Mean dG ' + esc(labels.one) + '</th><th class="num">Mean dG ' + esc(labels.two) +
         '</th><th class="num">Mean difference</th><th class="num">t</th><th class="num">Paired t-test p</th></tr></thead><tbody>');

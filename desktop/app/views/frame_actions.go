@@ -56,7 +56,7 @@ func (a *App) pageCommands() []command {
 		}
 		if len(p.stats) > 0 {
 			// the Per-dataset summary card's Export TSV…
-			add("Export per-dataset summary TSV…", func() { p.exportTable(qcReadyIDs(a)) })
+			add("Export per-sample summary TSV…", func() { p.exportTable(qcReadyIDs(a)) })
 		}
 	case *explorePage:
 		switch p.tab {

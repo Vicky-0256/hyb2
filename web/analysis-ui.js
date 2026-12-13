@@ -1870,7 +1870,7 @@
     }
     try {
       drawComparisonCanvas(state, canvas, "effect", { theme: "light" });
-      downloadCanvasPng("comparison-effect-map.png", api, canvas.id, "Comparison effect PNG downloaded locally.", "comparison-effect-canvas");
+      downloadCanvasPng("comparison-effect-map.png", api, canvas.id, "Effect map PNG downloaded.", "comparison-effect-canvas");
     } finally {
       canvas.remove();
     }
@@ -2703,10 +2703,10 @@
       fetchAllRows(api, { filters: Object.assign({}, state.filters || {}) }, function (rows) {
         if (action === "export-filtered-csv") {
           api.download("filtered-interactions.csv", window.Hyb2Data.recordsToCsv(rows, window.Hyb2Data.scopeDatasets(state)), "text/csv");
-          api.showToast("Filtered interaction CSV downloaded locally.");
+          api.showToast("Filtered records downloaded as CSV.");
         } else {
           api.download("filtered.hyb", window.Hyb2Data.recordsToHyb(rows), "text/plain");
-          api.showToast("Filtered HYB file downloaded locally.");
+          api.showToast("Filtered records downloaded as HYB.");
         }
       });
       return true;
@@ -2840,21 +2840,21 @@
       }, function (records) {
         const what = selection.xEnd == null ? "cell" : "region";
         api.download("contact-" + what + "-records.csv", window.Hyb2Data.recordsToCsv(records, datasets), "text/csv");
-        api.showToast("Selected " + what + " records downloaded locally.");
+        api.showToast("Selected " + what + " records downloaded.");
       });
       return true;
     }
 
     if (action === "contact-export-tsv") {
       api.download("contact-map.tsv", window.Hyb2Data.contactToTsv(state.contact.matrix), "text/tab-separated-values");
-      api.showToast("Contact TSV downloaded locally.");
+      api.showToast("Contact TSV downloaded.");
       return true;
     }
 
     if (action === "contact-export-matrix") {
       try {
         api.download("contact-matrix.csv", window.Hyb2Data.contactMatrixToCsv(state.contact.matrix), "text/csv");
-        api.showToast("Contact matrix CSV downloaded locally.");
+        api.showToast("Contact matrix CSV downloaded.");
       } catch (error) {
         api.showToast(error && error.message ? error.message + " Generate the contact map again, then export the matrix." : "The contact matrix could not be written. Generate the contact map again, then export the matrix.");
       }
@@ -2869,7 +2869,7 @@
       if (exportCanvas) {
         drawContactStageCanvas(state, exportCanvas, getContactExportStage(state), CONTACT_EXPORT_SIZE);
       }
-      downloadCanvasPng("contact-map.png", api, exportCanvas ? exportCanvas.id : "contact-overview-canvas", "Contact PNG downloaded locally.", "contact-overview-canvas");
+      downloadCanvasPng("contact-map.png", api, exportCanvas ? exportCanvas.id : "contact-overview-canvas", "Contact PNG downloaded.", "contact-overview-canvas");
       if (exportCanvas) {
         exportCanvas.remove();
       }
@@ -2881,7 +2881,7 @@
         return true;
       }
       api.download("contact-map.svg", buildContactSvg(state), "image/svg+xml");
-      api.showToast("Contact SVG downloaded locally.");
+      api.showToast("Contact SVG downloaded.");
       return true;
     }
 
@@ -2926,7 +2926,7 @@
 
     if (action === "viewpoint-export-tsv") {
       api.download("viewpoint.tsv", window.Hyb2Data.viewpointToTsv(state.viewpoint.results), "text/tab-separated-values");
-      api.showToast("Viewpoint TSV downloaded locally.");
+      api.showToast("Viewpoint TSV downloaded.");
       return true;
     }
 
@@ -2938,7 +2938,7 @@
       if (exportCanvas) {
         drawViewpointCanvas(state, exportCanvas, VIEWPOINT_EXPORT_SIZE);
       }
-      downloadCanvasPng("viewpoint.png", api, exportCanvas ? exportCanvas.id : "viewpoint-canvas", "Viewpoint PNG downloaded locally.", "viewpoint-canvas");
+      downloadCanvasPng("viewpoint.png", api, exportCanvas ? exportCanvas.id : "viewpoint-canvas", "Viewpoint PNG downloaded.", "viewpoint-canvas");
       if (exportCanvas) {
         exportCanvas.remove();
       }
@@ -2950,7 +2950,7 @@
         return true;
       }
       api.download("viewpoint.svg", buildViewpointSvg(state), "image/svg+xml");
-      api.showToast("Viewpoint SVG downloaded locally.");
+      api.showToast("Viewpoint SVG downloaded.");
       return true;
     }
 
@@ -2979,7 +2979,7 @@
       const model = window.Hyb2ArcMap.build(state.arcMap);
       if (model.ready) {
         api.download("arc-map.svg", window.Hyb2ArcMap.svg(state.arcMap, model), "image/svg+xml");
-        api.showToast("Arc map SVG downloaded locally.");
+        api.showToast("Arc map SVG downloaded.");
       }
       return true;
     }
@@ -2987,7 +2987,7 @@
     if (action === "remove-comparison-dataset") {
       const datasetId = element.dataset.datasetId;
       const removed = (state.comparison.datasets || []).find(function (dataset) { return dataset.id === datasetId; });
-      const name = removed ? removed.label || removed.fileName || "this dataset" : "this dataset";
+      const name = removed ? removed.label || removed.fileName || "this sample" : "this sample";
       const removeDataset = function () {
         if (datasetId !== "primary") {
           // Keep it out of this comparison even if the provider still lists it;
@@ -3017,8 +3017,8 @@
       } else {
         confirmThen({
           title: "Remove " + name + "?",
-          body: "It is taken out of this comparison and its parsed file is unloaded from this browser session. The current comparison result and selection are cleared; run the comparison again afterwards. Add the file again to bring it back.",
-          confirmLabel: "Remove dataset"
+          body: "It leaves this comparison and its parsed file is unloaded from this tab. The result and selection are cleared; run the comparison again afterwards. Add the file again to bring it back.",
+          confirmLabel: "Remove sample"
         }, removeDataset);
       }
       return true;
@@ -3062,7 +3062,7 @@
       }
       api.download("comparison.tsv", window.Hyb2Data.comparisonToTsv(state.comparison.result,
         window.Hyb2Data.comparisonRnaLengths(state.comparison, state.fasta, state.summary && state.summary.rnaExtents)), "text/tab-separated-values");
-      api.showToast("Comparison TSV downloaded locally.");
+      api.showToast("Comparison bins TSV downloaded.");
       return true;
     }
 
@@ -3078,7 +3078,7 @@
             window.Hyb2Data.comparisonCountMatrixToTsv(state.comparison, state.comparison.result),
             "text/tab-separated-values"
           );
-          api.showToast("HYB2-compatible raw count table downloaded locally.");
+          api.showToast("HYB2-compatible raw count table downloaded.");
         } catch (error) {
           api.showToast(error && error.message ? error.message + " Run the comparison again, then export the table." : "The raw count table could not be exported. Run the comparison again, then export the table.");
         }
@@ -3088,7 +3088,7 @@
           window.Hyb2Data.comparisonLegacyNamesToTsv(state.comparison),
           "text/tab-separated-values"
         );
-        api.showToast("HYB2-compatible two-column names table downloaded locally.");
+        api.showToast("HYB2-compatible two-column names table downloaded.");
       }
       return true;
     }
@@ -3098,7 +3098,7 @@
         ? window.Hyb2Data.comparisonCellAt(state.comparison.result, state.comparison.selection.x, state.comparison.selection.y)
         : null;
       if (!selected) {
-        api.showToast("Select a comparison bin before exporting dataset values.");
+        api.showToast("Select a comparison bin before exporting sample values.");
         return true;
       }
       api.download(
@@ -3106,7 +3106,7 @@
         window.Hyb2Data.comparisonSelectedToTsv(state.comparison, selected, state.comparison.result.binSize),
         "text/tab-separated-values"
       );
-      api.showToast("Selected-bin dataset values downloaded locally.");
+      api.showToast("Selected-bin sample values downloaded.");
       return true;
     }
 
@@ -3141,7 +3141,7 @@
         return true;
       }
       api.download("comparison-effect-map.svg", buildComparisonSvg(state), "image/svg+xml");
-      api.showToast("Comparison effect SVG downloaded locally.");
+      api.showToast("Effect map SVG downloaded.");
       return true;
     }
 
@@ -3287,7 +3287,7 @@
       if (action === "region-download-fasta") {
         // RNA letters (U), like the RNA Structure FASTA; a DNA reference's T becomes U
         api.download(window.Hyb2Data.safeFileName(reference.id + "_" + reference.start + "-" + reference.end + ".fasta"), ">" + reference.id + ":" + reference.start + "-" + reference.end + "\n" + String(reference.sequence).replace(/T/g, "U").replace(/t/g, "u") + "\n", "text/plain");
-        api.showToast("Region FASTA downloaded locally.");
+        api.showToast("Region FASTA downloaded.");
       }
       return true;
     }
@@ -3309,7 +3309,7 @@
       const content = action === "region-export-csv" ? window.Hyb2Data.recordsToCsv(records, datasets) : window.Hyb2Data.recordsToHyb(records);
       const fileName = action === "region-export-csv" ? "region-interactions.csv" : "region-interactions.hyb";
       api.download(fileName, content, action === "region-export-csv" ? "text/csv" : "text/plain");
-      api.showToast("Region results downloaded locally.");
+      api.showToast("Region records downloaded.");
       return true;
     }
 
@@ -3326,7 +3326,7 @@
           ? ">HYB2_Web_RNA_A\n" + info.sequence.slice(0, info.cutpoint) + "\n>HYB2_Web_RNA_B\n" + info.sequence.slice(info.cutpoint) + "\n"
           : ">HYB2_Web_prepared_sequence\n" + info.sequence + "\n";
         api.download("structure-input.fasta", fasta, "text/plain");
-        api.showToast("Structure input FASTA downloaded locally.");
+        api.showToast("Structure input FASTA downloaded.");
       }
       return true;
     }
@@ -3786,13 +3786,13 @@
 
   function fetchAllRows(api, query, onRows) {
     if (typeof api.queryHybrids !== "function") {
-      api.showToast("Interaction rows are unavailable in this view. Open the Interactions page and export from there.");
+      api.showToast("Records are unavailable in this view. Open the Interactions page and export from there.");
       return;
     }
     Promise.resolve(api.queryHybrids(Object.assign({}, query, { offset: 0, limit: null }))).then(function (result) {
       onRows(result && result.rows || []);
     }).catch(function (error) {
-      api.showToast(error && error.message ? error.message + " Try the export again; if it keeps failing, reload the HYB file." : "The rows could not be loaded. Try the export again; if it keeps failing, reload the HYB file.");
+      api.showToast(error && error.message ? error.message + " Try the export again; if it keeps failing, reload the HYB file." : "The records could not be loaded. Try the export again; if it keeps failing, reload the HYB file.");
     });
   }
 

@@ -350,7 +350,7 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 	csSettle(a, tt)
 	for _, text := range []string{"COMRADES result", "COMRADES score 18 · 4 supported structure pairs · selected fold: ranked",
 		"Shortlist TSV…", "RNAcofold constraint shortlist (1)", "Constraints TSV…", "Ensemble TSV…", "Accepted stem constraints (1)",
-		"1 · RNAcofold evidence", "40 unique pairs", "60 eligible HYB rows; one observation per row", "2 · Ranked stems", "5 stems",
+		"1 · RNAcofold evidence", "40 unique pairs", "60 eligible records; one observation per record", "2 · Ranked stems", "5 stems",
 		"Top 3 sent to compatibility fitting", "3 · Accepted constraints", "1 stem", "4 enforced base pairs", "4 · Structure ensemble",
 		"1 structure", "ranked fold + 0 seeded random orders", "#1 · ranked",
 		// the web's two metric cards and its scope sentence
@@ -359,7 +359,7 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 			t.Fatalf("COMRADES lacks %q: %q", text, tt.Texts())
 		}
 	}
-	if got := stComputedScope(p.cache[structB]); !strings.HasPrefix(got, "This reproduces the ViennaRNA path after a HYB file: RNAcofold evidence") {
+	if got := stComputedScope(p.cache[structB]); !strings.HasPrefix(got, "COMRADES with ViennaRNA: RNAcofold evidence") {
 		t.Fatalf("scope %q", got)
 	}
 	if got := stComputedScope(&structureResult{}); got != "" {
@@ -367,7 +367,7 @@ func TestStructureResultDetailsViewer(t *testing.T) {
 	}
 	vienna := &structureResult{}
 	vienna.Meta.Engine = "ViennaRNA"
-	if got := stComputedScope(vienna); got != "ViennaRNA minimum-free-energy fold on this computer, without base-pair constraints." {
+	if got := stComputedScope(vienna); got != "ViennaRNA minimum-free-energy fold, without base-pair constraints." {
 		t.Fatalf("ViennaRNA scope %q", got)
 	}
 	if tt.HasText("CPLfold candidates") {

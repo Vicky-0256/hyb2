@@ -381,7 +381,7 @@ func TestAcceptanceFlow(t *testing.T) {
 
 	// Explore the success: the page shows the hybrids of the .hyb file.
 	d.click("Explore")
-	want := views.FormatNumber(hybrids) + " hybrids"
+	want := views.FormatNumber(hybrids) + " records"
 	d.until("explore ok", 2*time.Minute, func() bool { return d.has(want) || d.has("Could not") })
 	exploreOK := d.has(want)
 	d.shot("flow-explore")
@@ -524,14 +524,16 @@ func TestAcceptanceFlow(t *testing.T) {
 	app.Navigate("data", nil)
 	d.until("rows 2", 30*time.Second, func() bool { return d.has("ok_rep1") })
 	d.click("Explore")
-	d.until("explore damaged", 2*time.Minute, func() bool { return d.has("Could not") || d.has(want) || d.has("No hybrids") })
+	d.until("explore damaged", 2*time.Minute, func() bool {
+		return d.has("Could not") || d.has(want) || d.has("No records match the current filters.") || d.has("No records loaded yet.")
+	})
 	time.Sleep(time.Second)
 	d.frame()
 	d.shot("flow-damaged-index")
-	damaged := map[string]any{"error_shown": d.has("Could not"), "empty_shown": d.has("No hybrids match these filters.") || d.has("0 hybrids"),
+	damaged := map[string]any{"error_shown": d.has("Could not"), "empty_shown": d.has("No records match the current filters.") || d.has("0 records"),
 		"old_count_shown": d.has(want), "texts": d.tt.Texts()}
 	record("damaged_index", damaged)
-	if !d.has("Could not") || d.has("No hybrids match these filters.") || d.has(want) {
+	if !d.has("Could not") || d.has("No records match the current filters.") || d.has(want) {
 		t.Errorf("damaged index: %q", d.tt.Texts())
 	}
 	lap("done")

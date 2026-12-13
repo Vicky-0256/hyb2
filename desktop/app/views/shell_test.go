@@ -188,7 +188,7 @@ func TestShellNavigationSelectionAndTasks(t *testing.T) {
 	// All merged, then the conditions; the project's saved selection is the
 	// first condition (TestSelectionScopes has the default).
 	options := a.SelectionOptions()
-	if len(options) < 4 || options[0].Key != AllSelection || options[1].Key != "c:SUB" || !strings.Contains(options[1].Label, "2 datasets merged") ||
+	if len(options) < 4 || options[0].Key != AllSelection || options[1].Key != "c:SUB" || !strings.Contains(options[1].Label, "2 samples merged") ||
 		a.Selected.Key != "c:SUB" {
 		t.Fatalf("options %+v, selected %q", options, a.Selected.Key)
 	}

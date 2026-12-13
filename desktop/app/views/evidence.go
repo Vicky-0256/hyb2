@@ -416,8 +416,7 @@ func (p *researchPanel) View(c *ui.Context, target *researchTarget) {
 			return
 		}
 		if !a.lookup.on {
-			ui.Text(c, "Look up what RNAcentral already holds about a public RNA identifier: an AI-generated literature summary "+
-				"with its sources, as background for your own reading.").TextColor(t.TextMuted)
+			ui.Text(c, "Look up RNAcentral's AI-generated literature summary of a public RNA identifier, with its sources, as background for your own reading.").TextColor(t.TextMuted)
 			ui.Text(c, "External lookups are off. When you turn them on, only the identifier and species you enter are sent to "+
 				"RNAcentral; no sequence, structure or project data leaves this computer.").FontSize(FontSmall).TextColor(t.TextMuted)
 			ui.Row(c).Children(func() {

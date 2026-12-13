@@ -252,8 +252,8 @@
     const scope = result.metadata.records === 'interaction-filters' ? 'records matching the Interactions filters' : 'all records';
     let html = title+'<button class="quiet-button" type="button" data-feature-action="batch-energy-cij">Download Cij · TSV</button></div>'+
       '<p class="card-note">'+esc(result.metadata.engine)+' · '+esc(scope)+' · '+count(c.evaluatedRecords)+' evaluated records in this run. '+
-      'Cij counts cross-arm pair observations, with weight 1 per HYB row, not read multiplicity. It is not ΔG or a candidate structure score.</p>';
-    if (!c.evaluatedRecords) return html+'<p class="card-note">No eligible rows were calculated in this run; Cij is unavailable.</p></section>';
+      'Cij counts cross-arm pair observations, each pair once per record, not weighted by reads. It is not ΔG or a candidate structure score.</p>';
+    if (!c.evaluatedRecords) return html+'<p class="card-note">No eligible records were calculated in this run; Cij is unavailable.</p></section>';
     html += '<p><strong>'+count(c.supportedPairs)+' supported pairs</strong> · '+count(c.recordsWithPairs)+' records with pairs · '+
       count(c.observations)+' pair observations · maximum Cij <strong>'+count(c.maximumCount)+'</strong></p>';
     if (!c.supportedPairs) return html+'<p class="card-note">No cross-arm support was found. Cij is 0 for all pairs; arm-internal pairs do not contribute.</p></section>';
@@ -285,11 +285,11 @@
       :total?' '+subject+': '+time(runMs)+' with '+count(workers)+(workers===1?' worker':' parallel workers')+' here.':'';
     const select=(key,label,value,options)=>'<label class="control-field"><span>'+label+'</span><select data-feature="batch-energy-setting" data-key="'+key+'"'+(s.running?' disabled':'')+'>'+options.map(o=>'<option value="'+o[0]+'"'+(o[0]===value?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></label>';
     const completion='When complete, the table uses the updated working copy.';
-    return '<section class="data-card"><div class="card-title-row"><div><h2>HYB binding energies</h2><p class="card-note">Recalculate column 3 (ΔG of the two arms, kcal/mol, 37 °C) for records of the primary file'+file+', from the mapped FASTA arms. '+completion+' The original file stays unchanged; you can download the updated HYB and audit.</p></div></div>'+
+    return '<section class="data-card"><div class="card-title-row"><div><h2>HYB binding energies</h2><p class="card-note">Recalculate the ΔG of each record from its two arms, in column 3 of the primary file'+file+', using the mapped FASTA. '+completion+' The original file stays unchanged; you can download the updated HYB and audit.</p></div></div>'+
       '<div class="control-grid">'+select('engine','Engine',settings.engine,Object.keys(ENERGY_ENGINES).map(key=>[key,ENERGY_ENGINES[key].label]))+
       select('records','Records',settings.records,[['all','All records of the primary file'],['filtered','Records matching the Interactions filters']])+'</div>'+
-      '<p class="card-note">'+esc((settings.engine==='rnaduplex'?'The HYB2 pipeline\'s default: only pairs between the two arms (ViennaRNA RNAduplex, 37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy.':'ViennaRNA\'s MFE cofold (37 °C), in which each arm may also pair with itself; combined arms up to 2,000 nt.')+estimate)+'</p>'+
-      '<div class="inline-actions"><button class="button" type="button" data-feature-action="batch-energy-run"'+(s.running||!state.fasta?' disabled':'')+'>Calculate binding energies</button>'+(s.running?'<button class="quiet-button" type="button" data-feature-action="batch-energy-cancel">Cancel</button>':'')+(s.result?'<button class="button button-secondary" type="button" data-feature-action="batch-energy-hyb">Download updated HYB</button><button class="quiet-button" type="button" data-feature-action="batch-energy-zip">Download HYB + audit ZIP</button>':'')+'</div><p class="card-note" role="status" data-batch-energy-status>'+esc(s.message||(!state.fasta?'Load and map a reference FASTA first.':'Unmapped, antisense, ambiguous, over-limit or unselected rows retain their original energy and are listed in the audit.'))+'</p></section>'+renderCij(s.result);
+      '<p class="card-note">'+esc((settings.engine==='rnaduplex'?'The HYB2 pipeline\'s default (37 °C); combined arms up to 2,000 nt. Arms that form no pair keep their energy.':'ViennaRNA\'s MFE cofold (37 °C); combined arms up to 2,000 nt.')+estimate)+'</p>'+
+      '<div class="inline-actions"><button class="button" type="button" data-feature-action="batch-energy-run"'+(s.running||!state.fasta?' disabled':'')+'>Calculate binding energies</button>'+(s.running?'<button class="quiet-button" type="button" data-feature-action="batch-energy-cancel">Cancel</button>':'')+(s.result?'<button class="button button-secondary" type="button" data-feature-action="batch-energy-hyb">Download updated HYB</button><button class="quiet-button" type="button" data-feature-action="batch-energy-zip">Download HYB + audit ZIP</button>':'')+'</div><p class="card-note" role="status" data-batch-energy-status>'+esc(s.message||(!state.fasta?'Load and map a reference FASTA first.':'Unmapped, antisense, ambiguous, over-limit or unselected records keep their original energy and are listed in the audit.'))+'</p></section>'+renderCij(s.result);
   }
   // Fold the prepared pairs on a pool of workers, chunk by chunk; energies
   // come back in input order whatever worker finishes first.
@@ -340,7 +340,7 @@
     const unchanged=()=>primaryOf(state)!==status.summary || state.fasta!==fasta || JSON.stringify(fasta.mapping)!==status.mapping;
     try {
       if(!fasta)throw new Error('Load a mapped reference FASTA first.');
-      progress(status,'Reading the HYB records…',api);
+      progress(status,'Reading the records…',api);
       const primary=(state.datasets||[]).find(d=>d.primary);
       const query={offset:0,limit:null,order:'file'};
       if(primary)query.datasetIds=[primary.id];
@@ -351,7 +351,7 @@
       // carry their own line numbers.
       const onPrimary=r=>!r.datasetId||!primary||r.datasetId===primary.id;
       const records=(all.rows||[]).filter(onPrimary);
-      if(!records.length)throw new Error('No HYB records available.');
+      if(!records.length)throw new Error('No records available.');
       const selected=new Set((chosen.rows||[]).filter(onPrimary).map(r=>r.lineNumber+'\u0000'+r.id));
       let source;
       if(file && typeof file.text==='function') {
@@ -375,7 +375,7 @@
       progress(status,'Starting '+engine.name+' for '+count(prepared.length)+' records…',api);
       const folded=prepared.length?await foldPool(job,engine,prepared,(count,workers)=>{done+=count;if(Date.now()-lastRender>400||done===prepared.length){lastRender=Date.now();if(unchanged())job.stale=true;report(workers);}}):{energies:[],version:'',workers:0,...cijResult(new Map(),0,0)};
       if(job.cancelled)return;
-      if(job.stale||unchanged())throw new Error('Dataset or reference mapping changed; calculate again.');
+      if(job.stale||unchanged())throw new Error('Sample or reference mapping changed; calculate again.');
       const updates=new Map();let updated=0,skipped=0;
       notes.forEach(entry=>{
         if(entry.item===undefined){skipped++;audit.push([entry.line,entry.record.id,'unchanged',entry.old,entry.old,entry.note].map(tsv).join('\t'));return;}
@@ -391,7 +391,7 @@
         const workingFile=new File([hyb],'hyb2-energies-'+settings.engine+'.hyb',{type:'text/plain'});
         const parsed=await callWorker(job,'parser.worker.js',{file:workingFile});
         if(job.cancelled)return;
-        if(job.stale||unchanged())throw new Error('Dataset or reference mapping changed; calculate again.');
+        if(job.stale||unchanged())throw new Error('Sample or reference mapping changed; calculate again.');
         if(!parsed.summary||parsed.summary.validRecords!==records.length)throw new Error('Updated HYB could not be parsed completely.');
         api.applyEnergyResult(workingFile,parsed);
         // The successful replacement belongs to this result, not a new run.
@@ -400,7 +400,7 @@
       const {preview,...cijSummary}=folded.cij;
       status.result={hyb,engine:settings.engine,audit:audit.join('\n')+'\n',cij:folded.cij,cijTsv:folded.cijTsv,metadata:{engine:engine.name,engineVersion:folded.version,temperature:37,minimumLoop:settings.engine==='rnacofold'?3:null,energyModel:settings.engine==='rnacofold'?'Turner 2004 (ViennaRNA default)':'Turner 2004 (ViennaRNA default), intermolecular pairs only',pseudoknots:false,records:settings.records==='filtered'?'interaction-filters':'all',filters,updated,unchanged:skipped,validRecords:records.length,workers:folded.workers,elapsedSeconds:Math.round((Date.now()-started)/100)/10,sourceFile:file&&file.name,reference:fasta.fileName,mapping:fasta.mapping,maximumCombinedArmLength:engine.maxLength,completedAt:new Date().toISOString(),cij:{...cijSummary,coordinates:'1-based mapped FASTA positions',weighting:'one per cross-arm pair per HYB row; no read-count weighting'}}};
       status.message=count(updated)+' energies updated with '+engine.name+' in '+duration(Date.now()-started)+'; '+count(skipped)+' valid rows unchanged. Comments and unparsed source lines are preserved. Download the audit for details.';
-    }catch(error){if(!job.cancelled)status.message='Energy calculation failed: '+error.message+' Check the FASTA mapping, then select Calculate binding energies again; for many records, filter first or use HYB2 Desktop.';}
+    }catch(error){if(!job.cancelled)status.message='Energy calculation failed: '+error.message+' Check the FASTA mapping, then select Calculate binding energies again; for many records, filter first.';}
     finally{if(jobs.get('energy')===job){jobs.delete('energy');status.running=false;api.render();}}
   }
 
@@ -424,7 +424,7 @@
   }
   function renderMaps(comparison,stale) {
     const s=comparison.topMaps||{};
-    return '<label class="control-field"><span>Local map contrast quantile (Lau -q)</span><input type="number" min="0" max="1" step="0.01" data-feature="batch-map-quantile" data-key="quantile" value="'+esc(comparison.topMapQuantile == null ? '0.95' : comparison.topMapQuantile)+'"'+(s.running?' disabled':'')+'><small>0–1; default 0.95. Lower values increase contrast. One shared cap across all replicates.</small></label><div class="inline-actions"><button class="button button-secondary" type="button" data-feature-action="batch-maps-run"'+(stale||s.running?' disabled':'')+'>Export Top 10 local maps per direction · ZIP</button>'+(s.running?'<button class="quiet-button" type="button" data-feature-action="batch-maps-cancel">Cancel export</button>':'')+'</div><p class="card-note" role="status">'+esc(s.message||'Each map shows all included replicates separately, ±150 nt around the interaction, in white and black with the selected common count cap. ZIP contains SVGs, count tables and a printable preview.')+'</p>';
+    return '<label class="control-field"><span>Local map contrast quantile (Lau -q)</span><input type="number" min="0" max="1" step="0.01" data-feature="batch-map-quantile" data-key="quantile" value="'+esc(comparison.topMapQuantile == null ? '0.95' : comparison.topMapQuantile)+'"'+(s.running?' disabled':'')+'><small>0–1; default 0.95. Lower values increase contrast. One shared cap across all replicates.</small></label><div class="inline-actions"><button class="button button-secondary" type="button" data-feature-action="batch-maps-run"'+(stale||s.running?' disabled':'')+'>Export Top 10 local maps per direction · ZIP</button>'+(s.running?'<button class="quiet-button" type="button" data-feature-action="batch-maps-cancel">Cancel export</button>':'')+'</div><p class="card-note" role="status">'+esc(s.message||'Each map shows every replicate in the test separately, ±150 nt around one of the ten smallest-padj merged interactions per direction, white to black up to one shared count cap. The ZIP holds SVGs, count tables and a printable preview.')+'</p>';
   }
   function handleInput(state, element) {
     if (element.dataset.feature === 'batch-energy-setting') {
@@ -447,7 +447,7 @@
     else if(action==='batch-maps-run')runMaps(state,api);
     else if(action.endsWith('-cancel')){
       const energy=action.includes('energy');
-      confirmThen(energy?{title:'Cancel the energy calculation?',body:'The energies calculated so far are discarded and no updated HYB is made. The loaded dataset stays unchanged.',confirmLabel:'Cancel calculation',cancelLabel:'Keep running'}
+      confirmThen(energy?{title:'Cancel the energy calculation?',body:'The energies calculated so far are discarded and no updated HYB is made. The loaded sample stays unchanged.',confirmLabel:'Cancel calculation',cancelLabel:'Keep running'}
         :{title:'Cancel the map export?',body:'The maps built so far are discarded and no ZIP is downloaded.',confirmLabel:'Cancel export',cancelLabel:'Keep running'},
         ()=>{stop(energy?'energy':'maps');api.render();});
     }

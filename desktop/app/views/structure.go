@@ -1033,8 +1033,7 @@ func (p *structurePage) View(c *ui.Context) {
 		p.followTopBar(false) // the top bar changed while this page is shown
 	}
 	PageRoot(c).Children(func() {
-		PageHeader(c, "Structure", "Fold one region or two: guided by your samples' chimeric reads with CPLfold or CPLcofold "+
-			"(COMRADES and IRIS for comparison), or from the sequence alone with ViennaRNA MFE or RNAcofold. Then compare the structures.")
+		PageHeader(c, "Structure", "Fold one region or two, guided by chimeric reads or from the sequence alone.")
 		// As the web's RNA Structure page: the setup across the page, in
 		// two columns, folded to one line once a result is shown; below
 		// it the viewer, beside the project's Results in a wide window and
@@ -1496,8 +1495,7 @@ func (p *structurePage) syncArcs(a, b *structureResult) {
 
 // stLocalAxisNote says why a two-RNA or overlapping two-strand A has no
 // gene track or differential arcs.
-const stLocalAxisNote = "This two-strand result is drawn on its A+B indices (two RNAs, or overlapping regions of one), " +
-	"so the gene annotation and differential arcs, which are in RNA positions, are not drawn."
+const stLocalAxisNote = "This two-strand result is drawn on its A+B indices, so the gene annotation and differential arcs, which use RNA positions, are not drawn."
 
 // stCompareBlock is why B cannot be compared with A ("" when it can): a
 // two-RNA or overlapping two-strand result is drawn on its A+B indices,
@@ -1571,7 +1569,7 @@ func stAxisBlock(a, b []core.Region) string {
 		return ""
 	}
 	return "a two-RNA or overlapping two-strand result is drawn on its A+B indices, not RNA positions, " +
-		"so its pairs and pair statistics cannot be compared with another result's. Compare it with a fold of the same two regions."
+		"so it can be compared only with a fold of the same two regions."
 }
 
 // researchTarget is the result A shown, if its arcs are current.

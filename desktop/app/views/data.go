@@ -415,7 +415,7 @@ func dataReplicate(v any) string {
 
 // dataExactCount is the full count behind a compact one ("224 k").
 func dataExactCount(records int64) string {
-	return FormatNumber(records) + " hybrids"
+	return FormatNumber(records) + " records"
 }
 
 func dataPlural(n int, one, many string) string {
@@ -561,7 +561,7 @@ func (p *dataPage) View(c *ui.Context) {
 		q.ensureStats()
 	}
 	PageRoot(c).MinWidth(0).Children(func() {
-		PageHeaderActions(c, "Data", "References and samples of this project. Raw files are linked in place unless copied.", func() {
+		PageHeaderActions(c, "Data", "References and samples of this project. Raw files stay in place unless copied.", func() {
 			if ui.Button(c, "Check inputs").Disabled(p.checking > 0).Clicked() {
 				p.runCheck(false)
 			}
@@ -929,7 +929,7 @@ func (p *dataPage) samplesTable(c *ui.Context, samples []model.Sample) {
 		{Title: "Rep", Width: 50, Align: ui.End},
 		{Title: "Raw file", MinWidth: 136},
 		{Title: "Stages", Width: 226},
-		{Title: "Hybrids", Width: 70, Align: ui.End},
+		{Title: "Records", Width: 78, Align: ui.End},
 		{Title: "", ID: "actions", Width: 88},
 	}
 	p.table.Key = func(i int) any { return samples[i].ID }
@@ -1015,8 +1015,8 @@ func (p *dataPage) sampleRows(c *ui.Context, samples []model.Sample, cols []ui.T
 							hyb = filepath.Join(p.a.Project.Path, hyb)
 						}
 						if ui.Link(c, "Save .hyb…", "").FontSize(11).Label("Save " + s.Label() + "'s .hyb file").
-							Tooltip("Save a copy of the hybrids called from " + s.Label() + "'s reads").Clicked() {
-							saveCopy(p.a, "Save "+s.Label()+"'s hybrids", filepath.Base(hyb), hyb)
+							Tooltip("Save a copy of the .hyb file made from " + s.Label() + "'s reads").Clicked() {
+							saveCopy(p.a, "Save "+s.Label()+"'s .hyb file", filepath.Base(hyb), hyb)
 						}
 					}
 				})
@@ -1589,7 +1589,7 @@ func (p *dataPage) editDialog(c *ui.Context) {
 						})
 					})
 				})
-				ui.Text(c, "Mapped reads for Chimeric / mapped in QC and the Report: a .hyb lists the hybrids, not the single reads. "+
+				ui.Text(c, "Mapped reads for Chimeric / mapped in QC and the Report: a .hyb lists the records, not the single reads. "+
 					"Enter both from the pipeline that made it, or leave both empty.").FontSize(FontSmall).TextColor(t.TextMuted)
 			}
 			ui.Text(c, s.Reads.Path).FontSize(FontSmall).TextColor(t.TextMuted)

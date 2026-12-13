@@ -143,13 +143,13 @@ func TestReviewMappingOpensNameMatching(t *testing.T) {
 		waitFlush(a)
 		tt.Frame()
 	}
-	dataExpect(t, tt, "1 of 2 HYB RNA names matched locally.")
+	dataExpect(t, tt, "1 of 2 HYB RNA names matched.")
 	dataClick(t, tt, a, "Review mapping")
 	p := a.pages["data"].(*dataPage)
 	if a.Page != "data" || !p.match.open {
 		t.Fatalf("page %q", a.Page)
 	}
-	dataExpect(t, tt, "Apply mapping", "RNA names of the samples chosen in the top bar: SUB · 2 datasets merged.", "1 of 2 RNA names have no reference sequence")
+	dataExpect(t, tt, "Apply mapping", "RNA names of the samples chosen in the top bar: SUB · 2 samples merged.", "1 of 2 RNA names have no reference sequence")
 	if strings.Join(p.match.ids, ",") != "SUB_REP1,SUB_REP2" || p.match.reference != "ZAFR" || p.match.rna != "RNA18S" || p.match.sequence != "" {
 		t.Fatalf("dialog %+v", p.match)
 	}

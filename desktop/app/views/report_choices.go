@@ -154,7 +154,7 @@ func (p *reportPage) packageView(c *ui.Context, d *reportData) {
 		})
 	}
 	ui.Row(c).Gap(Space3).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Text(c, "One ZIP for scripts and other tools: README, a template report.md, summary.json with every result id, status and unit, data dictionary, provenance, evidence, the full tables, structures as dot-bracket and JSON, and the figure SVGs.").
+		ui.Text(c, "One ZIP for scripts and other tools: README, a report.md template, summary.json (every result id, status and unit), data dictionary, provenance, evidence, full tables, structures (dot-bracket and JSON) and figure SVGs.").
 			FontSize(FontSmall).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 		if ui.PrimaryButton(c, "Save ZIP…").Clicked() {
 			p.exportPackage()

@@ -216,7 +216,7 @@ func (p *qcPage) page(c *ui.Context, ready []string) {
 	a := p.a
 	t := c.Theme()
 	ui.Column(c).FillWidth().MinWidth(0).Padding(Space6).Gap(Space4).Children(func() {
-		PageHeaderActions(c, "Quality control", "Analysed samples: library size and chimera composition.", func() {
+		PageHeaderActions(c, "Quality control", "Counts and data quality of the samples analysed.", func() {
 			if len(ready) > 0 {
 				if ui.Button(c, "Refresh").Disabled(p.loading).Clicked() {
 					p.refresh()
@@ -263,13 +263,13 @@ func (p *qcPage) page(c *ui.Context, ready []string) {
 					analysed++
 				}
 			}
-			qcCardTitle(c, "Per-dataset summary", FormatNumber(int64(analysed))+" of "+FormatNumber(int64(len(ready)))+" datasets analysed")
-			ui.Text(c, "This page, Explore and Structure's evidence merge the datasets marked Yes; choose others in the top bar (Compare and the Report choose their own). "+
-				"Condition rows add up their datasets (RNAs and pairs are not additive).").FontSize(FontSmall).TextColor(t.TextMuted)
+			qcCardTitle(c, "Per-sample summary", FormatNumber(int64(analysed))+" of "+FormatNumber(int64(len(ready)))+" samples analysed")
+			ui.Text(c, "This page, Explore and Structure's evidence merge the samples marked Yes; choose others in the top bar (Compare and the Report choose their own). "+
+				"Condition rows add up their samples (RNAs and pairs are not additive).").FontSize(FontSmall).TextColor(t.TextMuted)
 			p.summaryTable(c, ready)
 			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Chimeric / mapped: chimeric reads out of mapped reads (single + chimeric) in the sample's last run. "+
-					"It shows — for an imported .hyb, which lists no single reads, until you enter them under Data, and for a sample run before reads were counted: run it again. "+
+				ui.Text(c, "Chimeric / mapped: chimeric out of mapped reads (single + chimeric) in the sample's last run. "+
+					"It shows — for an imported .hyb until you enter its single reads under Data, and for a sample run before reads were counted (run it again). "+
 					"The other percentages are of HYB records.").
 					FontSize(12).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 				if ui.Button(c, "Export TSV…").Tooltip("Save the table, every chimera type as a column").Disabled(len(p.stats) == 0).Clicked() && len(p.stats) > 0 {
@@ -401,7 +401,7 @@ func (p *qcPage) summaryTable(c *ui.Context, ready []string) {
 	types := p.qcTypeNames(ready)
 	rows := p.rows(ready)
 	cols := []ui.TableColumn{
-		{Title: "Dataset", MinWidth: 150},
+		{Title: "Sample", MinWidth: 150},
 		{Title: "Condition", Width: 84},
 		{Title: "HYB records", Width: 128, Align: ui.End},
 		{Title: "Source reads", Width: 112, Align: ui.End},
@@ -623,7 +623,7 @@ func (p *qcPage) chimeric(r qcRow) (string, string) {
 		return "—", "Some of its samples have no read counts"
 	}
 	if s := p.a.Project.Sample(r.sample); s != nil && s.Reads.Format == "hyb" {
-		return "—", "Not known: an imported .hyb lists the hybrids, not the single reads. Enter them under Data (click the sample's name)."
+		return "—", "Not known: an imported .hyb lists the records, not the single reads. Enter them under Data (click the sample's name)."
 	}
 	return "—", "Not counted: run this sample again to count its mapped reads"
 }

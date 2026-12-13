@@ -262,7 +262,7 @@ func (a *App) selectionPicker(c *ui.Context) {
 	if showLabel {
 		barLabel(c, "Samples")
 	}
-	barPicker(ui.Select(c.Key("selection"), &current, labels).Label("Samples"), width, 360).Tooltip("The samples, all merged, a condition with its replicates merged or one sample, that QC, Explore and Structure show").OnChange(func() {
+	barPicker(ui.Select(c.Key("selection"), &current, labels).Label("Samples"), width, 360).Tooltip("The samples QC, Explore and Structure show: all merged, a condition with its replicates merged or one sample").OnChange(func() {
 		a.selectKey(keys[current])
 	})
 }

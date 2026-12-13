@@ -176,7 +176,7 @@ func TestContactRegionScope(t *testing.T) {
 	}
 	p.showRegionHybrids(p.rg.data)
 	if fmt.Sprint(p.ix.applied.payload()) != fmt.Sprint(reverse) {
-		t.Fatalf("Show hybrids: %v", p.ix.applied.payload())
+		t.Fatalf("Open in Interactions: %v", p.ix.applied.payload())
 	}
 	p.tab = tabRegion
 	manual, err := p.rg.fromInputs()
@@ -257,8 +257,8 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 	snapshot(t, tt, "explore-contact-dark")
 	tt.SetDark(false)
 
-	// Show hybrids: Interactions filtered to the cell's ranges.
-	if err := tt.Click("Show hybrids"); err != nil {
+	// Open in Interactions: Interactions filtered to the cell's ranges.
+	if err := tt.Click("Open in Interactions"); err != nil {
 		t.Fatal(err)
 	}
 	settle(a, tt)
@@ -332,8 +332,8 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 }
 
 // A drag selects the bins it covers, not one cell of them: Selected region
-// names their ranges and counts their hybrids (each once, by one query),
-// and Show hybrids, Export records and Fold this region take the whole
+// names their ranges and counts their records (each once, by one query),
+// and Open in Interactions, Export records and Fold this region take the whole
 // region.
 func TestExploreContactMapDragSelectsRegion(t *testing.T) {
 	a, f, p, tt := openExplore(t)
@@ -375,7 +375,7 @@ func TestExploreContactMapDragSelectsRegion(t *testing.T) {
 	}
 	snapshot(t, tt, "explore-contact-region")
 
-	if err := tt.Click("Show hybrids"); err != nil {
+	if err := tt.Click("Open in Interactions"); err != nil {
 		t.Fatal(err)
 	}
 	settle(a, tt)
@@ -415,7 +415,7 @@ func TestExploreInteractionsTableAndLoadMore(t *testing.T) {
 	if len(p.ix.rows) != 40 || p.ix.total != 1724 {
 		t.Fatalf("rows %d total %d err %q", len(p.ix.rows), p.ix.total, p.ix.load.err)
 	}
-	for _, text := range []string{"Showing 40 of 1,724 hybrids", "Partner", "Choose an RNA in the filter bar to see its interaction partners.", "Sequence ID", "100001_1", "Region 2 (nt)", "Reads", "Load more", "Sample"} {
+	for _, text := range []string{"Showing 40 of 1,724 records", "Partner", "Choose an RNA in the filter bar to see its interaction partners.", "Sequence ID", "100001_1", "Region 2 (nt)", "Reads", "Load more", "Sample"} {
 		if !tt.HasText(text) {
 			t.Fatalf("interactions lack %q: %q", text, tt.Texts())
 		}
@@ -494,7 +494,7 @@ func TestExploreViewpointAndRegion(t *testing.T) {
 	if p.tab != tabRegion || sent["start"] != float64(start) || sent["end"] != float64(end) || sent["gene"] != zikvGene {
 		t.Fatalf("tab %d region payload %v (bin %d-%d)", p.tab, sent, start, end)
 	}
-	for _, text := range []string{"Matching records", "Top partners", "Show hybrids", "Fold this region", "Showing 20 of 1,724. Export includes all local matches."} {
+	for _, text := range []string{"Matching records", "Top partners", "Open in Interactions", "Fold this region", "Showing 20 of 1,724. Export includes all matches."} {
 		if !tt.HasText(text) {
 			t.Fatalf("region lacks %q: %q", text, tt.Texts())
 		}
@@ -730,7 +730,7 @@ func TestExploreContactHomodimerAndCustomCap(t *testing.T) {
 func contactCellPoint(t *testing.T, p *explorePage, tt *ui.Tester, x, y int) (float32, float32) {
 	t.Helper()
 	d := p.cm.data
-	box, ok := tt.Find("Contact map of " + d.gene + " × " + d.gene2 + ". Drag to select a region. Click a cell to inspect it.")
+	box, ok := tt.Find("Contact map of " + d.gene + " × " + d.gene2 + ". Drag to zoom to a region and select it. Click a cell to inspect it.")
 	if !ok {
 		t.Fatalf("no contact map in %q", tt.Texts())
 	}

@@ -137,9 +137,9 @@ func TestStructureViewCopyAsTheWeb(t *testing.T) {
 		view, want string
 	}{
 		{vr, "arc", "Each arc represents a ViennaRNA MFE base pair."},
-		{cpl, "arc", "Arc layers distinguish nested phase-1 pairs from crossing pseudoknot pairs; opacity reflects HYB bonus support when enabled."},
-		{vr, "matrix", "The symmetric contact matrix places each base pair at its two sequence coordinates; mirrored points preserve the full interaction map."},
-		{vr, "folded", "The RNA backbone is laid out as a folded molecule: paired bases form stem rungs while unpaired bases open into hairpin and internal loops."},
+		{cpl, "arc", "Arc layers separate nested phase-1 pairs from crossing pseudoknot pairs; opacity shows pair support when enabled."},
+		{vr, "matrix", "Each base pair is a point at its two positions, mirrored across the diagonal."},
+		{vr, "folded", "Paired bases form stems; unpaired bases open into hairpin and internal loops."},
 	} {
 		if got := stViewCopy(c.a, c.view); got != c.want {
 			t.Fatalf("%s: %q", c.view, got)
@@ -147,7 +147,7 @@ func TestStructureViewCopyAsTheWeb(t *testing.T) {
 	}
 }
 
-// "All datasets merged" in the top bar does not block a fold: Structure
+// "All samples merged" in the top bar does not block a fold: Structure
 // takes the samples mapped to the RNA's reference. A prefill's
 // "sampleIds" are the evidence exactly.
 func TestStructureEvidenceFromMergedAndPinnedSamples(t *testing.T) {

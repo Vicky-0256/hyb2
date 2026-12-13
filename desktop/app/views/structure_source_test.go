@@ -229,7 +229,7 @@ func TestStructureSequenceReferenceAdmission(t *testing.T) {
 				}
 				// Changing only evidence recovers; no sequence edit or sample filtering.
 				mustClick(t, tt, "Samples for this fold")
-				mustClick(t, tt, "AFR · 2 datasets merged")
+				mustClick(t, tt, "AFR · 2 samples merged")
 				csSettle(a, tt)
 				ids = afr
 			}
@@ -341,7 +341,7 @@ func TestStructurePastedSequence(t *testing.T) {
 	// a guided algorithm reads a reference region only
 	p.setSource(stSourcePaste)
 	tt.Frame()
-	mustClick(t, tt, "Guided by HYB chimeras")
+	mustClick(t, tt, "Guided by chimeric reads")
 	tt.Frame()
 	if p.engine != engineCPLfold || p.src.kind != stSourceReference || tt.HasText("Sequence source") {
 		t.Fatalf("guided: engine %q source %q", p.engine, p.src.kind)
@@ -444,7 +444,7 @@ func TestStructureRecordSequence(t *testing.T) {
 	if n := csCountCalls(f, "query:analysis_hybrids"); n != 1 {
 		t.Fatalf("records read %d times", n)
 	}
-	if pl := p.plan(); !slices.Contains(pl.problems, "Choose the HYB record whose sequence to fold.") {
+	if pl := p.plan(); !slices.Contains(pl.problems, "Choose the record whose sequence to fold.") {
 		t.Fatalf("problems %q", pl.problems)
 	}
 	r := p.src.records[0]

@@ -430,7 +430,7 @@
     }
     if (action === "predict-structure") {
       if (!window.Hyb2Structure) {
-        api.showToast("The local structure predictor is unavailable in this browser. Reload the page; if it stays unavailable, open HYB2 in a current Chrome, Edge, Firefox or Safari.");
+        api.showToast("The structure predictor is unavailable. Reload the page, or open HYB2 Web Lite in a current Chrome, Edge, Firefox or Safari.");
         return true;
       }
       window.Hyb2Structure.predict(state, api);
@@ -440,7 +440,7 @@
 
     if (action === "probe-cplfold-capacity") {
       if (!window.Hyb2Structure || typeof window.Hyb2Structure.probeCplfoldCapacity !== "function") {
-        api.showToast("The local CPLfold capacity test is unavailable in this browser. Reload the page, or select a region of 75 nt or less, which needs no test.");
+        api.showToast("The CPLfold capacity test is unavailable. Reload the page, or select a region of 75 nt or less, which needs no test.");
         return true;
       }
       window.Hyb2Structure.probeCplfoldCapacity(state, api);
@@ -464,8 +464,8 @@
         }
         api.render();
         api.showToast(capacityProbe
-          ? "Browser CPLfold capacity test cancelled."
-          : (bonusMatrixExport ? "CPLfold local input export cancelled." : "Local structure prediction cancelled."));
+          ? "Capacity test cancelled."
+          : (bonusMatrixExport ? "Local input export cancelled." : "Prediction cancelled."));
       };
       // A capacity test or a fold that has run for a while loses that work
       // when cancelled: ask first. Short runs and exports cancel at once.
@@ -579,38 +579,38 @@
 
     if (action === "download-structure-pair-cij") {
       api.download("rna-secondary-structure-pair-cij.tsv", structurePairCijTsv(result), "text/tab-separated-values");
-      api.showToast("Pair list downloaded locally.");
+      api.showToast("Pair list downloaded.");
       return true;
     }
 
     if (action === "download-structure-dot-bracket") {
       api.download("rna-secondary-structure.dbn", dotBracketFile(result), "text/plain");
-      api.showToast("Dot-bracket file downloaded locally.");
+      api.showToast("Dot-bracket file downloaded.");
       return true;
     }
 
     if (action === "download-structure-ct") {
       api.download("rna-secondary-structure.ct", ctFile(result), "text/plain");
-      api.showToast("CT file downloaded locally.");
+      api.showToast("CT file downloaded.");
       return true;
     }
 
     if (action === "download-cplfold-evidence") {
       api.download("cplfold-bonus-matrix.tsv", cplfoldEvidenceTsv(result), "text/tab-separated-values");
-      api.showToast("CPLfold HYB bonus matrix downloaded locally.");
+      api.showToast("CPLfold bonus matrix downloaded.");
       return true;
     }
 
     if (action === "download-cplfold-cij") {
       if (!result.evidence?.cij || result.evidence.source !== "hyb-block-intervals") return false;
       api.download("cplfold-cij.tsv", cplfoldCijTsv(result), "text/tab-separated-values");
-      api.showToast("This prediction's input Cij downloaded locally.");
+      api.showToast("This prediction's input Cij downloaded.");
       return true;
     }
 
     if (action === "download-cplfold-candidates") {
       api.download("cplfold-candidates.tsv", cplfoldCandidatesTsv(result), "text/tab-separated-values");
-      api.showToast("CPLfold candidates downloaded locally.");
+      api.showToast("CPLfold candidates downloaded.");
       return true;
     }
 
@@ -622,7 +622,7 @@
       }
       const viewMode = structureViewMode(state.structure && state.structure.viewMode);
       api.download("rna-secondary-structure-" + structureViewFileStem(viewMode) + ".svg", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + new XMLSerializer().serializeToString(svg), "image/svg+xml");
-      api.showToast("Structure SVG downloaded locally.");
+      api.showToast("Structure SVG downloaded.");
       return true;
     }
 
@@ -632,7 +632,7 @@
     }
 
     api.download("rna-secondary-structure-varna.sh", varnaFile(result), "text/x-shellscript");
-    api.showToast("VARNA command downloaded locally. Run it next to VARNA.jar to draw this structure in VARNA.");
+    api.showToast("VARNA command downloaded. Run it next to VARNA.jar to draw this structure in VARNA.");
     return true;
   }
 
@@ -644,7 +644,7 @@
 
     // A provider refresh keeps the old reference and rows visible until the new ones arrive.
     if (state.structure.source === "reference" && state.view?.loading?.structureEvidence) {
-      api.showToast("Wait for the current reference sequence and HYB evidence to load.");
+      api.showToast("Wait for the reference sequence and chimeric reads to load.");
       return true;
     }
     const prepared = window.Hyb2Pages?.getStructureSequence?.(state);
@@ -682,7 +682,7 @@
       // Only the result's separate matrix export uses historical evidence. Wait for both current inputs.
       window.Hyb2Structure.downloadCplfoldBonusMatrix(state, api, prepared, downloadInputs);
     } else {
-      api.showToast("The local CPLfold bonus-matrix exporter is unavailable in this browser. Reload the page, or use Download FASTA under Preview sequence for the sequence alone.");
+      api.showToast("The bonus-matrix export is unavailable. Reload the page, or use Download FASTA under Preview sequence for the sequence alone.");
     }
     return true;
   }
@@ -1324,7 +1324,7 @@
             try {
               api.downloadBlob("rna-secondary-structure-" + structureViewFileStem(viewMode) + ".png", blob);
               finished = true;
-              api.showToast("Structure PNG downloaded locally.");
+              api.showToast("Structure PNG downloaded.");
             } catch (error) {
               fail();
             }

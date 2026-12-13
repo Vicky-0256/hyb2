@@ -433,7 +433,7 @@ const missingEvidence = state({cplfoldMode: "single", cplfoldEvidence: "hyb-bloc
 const beforeMissing = [workers.length, workerRequests, api.downloads.length];
 ui.handleAction("download-local-cplfold-input", missingEvidence, api);
 assert.deepEqual([workers.length, workerRequests, api.downloads.length], beforeMissing);
-assert.match(api.toasts.at(-1), /No eligible HYB rows/);
+assert.match(api.toasts.at(-1), /No eligible records/);
 
 // A kernel left in an old saved form is ignored: the About command stays, and
 // the matrix is built anew with the RNAduplex read support.
@@ -489,8 +489,8 @@ assert.equal(ui.handleAction("select-cplfold-candidate", current, api, {dataset:
 assert.equal(current.structure.result.dotBracketWithBreak, "...&..."); assert.equal(current.structure.result.energyMetadata.energy_kind, "heuristic");
 assert.match(pages.renderStructureResult(current.structure.result, null, "folded", true), /Experimental pseudoknot energy/);
 // A fold that no HYB row guided is labelled so under the result title; a HYB-guided one is not.
-assert.match(pages.renderStructureResult(current.structure.result, null, "folded", true), /class="card-note structure-result-evidence">Sequence only: no HYB evidence guided this fold\./);
-assert.doesNotMatch(pages.renderStructureResult({...current.structure.result, evidence: {source: "hyb-block-intervals", bonusEntries: []}}, null, "folded", true), /Sequence only: no HYB evidence/);
+assert.match(pages.renderStructureResult(current.structure.result, null, "folded", true), /class="card-note structure-result-evidence">Sequence only: no chimeric reads guided this fold\./);
+assert.doesNotMatch(pages.renderStructureResult({...current.structure.result, evidence: {source: "hyb-block-intervals", bonusEntries: []}}, null, "folded", true), /Sequence only: no chimeric reads/);
 assert.doesNotMatch(pages.renderStructureResult(current.structure.result, null, "folded", true), /data-view-mode="(?:varna|folded)"|toggle-structure-editor/);
 ui.selectCplfoldCandidate(current.structure.result, 0);
 const report = ui.structureReport(current, current.structure.result);
@@ -529,7 +529,7 @@ assert.equal(diagram.children.find(node => node.attributes["data-chain-break"]).
   assert.equal(controller.predict(target, api), true);
   target.structureWorker.onmessage({data: {type: "complete", result: folded}});
   assert.equal(target.structure.status, "complete", target.structure.message);
-  assert.equal(target.structure.message, "RNAcofold folded the two strands locally.");
+  assert.equal(target.structure.message, "RNAcofold folded the two strands.");
   const saved = target.structure.result;
   assert.deepEqual(plain([saved.engine, saved.algorithm, saved.cutpoint, saved.sequence, saved.source]), ["ViennaRNA", "RNAcofold", 3, "GGGCCC", "paste"]);
   assert.match(pages.renderStructureResult(saved, null, "folded", true), /<strong>RNAcofold · two RNA molecules<\/strong> · A 3 nt \+ B 3 nt/);
@@ -716,7 +716,7 @@ assert.deepEqual(plain(localInfo.assembly.evidenceArms.map(a => [a.oneStart, a.o
 assert.doesNotMatch(pages.renderStructure(sameRna), /data-key="workflow"|Folding workflow/);
 assert.match(pages.renderStructure(sameRna), /Region 1 start/);
 assert.match(pages.renderStructure(sameRna), /Region 2 start/);
-assert.match(pages.renderStructure(sameRna), /no reference sequence or spacer between them/);
+assert.match(pages.renderStructure(sameRna), /fold as strands A and B, each 5′→3′; the sequence between them is not folded\./);
 assert.equal(controller.predict(sameRna, api), true);
 assert.deepEqual(plain([workers.at(-1).message.sequence, workers.at(-1).message.cutpoint]), ["GGGCCCCCCGGG", 6]);
 controller.cancel(sameRna);

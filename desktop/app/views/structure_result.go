@@ -518,7 +518,7 @@ func stModeNote(a *structureResult, records []structureRecord) (string, string) 
 		}
 		if !on {
 			return "Pseudoknot search disabled", count("phase-1 secondary-structure candidate") +
-				"No crossing Phase 2 layer was generated. Only Phase 1 secondary structures are ranked; beta is ignored."
+				"Phase 2 was skipped, so no pairs cross; beta is ignored."
 		}
 		ranked := count("unique candidate")
 		title := "Nested candidate"
@@ -529,12 +529,12 @@ func stModeNote(a *structureResult, records []structureRecord) (string, string) 
 		}
 		return title, ranked + "Parentheses show phase-1 pairs; square brackets show the crossing phase-2 layer."
 	case stIsComrades(stEngine(a)):
-		return "HYB-evidence-selected structure", "The selected ensemble member maximises the original nucleotide-summed COMRADES support score. Supported arcs are coloured by " + stComradesModel(a) + " evidence; fitted hard-pair arcs remain thicker."
+		return "Structure selected by chimeric reads", "The ensemble member with the highest COMRADES score. Supported arcs are coloured by " + stComradesModel(a) + " evidence; fitted hard-pair arcs are thicker."
 	case stEngine(a) == "IRIS":
 		return "", "" // the weighted ensemble table is its note (structure_iris.go)
 	case len(stHardPairs(a)) > 0:
 		n := len(stHardPairs(a))
-		return "Manual hard-pair result", fmt.Sprintf("ViennaRNA enforced %d user-entered pair%s. These pairs were not generated from HYB interaction evidence.", n, plural(n))
+		return "Manual hard-pair result", fmt.Sprintf("ViennaRNA enforced %d user-entered pair%s. These pairs do not come from chimeric reads.", n, plural(n))
 	}
 	return "", ""
 }
@@ -703,24 +703,23 @@ func (p *structurePage) pairList(c *ui.Context, a *structureResult, records []st
 
 // stComputedScope is the web's scope sentence under "How this was
 // computed" for the ViennaRNA engines ("" for CPLfold and IRIS, which have
-// their own). The web's "in a local WebAssembly worker" is "on this
-// computer" here.
+// their own).
 func stComputedScope(a *structureResult) string {
 	if stIsComrades(stEngine(a)) && stComradesModel(a) == "RNAduplex" {
-		return "HYB2 COMRADES variant: RNAduplex evidence supplies ranked F-stem constraints and support scores; " + stEngine(a) + " fits the final structure. It does not reproduce the original RNAcofold evidence model."
+		return "HYB2 COMRADES variant: RNAduplex evidence supplies ranked F-stem constraints and support scores; " + stEngine(a) + " fits the final structure."
 	}
 	switch stEngine(a) {
 	case "COMRADES(ViennaRNA)":
-		return "This reproduces the ViennaRNA path after a HYB file: RNAcofold evidence, ranked F-stem constraints, iterative compatibility fitting, seeded randomised folds, COMRADES scoring, and evidence colouring."
+		return "COMRADES with ViennaRNA: RNAcofold evidence, ranked F-stem constraints, iterative compatibility fitting, seeded randomised folds and COMRADES scoring."
 	case "COMRADES(mfold)":
-		return "The COMRADES path with mfold 3.6 fitting the stems: RNAcofold evidence, ranked F-stem constraints applied as mfold forced pairs, iterative compatibility fitting, seeded randomised folds, COMRADES scoring, and evidence colouring."
+		return "COMRADES with mfold 3.6: RNAcofold evidence, ranked F-stem constraints applied as mfold forced pairs, iterative compatibility fitting, seeded randomised folds and COMRADES scoring."
 	case "ViennaRNA":
 		if len(stHardPairs(a)) > 0 {
-			return "ViennaRNA minimum-free-energy fold on this computer, with the hard pairs you entered."
+			return "ViennaRNA minimum-free-energy fold, with the hard pairs you entered."
 		}
-		return "ViennaRNA minimum-free-energy fold on this computer, without base-pair constraints."
+		return "ViennaRNA minimum-free-energy fold, without base-pair constraints."
 	case "RNAcofold":
-		return "ViennaRNA RNAcofold minimum-free-energy fold of the two strands on this computer, from their sequences alone."
+		return "ViennaRNA RNAcofold minimum-free-energy fold of strands A and B, from their sequences alone."
 	}
 	return ""
 }

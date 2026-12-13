@@ -276,7 +276,7 @@ func (p *dataPage) folderDialog(c *ui.Context) {
 				return
 			}
 			ui.Text(c, "Proposed from the file names: "+d.summary()+" Nothing is imported until you click Import.")
-			ui.Text(c, "Samples with the same condition are treated as replicates of each other (merged in QC and Explore, compared in Compare). "+
+			ui.Text(c, "Samples with the same condition are replicates of each other: merged in QC and Explore, compared in Compare. "+
 				"Edit any cell; rows with a note need a look.").FontSize(FontSmall).TextColor(t.TextMuted)
 			if len(d.skipped) > 0 {
 				ui.Text(c, "Not imported: "+strings.Join(d.skipped, "; ")+".").FontSize(FontSmall).TextColor(t.TextMuted)

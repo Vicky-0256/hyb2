@@ -27,7 +27,7 @@
       '        <div class="inline-actions heading-export"><details class="export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu"><button class="export-menu-item" type="button" role="menuitem" data-action="download-summary">Summary · JSON</button><button class="export-menu-item" type="button" role="menuitem" data-action="download-rna-counts">RNA counts · CSV</button><button class="export-menu-item" type="button" role="menuitem" data-action="download-rna-pairs">RNA pairs · CSV</button></div></details></div>',
       "      </div>",
       renderReferenceStatus(state),
-      '      <section class="metric-grid" aria-label="Dataset summary">',
+      '      <section class="metric-grid" aria-label="Sample summary">',
       renderMetric("HYB records", format(summary.validRecords), "One valid tab-delimited record per row"),
       renderMetric("Source reads", rawReadValue, rawReadDescription),
       renderMetric("Unique RNAs", format(summary.uniqueRNAs), "Distinct RNA names across both arms"),
@@ -88,9 +88,9 @@
     });
     return [
       '      <section class="data-card per-dataset-card">',
-      '        <div class="card-title-row"><h2>Per-dataset summary</h2><span class="card-kicker">' + format(analysed.length) + " of " + format(datasets.length) + " datasets analysed</span></div>",
-      '        <p class="card-note">This page and the other analysis pages merge the datasets marked Yes; choose others under Datasets analysed in the Data panel. Condition rows add up their datasets (RNAs and pairs are not additive).</p>',
-      '        <div class="table-scroll"><table class="data-table per-dataset-table"><thead><tr><th scope="col">Dataset</th><th scope="col">Condition</th><th scope="col">HYB records</th><th scope="col">Source reads</th><th scope="col">RNAs</th><th scope="col">RNA pairs</th><th scope="col">Analysed</th></tr></thead><tbody>',
+      '        <div class="card-title-row"><h2>Per-sample summary</h2><span class="card-kicker">' + format(analysed.length) + " of " + format(datasets.length) + " samples analysed</span></div>",
+      '        <p class="card-note">This page and the other analysis pages merge the samples marked Yes; choose others under Samples analysed in the Data panel. Condition rows add up their samples (RNAs and pairs are not additive).</p>',
+      '        <div class="table-scroll"><table class="data-table per-dataset-table"><thead><tr><th scope="col">Sample</th><th scope="col">Condition</th><th scope="col">HYB records</th><th scope="col">Source reads</th><th scope="col">RNAs</th><th scope="col">RNA pairs</th><th scope="col">Analysed</th></tr></thead><tbody>',
       rows.join(""),
       "        </tbody></table></div>",
       "      </section>"
@@ -105,7 +105,7 @@
       const mapped = (state.summary.rnaNames || []).filter(function (rna) { return mapping[rna]; }).length;
       return [
         '      <section class="overview-callout overview-callout--compact" aria-label="Reference FASTA status">',
-        '        <p class="overview-callout-line"><strong>Reference sequences loaded</strong><span>' + format(state.reference.sequenceCount) + (state.reference.sequenceCount === 1 ? " FASTA sequence · " : " FASTA sequences · ") + format(mapped) + " of " + format(state.summary.rnaNames.length) + " HYB RNA names matched locally.</span></p>",
+        '        <p class="overview-callout-line"><strong>Reference sequences loaded</strong><span>' + format(state.reference.sequenceCount) + (state.reference.sequenceCount === 1 ? " FASTA sequence · " : " FASTA sequences · ") + format(mapped) + " of " + format(state.summary.rnaNames.length) + " HYB RNA names matched.</span></p>",
         '        <button class="quiet-button" type="button" data-action="open-files" data-open-section="data-mapping">Review mapping</button>',
         "      </section>"
       ].join("");
@@ -115,7 +115,7 @@
       '      <section class="overview-callout" aria-label="Reference FASTA status">',
       "        <div>",
       "          <h2>Reference sequences are not loaded</h2>",
-      "          <p>Interaction analysis and contact maps are available now. Add a local FASTA to extract reference regions and prepare structure input.</p>",
+      "          <p>Interactions and contact maps work without them; add a FASTA to extract reference regions and prepare structure input.</p>",
       "        </div>",
       '        <button class="quiet-button" type="button" data-feature-action="choose-fasta">Add reference FASTA</button>',
       "      </section>"
@@ -219,25 +219,25 @@
     if (summary.invalidRecords > 0) {
       notices.push('<p class="notice notice-warning">' + format(summary.invalidRecords) + " invalid rows were skipped. The file remains usable with its valid records.</p>");
     } else {
-      notices.push('<p class="notice">No invalid data rows were found during local validation.</p>');
+      notices.push('<p class="notice">No invalid rows were found.</p>');
     }
     if (summary.ambiguousColumn16Records) {
       notices.push('<p class="notice notice-warning">' + format(summary.ambiguousColumn16Records) + ' rows use a positive-integer legacy column 16. They are interpreted as legacy cluster counts; the input has no column 17 type for those rows.</p>');
     }
     if (summary.errorSampleTruncated) {
-      notices.push('<p class="notice notice-warning">The downloadable error sample contains the first ' + format(summary.errorSampleCount) + ' invalid rows; ' + format(summary.omittedErrorCount) + ' additional invalid-row details were omitted to keep browser memory bounded. The total invalid count above remains complete.</p>');
+      notices.push('<p class="notice notice-warning">The download lists the first ' + format(summary.errorSampleCount) + ' invalid rows; the details of ' + format(summary.omittedErrorCount) + ' more were omitted to keep browser memory bounded. The invalid count above is complete.</p>');
     }
 
     return [
       '      <div class="page-heading">',
       "        <div>",
       "          <h1>Import check</h1>",
-      "          <p>Format checks completed in this browser while the file was read.</p>",
+      "          <p>What the parser found while reading the file.</p>",
       "        </div>",
       "      </div>",
       '      <section class="validation-card">',
-      "        <h2>" + escape((summary.datasetIds || []).length > 1 ? summary.datasetIds.length + " datasets are ready (counts added up)" : summary.fileName + " is ready") + "</h2>",
-      '        <p class="validation-intro">The parser expects at least 15 tab-separated fields, RNA names in both arms, and positive one-based RNA start/end coordinates. Standard HYB2 17-column annotations are retained explicitly.</p>',
+      "        <h2>" + escape((summary.datasetIds || []).length > 1 ? summary.datasetIds.length + " samples are ready (counts added up)" : summary.fileName + " is ready") + "</h2>",
+      '        <p class="validation-intro">The parser expects at least 15 tab-separated fields, RNA names in both arms and positive one-based RNA start/end coordinates; standard HYB2 17-column annotations are kept.</p>',
       '        <div class="validation-summary">',
       renderValidationItem(summary.validRecords, "Valid records"),
       renderValidationItem(summary.skippedCommentLines, "Skipped comment lines"),
@@ -252,7 +252,7 @@
       notices.join(""),
       '        <div class="validation-actions">',
       '          <a class="button" href="#/workspace/overview" data-action="navigate" data-page="overview">Continue with ' + format(summary.validRecords) + " valid records</a>",
-      summary.invalidRecords ? '<button class="button button-secondary" type="button" data-action="download-validation">' + (summary.errorSampleTruncated ? "Download error sample" : "Download validation report") + '</button>' : "",
+      summary.invalidRecords ? '<button class="button button-secondary" type="button" data-action="download-validation">' + (summary.errorSampleTruncated ? "Download first invalid rows" : "Download validation report") + '</button>' : "",
       "        </div>",
       "      </section>"
     ].join("");
@@ -268,7 +268,7 @@
     }
     const cell = function (value) { return value == null ? "—" : format(value); };
     return [
-      '        <div class="table-scroll"><table class="data-table per-dataset-table"><thead><tr><th scope="col">File</th><th scope="col">Dataset</th><th scope="col">Valid records</th><th scope="col">Invalid rows</th><th scope="col">Homodimer-proxy</th></tr></thead><tbody>',
+      '        <div class="table-scroll"><table class="data-table per-dataset-table"><thead><tr><th scope="col">File</th><th scope="col">Sample</th><th scope="col">Valid records</th><th scope="col">Invalid rows</th><th scope="col">Homodimer-proxy</th></tr></thead><tbody>',
       shown.map(function (dataset) {
         return "<tr><th scope=\"row\">" + escape(dataset.fileName || dataset.id) + "</th><td>" + escape(dataset.label || "") + "</td><td>" + cell(dataset.validRecords) +
           "</td><td>" + cell(dataset.invalidRecords) + "</td><td>" + cell(dataset.homodimerRecords) + "</td></tr>";
@@ -283,24 +283,24 @@
 
   function renderMethods() {
     return [
-      '      <div class="page-heading"><div><h1>Methods</h1><p>Local analysis rules, stated explicitly for reproducibility.</p></div></div>',
+      '      <div class="page-heading"><div><h1>Methods</h1><p>How each result is computed.</p></div></div>',
       '      <section class="data-card">',
       '        <div class="card-title-row"><h2>HYB file parsing</h2><span class="card-kicker">v2 semantics</span></div>',
-      '        <p class="notice">Lines beginning with <span class="mono">#</span> and blank lines are skipped. A valid record has at least 15 tab-separated columns, a name for each RNA arm, and positive one-based RNA start/end coordinates in columns 7–8 and 13–14.</p>',
+      '        <p class="notice">Lines beginning with <span class="mono">#</span> and blank lines are skipped. A valid record has at least 15 tab-separated columns, a name for each RNA arm and positive one-based RNA start/end coordinates in columns 7–8 and 13–14.</p>',
       '        <div class="card-title-row"><h2>Counts</h2></div>',
-      '        <p class="notice">Record count equals the number of valid rows. For collapsed HYB2 IDs, the second underscore-delimited ID field is retained separately as the source raw-read count, matching the original HYB2 <span class="mono">collapse_hyb_2.sh</span> and <span class="mono">hybrid_stats_2</span> convention. It never changes Contact Map or Viewpoint row weighting. In the standard 17-column layout, column 16 is an <strong>Overlap Score</strong>, not a count. Cluster support is read only from legacy <span class="mono">count_total=…</span> metadata or an untyped legacy positive-integer column 16.</p>',
-      '        <div class="card-title-row"><h2>Chimera patterns</h2></div>',
-      '        <p class="notice">Column 17 is retained as the HYB2 chimera type. For legacy 15/16-column records without that field, the website deterministically derives the corresponding arm-relationship pattern from the two RNA arms, matching the original HYB2 <span class="mono">hyb_chim_types.awk</span> rule.</p>',
+      '        <p class="notice">Records are valid rows. The second underscore-delimited field of a collapsed HYB2 ID is the source read count, as in the original HYB2 <span class="mono">collapse_hyb_2.sh</span> and <span class="mono">hybrid_stats_2</span>; it never weights the contact map or Viewpoint. Cluster support is 1 per record, except in legacy 15/16-column files, where a <span class="mono">count_total=…</span> annotation or a positive integer in column 16 gives it. In the standard 17-column layout, column 16 is the overlap score, not a count.</p>',
+      '        <div class="card-title-row"><h2>Chimera type</h2></div>',
+      '        <p class="notice">The chimera type column is kept as given. Records without one get the legacy Type_1–Type_13 or Intermolecular label from their two arms, following the original HYB2 <span class="mono">hyb_chim_types.awk</span>.</p>',
       '        <div class="card-title-row"><h2>Homodimer proxy</h2></div>',
-      '        <p class="notice">A record is marked as the original HYB2 homodimer proxy only when both arms map to the same RNA and the standard overlap score in column 16 is at least 5. This flag is independent of the column 17 chimera type and is available as a filter.</p>',
+      '        <p class="notice">A record is a homodimer proxy (the original HYB2 rule) only when both arms are on the same RNA and its overlap score is at least 5. It is independent of the chimera type and is available as a filter.</p>',
       '        <div class="card-title-row"><h2>Pair normalisation</h2></div>',
-      '        <p class="notice">Overview pair summaries order RNA names alphabetically, so A–B and B–A are counted together. The Contact Map preserves a selected X/Y axis and swaps reversed input arms onto that axis.</p>',
+      '        <p class="notice">Overview counts RNA pairs in name order, so A–B and B–A are one pair. The contact map keeps the chosen X/Y axes and swaps reversed arms onto them.</p>',
       '        <div class="card-title-row"><h2>Contact-map binning</h2></div>',
-      '        <p class="notice">For every HYB record, all bins covered by arm 1 are paired with all bins covered by arm 2. The chosen count measure is added to each bin pair. Log1p only changes display colour scaling.</p>',
+      '        <p class="notice">Every bin covered by arm 1 is paired with every bin covered by arm 2, and the chosen measure (1 per record or its cluster support) is added to each pair. Log1p changes only the colour scale.</p>',
       '        <div class="card-title-row"><h2>Viewpoint and comparison</h2></div>',
-      '        <p class="notice">Viewpoint plots interaction-arm coverage at one-nucleotide resolution or as binned mean coverage. Compare displays descriptive library-size-normalised effects and conserved bins, and exports the legacy HYB2 raw count and two-column names tables. Its differential test is a JavaScript port of the DESeq2 Wald test.</p>',
+      '        <p class="notice">Viewpoint adds each arm on the RNA to the nucleotides it covers and shows this per nucleotide or as the mean per nucleotide of each bin. Compare displays descriptive library-size-normalised effects and conserved bins, and exports the legacy HYB2 raw count and two-column names tables. Its differential test is a JavaScript port of the DESeq2 Wald test.</p>',
       '        <div class="card-title-row"><h2>RNA structure</h2></div>',
-      '        <p class="notice">The structure workspace is set up in three steps: Evidence, Regions and Algorithm. Folds guided by HYB chimeras read reference regions: Hyb2’s own CPLfold (one region) and CPLcofold (two regions) run in pure Python (Pyodide) and predict nested and pseudoknotted candidates from a bonus matrix built from all eligible HYB rows in the selected regions; the browser folds 75 nt before the capacity test, up to 500 nt after it (the test gives a conservative, session-specific limit). The COMRADES and IRIS folding methods run in HYB2 Desktop and on the command line, not in the browser. Sequence-only folds also accept a HYB record (one region) or pasted sequences and run pinned ViennaRNA WebAssembly: ViennaRNA MFE, with optional manual hard pairs, for one region and RNAcofold for two.</p>',
+      '        <p class="notice">The workspace has three steps: Evidence, Regions and Algorithm. Folds guided by chimeric reads use reference regions: HYB2’s own CPLfold (one region) and CPLcofold (two regions) run in pure Python (Pyodide) and predict nested and pseudoknotted candidates from a bonus matrix built from all eligible records in the selected regions; this browser folds 75 nt before the capacity test and up to 500 nt after it (the test gives a conservative, session-specific limit). COMRADES and IRIS run in HYB2 Desktop and on the command line, not in this browser. Sequence-only folds also accept a record (one region) or pasted sequences and run pinned ViennaRNA WebAssembly: ViennaRNA MFE, with optional manual hard pairs, for one region and RNAcofold for two.</p>',
       "      </section>"
     ].join("");
   }
@@ -326,7 +326,7 @@
     const rawReads = desktop ? desktop.cta("raw-reads") : "";
 
     return [
-      '      <div class="page-heading"><div><h1>File format</h1><p>The local validator accepts the HYB record layout described below.</p></div></div>',
+      '      <div class="page-heading"><div><h1>File format</h1><p>The tab-separated .hyb layouts HYB2 reads.</p></div></div>',
       rawReads ? '      <section class="data-card format-raw-reads"><div class="card-title-row"><h2>From raw reads to .hyb</h2></div><p class="notice">' + rawReads + "</p></section>" : "",
       '      <section class="data-card">',
       '        <div class="card-title-row"><h2>Expected tab-delimited fields</h2><span class="card-kicker">1-indexed</span></div>',
@@ -343,9 +343,9 @@
       '      <div class="page-heading"><div><h1>Privacy</h1><p>What happens to data opened in HYB2 Web Lite.</p></div></div>',
       '      <section class="data-card">',
       '        <div class="card-title-row"><h2>Local by design</h2><span class="card-kicker">No backend</span></div>',
-      '        <div class="notice">HYB2 Web Lite is a static GitHub Pages application. The selected HYB file is passed from the file picker to a Web Worker inside the same browser tab. No upload, analytics call or cloud save is used, and files and results are never stored in the browser. Browser storage (localStorage) keeps only the Display settings (theme, motion, table density) and the measured RNA Structure size limit, so they apply on the next visit; clearing this site’s data removes them.</div>',
+      '        <div class="notice">HYB2 Web Lite is a static GitHub Pages application. The selected HYB file is passed from the file picker to a Web Worker inside the same browser tab. No upload, analytics call or cloud save is used, and files and results are never stored in the browser. Browser storage (localStorage) keeps only the Display settings (theme, motion, table density) and the measured RNA structure size limit, so they apply on the next visit; clearing this site’s data removes them.</div>',
       '        <div class="card-title-row"><h2>Optional public lookups</h2><span class="card-kicker">Off by default</span></div>',
-      '        <div class="notice">Related research on the RNA Structure page is the only feature that contacts another service. It stays off until you turn it on. Each lookup sends only the public identifier you confirm, plus its species to EBI Search, by GET to www.ebi.ac.uk (EBI Search and Europe PMC). HYB files, sequences, structures and file names are never sent, and results stay in this tab.</div>',
+      '        <div class="notice">Related research on the RNA structure page is the only feature that contacts another service, and it stays off until you turn it on. Each lookup sends only the public identifier you confirm, plus its species to EBI Search, by GET to www.ebi.ac.uk (EBI Search and Europe PMC). HYB files, sequences, structures and file names are never sent, and results stay in this tab.</div>',
       '        <div class="card-title-row"><h2>Session lifetime</h2></div>',
       '        <div class="notice">Parsed results exist only in tab memory. Choose “Start over” in the top bar to clear this analysis and return to file upload.</div>',
       desktop ? '        <div class="card-title-row"><h2>' + escape(desktop.name) + '</h2></div><div class="notice privacy-desktop">' + escape(desktop.name) + " also processes your data only on your computer: it works offline, and reads, .hyb files and results stay on disk.</div>" : "",

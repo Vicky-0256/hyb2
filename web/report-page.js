@@ -273,7 +273,7 @@
       '  <div class="report-hero-copy">',
       '    <span class="report-kicker">Local session snapshot</span>',
       '    <h1>Analysis report</h1>',
-      '    <p class="report-lede">A print-ready view of the current HYB2 workspace, including configured analyses, generated results, selected intervals, and reproducibility details.</p>',
+      '    <p class="report-lede">The analysis at a glance: configured analyses, their results, selected intervals and the details to reproduce them.</p>',
       '    <div class="report-hero-meta"><span><strong>Scope</strong> ' + escape(context.record ? context.record.scope.label : "Session report") + '</span><span><strong>Source</strong> <code>' + escape(fileName) + '</code></span><span><strong>Generated</strong> ' + timeTag(context.generatedAt) + '</span><span><strong>Version</strong> <code>HYB2 Web Lite ' + escape(REPORT_VERSION) + (window.HYB2_BUILD && window.HYB2_BUILD.commit ? " · " + escape(String(window.HYB2_BUILD.commit).slice(0, 12)) : "") + '</code></span>' + (context.record ? '<span><strong>Run</strong> <code>' + escape(context.record.run.id) + "</code></span>" : "") + '<span class="report-status is-ready">Processed locally</span></div>',
       context.record ? '    <p class="report-scope-note">' + escape(pageText(context.record.scope.description)) + "</p>" : "",
       "  </div>",
@@ -974,7 +974,7 @@
         '<label class="report-purpose"><span>Purpose of this analysis (optional, written by you; saved in the exports as the researcher\'s text)</span>' +
           '<textarea id="report-purpose" name="report-purpose" rows="2" maxlength="1000" autocomplete="off" placeholder="e.g. Which ZIKV genome contacts differ between the African and Asian lineages…">' + escape(purpose) + "</textarea></label>",
         purpose.trim() ? '<p class="report-purpose-print"><strong>Purpose:</strong> ' + escape(purpose.trim()) + "</p>" : "",
-        '<p class="report-note">Each step has a fixed id (S01 to S13) shared with the Markdown and JSON exports. A step that did not run shows “Not run”; its results show —, never 0. Untick a step to make a selected-results report: the page and every export then leave it out and say so.</p>',
+        '<p class="report-note">Each step has a fixed id (S01 to S13) shared with the result package. A step that did not run shows “Not run”; its results show —, never 0. Untick a step to make a selected-results report: the page and every export then leave it out and say so.</p>',
         selected ? '<p class="notice notice-warning report-selected-note">Selected results report: ' + escape(record.scope.omittedSteps.join(", ")) + ' left out. <button class="quiet-button" type="button" data-action="report-select-all">Include every step</button></p>' : "",
         '<div class="report-subsection report-subsection--table">' + table(["Id", "Step", "Status", "Scope", "Completed", "Detail"], stepRows) + "</div>"
       ].join("")
@@ -1057,7 +1057,7 @@
   const EXPORT_TEXT = {
     people: ["For people", "One offline HTML file with this page's tables, figures and open sections; it works without this site. For a PDF, use Print / Save PDF at the top of the report.",
       "Offline HTML to read or archive"],
-    package: ["Result package", "One ZIP for scripts and other tools: README, a template report.md, summary.json with every result id, status and unit, data dictionary, provenance, evidence, the full tables, structures as dot-bracket and JSON, and the figure SVGs.",
+    package: ["Result package", "One ZIP for scripts and other tools: README, a report.md template, summary.json (every result id, status and unit), data dictionary, provenance, evidence, full tables, structures (dot-bracket and JSON) and figure SVGs.",
       "One ZIP with the full tables, structures and figures"]
   };
 
@@ -1097,7 +1097,7 @@
         return [box, "<code>" + escape(f.path) + "</code>" + (f.excluded ? ' <em class="report-left-out">left out</em>' : ""), escape(f.description) + fields, escape(formatBytes(f.bytes))];
       })));
       out.push(exp.list.some(function (f) { return f.excluded; }) ? '<p class="report-note">Files you leave out are listed in manifest.json and README.md as left out by the researcher; data_dictionary.json then describes only the tables that stay. README.md and manifest.json are always included.</p>' : "");
-      out.push('<p class="report-note"><strong>Not included:</strong> the input files themselves (only names and SHA-256), local paths, and anything outside this tab. Everything is built in this browser; nothing is uploaded. Sharing a file is a separate step you take yourself.</p>');
+      out.push('<p class="report-note"><strong>Not included:</strong> the input files themselves (only names and SHA-256) and local paths. Everything is built in this browser and nothing is uploaded; sharing a file is a separate step you take yourself.</p>');
     }
     out.push("</section>");
     return out.join("");

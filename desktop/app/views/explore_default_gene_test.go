@@ -100,7 +100,7 @@ func TestExplorePickedReferenceStays(t *testing.T) {
 	if a.Selected.ReferenceID != "ZBRA" || a.Selected.Gene != brazil {
 		t.Fatalf("picked ZBRA, shows %q %q", a.Selected.ReferenceID, a.Selected.Gene)
 	}
-	note := "SUB · 2 datasets merged has no hybrids on " + brazil + ": their reads were mapped to ZAFR."
+	note := "SUB · 2 samples merged has no records on " + brazil + ": their reads were mapped to ZAFR."
 	if !tt.HasText(note) {
 		t.Fatalf("no note: %q", tt.Texts())
 	}
@@ -122,7 +122,7 @@ func TestExplorePickedReferenceStays(t *testing.T) {
 	}
 	settle(a, tt)
 	if a.Selected.Key != "s:SUB_REP1" || a.Selected.ReferenceID != "ZBRA" || a.Selected.Gene != brazil ||
-		!tt.HasText("SUB_REP1 has no hybrids on "+brazil+": its reads were mapped to ZAFR.") {
+		!tt.HasText("SUB_REP1 has no records on "+brazil+": its reads were mapped to ZAFR.") {
 		t.Fatalf("explored %q on %q %q: %q", a.Selected.Key, a.Selected.ReferenceID, a.Selected.Gene, tt.Texts())
 	}
 	snapshot(t, tt, "explore-picked-reference-data")

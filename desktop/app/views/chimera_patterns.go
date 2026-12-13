@@ -125,7 +125,7 @@ func chimeraGuide(c *ui.Context, open *bool) {
 	t := c.Theme()
 	ui.Collapsible(c.Key("chimera-guide"), "How to read these patterns", open, func() {
 		ui.Column(c).Gap(Space3).Children(func() {
-			ui.Text(c, "5′ and 3′ identify the two arms in the read. Their positions are shown on the reference, not as a predicted fold. Shared boundaries follow the source coordinate comparisons exactly.").
+			ui.Text(c, "5′ and 3′ name the two arms in the read; the diagrams place them on the reference, not on a predicted fold.").
 				FontSize(12).TextColor(t.TextMuted)
 			ui.Row(c).Gap(Space3).Wrap().Children(func() {
 				for _, p := range chimeraPatterns {
@@ -137,7 +137,7 @@ func chimeraGuide(c *ui.Context, open *bool) {
 					})
 				}
 			})
-			ui.Text(c, "Source: HYB2 bin/chim_types and bin/hyb_chim_types.awk (Lau). Each pattern shows its HYB2 classification code (Type 1 to Type 13, Intermolecular), the code the data exports, the .hyb files and HYB2 Desktop use.").
+			ui.Text(c, "The code of each pattern (Type 1 to Type 13, Intermolecular) is the one exports and .hyb files use. Source: HYB2 bin/chim_types and bin/hyb_chim_types.awk (Lau).").
 				FontSize(12).TextColor(t.TextMuted)
 		})
 	})

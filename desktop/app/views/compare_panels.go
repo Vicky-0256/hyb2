@@ -375,7 +375,7 @@ func (p *comparePage) regionsCard(c *ui.Context, e *comparisonEntry, ctx cmpCont
 		if !open {
 			return
 		}
-		ui.Text(c, fmt.Sprintf("For each direction, the most significant interaction that the enriched lineage's own whole-RNA fold forms (a base pair within the reach of both arms), cut from both lineages' folds: windows = those pairs ± flank, joined by a %d-nt linker for the layout only.", 3)).
+		ui.Text(c, fmt.Sprintf("For each direction, the most significant interaction that the enriched lineage's own whole-RNA fold forms (a predicted pair within reach of both arms), cut from both lineages' folds; windows are those pairs ± flank, joined by a %d-nt linker for the layout only.", 3)).
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		if s.foldsLoaded && len(s.folds) < 2 {
 			ui.Text(c, "Fold the whole RNA of each lineage on the Structure page (Setup → The whole RNA) to draw the regions.").TextColor(t.TextMuted)
@@ -519,7 +519,7 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 		if !open {
 			return
 		}
-		ui.Text(c, fmt.Sprintf("New calculations use RNAduplex (ViennaRNA defaults, 37 °C). Each merged interaction with padj below the cutoff: a fragment centred on each arm (bin start + 5, %s's reference), once with %s's sequence and once with %s's at the aligned positions. Paired t-test per direction; pairs with either dG missing are excluded from both lineages' plots and tests.",
+		ui.Text(c, fmt.Sprintf("New calculations use RNAduplex (ViennaRNA defaults, 37 °C) on a fragment centred on each arm (bin start + 5, %s's reference) of each interaction with padj below the cutoff, once with %s's sequence and once with %s's at aligned positions. Violin plots with a paired t-test per direction; pairs with a missing dG are left out of both lineages' plots and tests.",
 			labels[0], labels[0], labels[1])).FontSize(FontSmall).TextColor(t.TextMuted)
 		if res != nil && res.Summary != nil {
 			ui.Text(c, fmt.Sprintf("Displayed result: %s · %d interactions excluded (missing dG)", res.Summary.model(), res.Summary.ExcludedMissing)).FontSize(FontSmall).TextColor(t.TextMuted)

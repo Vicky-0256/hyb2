@@ -46,14 +46,14 @@ type ixFilters struct {
 	// maxEvalue is the web's maximum e-value: no arm e-value above it.
 	maxEvalue      *float64
 	x0, x1, y0, y1 int // 0 = unset
-	// exactArms (a contact map cell's Show hybrids): with arm positions,
+	// exactArms (a contact map cell's Open in Interactions): with arm positions,
 	// gene1 is arm 1's RNA and gene2 arm 2's, so the list is the cell's.
 	exactArms bool
 	// bothOrders: with exactArms, also the reverse arm order (gene2 as
 	// arm 1 in y0..y1, gene1 as arm 2 in x0..x1), as a contact map of
 	// normalised pairs counts an inter-RNA cell.
 	bothOrders bool
-	// anchor is a region's own set of hybrids (Region's Show hybrids).
+	// anchor is a region's own set of records (Region's Open in Interactions).
 	anchor ixAnchor
 }
 
@@ -497,7 +497,7 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 			picker(c, "ix-count-mode", "Count mode", &s.countMode, countModes, 0)
 			Field(c, "Search", func() {
 				ui.TextInput(c.Key("ix-search"), &s.search).Label("Search").Placeholder("Search ID or RNA").FillWidth().
-					Tooltip("Matches an RNA name, sequence ID or hybrid sequence").OnSubmit(submit)
+					Tooltip("Matches an RNA name, sequence ID or record sequence").OnSubmit(submit)
 			})
 			Field(c, "Minimum reads", func() {
 				ui.TextInput(c.Key("ix-min"), &s.minReads).Label("Minimum reads").Placeholder("1").FillWidth().OnSubmit(submit)
@@ -543,7 +543,7 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 						ui.TextInput(c.Key("ix-dg1"), &s.maxDG).Label("Maximum dG").Placeholder("Any").FillWidth().OnSubmit(submit)
 					})
 				})
-				ui.Text(c, "A ΔG bound leaves out hybrids without ΔG; a missing e-value passes. Positions are 1-based; Enter or Apply filters.").
+				ui.Text(c, "A ΔG bound leaves out records without ΔG; a missing e-value passes. Positions are 1-based; Enter or Apply filters.").
 					FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 		})
@@ -551,9 +551,9 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 			errorLine(c, s.inputErr)
 		}
 		ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
-			summary := "No hybrids loaded yet."
+			summary := "No records loaded yet."
 			if s.key != "" {
-				summary = fmt.Sprintf("Showing %s of %s hybrids", FormatNumber(int64(len(s.rows))), FormatNumber(int64(s.total)))
+				summary = fmt.Sprintf("Showing %s of %s records", FormatNumber(int64(len(s.rows))), FormatNumber(int64(s.total)))
 				if d := describeFilters(s.applied); d != "" {
 					summary += " · " + d
 				}
@@ -564,8 +564,8 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 				f.anchor = ixAnchor{}
 				s.applied = f
 			}
-			loadingLine(c, &s.load, "hybrids")
-			loadingLine(c, &s.more, "more hybrids")
+			loadingLine(c, &s.load, "records")
+			loadingLine(c, &s.more, "more records")
 			if s.key != "" && len(s.rows) < s.total && !s.load.busy() {
 				if ui.Button(c, "Load more").Disabled(s.more.busy()).Clicked() {
 					p.loadMoreInteractions()
@@ -697,7 +697,7 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 		cols, index = append(cols, col), append(index, i)
 	}
 	if oneGene {
-		ui.Text(c, "Both arms of every hybrid shown are on "+rows[0].Gene1+".").FontSize(FontSmall).TextColor(t.TextMuted)
+		ui.Text(c, "Both arms of every record shown are on "+rows[0].Gene1+".").FontSize(FontSmall).TextColor(t.TextMuted)
 	}
 	ids := p.ids
 	compact := p.a.compact()
@@ -751,9 +751,9 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 		if muted {
 			el.TextColor(t.TextMuted)
 		}
-	}).Grow(1).MinHeight(240).Label("Hybrids").Children(func() {
+	}).Grow(1).MinHeight(240).Label("Records").Children(func() {
 		if len(rows) == 0 && s.key != "" && !s.load.busy() {
-			ui.Text(c, "No hybrids match these filters.").TextColor(t.TextMuted).Padding(Space3)
+			ui.Text(c, "No records match the current filters.").TextColor(t.TextMuted).Padding(Space3)
 		}
 	})
 }
@@ -805,7 +805,7 @@ func (p *explorePage) hybridDetail(c *ui.Context) {
 			stat(c, "Chimera pattern", patternName(r.Type))
 			stat(c, "Type source", typeSourceLabel(r))
 			if dataset := p.recordDataset(r); dataset != "" {
-				stat(c, "Dataset", dataset)
+				stat(c, "Sample", dataset)
 			}
 			line := "—"
 			if n := s.lines[p.lineKey(r)]; n != nil {
@@ -816,7 +816,7 @@ func (p *explorePage) hybridDetail(c *ui.Context) {
 			stat(c, "Source line", line)
 		})
 		ui.Row(c).Gap(Space2).Wrap().Children(func() {
-			if ui.Button(c, "Open in contact map").Tooltip("The map of arm 1's RNA against arm 2's, at this hybrid's cell").Clicked() {
+			if ui.Button(c, "Open in Contact map").Tooltip("The map of arm 1's RNA against arm 2's, at this record's cell").Clicked() {
 				p.recordContact(r)
 			}
 			if ui.Button(c, "Explore RNA 1 region").Tooltip("Region around arm 1, with arm 2's RNA as the partner").Clicked() {
@@ -825,10 +825,10 @@ func (p *explorePage) hybridDetail(c *ui.Context) {
 			if ui.Button(c, "Explore RNA 2 region").Tooltip("Region around arm 2, with arm 1's RNA as the partner").Clicked() {
 				p.recordRegion(r, false)
 			}
-			if ui.Button(c, "Fold sequence").Tooltip("Open Structure with this hybrid's arms").Clicked() {
+			if ui.Button(c, "Fold sequence").Tooltip("Open Structure with this record's arms").Clicked() {
 				p.recordFold(r)
 			}
-			if ui.Button(c, "Copy record").Tooltip("Copy the hybrid's .hyb line").Disabled(r.Raw == "").Clicked() && r.Raw != "" {
+			if ui.Button(c, "Copy record").Tooltip("Copy the record's .hyb line").Disabled(r.Raw == "").Clicked() && r.Raw != "" {
 				c.WriteClipboard(r.Raw)
 				p.a.Toast("Record copied")
 			}
@@ -857,7 +857,7 @@ func recordID(r hybridRow) string {
 	if r.Name != "" {
 		return r.Name
 	}
-	return "Hybrid " + FormatNumber(r.ID)
+	return "Record " + FormatNumber(r.ID)
 }
 
 // nullableSpan is the web's nullableRange: a range of optional numbers.

@@ -134,7 +134,7 @@
         '<div class="cmdk-panel" role="dialog" aria-modal="true" aria-label="Command palette">',
         '  <div class="cmdk-search">',
         '    <svg class="cmdk-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>',
-        '    <input type="text" role="combobox" aria-label="Search pages, actions and records" aria-expanded="false" aria-controls="cmdk-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Jump to a page, run an action, switch datasets or find records…">',
+        '    <input type="text" role="combobox" aria-label="Search pages, actions and records" aria-expanded="false" aria-controls="cmdk-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Jump to a page, run an action, switch samples or find records…">',
         '    <kbd>esc</kbd>',
         "  </div>",
         '  <div class="cmdk-body"><span class="cmdk-glider" aria-hidden="true"></span><ul id="cmdk-list" class="cmdk-list" role="listbox" aria-label="Commands"></ul></div>',
@@ -216,7 +216,7 @@
       if (scopeSelect) {
         Array.prototype.forEach.call(scopeSelect.options, function (option) {
           out.push({
-            group: "Datasets",
+            group: "Samples",
             label: "Analyse " + option.textContent.trim(),
             hint: "",
             icon: "page",

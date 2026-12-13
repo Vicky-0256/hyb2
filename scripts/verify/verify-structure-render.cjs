@@ -218,7 +218,7 @@ const manualSetupHtml = context.window.Hyb2Pages.renderStructure(state);
 assert.match(manualSetupHtml, /Manual hard-pair mode/);
 assert.match(manualSetupHtml, /id="structure-constraint-text"/);
 assert.match(manualSetupHtml, />3-8<\/textarea>/);
-assert.match(manualSetupHtml, /does not infer these pairs from HYB or RNAcofold evidence/);
+assert.match(manualSetupHtml, /the pairs are not inferred from chimeric reads\./);
 assert.match(manualSetupHtml, /Predict constrained MFE/);
 
 state.structure.selectedNucleotide = 1;
@@ -258,7 +258,7 @@ assert.match(resultHtml, /1 enforced pair/);
 assert.match(resultHtml, /Manual hard-pair result/);
 assert.match(resultHtml, /class="hard-constraint-pair"/);
 assert.match(resultHtml, /Hard pair/);
-assert.match(resultHtml, /not generated from HYB interaction evidence/);
+assert.match(resultHtml, /These pairs do not come from chimeric reads\./);
 assert.doesNotMatch(resultHtml, /undefined/);
 state.structure.viewMode = "matrix";
 const matrixResultHtml = context.window.Hyb2Pages.renderStructure(state);
@@ -373,8 +373,8 @@ for (const html of [comradesSetupHtml, guidedSetupHtml]) {
   assert.doesNotMatch(html, /data-key="(?:constraintLimit|randomFoldCount|randomSeed|foldProgram|allowLargeEnsemble|iris[A-Za-z]*)"/,
     "no COMRADES or IRIS setting");
   assert.doesNotMatch(html, /for comparison|COMRADES\(|Run COMRADES|IRIS ensemble|mfold/);
-  assert.match(html, /The COMRADES and IRIS folding methods run in HYB2 Desktop and on the command line, not in the browser\./);
-  assert.match(html, /1 eligible HYB row/);
+  assert.doesNotMatch(html, /COMRADES and IRIS/, "Methods, not the page, says where COMRADES and IRIS run");
+  assert.match(html, /1 eligible record/);
   assert.match(html, /Predict CPLfold candidates/);
 }
 
@@ -384,20 +384,20 @@ function assemblyPreview(overrides) {
   return context.window.Hyb2Pages.renderStructure(target).match(/<section class="assembly-preview">.*?<\/section>/)[0];
 }
 // an old IRIS form previews CPLfold's evidence
-assert.match(assemblyPreview({ engine: "iris" }), /1 eligible HYB row\. CPLfold will build its bonus matrix/);
-assert.match(assemblyPreview({ engine: "iris", end: "10" }), /No eligible HYB rows/);
+assert.match(assemblyPreview({ engine: "iris" }), /1 eligible record\. CPLfold will build its bonus matrix/);
+assert.match(assemblyPreview({ engine: "iris", end: "10" }), /No eligible records/);
 for (const cplfoldMode of ["single", "cofold"]) {
   // a kernel left in an old saved form changes nothing: the read support is fixed
   for (const cplfoldKernel of [undefined, "gaussian"]) {
     const preview = assemblyPreview({ engine: "cplfold", cplfoldMode, cplfoldKernel, cplfoldEvidence: "hyb-blocks" });
-    assert.match(preview, new RegExp("1 eligible HYB row\\. " + (cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") +
+    assert.match(preview, new RegExp("1 eligible record\\. " + (cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") +
       " will build its bonus matrix from RNAduplex pairs between read arms, with no arm-internal pairing\\."));
     assert.doesNotMatch(preview, /stem constraints|observation|ensemble|Gaussian/);
   }
 }
 // RNAcofold: two regions from the sequence only
 const noEvidence = assemblyPreview({ engine: "viennarna", constraintMode: "none", cplfoldMode: "cofold", evidenceLayout: "paired" });
-assert.match(noEvidence, /No HYB evidence in this input/);
+assert.match(noEvidence, /No chimeric reads in this input/);
 assert.doesNotMatch(noEvidence, /RNAcofold|eligible HYB|bonus matrix/);
 
 // The three setup steps. Evidence and Regions decide the Algorithm offered,
@@ -538,9 +538,9 @@ assert.doesNotMatch(cplfoldSetup, /data-key="cplfoldEvidence"/, "CPLfold is alwa
 assert.match(cplfoldSetup, /Allow pseudoknots/);
 assert.match(cplfoldSetup, /Secondary structure only/);
 assert.match(cplfoldSetup, /value="true"[^>]*data-key="cplfoldAllowPseudoknot"[^>]* checked/);
-assert.match(cplfoldSetup, /1 eligible HYB row/);
+assert.match(cplfoldSetup, /1 eligible record/);
 assert.match(cplfoldSetup, /Predict CPLfold candidates/);
-assert.match(cplfoldSetup, /Baseline 75 nt/);
+assert.match(cplfoldSetup, /CPLfold baseline 75 nt/);
 assert.match(cplfoldSetup, /data-feature-action="probe-cplfold-capacity"/);
 assert.match(cplfoldSetup, /data-feature-action="download-local-cplfold-input"[^>]*>Download local inputs/);
 assert.match(cplfoldSetup, /title="Download the prepared FASTA and the HYB bonus matrix for local folding"/);
@@ -647,7 +647,7 @@ const cplfoldResultHtml = context.window.Hyb2Pages.renderStructure(cplfoldState)
 assert.match(cplfoldResultHtml, /Pseudoknot candidate/);
 assert.match(cplfoldResultHtml, /HYB-derived CPLfold bonus matrix/);
 assert.match(cplfoldResultHtml, /data-feature-action="select-cplfold-candidate"/);
-assert.match(cplfoldResultHtml, /Select any row to update the RNA visualization/);
+assert.match(cplfoldResultHtml, /Choose a row to show that candidate in the diagram, the statistics and the exports\./);
 assert.match(cplfoldResultHtml, /class="cplfold-candidate-row is-selected"[^>]*aria-pressed="true"/);
 assert.match(cplfoldResultHtml, /View structure/);
 assert.match(cplfoldResultHtml, /Download bonus matrix/);
@@ -844,8 +844,8 @@ const pseudoknotFreeResult = Object.assign({}, cplfoldState.structure.result, {
 });
 const pseudoknotFreeResultHtml = context.window.Hyb2Pages.renderStructureResult(pseudoknotFreeResult, null);
 assert.match(pseudoknotFreeResultHtml, /Pseudoknot search disabled/);
-assert.match(pseudoknotFreeResultHtml, /No crossing Phase 2 layer was generated/);
-assert.match(pseudoknotFreeResultHtml, /Only Phase 1 secondary structures are ranked/);
+assert.match(pseudoknotFreeResultHtml, /Phase 2 was skipped, so no pairs cross; beta is ignored\./);
+assert.match(pseudoknotFreeResultHtml, /ranked [\d,]+ phase-1 secondary-structure candidates?\. Phase 2 was skipped/);
 const pseudoknotFreeReport = context.window.Hyb2StructureUI.structureReport(pseudoknotFreeSetupState, pseudoknotFreeResult);
 assert.equal(pseudoknotFreeReport.prediction.pseudoknotAllowed, false);
 assert.equal(pseudoknotFreeReport.methodScope.cplfoldPseudoknotPrediction, false);
@@ -874,7 +874,7 @@ assert.equal(context.window.Hyb2Structure.predict(oversizedCplfoldState, control
 assert.equal(workerInstances.length, workersBeforeOversizedCplfold);
 
 function controllerApiForCplfold() {
-  return { render: function () {}, showToast: function (message) { assert.match(message, /capacity test/); } };
+  return { render: function () {}, showToast: function (message) { assert.match(message, /measure this browser first/); } };
 }
 
 const pngEvents = { downloads: [], toasts: [], revoked: [] };
@@ -945,7 +945,7 @@ assert.equal(pngEvents.downloads[0].blob, pngBlob);
 assert.equal(drawCall[3], 1840);
 assert.equal(drawCall[4], 600);
 assert.deepEqual(pngEvents.revoked, ["blob:structure-svg"]);
-assert.match(pngEvents.toasts.at(-1), /Structure PNG downloaded locally/);
+assert.match(pngEvents.toasts.at(-1), /Structure PNG downloaded\./);
 
 context.document.querySelector = function () { return null; };
 const missingPngEvents = { downloads: 0, toasts: [] };

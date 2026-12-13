@@ -33,7 +33,7 @@ func TestSelectionScopes(t *testing.T) {
 	if a.Selected.Key != AllSelection {
 		t.Fatalf("default %q", a.Selected.Key)
 	}
-	if got := a.SelectionLabel("c:SUB"); got != "SUB · 2 datasets merged" {
+	if got := a.SelectionLabel("c:SUB"); got != "SUB · 2 samples merged" {
 		t.Fatalf("condition label %q", got)
 	}
 	// a condition of one sample, and one of every sample
@@ -44,7 +44,7 @@ func TestSelectionScopes(t *testing.T) {
 	for _, o := range a.SelectionOptions() {
 		keys, labels = append(keys, o.Key), append(labels, o.Label)
 	}
-	if slices.Contains(keys, "c:ONE") || slices.Contains(keys, "c:EVERY") || !slices.Contains(labels, "AFR · 2 datasets merged") {
+	if slices.Contains(keys, "c:ONE") || slices.Contains(keys, "c:EVERY") || !slices.Contains(labels, "AFR · 2 samples merged") {
 		t.Fatalf("options %q %q", keys, labels)
 	}
 	var groups []string
@@ -82,13 +82,13 @@ func TestSelectionLabelsUnique(t *testing.T) {
 			a.Project.Samples[i].Name, a.Project.Samples[i].Condition = "rep", ""
 		}
 	}
-	titles := strings.Join(paletteTitles(a, "Datasets"), "|")
+	titles := strings.Join(paletteTitles(a, "Samples"), "|")
 	if !strings.Contains(titles, "Analyse rep|Analyse rep (2)") {
 		t.Fatalf("palette %q", titles)
 	}
 	tt := ui.NewTester(a.View, 1300, 720)
 	tt.Frame()
-	if err := tt.Click("SUB · 2 datasets merged"); err != nil {
+	if err := tt.Click("SUB · 2 samples merged"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -235,7 +235,7 @@ func TestPageCommandsFollowButtons(t *testing.T) {
 
 func TestPaletteHelpTexts(t *testing.T) {
 	for _, engine := range []string{"CPLfold", "CPLcofold", "ViennaRNA MFE", "COMRADES", "IRIS"} {
-		if !strings.Contains(pageHelp["structure"][0], engine) {
+		if !strings.Contains(pageHelp["structure"][1], engine) {
 			t.Errorf("Structure help lacks %s", engine)
 		}
 	}

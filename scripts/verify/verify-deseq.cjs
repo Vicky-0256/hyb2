@@ -553,7 +553,7 @@ async function workerAndCard() {
   const ilm = "ZIKV_FrenchPolynesian_KJ776791-2_virusRNA";
   const state = { comparison: { rnaX: afr, rnaY: afr, conditionALabel: "ZAFR", conditionBLabel: "ZILM",
     datasets: [ds("ZAFR_REP1", "A", [afr]), ds("ZILM_REP2", "B", ["host", ilm])] } };
-  assert.match(card.eligibility(state.comparison).reason, /at least three datasets/);
+  assert.match(card.eligibility(state.comparison).reason, /at least three samples/);
   state.comparison.datasets.splice(1, 0, ds("ZAFR_REP2", "A", [afr, "host"]));
   assert.equal(card.eligibility(state.comparison).ok, true, "2 + 1 replicates are enough");
   // ... to run, but an unreplicated condition is said on the card before the run
@@ -569,8 +569,8 @@ async function workerAndCard() {
     const labels = state.comparison.datasets.map(function (d) { return d.label; });
     state.comparison.datasets[2].label = "SAME"; state.comparison.datasets[3].label = "same ";
     assert.equal(card.eligibility(state.comparison).ok, false);
-    assert.match(card.eligibility(state.comparison).reason, /2 datasets have the label SAME/);
-    assert.match(card.renderCard(state), /data-deseq-label-issue[^>]*>2 datasets have the label SAME[\s\S]*Run differential test/);
+    assert.match(card.eligibility(state.comparison).reason, /2 samples have the label SAME/);
+    assert.match(card.renderCard(state), /data-deseq-label-issue[^>]*>2 samples have the label SAME[\s\S]*Run differential test/);
     assert.match(card.renderCard(state), /data-feature-action="deseq-run"[^>]* disabled/);
     state.comparison.datasets[2].label = labels[2]; state.comparison.datasets[3].label = labels[3];
     state.comparison.datasets[0].label = "  ";
@@ -605,7 +605,7 @@ async function workerAndCard() {
   }
   const html0 = card.renderCard(state);
   assert.match(html0, /data-feature-action="deseq-run"/);
-  assert.match(html0, /JavaScript port of HYB2 Desktop/);
+  assert.match(html0, /Checked against R DESeq2 1\.46 with R's median-of-ratios size factors/);
   assert.match(html0, /data-feature="deseq-rna"/, "a substituted RNA can be changed");
   // a finished run, as run() stores it
   const result = Object.assign({}, workerScope.lastResult);

@@ -487,7 +487,7 @@ func (p *explorePage) missingGeneNote(c *ui.Context) {
 	if p.sumLoad.shown != p.sel || p.sumLoad.err != "" || p.summary.records == 0 || p.summary.geneRecords[p.gene] > 0 {
 		return
 	}
-	note := p.samplesLabel() + " has no hybrids on " + p.gene
+	note := p.samplesLabel() + " has no records on " + p.gene
 	var refs []string
 	mapped := false // to the selected reference
 	for _, id := range p.ids {
@@ -507,7 +507,7 @@ func (p *explorePage) missingGeneNote(c *ui.Context) {
 	}
 	ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
 		ui.Text(c, note+".").TextColor(c.Theme().TextMuted).Shrink(1).MinWidth(0)
-		if best := p.populatedGene(); best != "" && ui.Button(c, "Show "+best).Tooltip("Show the RNA with the most hybrids in these samples").Clicked() {
+		if best := p.populatedGene(); best != "" && ui.Button(c, "Show "+best).Tooltip("Show the RNA with the most records in these samples").Clicked() {
 			p.selectGene(best)
 		}
 	})
@@ -583,7 +583,7 @@ func (p *explorePage) View(c *ui.Context) {
 			}
 			note := what + change
 			if p.summary.records > 0 {
-				note = fmt.Sprintf("%s · %s hybrids, %s reads%s", what, FormatNumber(p.summary.records), FormatNumber(p.summary.reads), change)
+				note = fmt.Sprintf("%s · %s records, %s reads%s", what, FormatNumber(p.summary.records), FormatNumber(p.summary.reads), change)
 			}
 			ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, note).TextColor(t.TextMuted).SingleLine().Shrink(1).MinWidth(0)

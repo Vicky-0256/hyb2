@@ -40,7 +40,7 @@
 
     return [
       '<div class="page-heading">',
-      "<div><h1>Interactions</h1><p>Filter, inspect, and export local HYB records.</p></div>",
+      "<div><h1>Interactions</h1><p>Filter, inspect and export records.</p></div>",
       '<div class="inline-actions heading-export"><details class="export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu"><button class="export-menu-item" type="button" role="menuitem" data-feature-action="export-filtered-csv">Filtered records · CSV</button><button class="export-menu-item" type="button" role="menuitem" data-feature-action="export-filtered-hyb">Filtered records · HYB</button></div></details></div>',
       "</div>",
       '<section class="analysis-controls data-card">',
@@ -58,7 +58,7 @@
         { value: "records", label: "Records" }
       ], "interaction-filter"),
       renderSelectControl("Chimera pattern", "chimeraType", filters.chimeraType, [{ value: "all", label: "All chimera patterns" }].concat(chimeraTypes.map(function (item) { return { value: item.name, label: chimeraLabel(item.name) }; })), "interaction-filter", { wide: true }),
-      renderTextControl("Search", "search", filters.search, "Search ID or RNA…", "interaction-filter", "search", { title: "Matches an RNA name, sequence ID or hybrid sequence", full: true }),
+      renderTextControl("Search", "search", filters.search, "Search ID or RNA…", "interaction-filter", "search", { title: "Matches an RNA name, sequence ID or record sequence", full: true }),
       "</div>",
       '<details class="advanced-filters" data-open-key="interactions-advanced"' + openAttr("interactions-advanced") + '><summary>Advanced filters</summary>',
       '<div class="control-grid advanced-grid">',
@@ -180,8 +180,8 @@
       ? "Loading matching records…"
       : interactions.error
       ? interactions.error
-      : format(total) + " matching record" + (total === 1 ? "" : "s") + " · virtualised rows";
-    const titleRow = '<div class="card-title-row"><div><h2>Records</h2><span class="card-note">' + escape(note) + "</span></div><span class=\"card-kicker\">Local memory</span></div>";
+      : format(total) + " matching record" + (total === 1 ? "" : "s");
+    const titleRow = '<div class="card-title-row"><div><h2>Records</h2><span class="card-note">' + escape(note) + "</span></div></div>";
     // Nothing matched: one plain line instead of an empty table.
     if (interactions && !interactions.error && total === 0) {
       return '<section class="data-card interaction-table-card">' + titleRow +
@@ -193,7 +193,7 @@
       '<section class="data-card interaction-table-card">',
       titleRow,
       '<div class="virtual-table-frame">',
-      '<div class="virtual-table-head" role="row"><span>' + (rowDatasetLabels ? "Sequence ID · dataset" : "Sequence ID") + '</span><span>RNA 1</span><span class="num">Region 1 <span class="unit">(nt)</span></span><span>RNA 2</span><span class="num">Region 2 <span class="unit">(nt)</span></span><span>Chimera type</span><span class="num" title="Cluster support: records merged into this one">Support</span><span class="num">ΔG <span class="unit">(kcal/mol)</span></span></div>',
+      '<div class="virtual-table-head" role="row"><span>' + (rowDatasetLabels ? "Sequence ID · sample" : "Sequence ID") + '</span><span>RNA 1</span><span class="num">Region 1 <span class="unit">(nt)</span></span><span>RNA 2</span><span class="num">Region 2 <span class="unit">(nt)</span></span><span>Chimera type</span><span class="num" title="Cluster support: records merged into this one">Support</span><span class="num">ΔG <span class="unit">(kcal/mol)</span></span></div>',
       '<div class="virtual-table" data-virtual-table role="region" aria-label="Interaction records" tabindex="0">',
       '<div class="virtual-table-spacer" style="height:' + view.spacer + 'px"></div>',
       '<div class="virtual-table-rows" data-virtual-rows style="transform:translateY(' + view.offset + 'px)">',
@@ -268,7 +268,7 @@
     }
     const dataset = ((state && state.datasets) || []).find(function (item) { return item.id === record.datasetId; });
     const name = dataset ? (dataset.label || dataset.id) + (dataset.fileName ? " · " + dataset.fileName : "") : record.datasetId;
-    return '<div><dt>Dataset</dt><dd>' + escape(name) + "</dd></div>";
+    return '<div><dt>Sample</dt><dd>' + escape(name) + "</dd></div>";
   }
 
   function renderRecordDrawer(record, state) {
@@ -281,7 +281,7 @@
       renderArmDetails("Arm 2", record.rnaTwo, record.rnaTwoStart, record.rnaTwoEnd, record.rnaTwoReadStart, record.rnaTwoReadEnd, record.rnaTwoEvalue),
       '<dl class="detail-grid"><div><dt>ΔG (kcal/mol)</dt><dd>' + (record.dg === null ? "—" : format(record.dg)) + '</dd></div><div><dt>Cluster support</dt><dd>' + format(record.supportCount) + '</dd></div><div><dt>Source reads</dt><dd>' + (record.rawReadCount === null ? "—" : format(record.rawReadCount)) + '</dd></div><div><dt>Overlap score</dt><dd>' + (record.overlapScore === null ? "—" : format(record.overlapScore)) + '</dd></div><div><dt>Homodimer proxy</dt><dd>' + (record.isHomodimer ? "Yes (overlap ≥ 5)" : "No") + '</dd></div><div><dt>Chimera pattern</dt><dd>' + escape(chimeraLabel(record.chimeraType)) + '</dd></div><div><dt>Type source</dt><dd>' + escape(record.chimeraTypeSource === "column_17" ? "Column 17" : "Inferred from arms") + '</dd></div>' + recordDatasetDetail(record, state) + '<div><dt>Source line</dt><dd>' + format(record.lineNumber) + "</dd></div></dl>",
       '<div class="drawer-actions">',
-      '<button class="button button-secondary" type="button" data-feature-action="record-contact" data-record-index="' + record.index + '">Open in Contact Map</button>',
+      '<button class="button button-secondary" type="button" data-feature-action="record-contact" data-record-index="' + record.index + '">Open in Contact map</button>',
       '<button class="button button-secondary" type="button" data-feature-action="record-region" data-record-index="' + record.index + '" data-arm="1">Explore RNA 1 region</button>',
       '<button class="button button-secondary" type="button" data-feature-action="record-region" data-record-index="' + record.index + '" data-arm="2">Explore RNA 2 region</button>',
       '<button class="button button-secondary" type="button" data-feature-action="record-fold" data-record-index="' + record.index + '">Fold sequence</button>',
@@ -336,7 +336,7 @@
       ], "contact-control"),
       contact.colourCap === "custom" ? renderTextControl("Custom cap", "customCap", contact.customCap, "Value", "contact-control", "number") : "",
       "</div>",
-      '<p class="card-note">Applies at once and keeps the zoom; exports use these settings.</p>',
+      '<p class="card-note">Applies at once and keeps the zoom; image exports use these settings and the visible extent.</p>',
       "</div>"
     ].join("");
   }
@@ -373,7 +373,7 @@
 
     return [
       '<div class="page-heading page-heading--menu">',
-      "<div><h1>Contact map</h1><p>Fixed-width binning mirrors the current HYB2 coverage accumulation rule.</p></div>",
+      "<div><h1>Contact map</h1><p>Each cell counts the records whose two arms fall in that pair of bins.</p></div>",
       '<div class="inline-actions">' + renderExportMenu([
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-svg">Map · SVG (vector)</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-png">Map · PNG</button>',
@@ -384,8 +384,8 @@
       '<section class="analysis-controls data-card" aria-labelledby="contact-data-heading">',
       '<h2 class="control-section-title" id="contact-data-heading">Data</h2>',
       '<div class="contact-control-grid">',
-      datasets.length > 1 ? renderSelectControl("Dataset", "datasetId", chosen.id, (contactScopeSize(state) > 1 ? [{
-        value: "", label: "All " + contactScopeSize(state) + " datasets in scope merged"
+      datasets.length > 1 ? renderSelectControl("Sample", "datasetId", chosen.id, (contactScopeSize(state) > 1 ? [{
+        value: "", label: "All " + contactScopeSize(state) + " samples in scope merged"
       }] : []).concat(datasets.map(function (dataset) {
         return { value: dataset.id, label: dataset.label || dataset.fileName || dataset.id };
       })), "contact-control") : "",
@@ -416,19 +416,19 @@
       datasets.length > 1 && chosen.label ? '<p class="card-note" data-contact-scope>Map data: ' + escape(chosen.merged
         ? chosen.label + " (" + chosen.datasets.map(function (dataset) { return dataset.label || dataset.fileName || dataset.id; }).join(", ") + ")"
         : chosen.label + " only") + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-contact">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-contact">Reset map</button><span class="control-hint">' + escape(budgetHint) + 'Drag across the map to zoom to a region, or select a cell to inspect it. Double-click the map, or Reset zoom above it, to return to the full extent.</span></div>',
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-contact">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-contact">Reset map</button><span class="control-hint">' + escape(budgetHint) + 'Double-click the map, or use Reset zoom above it, to return to the full extent.</span></div>',
       "</section>",
       matrix && matrix.binSizeAdjusted ? '<p class="notice notice-warning">Requested ' + format(matrix.requestedBinSize || contact.binSize) + " nt bins; the map uses " + format(matrix.binSize) + ' nt so it stays within the cell budget.</p>' : "",
       matrix && matrix.cells.length ? [
         '<section class="contact-workbench' + (building ? " is-updating" : "") + '"' + (building ? ' aria-busy="true"' : "") + '>',
         '<div class="contact-navigator contact-workbench-main" aria-label="Interactive contact map">',
-        renderContactStage("overview", "Contact map", "Drag to select a region (on a touch screen, start the drag sideways: an up or down swipe scrolls the page). Select a cell to inspect it.", contact.overviewSelection, contact, matrix, renderContactDisplay(contact)),
+        renderContactStage("overview", "Contact map", "Drag to zoom to a region and select it (on a touch screen, start the drag sideways: an up or down swipe scrolls the page). Select a cell to inspect it.", contact.overviewSelection, contact, matrix, renderContactDisplay(contact)),
         building ? '<div class="contact-updating" role="status"><span></span>Updating map…</div>' : "",
         "</div>",
         '<aside class="contact-workbench-side">',
         renderContactSelection(contact, matrix, selectedCounts),
         '<div class="heatmap-card data-card">',
-        '<div class="heatmap-topline"><span class="card-kicker">' + escape(contactPaletteOption(contact.palette).kicker) + ' · ' + escape(contact.scale === "log" ? "log1p display" : "linear display") + '</span><span class="heatmap-tooltip">Image exports use the currently visible extent.</span></div>',
+        '<div class="heatmap-topline"><span class="card-kicker">' + escape(contactPaletteOption(contact.palette).kicker) + ' · ' + escape(contact.scale === "log" ? "log1p display" : "linear display") + '</span></div>',
         '<div class="heatmap-axis"><span>' + escape(contact.rnaX) + " · X axis</span><span>" + escape(contact.rnaY) + " · Y axis</span></div>",
         '<div class="heatmap-footer"><button class="quiet-button" type="button" data-feature-action="toggle-contact-data">' + (contact.showDataTable ? "Hide data table" : "Open data table") + "</button></div>",
         "</div>",
@@ -436,7 +436,7 @@
         "</section>",
         contact.showDataTable ? '<section class="data-card contact-data-card">' + renderContactDataTable(matrix) + "</section>" : ""
       ].join("") : (building ? renderContactBuilding() : renderNoContactData(contact, matrix)),
-      "      <section class=\"method-note\"><strong>Method</strong><span>Each RNA arm covers every fixed-width bin between its start and end coordinates. The chosen measure is added to each bin pair: one per row for record count, or legacy cluster support when count metadata exists. Standard HYB2 overlap scores are preserved as annotations; overlap ≥ 5 is available separately as the original homodimer proxy. Bins are keyed as in HYB2 contact.txt (floor(position / bin size) × bin size, so the first bin is 0 and holds positions 1 to bin size − 1); exports clamp the last bin's end to the RNA length.</span></section>"
+      "      <section class=\"method-note\"><strong>Method</strong><span>Bins are keyed floor(position / bin size) × bin size, so the first bin is 0 and holds positions 1 to bin size − 1; exports clamp the last bin's end to the RNA length.</span></section>"
     ].join("");
   }
 
@@ -470,7 +470,7 @@
       toolbar || "",
       '<p class="contact-stage-note">' + instruction + "</p>",
       unlocked
-        ? '<div class="canvas-wrap contact-stage-canvas-wrap"><canvas id="contact-' + stage + '-canvas" class="contact-canvas contact-stage-canvas" width="1040" height="640" tabindex="0" data-contact-stage="' + stage + '" aria-label="' + title + ' contact map. ' + instruction + '"></canvas></div><span class="heatmap-tooltip" data-contact-tooltip="' + stage + '">Hover or tap a cell for coordinates and counts.</span>'
+        ? '<div class="canvas-wrap contact-stage-canvas-wrap"><canvas id="contact-' + stage + '-canvas" class="contact-canvas contact-stage-canvas" width="1040" height="640" tabindex="0" data-contact-stage="' + stage + '" aria-label="' + title + '. ' + instruction + '"></canvas></div><span class="heatmap-tooltip" data-contact-tooltip="' + stage + '">Hover or tap a cell for coordinates and counts.</span>'
         : '<div class="contact-stage-placeholder"><span>Selection needed</span><p>' + (stage === "zoom" ? "Choose a cell in the overview map to open this local map." : "Choose a cell in the local map to open this detailed map.") + "</p></div>",
       "</article>"
     ].join("");
@@ -505,7 +505,7 @@
     if (!contact.selection) {
       return [
         '<aside class="selection-card data-card"><span class="drawer-kicker">Selected region</span><h2>Select a heatmap cell</h2>',
-        "<p>Hover or tap to inspect a bin. Select a cell to load its local record summary and continue into the Region Explorer.</p>",
+        "<p>Its records and cluster support then appear here, ready to explore, fold or export.</p>",
         '<dl class="selection-stats"><div><dt>Records in map</dt><dd>' + format(matrix.recordsUsed) + "</dd></div><div><dt>Cluster support</dt><dd>" + format(matrix.totalSupport) + "</dd></div></dl></aside>"
       ].join("");
     }
@@ -520,7 +520,7 @@
       "<h2>" + labels[1] + "</h2>",
       '<dl class="selection-stats"><div><dt>Records</dt><dd>' + value("records") + "</dd></div><div><dt>Cluster support</dt><dd>" + value("support") + "</dd></div></dl>",
       '<button class="button" type="button" data-feature-action="contact-explore-region">Explore region</button>',
-      '<button class="quiet-button" type="button" data-feature-action="contact-fold-region" title="Open RNA Structure with the ranges around this selection: one window when they overlap, else Region 1 and Region 2">Fold this region</button>',
+      '<button class="quiet-button" type="button" data-feature-action="contact-fold-region" title="Open RNA structure with the ranges around this selection: one window when they overlap, else Region 1 and Region 2">Fold this region</button>',
       '<button class="quiet-button" type="button" data-feature-action="contact-export-selected">Export records</button>',
       "</aside>"
     ].join("");
@@ -542,7 +542,7 @@
       '<section class="contact-workbench is-building" aria-busy="true">',
       '<div class="contact-navigator contact-workbench-main"><article class="contact-stage data-card contact-stage-overview">',
       '<div class="contact-stage-heading"><div><span class="drawer-kicker">Contact map</span><h2>Building map…</h2></div></div>',
-      '<p class="contact-stage-note">Binning interaction arms locally in this tab.</p>',
+      '<p class="contact-stage-note">Binning the arms of the records in this tab.</p>',
       '<div class="canvas-wrap contact-stage-canvas-wrap contact-building-surface"><div class="contact-updating" role="status"><span></span>Building map…</div></div>',
       "</article></div>",
       '<aside class="contact-workbench-side"><aside class="selection-card data-card"><span class="drawer-kicker">Selected region</span><h2>Select a heatmap cell</h2><p>The map is being prepared.</p></aside></aside>',
@@ -558,11 +558,11 @@
       : loading
       ? "Preparing the contact map…"
       : contact.rnaX && contact.rnaY
-      ? "No interactions were found for the selected RNA pair."
+      ? "No records between these RNAs with these settings."
       : "Choose two RNAs to generate a contact map.";
     const budgetNote = matrix && matrix.resourceBudget
       ? "Adaptive browser budget: up to " + format(matrix.resourceBudget.maximumCells) + " cells and " + format(matrix.resourceBudget.maximumBinContributions) + " bin contributions, estimated from browser memory and a short local performance probe."
-      : "Contact map calculations stay local and are generated from the HYB records currently loaded in this tab.";
+      : "The map is built from the records loaded in this tab.";
     return [
       '<section class="placeholder-card contact-empty"><div class="placeholder-inner"><span class="placeholder-label">' + (limited ? "Contact map limit" : "Contact map") + "</span><h2>" + escape(message) + "</h2>",
       "<p>" + escape(budgetNote) + "</p></div></section>"
@@ -592,7 +592,7 @@
 
     return [
       '<div class="page-heading page-heading--menu">',
-      '<div><h1>Viewpoint</h1><p>Map interaction abundance across a selected interval or the complete mapped reference.</p></div>',
+      '<div><h1>Viewpoint</h1><p>How many record arms cover each position along one RNA.</p></div>',
       '<div class="inline-actions">' + renderExportMenu([
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-download-svg">Plot · SVG</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-download-png">Plot · PNG</button>',
@@ -613,7 +613,7 @@
       renderTextControl("End", "end", viewpoint.end, "Observed end", "viewpoint-control", "number", { min: 1, step: 1 }),
       '</div>',
       renderSelectControl("Resolution", "binSize", viewpoint.binSize, effectiveOptions([
-        { value: "1", label: "1 nt (legacy viewpoint)" },
+        { value: "1", label: "1 nt" },
         { value: "5", label: "5 nt mean" },
         { value: "10", label: "10 nt mean" },
         { value: "25", label: "25 nt mean" },
@@ -632,27 +632,26 @@
       ], "viewpoint-control"),
       '</div>',
       rangeIssue ? '<p class="notice notice-warning" data-range-issue="viewpoint">' + escape(rangeIssue) + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-viewpoint">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-viewpoint-selection">Reset selection</button><span class="control-hint">' + (viewpoint.rangeMode === "reference" ? "The full mapped reference uses coordinates 1 through its FASTA length; Start and End are ignored." : "At 1 nt resolution, each plotted value is the number of overlapping interaction arms, matching the legacy viewpoint interpretation.") + '</span></div>',
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-viewpoint">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-viewpoint-selection">Reset selection</button><span class="control-hint">' + (viewpoint.rangeMode === "reference" ? "The full mapped reference uses coordinates 1 through its FASTA length; Start and End are ignored." : "With a mapped reference FASTA, Full mapped reference plots the whole RNA, zero-coverage positions included.") + '</span></div>',
       '</section>',
       results.ready ? [
         '<section class="viewpoint-layout">',
         '<section class="viewpoint-card data-card">',
         '<div class="card-title-row"><div><h2>' + escape(results.rna) + ' interaction coverage</h2><span class="card-note">' + format(results.records.length) + ' matching records · ' + format(results.armContributions) + ' mapped arms</span></div><span class="card-kicker">' + escape(viewpoint.measure === "support" ? "Cluster support" : "Records") + '</span></div>',
-        results.binSizeAdjusted ? '<p class="notice notice-warning">Requested ' + format(viewpoint.binSize) + " nt resolution; the plot uses " + format(results.binSize) + ' nt to keep this browser-local plot responsive.</p>' : '',
+        results.binSizeAdjusted ? '<p class="notice notice-warning">Requested ' + format(viewpoint.binSize) + " nt resolution; the plot uses " + format(results.binSize) + ' nt to stay responsive.</p>' : '',
         '<div class="canvas-wrap viewpoint-canvas-wrap"><canvas id="viewpoint-canvas" class="viewpoint-canvas" width="1040" height="300" tabindex="0" aria-label="Viewpoint graph. Select a bar, or use the left and right arrow keys, to choose a nucleotide interval."></canvas></div>',
         '<div class="heatmap-footer"><button class="quiet-button" type="button" data-feature-action="toggle-viewpoint-data">' + (viewpoint.showDataTable ? "Hide data table" : "Open data table") + "</button></div>",
         viewpoint.showDataTable ? renderViewpointDataTable(results) : '',
         '</section>',
         renderViewpointSelection(viewpoint, results, selected),
         '</section>'
-      ].join("") : '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Viewpoint</span><h2>' + (rangeIssue ? "Correct Start and End above to draw the viewpoint." : loading ? "Preparing the viewpoint…" : escape(results.reason || "Choose an RNA and coordinate range to start.")) + '</h2><p>The graph uses local HYB arm coordinates; a reference FASTA is optional.</p></div></section>',
-      '<section class="method-note"><strong>Method</strong><span>Each matching arm contributes across all of its inclusive RNA coordinates. One-nucleotide bins reproduce the original HYB2 viewpoint count; larger bins display mean coverage per nucleotide. A mapped FASTA can extend the graph across the complete reference, including zero-coverage positions.</span></section>'
+      ].join("") : '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Viewpoint</span><h2>' + (rangeIssue ? "Correct Start and End above to draw the viewpoint." : loading ? "Preparing the viewpoint…" : escape(results.reason || "Choose an RNA and coordinate range to start.")) + '</h2><p>The plot uses the arm coordinates of the records; a reference FASTA is optional.</p></div></section>'
     ].join("");
   }
 
   function renderViewpointSelection(viewpoint, results, selected) {
     if (!selected) {
-      return '<aside class="selection-card data-card"><span class="drawer-kicker">Selected interval</span><h2>Select a viewpoint bar</h2><p>Select a plotted interval to send its coordinates to Region Explorer.</p><dl class="selection-stats"><div><dt>Maximum coverage</dt><dd>' + format(results.max) + '</dd></div><div><dt>Resolution</dt><dd>' + format(results.binSize) + ' nt</dd></div></dl></aside>';
+      return '<aside class="selection-card data-card"><span class="drawer-kicker">Selected interval</span><h2>Select a viewpoint bar</h2><p>Its interval and mean coverage then appear here, ready to explore as a region.</p><dl class="selection-stats"><div><dt>Maximum coverage</dt><dd>' + format(results.max) + '</dd></div><div><dt>Resolution</dt><dd>' + format(results.binSize) + ' nt</dd></div></dl></aside>';
     }
 
     return [
@@ -677,13 +676,13 @@
   function renderComparison(state) {
     const comparison = state.comparison;
     const rnas = comparisonRnaNames(comparison);
-    const normalisationUnit = comparison.measure === "support" ? "support units" : "HYB records";
+    const normalisationUnit = comparison.measure === "support" ? "support units" : "records";
     const comparisonValueDescription = (comparison.normalise === "library" ? "per-million-normalised " : "raw ") +
       (comparison.measure === "support" ? "cluster-support units" : "record counts");
     // comparison.result is built from per-dataset DataProvider.getContactBins
     // by page-data.js; datasets come from DataProvider.listDatasets().
     const result = comparison.loading
-      ? { ready: false, reason: "Finish parsing the selected local datasets before generating or exporting a comparison.", groupA: [], groupB: [], cells: [], conservedCells: [] }
+      ? { ready: false, reason: "Finish parsing the selected files before generating or exporting a comparison.", groupA: [], groupB: [], cells: [], conservedCells: [] }
       : (comparison.result || { ready: false, reason: "Preparing the comparison…", groupA: [], groupB: [], cells: [], conservedCells: [] });
     const groupA = result.groupA || [];
     const groupB = result.groupB || [];
@@ -691,27 +690,27 @@
 
     return [
       '<div class="page-heading">',
-      '<div><h1>Compare</h1><p>Compare multiple local HYB datasets: the DESeq2 differential test, contact-map effect sizes and the HYB2 similarity heatmap.</p></div>',
-      '<div class="inline-actions compare-heading-actions"><button class="button" type="button" data-feature-action="choose-comparison-files">Add HYB datasets</button>' + renderCompareExportMenu() + '</div>',
+      '<div><h1>Compare</h1><p>Find contacts that differ between two conditions, using replicates.</p></div>',
+      '<div class="inline-actions compare-heading-actions"><button class="button" type="button" data-feature-action="choose-comparison-files">Add HYB files</button>' + renderCompareExportMenu() + '</div>',
       '</div>',
       // neutral information: the first sentence, the rest on request (on a
       // phone the whole note folds to its title line)
       '<section class="comparison-note compare-note notice"><details class="compare-note-more" data-open-key="compare-note"' + openAttr("compare-note") + '><summary><strong>What this page can and cannot tell you</strong><span class="compare-note-lead">Only the <b>differential test</b> (panel A) says whether a contact differs between ' + escape(comparison.conditionALabel) + ' and ' + escape(comparison.conditionBLabel) + '.</span><span class="compare-note-toggle" aria-hidden="true"></span></summary>' +
-        '<div class="compare-note-body"><span>It uses the replicates to estimate noise and reports an adjusted p-value (padj) for every 10-nt cell. Use at least two biological replicates per condition; with one condition unreplicated it still runs, with a warning, and the result is exploratory. The effect map and similarity heatmap only describe the counts; they are not tests. Positions are nucleotides on each dataset\'s own RNA, so different strains are compared by position, not by alignment.</span><details class="comparison-note-details" data-open-key="compare-tech"' + openAttr("compare-tech") + '><summary>How the test was checked</summary><span>The test is a JavaScript port of HYB2 Desktop\'s port of DESeq2 1.46, not R itself. On the ZIKV virion comparison it finds the same significant cells and merged-interaction counts as R, with log2 fold changes and padj within 1e-6 (relative) of HYB2 Desktop. For R, use the files under Export at the top of the page.</span></details></div></details></section>',
+        '<div class="compare-note-body"><span>It uses the replicates to estimate noise and reports an adjusted p-value (padj) for every 10-nt cell; with one condition unreplicated it still runs, with a warning, and the result is exploratory. The effect map and similarity heatmap only describe the counts: they are not tests. Positions are nucleotides on each sample\'s own RNA, so different strains are compared by position, not by alignment.</span></div></details></section>',
       renderCompareNav(),
       '<section class="data-card comparison-datasets" id="compare-sec-datasets">',
-      '<div class="card-title-row"><div><h2>Datasets and conditions</h2><span class="card-note">The primary file is included as the first local dataset. Add one or more HYB files, then assign each to Condition A or B: added files start in Condition B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ((comparison.datasets || []).length === 1 ? ' local file' : ' local files') + '</span></div>',
+      '<div class="card-title-row"><div><h2>Samples and conditions</h2><span class="card-note">The primary file is the first sample. Add HYB files and assign each to Condition A or B; added files start in Condition B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ((comparison.datasets || []).length === 1 ? ' sample' : ' samples') + '</span></div>',
       comparison.loading ? '<p class="notice">Parsing ' + escape(comparison.loading.fileName) + ' locally (' + format(comparison.loading.completed + 1) + ' of ' + format(comparison.loading.total) + ')…</p>' : '',
       comparison.error ? '<p class="notice notice-error">' + escape(comparison.error) + '</p>' : '',
       renderComparisonDatasetTable(comparison),
       renderComparisonRnaPairs(comparison),
-      '<div class="inline-actions"><button class="quiet-button" type="button" data-feature-action="choose-comparison-files">Add datasets</button><span class="card-note">For the original DESeq2 workflow, use at least two biological replicates per condition.</span></div>',
+      '<div class="inline-actions"><button class="quiet-button" type="button" data-feature-action="choose-comparison-files">Add HYB files</button><span class="card-note">Use at least two biological replicates per condition.</span></div>',
       '</section>',
       // the main question comes first: the DESeq2 test bins its own 10-nt
       // cells, independent of the map settings below
       window.Hyb2DeseqCard ? window.Hyb2DeseqCard.renderCard(state) : "",
       '<section class="analysis-controls data-card" id="compare-sec-maps">',
-      '<div class="card-title-row"><div><h2>Map settings</h2><span class="card-note">These settings change the effect map, the similarity heatmap and their exports. The differential test above bins its own 10-nt cells and is not affected by Bin size, Measure or Normalisation.</span></div></div>',
+      '<div class="card-title-row"><div><h2>Map settings</h2><span class="card-note">Bin size, Measure and Normalisation change only the maps below and their exports; the differential test above uses its own 10-nt cells.</span></div></div>',
       '<div class="comparison-control-grid">',
       renderTextControl("Condition A label", "conditionALabel", comparison.conditionALabel, "Condition A", "comparison-control"),
       renderTextControl("Condition B label", "conditionBLabel", comparison.conditionBLabel, "Condition B", "comparison-control"),
@@ -742,19 +741,19 @@
       comparison.result ? renderComparisonProgress(comparison.progress) : "",
       '</section>',
       result.ready ? [
-        '<section class="comparison-summary data-card"><dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' datasets</dt><dd>' + format(groupA.length) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' datasets</dt><dd>' + format(groupB.length) + '</dd></div><div><dt>Comparable bins</dt><dd>' + format(result.cells.length) + '</dd></div><div><dt>Similarity bins</dt><dd>' + format(result.conservedCells.length) + '</dd></div></dl></section>',
+        '<section class="comparison-summary data-card"><dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' samples</dt><dd>' + format(groupA.length) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' samples</dt><dd>' + format(groupB.length) + '</dd></div><div><dt>Comparable bins</dt><dd>' + format(result.cells.length) + '</dd></div><div><dt>Similarity bins</dt><dd>' + format(result.conservedCells.length) + '</dd></div></dl></section>',
         '<section class="comparison-map-grid">',
-        renderComparisonMap("effect", "Descriptive · Mean log2 effect", comparison.conditionALabel + ' enriched → vermilion · ' + comparison.conditionBLabel + ' enriched → cyan. Descriptive, not a test: bins with few records give strong colours by chance, so use the differential test (A) to judge a difference.', result),
-        renderComparisonMap("conserved", "B · Similarity heatmap", "Bins in both conditions" + (result.similarityMinimum > 1 ? " (≥ " + format(result.similarityMinimum) + " each)" : "") + "; the smaller raw count, white at the smallest (" + format(result.similarityFloor) + ") to green at the 95% quantile cap (" + format(result.similarityCap) + ")" + (comparison.similarityPanel === "grey" ? " on a grey panel." : "; on R's white panel the smallest bins do not show (choose the grey panel to see them)."), result),
+        renderComparisonMap("effect", "Descriptive · Mean log2 effect", comparison.conditionALabel + ' enriched → vermilion · ' + comparison.conditionBLabel + ' enriched → cyan. Not a test: bins with few records can show strong colours by chance; judge a difference with the differential test (A).', result),
+        renderComparisonMap("conserved", "B · Similarity heatmap", "Bins in both conditions" + (result.similarityMinimum > 1 ? " (≥ " + format(result.similarityMinimum) + " each)" : "") + "; the smaller raw count, white at the smallest (" + format(result.similarityFloor) + ") to green at the 95% quantile cap (" + format(result.similarityCap) + ")" + (comparison.similarityPanel === "grey" ? " on a grey panel." : "; on the white panel the smallest bins do not show (choose the grey panel to see them)."), result),
         '</section>',
         renderComparisonSelection(selected, comparison, result),
         comparison.showDataTable ? renderComparisonDataTable(result, comparison, state) : ''
-      ].join("") : '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Comparison</span><h2>' + escape(result.reason || "Add datasets to compare") + '</h2>' + (!comparison.loading && !comparison.result ? renderComparisonProgress(comparison.progress || { stage: "Starting", fraction: 0 }) : "") + '<p>All input files remain in tab memory and are parsed by local browser workers.</p></div></section>',
+      ].join("") : '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Comparison</span><h2>' + escape(result.reason || "Add samples to compare") + '</h2>' + (!comparison.loading && !comparison.result ? renderComparisonProgress(comparison.progress || { stage: "Starting", fraction: 0 }) : "") + '<p>Files stay in this tab and are parsed by browser workers.</p></div></section>',
       // the arc map works from its own files, with or without a comparison here
       window.Hyb2ArcMap ? window.Hyb2ArcMap.renderCard(state.arcMap || window.Hyb2ArcMap.defaultState(), escape) : "",
       window.Hyb2ArcMap && window.Hyb2RegionPanels ? window.Hyb2RegionPanels.renderCard(state.arcMap, state.regionPanels, escape) : "",
       window.Hyb2ArcMap && window.Hyb2FoldingEnergy ? window.Hyb2FoldingEnergy.renderCard(state.arcMap, state.regionPanels, state.foldingEnergy, escape) : "",
-      '<section class="method-note"><strong>Method</strong><span>For each dataset, HYB arms are accumulated into fixed contact bins. Each condition uses the mean of its dataset-level counts, optionally scaled per million ' + normalisationUnit + '. The effect map reports log2((A + pseudocount) / (B + pseudocount)); it is a descriptive effect size, not a significance test. The similarity heatmap follows HYB2 plot_similarity_map and similarity_heatmap.R: each condition\'s datasets are summed into one raw contact map (as if their .hyb files were concatenated), bins below the similarity minimum are dropped from each map, and a bin present in both maps shows the smaller count.</span></section>'
+      '<section class="method-note"><strong>Method</strong><span>Each sample\'s record arms are counted in fixed contact bins; each condition is the mean of its samples, optionally per million ' + normalisationUnit + ', and the effect map shows log2((A + pseudocount) / (B + pseudocount)). The similarity heatmap follows HYB2 plot_similarity_map and similarity_heatmap.R: each condition\'s samples are summed into one raw contact map (as if their .hyb files were concatenated), bins below the similarity minimum are dropped from each map, and a bin present in both maps shows the smaller count.</span></section>'
     ].join("");
   }
 
@@ -766,15 +765,15 @@
       item + 'data-feature-action="comparison-download-svg">Effect map · SVG</button>' +
       item + 'data-feature-action="comparison-download-png">Effect map · PNG</button>' +
       item + 'data-feature-action="comparison-export-tsv">Comparison bins · TSV</button>' +
-      item + 'data-feature-action="comparison-export-deseq-counts">HYB2 count table · TSV<small>For R</small></button>' +
-      item + 'data-feature-action="comparison-export-hyb2-names">HYB2 names.table<small>The headerless HYB2 names.table (sample, condition), as HYB2\'s DESeq_run.R reads it</small></button>' +
+      item + 'data-feature-action="comparison-export-deseq-counts">HYB2 count table · TSV<small>For R: raw counts per bin, one column per sample</small></button>' +
+      item + 'data-feature-action="comparison-export-hyb2-names">HYB2 names.table<small>For R: headerless (sample, condition), as HYB2\'s DESeq_run.R reads it</small></button>' +
       '</div></details>';
   }
 
   // in-page navigation: buttons, not links, so the hash route is untouched
   // (analysis-ui.js comparison-jump scrolls; bindCompareNav highlights)
   function renderCompareNav() {
-    const items = [["compare-sec-datasets", "Datasets"]];
+    const items = [["compare-sec-datasets", "Samples"]];
     if (window.Hyb2DeseqCard) { items.push(["deseq-card", "Differential test (A)"]); }
     items.push(["compare-sec-maps", "Maps (B)"]);
     if (window.Hyb2ArcMap) {
@@ -792,7 +791,7 @@
     return [
       // K3: numbers right-aligned, long file names cut with a title; Primary
       // is a badge in the same column as Remove
-      '<div class="data-table-wrap comparison-dataset-table"><table class="data-table"><thead class="nowrap"><tr><th class="compare-dataset-name">Dataset</th><th>Label</th><th>Condition</th><th class="num">Valid records</th><th class="num">Support</th><th class="compare-dataset-action" aria-label="Role"></th></tr></thead><tbody>',
+      '<div class="data-table-wrap comparison-dataset-table"><table class="data-table"><thead class="nowrap"><tr><th class="compare-dataset-name">File</th><th>Label</th><th>Condition</th><th class="num">Valid records</th><th class="num">Support</th><th class="compare-dataset-action" aria-label="Role"></th></tr></thead><tbody>',
       datasets.map(function (dataset) {
         return '<tr><td class="cell-truncate" title="' + attribute(dataset.fileName) + '">' + escape(dataset.fileName) + '</td><td><input type="text" name="dataset-label" autocomplete="off" spellcheck="false" value="' + attribute(dataset.label || "") + '" data-feature="comparison-dataset" data-key="label" data-dataset-id="' + attribute(dataset.id) + '" aria-label="' + attribute("Label for " + (dataset.fileName || dataset.id)) + '"></td><td><select data-feature="comparison-dataset" data-key="condition" data-dataset-id="' + attribute(dataset.id) + '" name="dataset-condition" aria-label="' + attribute("Condition for " + (dataset.fileName || dataset.id)) + '"><option value="A"' + (dataset.condition === "A" ? " selected" : "") + '>Condition A</option><option value="B"' + (dataset.condition === "B" ? " selected" : "") + '>Condition B</option></select></td><td class="num">' + format(dataset.summary.validRecords) + '</td><td class="num">' + format(dataset.summary.supportInteractions) + '</td><td class="compare-dataset-action">' + (dataset.id === "primary" ? '<span class="compare-badge" title="The file loaded on the Data page; it cannot be removed here">Primary</span>' : '<button class="quiet-button" type="button" data-feature-action="remove-comparison-dataset" data-dataset-id="' + attribute(dataset.id) + '" aria-label="' + attribute("Remove " + (dataset.fileName || dataset.id)) + '">Remove</button>') + '</td></tr>';
       }).join(""),
@@ -820,7 +819,7 @@
     });
     return '<p class="notice comparison-rna-note"><strong>Compared by position.</strong> ' + groups.map(function (group) {
       return escape(group.names.join(" and ")) + (group.names.length === 1 ? " has" : " have") + " no " + escape(comparison.rnaX) + " records and " + (group.names.length === 1 ? "uses its" : "use their") + " own " + escape(group.rna) + ".";
-    }).join(" ") + ' Bins are matched by nucleotide position, not by sequence alignment, as bin/hyb2_compare does. You can choose another RNA for each dataset in the differential test below.</p>';
+    }).join(" ") + ' Bins are matched by position, not by sequence alignment; choose another RNA for each sample in the differential test below.</p>';
   }
 
   function renderComparisonMap(kind, title, note, result) {
@@ -837,14 +836,14 @@
 
   function renderComparisonSelection(selected, comparison, result) {
     if (!selected) {
-      return '<section class="selection-card data-card comparison-selection"><span class="drawer-kicker">Selected comparison bin</span><h2>Select a cell in either map</h2><p>Inspect the two condition means and open the selected coordinates in Region Explorer.</p><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide comparison data table" : "Open comparison data table") + '</button></section>';
+      return '<section class="selection-card data-card comparison-selection"><span class="drawer-kicker">Selected comparison bin</span><h2>Select a cell in either map</h2><p>Inspect the two condition means and open the selected coordinates in Region explorer.</p><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide comparison data table" : "Open comparison data table") + '</button></section>';
     }
     return [
       '<section class="selection-card data-card comparison-selection"><span class="drawer-kicker">Selected comparison bin</span>',
       '<h2>' + range(selected.x, selected.x + result.binSize - 1) + ' × ' + range(selected.y, selected.y + result.binSize - 1) + '</h2>',
-      '<dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' mean</dt><dd>' + format(selected.conditionA) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' mean</dt><dd>' + format(selected.conditionB) + '</dd></div><div><dt>Log2 effect</dt><dd>' + format(selected.effect) + '</dd></div><div><dt>Datasets present</dt><dd>' + format(selected.presentDatasets) + '</dd></div><div><dt>Similarity</dt><dd>' + format(selected.similarity) + '</dd></div></dl>',
+      '<dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' mean</dt><dd>' + format(selected.conditionA) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' mean</dt><dd>' + format(selected.conditionB) + '</dd></div><div><dt>Log2 effect</dt><dd>' + format(selected.effect) + '</dd></div><div><dt>Samples present</dt><dd>' + format(selected.presentDatasets) + '</dd></div><div><dt>Similarity</dt><dd>' + format(selected.similarity) + '</dd></div></dl>',
       renderComparisonDatasetValues(selected, comparison),
-      '<div class="inline-actions"><button class="button" type="button" data-feature-action="comparison-explore-region">Explore RNA X region</button><button class="quiet-button" type="button" data-feature-action="comparison-export-selected">Export dataset values</button><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide data table" : "Open data table") + '</button></div>',
+      '<div class="inline-actions"><button class="button" type="button" data-feature-action="comparison-explore-region">Explore RNA X region</button><button class="quiet-button" type="button" data-feature-action="comparison-export-selected">Export sample values</button><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide data table" : "Open data table") + '</button></div>',
       '</section>'
     ].join("");
   }
@@ -855,7 +854,7 @@
     const rawLabel = comparison.measure === "support" ? "Raw support" : "Raw records";
     const analysisLabel = comparison.normalise === "library" ? "Per million" : "Analysis value";
     return [
-      '<div class="data-table-wrap"><table class="data-table"><thead class="nowrap"><tr><th>Dataset</th><th>Condition</th><th class="num">' + rawLabel + '</th><th class="num">' + analysisLabel + '</th></tr></thead><tbody>',
+      '<div class="data-table-wrap"><table class="data-table"><thead class="nowrap"><tr><th>Sample</th><th>Condition</th><th class="num">' + rawLabel + '</th><th class="num">' + analysisLabel + '</th></tr></thead><tbody>',
       (comparison.datasets || []).map(function (dataset) {
         const item = present[dataset.id];
         const conditionLabel = dataset.condition === "A" ? comparison.conditionALabel : comparison.conditionBLabel;
@@ -959,7 +958,7 @@
       '<span class="card-note" data-comparison-table-note aria-live="polite">' + comparisonTableNote(view, total) + '</span>',
       '</div>',
       '<div class="virtual-table-frame comparison-table-frame">',
-      '<div class="comparison-table-head" role="row"><span class="num">X interval</span><span class="num">Y interval</span><span class="num">' + escape(comparison.conditionALabel) + ' mean</span><span class="num">' + escape(comparison.conditionBLabel) + ' mean</span><span class="num">Log2 effect</span><span class="num">Datasets present</span><span class="num">Similarity</span></div>',
+      '<div class="comparison-table-head" role="row"><span class="num">X interval</span><span class="num">Y interval</span><span class="num">' + escape(comparison.conditionALabel) + ' mean</span><span class="num">' + escape(comparison.conditionBLabel) + ' mean</span><span class="num">Log2 effect</span><span class="num">Samples present</span><span class="num">Similarity</span></div>',
       '<div class="virtual-table comparison-virtual-table" data-comparison-table role="region" aria-label="Comparison bins" tabindex="0">',
       // the spacer clips the rows, so rows past its end never stretch the scroll range
       '<div class="comparison-table-spacer" data-comparison-spacer style="height:' + view.spacer + 'px">',
@@ -1042,12 +1041,12 @@
       renderTextControl("Partner end", "partnerEnd", region.partner ? region.partnerEnd : "", region.partner ? "Optional" : "Needs a Partner RNA", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
       "</div>",
       rangeNotice ? '<p class="notice notice-warning" data-range-issue="region">' + escape(rangeNotice) + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="explore-region">Explore</button><span class="control-hint">Coordinates remain inclusive, matching the HYB record display.</span></div>',
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="explore-region">Explore</button><span class="control-hint">Coordinates are inclusive, as in the records.</span></div>',
       "</section>",
       region.rna && region.start !== "" && region.end !== "" && !rangeIssue ? [
         '<section class="region-results">',
-        '<div class="region-summary data-card"><div class="card-title-row"><div><h2>' + escape(region.rna) + ":" + range(region.start, region.end) + '</h2><span class="card-note">' + (loading ? "Loading matching records…" : format(results.records.length) + " matching records · profile bins " + format(results.profileBinSize) + " nt") + (region.partner && region.partnerStart !== "" && region.partnerEnd !== "" ? " · " + escape(region.partner) + ":" + range(region.partnerStart, region.partnerEnd) : "") + '</span></div><span class="card-kicker">Local</span></div>',
-        results.profileBinSizeAdjusted ? '<p class="notice notice-warning">The profile resolution was increased to ' + format(results.profileBinSize) + ' nt per bin to keep this browser-local plot responsive.</p>' : '',
+        '<div class="region-summary data-card"><div class="card-title-row"><div><h2>' + escape(region.rna) + ":" + range(region.start, region.end) + '</h2><span class="card-note">' + (loading ? "Loading matching records…" : format(results.records.length) + " matching records · profile bins " + format(results.profileBinSize) + " nt") + (region.partner && region.partnerStart !== "" && region.partnerEnd !== "" ? " · " + escape(region.partner) + ":" + range(region.partnerStart, region.partnerEnd) : "") + '</span></div></div>',
+        results.profileBinSizeAdjusted ? '<p class="notice notice-warning">The profile resolution was increased to ' + format(results.profileBinSize) + ' nt per bin to keep the plot responsive.</p>' : '',
         // B11: Top partners sit inside the summary card, beside the profile
         '<div class="region-summary-body"><div class="region-profile-block">',
         '<dl class="region-totals"><div><dt>Cluster support</dt><dd>' + format(results.support) + "</dd></div><div><dt>Partner RNAs</dt><dd>" + format(results.partners.length) + "</dd></div></dl>",
@@ -1080,8 +1079,8 @@
       return [
         '<section class="reference-panel data-card"><div><span class="drawer-kicker">Reference sequence unavailable</span><h2>' + (loaded ? "The loaded FASTA has no sequence for " + escape(region && region.rna || "this RNA") + "." : "Add a reference FASTA to extract this region.") + "</h2>",
         "<p>" + (loaded
-          ? "Add the FASTA that holds it (it joins " + escape(state.fasta.fileName || "the loaded reference") + "), or match the name to a loaded sequence in the Data panel. Observed HYB coordinates remain available meanwhile."
-          : "Observed HYB coordinates remain available without a FASTA, but they do not provide the full reference sequence.") + "</p></div>",
+          ? "Add the FASTA that holds it (it joins " + escape(state.fasta.fileName || "the loaded reference") + "), or match the name to a loaded sequence in the Data panel."
+          : "Records stay available without a FASTA, but the region's sequence needs one.") + "</p></div>",
         '<button class="button" type="button" data-feature-action="' + (loaded ? "add-fasta" : "choose-fasta") + '">' + (loaded ? "Add FASTA" : "Add reference FASTA") + "</button></section>"
       ].join("");
     }
@@ -1092,7 +1091,7 @@
       '<section class="reference-panel data-card"><div><span class="drawer-kicker">Reference sequence</span><h2>' + escape(reference.id) + ":" + range(reference.start, reference.end) + "</h2>",
       renderGroupedSequence(reference.sequence, reference.start),
       "</div>",
-      '<div class="inline-actions"><button class="button button-secondary" type="button" data-feature-action="copy-region-sequence">Copy sequence</button><button class="button button-secondary" type="button" data-feature-action="region-send-structure">' + (pairedRegions ? "Send both regions to RNA Structure" : "Send to RNA Structure") + '</button><button class="button button-secondary" type="button" data-feature-action="region-download-fasta">Download FASTA</button></div></section>'
+      '<div class="inline-actions"><button class="button button-secondary" type="button" data-feature-action="copy-region-sequence">Copy sequence</button><button class="button button-secondary" type="button" data-feature-action="region-send-structure">' + (pairedRegions ? "Send both regions to RNA structure" : "Send to RNA structure") + '</button><button class="button button-secondary" type="button" data-feature-action="region-download-fasta">Download FASTA</button></div></section>'
     ].join("");
   }
 
@@ -1131,13 +1130,13 @@
         return '<tr><td class="cell-truncate" title="' + attribute(record.id) + '">' + escape(record.id) + '</td><td class="cell-truncate" title="' + attribute(record.rnaOne) + '">' + escape(record.rnaOne) + '</td><td class="num">' + range(record.rnaOneStart, record.rnaOneEnd) + '</td><td class="cell-truncate" title="' + attribute(record.rnaTwo) + '">' + escape(record.rnaTwo) + '</td><td class="num">' + range(record.rnaTwoStart, record.rnaTwoEnd) + '</td><td class="chimera-cell" title="' + attribute(chimeraLabel(record.chimeraType)) + '">' + chimeraCellHtml(record.chimeraType) + '</td><td class="num">' + format(record.supportCount) + "</td></tr>";
       }).join(""),
       "</tbody></table></div>",
-      records.length > 20 ? '<div class="table-more"><button class="quiet-button" type="button" data-feature-action="region-toggle-records">' + (showAll ? "Show fewer records" : "Show " + format(Math.min(records.length, 100)) + " records") + '</button>' + (records.length > 100 && showAll ? '<span class="table-note">Showing the first 100 of ' + format(records.length) + " matching records. Export includes all local matches.</span>" : '<span class="table-note">Showing ' + format(Math.min(limit, records.length)) + " of " + format(records.length) + ". Export includes all local matches.</span>") + "</div>" : "",
+      records.length > 20 ? '<div class="table-more"><button class="quiet-button" type="button" data-feature-action="region-toggle-records">' + (showAll ? "Show fewer records" : "Show " + format(Math.min(records.length, 100)) + " records") + '</button>' + (records.length > 100 && showAll ? '<span class="table-note">Showing the first 100 of ' + format(records.length) + " matching records. Export includes all matches.</span>" : '<span class="table-note">Showing ' + format(Math.min(limit, records.length)) + " of " + format(records.length) + ". Export includes all matches.</span>") + "</div>" : "",
       "</section>"
     ].join("");
   }
 
   function renderEmptyRegion(rangeIssue) {
-    return '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Region explorer</span><h2>' + (rangeIssue ? "Correct the coordinates above to explore a region." : "Choose an RNA region to start.") + '</h2><p>All calculations use only the records opened in this browser session.</p></div></section>';
+    return '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Region explorer</span><h2>' + (rangeIssue ? "Correct the coordinates above to explore a region." : "Choose an RNA region to start.") + '</h2><p>Its matching records, partners and sequence then appear here.</p></div></section>';
   }
 
   // RNA Structure, top to bottom: what this browser can fold (①), the setup
@@ -1169,16 +1168,16 @@
     const rnas = (paired ? [structure.rna, structure.secondRna] : [structure.rna]).filter(Boolean);
     const value = structure.evidenceDatasets || "all";
     const options = [
-      { value: "all", label: "All loaded datasets on these RNAs" },
-      { value: "scope", label: "Analysis scope (Datasets analysed) only" }
+      { value: "all", label: "All loaded samples on these RNAs" },
+      { value: "scope", label: "Analysis scope (Samples analysed) only" }
     ];
     if (datasets.length > 1) {
       datasets.forEach(function (dataset) {
         const onRnas = (dataset.rnaNames || []).some(function (rna) { return rnas.indexOf(rna) !== -1; });
-        options.push({ value: dataset.id, label: (dataset.label || dataset.fileName || dataset.id) + (onRnas ? "" : " · no rows on these RNAs") });
+        options.push({ value: dataset.id, label: (dataset.label || dataset.fileName || dataset.id) + (onRnas ? "" : " · no records on these RNAs") });
       });
     }
-    return renderSelectControl("HYB evidence from", "evidenceDatasets", value, options, "structure-control") + (names.length ? '<p class="card-note">Evidence rows from ' + escape(names.join(" + ")) + ".</p>" : "");
+    return renderSelectControl("Chimeric reads from", "evidenceDatasets", value, options, "structure-control") + (names.length && (value === "all" || value === "scope") ? '<p class="card-note">Samples: ' + escape(names.join(" + ")) + ".</p>" : "");
   }
 
   function renderStructure(state) {
@@ -1261,14 +1260,14 @@
         { value: "two", label: "Two regions" }
       ], "structure-control"),
       // Pasting needs no HYB evidence: Sequence source offers it only with Sequence only.
-      twoStrands ? '<p class="card-note">Choose two regions of the same RNA or of different RNAs' + (steps.evidence === "guided" ? "; to paste two sequences instead, set Evidence to Sequence only." : ", or set Sequence source to Paste sequence to enter two sequences.") + " " + (cofold ? "CPLcofold" : "RNAcofold") + ' folds them as separate 5′→3′ strands A and B. Only their combined length is folded; the reference sequence between them is excluded.</p>' : "",
+      twoStrands ? '<p class="card-note">Two regions (of one RNA, of two RNAs or the same region twice) fold as strands A and B, each 5′→3′; the sequence between them is not folded. ' + (steps.evidence === "guided" ? "To paste two sequences, set Evidence to Sequence only." : "To paste two sequences, set Sequence source to Paste sequence.") + "</p>" : "",
       renderSelectControl("Sequence source", "source", structure.source, sourceOptions, "structure-control"),
       structure.source === "reference" ? [
         renderSelectControl(twoStrands ? "Region 1 RNA (strand A)" : "RNA", "rna", structure.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
         '<div class="control-grid">' + renderTextControl(twoStrands ? "Region 1 start" : "Start", "start", structure.start, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl(twoStrands ? "Region 1 end" : "End", "end", structure.end, "End", "structure-control", "number", { min: 1, step: 1 }) + "</div>"
       ].join("") : "",
       structure.source === "record" ? renderSelectControl("HYB record", "selectedRecordIndex", String(structure.selectedRecordIndex === null ? "" : structure.selectedRecordIndex), [{ value: "", label: "Choose a loaded record" }].concat(selectableRecords.map(function (record) { return { value: String(record.index), label: record.id + " · " + record.rnaOne + "–" + record.rnaTwo }; })), "structure-control") : "",
-      structure.source === "record" ? '<div class="notice notice-warning"><strong>Hybrid-read sequence</strong> This is the chimeric sequence stored in the selected HYB record. It is not necessarily a complete reference RNA or genomic region.</div>' : "",
+      structure.source === "record" ? '<div class="notice notice-warning"><strong>Hybrid-read sequence:</strong> the chimeric sequence stored in the record, not necessarily a complete reference RNA or region.</div>' : "",
       structure.source === "paste" ? '<label class="control-field"><span>' + (twoStrands ? "RNA A sequence" : "Paste RNA sequence") + '</span><textarea class="sequence-textarea" rows="6" name="pastedSequence" spellcheck="false" autocomplete="off" autocapitalize="off" data-feature="structure-control" data-key="pastedSequence" placeholder="ACGU…">' + escape(structure.pastedSequence || "") + "</textarea></label>" : "",
       twoStrands && structure.source === "reference" ? [
         renderSelectControl("Region 2 RNA (strand B)", "secondRna", structure.secondRna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
@@ -1285,11 +1284,11 @@
     // then the Algorithm that it and the Regions step offer.
     const methodColumn = [
       renderSelectControl("Evidence", "stepEvidence", steps.evidence, [
-        { value: "guided", label: "Guided by HYB chimeras" },
+        { value: "guided", label: "Guided by chimeric reads" },
         { value: "sequence", label: "Sequence only" }
       ], "structure-control"),
       // syncDefaultStructureEvidence chose sequence only: say so, with the way back
-      structure.evidenceFallback && steps.evidence === "sequence" ? '<div class="notice structure-evidence-fallback" role="note"><span>No HYB row lies fully inside the default region (' + range(structure.start, structure.end) + '), so this fold uses the sequence only. Set a region that holds HYB rows to use them.</span><button class="quiet-button" type="button" data-feature-action="structure-use-hyb-evidence">Switch back to HYB evidence</button></div>' : "",
+      structure.evidenceFallback && steps.evidence === "sequence" ? '<div class="notice structure-evidence-fallback" role="note"><span>No record lies fully inside the default region (' + range(structure.start, structure.end) + '), so this fold uses the sequence only. Set a region that holds records to use them.</span><button class="quiet-button" type="button" data-feature-action="structure-use-hyb-evidence">Guide by chimeric reads</button></div>' : "",
       renderSelectControl("Algorithm", "stepAlgorithm", steps.algorithm, algorithmOptions, "structure-control"),
       steps.algorithm === "vienna" ? renderSelectControl("Folding mode", "constraintMode", structure.constraintMode || "none", constraintModeOptions, "structure-control") : "",
       cplfold ? renderCplfoldSetup(structure, sequenceInfo, "method") : "",
@@ -1299,12 +1298,12 @@
     const optionsColumn = [
       !cplfold ? '<div class="control-grid structure-thermo-grid"><label class="control-field"><span>Temperature</span><input type="number" ' + rangeAttributes(thermo.ranges.temperature) + ' step="0.1" value="' + attribute(temperature) + '" data-feature="structure-control" data-key="temperature" aria-label="Folding temperature in degrees Celsius"><small>°C</small></label><label class="control-field"><span>Minimum hairpin loop</span><input type="number" ' + rangeAttributes(thermo.ranges.minLoopSize) + ' value="' + attribute(minimumLoop) + '" data-feature="structure-control" data-key="minimumLoop" aria-label="Minimum unpaired bases in a hairpin loop"><small>unpaired bases</small></label></div>' : "",
       cplfold ? renderCplfoldSetup(structure, sequenceInfo, "options") : "",
-      manualConstraintMode ? '<div class="structure-constraint-editor"><label class="control-field" for="structure-constraint-text"><span>Manual hard base pairs</span><textarea id="structure-constraint-text" class="sequence-textarea" name="constraintText" rows="5" maxlength="20000" spellcheck="false" autocapitalize="off" autocomplete="off" data-feature="structure-control" data-key="constraintText" aria-describedby="structure-constraint-help" placeholder="4-18\n7-15…">' + escape(structure.constraintText || "") + '</textarea><small id="structure-constraint-help">One 1-based i-j pair per line, relative to the prepared sequence shown here. Pairs must be canonical, non-crossing, use each nucleotide once, and satisfy the minimum loop size.</small></label></div>' : "",
+      manualConstraintMode ? '<div class="structure-constraint-editor"><label class="control-field" for="structure-constraint-text"><span>Manual hard base pairs</span><textarea id="structure-constraint-text" class="sequence-textarea" name="constraintText" rows="5" maxlength="20000" spellcheck="false" autocapitalize="off" autocomplete="off" data-feature="structure-control" data-key="constraintText" aria-describedby="structure-constraint-help" placeholder="4-18\n7-15…">' + escape(structure.constraintText || "") + '</textarea><small id="structure-constraint-help">One 1-based i-j pair per line, on the prepared sequence shown here. Pairs must be A-U, G-C or G-U, not crossing, at least the minimum loop apart and one per base.</small></label></div>' : "",
       !cplfold && length > 2000 && length <= 3000 ? '<label class="structure-large-consent"><input type="checkbox" data-feature="structure-control" data-key="allowLarge"' + (structure.allowLarge ? " checked" : "") + '><span>Fold anyway: a fold this large may use substantial browser memory.</span></label>' : ""
     ].join("");
 
     return [
-      '<div class="page-heading structure-page-heading"><div><h1>RNA structure</h1><p>Fold one region or two in this browser: guided by the HYB chimeras with CPLfold or CPLcofold, or from the sequence alone with ViennaRNA MFE or RNAcofold.</p></div>' + (result ? renderStructureExportMenu(result) : "") + "</div>",
+      '<div class="page-heading structure-page-heading"><div><h1>RNA structure</h1><p>Fold one region or two, guided by chimeric reads or from the sequence alone.</p></div>' + (result ? renderStructureExportMenu(result) : "") + "</div>",
       renderStructureCapacityStrip(structure),
       '<details class="structure-setup-panel data-card" data-open-key="structure-setup"' + (setupOpen ? " open" : "") + (result ? ' data-has-result="true"' : "") + ">",
       '<summary class="structure-setup-summary"><span class="structure-setup-title">Setup</span><span class="structure-setup-line">' + escape(structureSetupSummary(structure, sequenceInfo, length, manualConstraintMode)) + '</span>' + (result ? '<span class="structure-setup-edit" aria-hidden="true">Edit setup</span>' : "") + "</summary>",
@@ -1340,14 +1339,14 @@
     if (!used.length) {
       // a CPLfold result that no HYB row guided says so under its title
       return isCplfoldResult(result) && !(result.evidence && result.evidence.source === "hyb-block-intervals")
-        ? '<p class="card-note structure-result-evidence">Sequence only: no HYB evidence guided this fold.</p>'
+        ? '<p class="card-note structure-result-evidence">Sequence only: no chimeric reads guided this fold.</p>'
         : "";
     }
     const usedIds = (result.evidenceDatasetIds || []).join(",");
     const current = sequenceInfo && sequenceInfo.evidenceDatasetIds;
     const changed = !!current && current.length > 0 && !!usedIds && current.join(",") !== usedIds;
-    return '<p class="card-note structure-result-evidence">HYB evidence from ' + escape(used.join(" + ")) + ".</p>" +
-      (changed ? '<p class="notice notice-warning">The HYB evidence has changed since this fold: it would now come from ' + escape((sequenceInfo.evidenceDatasets || []).join(" + ")) + ". Run again to update the structure.</p>" : "");
+    return '<p class="card-note structure-result-evidence">Chimeric reads from ' + escape(used.join(" + ")) + ".</p>" +
+      (changed ? '<p class="notice notice-warning">The chimeric reads have changed since this fold: they would now come from ' + escape((sequenceInfo.evidenceDatasets || []).join(" + ")) + ". Run again to update the structure.</p>" : "");
   }
 
   // A HYB-guided fold's label is built by prepareReferenceAssembly as
@@ -1375,7 +1374,7 @@
     }
     if (cplfold) {
       const assembly = sequenceInfo.assembly;
-      parts.push("HYB evidence (" + countLabel(assembly ? assembly.eligibleRecordCount : 0, "row") + ")");
+      parts.push(countLabel(assembly ? assembly.eligibleRecordCount : 0, "eligible record"));
       const pk = globalThis.Hyb2CplfoldSettings.formTopology(structure);
       parts.push(pk === null ? "choose a structure topology" : pk ? "pseudoknots allowed" : "secondary only");
       parts.push("beam " + profileValue(structure.cplfoldBeam, cplfoldCatalog(structure).defaults.beamSize));
@@ -1389,12 +1388,12 @@
     return parts.join(" · ");
   }
 
-  // Run-bar reason when CPLfold cannot fold this length yet; the length bar
-  // above gives the full sentence.
+  // Run-bar reason when CPLfold cannot fold this length yet. The length bar
+  // above then shows only the limit, so this is the one place that says why.
   function cplfoldRunReason(length, structure) {
     const capacity = cplfoldCapacity(structure);
     if (length > capacity.hardCeiling) {
-      return format(length) + " nt is above the " + format(capacity.hardCeiling) + " nt browser maximum; choose a shorter region.";
+      return format(length) + " nt is above the " + format(capacity.hardCeiling) + " nt browser maximum; choose a shorter region or run CPLfold locally.";
     }
     if (capacity.status === "probing") {
       return "wait for the capacity test to finish.";
@@ -1405,7 +1404,7 @@
     if (capacity.status !== "ready") {
       return format(length) + " nt is above the " + format(capacity.baselineLength) + " nt baseline; measure this browser first.";
     }
-    return format(length) + " nt is above the " + format(capacity.recommendedLength) + " nt measured for these settings; choose a shorter region or measure again.";
+    return format(length) + " nt is above the " + format(capacity.recommendedLength) + " nt measured for these settings; choose a shorter region, reduce the search settings or measure again.";
   }
 
   // The CPLfold capacity as the page shows it:
@@ -1451,7 +1450,7 @@
         '<div class="capacity-line">',
         probing
           ? '<strong>Measuring this browser…</strong><span class="capacity-hint">' + escape(structure.message || "Running a " + format(capacity.probeLength || 75) + " nt CPLfold fold.") + '</span><span class="progress-bar capacity-progress" role="progressbar" aria-label="CPLfold browser capacity test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span style="width:' + progress + '%"></span></span><button class="button button-secondary button-compact" type="button" data-feature-action="cancel-structure">Cancel capacity test</button>'
-          : '<strong>How long can this browser fold?</strong><span class="capacity-hint">ViennaRNA up to 2,000 nt · CPLfold Baseline ' + format(capacity.baselineLength) + " nt, up to " + format(capacity.hardCeiling) + " nt after a one-time test</span>" + measureButton("Test", cplfold),
+          : '<strong>How long can this browser fold?</strong><span class="capacity-hint">ViennaRNA up to 2,000 nt · CPLfold baseline ' + format(capacity.baselineLength) + " nt, up to " + format(capacity.hardCeiling) + " nt after a one-time test</span>" + measureButton("Test", cplfold),
         "</div>",
         "</section>"
       ].join("");
@@ -1500,11 +1499,9 @@
     let limit = 2000;
     let limitLabel = "ViennaRNA in this browser";
     let tone = "ok";
-    let footnote = "";
     if (engine === "cplfold") {
       const capacity = cplfoldCapacity(structure);
       const fresh = capacity.status === "ready" && capacity.profileKey === cplfoldProfileKey(structure);
-      footnote = cplfoldLimitSentence(capacity);
       if (length > capacity.hardCeiling) {
         limit = capacity.hardCeiling;
         limitLabel = "browser maximum";
@@ -1536,7 +1533,6 @@
       '<div class="structure-length-track" role="meter" aria-label="Sequence length against the current limit" aria-valuemin="0" aria-valuemax="' + limit + '" aria-valuenow="' + Math.min(length, limit) + '" aria-valuetext="' + format(length) + " of " + format(limit) + ' nt"><span style="width:' + percent.toFixed(1) + '%"></span></div>',
       tone !== "ok" && notice ? '<p class="structure-length-notice">' + escape(notice) + "</p>" : "",
       desktopCta ? '<p class="structure-length-desktop">' + desktopCta + "</p>" : "",
-      footnote && tone === "ok" ? '<small class="structure-length-footnote">CPLfold: ' + escape(footnote) + ".</small>" : "",
       "</div>"
     ].join("");
   }
@@ -1557,21 +1553,20 @@
       }
     }
     const status = cofold
-      ? '<div class="fold-status fold-status-cplfold"><strong>CPLcofold · two RNA molecules</strong><p>Nested candidates use Turner cofold energies at 37 °C. Optional pseudoknot search uses experimental Turner/' + escape(cplfoldCatalog(structure).models.map(option => option.value).sort().join(" or ")) + ' ranking scores, not validated binding free energies. In guided mode, the two arms of a read can map to the same strand or to different strands.</p></div>'
+      ? '<div class="fold-status fold-status-cplfold"><strong>CPLcofold · two RNA molecules</strong><p>Nested candidates use Turner cofold energies at 37 °C; the optional pseudoknot search ranks with experimental Turner/' + escape(cplfoldCatalog(structure).models.map(option => option.value).sort().join(" or ")) + ' scores, not validated binding free energies. A read’s two arms can be on the same strand or on different strands.</p></div>'
       : cplfold
-      ? '<div class="fold-status fold-status-cplfold"><strong>Pure-Python CPLfold mode</strong><p>' + (allowPseudoknot ? "LinearFold generates phase-1 candidates; a second constrained phase searches for crossing base pairs, and CPLfold/HotKnots energy models rank nested and pseudoknotted structures." : "LinearFold generates phase-1 secondary-structure candidates and skips the constrained Phase 2 pseudoknot search; Turner 2004 energies rank the candidates.") + " The computation runs in a dedicated Pyodide worker.</p></div>"
+      ? '<div class="fold-status fold-status-cplfold"><strong>CPLfold · one RNA molecule</strong><p>' + (allowPseudoknot ? "LinearFold generates phase-1 candidates; a constrained phase 2 searches for crossing pairs, and CPLfold/HotKnots energy models rank the nested and pseudoknotted structures." : "LinearFold generates phase-1 candidates without the phase-2 pseudoknot search; Turner 2004 energies rank them.") + "</p></div>"
       : manualConstraintMode
-      ? '<div class="fold-status fold-status-constraints"><strong>Manual hard-pair mode</strong><p>ViennaRNA will enforce the pairs you enter before calculating the MFE. HYB2 Web Lite does not infer these pairs from HYB or RNAcofold evidence.</p></div>'
+      ? '<div class="fold-status fold-status-constraints"><strong>Manual hard-pair mode</strong><p>ViennaRNA enforces the pairs you enter, then calculates the MFE; the pairs are not inferred from chimeric reads.</p></div>'
       : structure.cplfoldMode === "cofold"
-      ? '<div class="fold-status fold-status-mfe"><strong>RNAcofold · two RNA strands</strong><p>ViennaRNA RNAcofold folds strands A and B together, as <code>RNAcofold --noconv --noPS</code> does: the minimum-free-energy structure of the dimer, with pairs within and between the strands. It runs in a dedicated WebAssembly worker.</p></div>'
-      : '<div class="fold-status fold-status-mfe"><strong>ViennaRNA MFE</strong><p>Folds the sequence alone, without base-pair constraints, in the deployed ViennaRNA WebAssembly engine in a dedicated worker.</p></div>';
+      ? '<div class="fold-status fold-status-mfe"><strong>RNAcofold · two RNA strands</strong><p>ViennaRNA RNAcofold folds strands A and B together, as <code>RNAcofold --noconv --noPS</code> does: the minimum-free-energy structure of the dimer, with pairs within and between the strands.</p></div>'
+      : '<div class="fold-status fold-status-mfe"><strong>ViennaRNA MFE</strong><p>Folds the sequence alone, without base-pair constraints.</p></div>';
     const scope = cplfold
-      ? '<p>The browser runs pure-Python CPLfold without Numba JIT: ' + escape(cplfoldLimitSentence(cplfoldCapacity(structure))) + '. The capacity test estimates a session-specific recommendation; a 500 nt hard safety ceiling remains. The selected read-support kernel sets the folding bonus. For longer or Numba-accelerated runs, Download local inputs exports the prepared FASTA and the sparse <code>cplfold-bonus-matrix.tsv</code>. ' + localRun + ' CPLfold\'s own code is GPL-3.0-or-later; its LinearFold-derived parser keeps LinearFold\'s terms (see the repository\'s third-party notices).</p><p class="cplfold-runtime-note">CPLfold uses its bundled 37 °C Vienna-mode and pseudoknot energy tables; the ViennaRNA temperature control does not apply. First use loads about 15 MB of same-origin Pyodide and NumPy assets. Results and candidates remain in this tab.</p>' + renderCplfoldLocalCta(guided)
-      : "<p>Sequence only folds without HYB evidence, as the control for the guided folds. To use the HYB chimeras, set Evidence to Guided by HYB chimeras: CPLfold or CPLcofold.</p>";
+      ? '<p>' + (guided ? 'Each pair’s raw count C gives the saturating bonus B = 3.6 C / (C + q), where q is the count at half the maximum bonus. Each end of a predicted pair adds min(C, ' + escape(window.Hyb2Comrades.scoreCapLabel()) + ') to the COMRADES score; the cap does not affect the bonus or the colours. ' : "") + localRun + '</p><p class="cplfold-runtime-note">CPLfold uses its own 37 °C energy tables and loads about 15 MB of Pyodide and NumPy on first use. Its code is GPL-3.0-or-later; the LinearFold-derived parser keeps LinearFold’s terms (see the third-party notices).</p>' + renderCplfoldLocalCta(guided)
+      : "<p>A fold from the sequence alone is the control for a guided fold: to use the chimeric reads, set Evidence to Guided by chimeric reads.</p>";
     return [
       '<details class="structure-about" data-open-key="structure-about"' + openAttr("structure-about") + ">",
       "<summary>About this method</summary>",
-      '<p class="card-note legacy-workflow-note">Guided by the HYB chimeras, one region folds with CPLfold; two regions (of one RNA, of two RNAs, or the same region twice) fold with CPLcofold. CPLcofold and RNAcofold fold two regions as two strands, with no reference sequence or spacer between them. The COMRADES and IRIS folding methods run in HYB2 Desktop and on the command line, not in the browser.</p>',
       status,
       '<div class="structure-about-scope">' + scope + "</div>",
       "</details>"
@@ -1613,9 +1608,9 @@
         '<section class="guided-fold-controls cplfold-controls" aria-label="CPLfold setup">',
         // CPLfold and CPLcofold are always guided: a sequence-only fold is ViennaRNA's
         guided ? '<p class="card-note"><strong>Read support (B_ij):</strong> ' + escape(cplfoldReadSupportNote()) + "</p>" : "",
-        guided ? '<div class="guided-input-summary' + (assembly && assembly.eligibleRecordCount ? "" : " is-empty") + '"><strong>' + format(assembly ? assembly.eligibleRecordCount : 0) + ' eligible HYB row' + (assembly && assembly.eligibleRecordCount === 1 ? "" : "s") + '</strong><span>overlap_score and collapsed raw-read count are not weights · ' + (structure.cplfoldMode === "cofold" ? "two RNA regions; each read arm maps to one strand" : "single reference region") + '</span></div>' : "",
+        guided ? '<div class="guided-input-summary' + (assembly && assembly.eligibleRecordCount ? "" : " is-empty") + '"><strong>' + format(assembly ? assembly.eligibleRecordCount : 0) + ' eligible record' + (assembly && assembly.eligibleRecordCount === 1 ? "" : "s") + '</strong><span>overlap score and read count are not weights · ' + (structure.cplfoldMode === "cofold" ? "two RNA regions; each read arm maps to one strand" : "single reference region") + '</span></div>' : "",
         guided ? renderEvidenceDatasets(structure, sequenceInfo) : "",
-        cplcofoldHomodimerChoice(structure) && structure.homodimerOnly ? '<p class="card-note">Homodimer filter active: only HYB rows marked as homodimers (overlap score ≥ 5) contribute. Clear “Use only the original homodimer proxy” to include all eligible rows.</p>' : "",
+        cplcofoldHomodimerChoice(structure) && structure.homodimerOnly ? '<p class="card-note">Homodimer filter active: only records marked as homodimers (overlap score ≥ 5) contribute.</p>' : "",
         "</section>"
       ].join("");
     }
@@ -1626,7 +1621,7 @@
       renderCplfoldTopologyControl(allowPseudoknot),
       '<details class="structure-advanced" data-open-key="cplfold-advanced"' + openAttr("cplfold-advanced") + '>',
       '<summary>Advanced settings <span class="structure-advanced-values">' + escape(cplfoldAdvancedSummary(structure)) + '</span></summary>',
-      '<p class="card-note">Defaults suit most RNAs. Evidence alpha sets how strongly HYB evidence pulls bases together (0 = energy only); beam and phase-1 candidates trade speed for a broader search; the energy window keeps candidates within that many kcal/mol of the best.</p>',
+      '<p class="card-note">Defaults suit most RNAs. Evidence alpha sets how strongly chimeric reads pull bases together (0 = energy only); a larger beam or more phase-1 candidates search wider but slower. The energy window keeps candidates within that many kcal/mol of the best.</p>',
       '<div class="control-grid">',
       renderSelectControl("Beam size", "cplfoldBeam", String(structure.cplfoldBeam ?? defaults.beamSize),
         numericPresets(defaults.beamSize, ranges.beamSize, { 20: "fastest", 100: "faster" }), "structure-control"),
@@ -1667,13 +1662,7 @@
   // What CPLfold and CPLcofold add to B_ij: always the catalog's kernel, the
   // RNAduplex pairs between read arms, without arm-internal pairing.
   function cplfoldReadSupportNote() {
-    return "RNAduplex pairs between the two arms of each read at 37 °C, with no arm-internal pairing. Each observed pair contributes once per eligible HYB row." +
-      " The raw count C for each pair gives the saturating bonus B = 3.6 C / (C + q), where q is the count at half the maximum bonus. Each endpoint of a predicted pair adds min(C, " + window.Hyb2Comrades.scoreCapLabel() + ") to the COMRADES score. The cap does not affect the bonus or drawing colours.";
-  }
-
-  // The one way the page states the browser CPLfold limit.
-  function cplfoldLimitSentence(capacity) {
-    return format(capacity.baselineLength) + " nt before the capacity test, up to " + format(capacity.hardCeiling) + " nt after it";
+    return "RNAduplex pairs between the two arms of each read at 37 °C, with no arm-internal pairing. Each record counts once per pair.";
   }
 
   // "beam 200 · 1 candidate · ±5 kcal/mol · DP09 · alpha 0.5 · beta 0 · defaults"
@@ -1701,13 +1690,13 @@
       {
         value: "false",
         title: "Secondary structure only",
-        description: "Run Phase 1 candidates and skip pseudoknot search.",
+        description: "Phase 1 candidates, no pseudoknot search.",
         selected: allowPseudoknot === false
       }
     ];
     return '<fieldset class="cplfold-topology-control" aria-describedby="cplfold-topology-help"><legend>Structure topology</legend><div class="cplfold-topology-options" role="radiogroup" aria-label="CPLfold pseudoknot mode">' + options.map(function (option) {
       return '<label class="cplfold-topology-option' + (option.selected ? ' is-selected' : '') + '"><input type="radio" name="cplfold-topology" value="' + option.value + '" data-feature="structure-control" data-key="cplfoldAllowPseudoknot"' + (option.selected ? " checked" : "") + '><span><strong>' + option.title + '</strong><small>' + option.description + '</small></span></label>';
-    }).join("") + '</div><p id="cplfold-topology-help" class="cplfold-topology-help">CPLfold is the browser engine that can search crossing pairs. ViennaRNA remains pseudoknot-free.</p></fieldset>';
+    }).join("") + '</div><p id="cplfold-topology-help" class="cplfold-topology-help">CPLfold can search crossing pairs. ViennaRNA remains pseudoknot-free.</p></fieldset>';
   }
 
   function cplfoldLocalCommand(structure, guided, length) {
@@ -1717,7 +1706,7 @@
   function renderCplfoldLocalCta(guided) {
     return [
       '<div class="cplfold-local-cta">',
-      '<div><strong>Run longer sequences locally</strong><span>' + (guided ? "Download the prepared FASTA and bonus matrix, then run bin/cplfold on your own machine." : "Download the prepared FASTA, then run bin/cplfold on your own machine.") + '</span></div>',
+      '<div><strong>Run longer sequences locally</strong><span>' + (guided ? "Download <code>cplfold-input.fasta</code> and <code>cplfold-bonus-matrix.tsv</code>, then run bin/cplfold on your own machine." : "Download <code>cplfold-input.fasta</code>, then run bin/cplfold on your own machine.") + '</span></div>',
       '<a class="button button-secondary" href="./local-cplfold.html" target="_blank" rel="noopener">Open local run guide</a>',
       "</div>"
     ].join("");
@@ -1726,7 +1715,7 @@
   // The homodimer filter of CPLcofold's two guided regions when both are on
   // one RNA (cplcofoldHomodimerChoice).
   function renderHomodimerOnlyControl(structure) {
-    return '<label class="structure-check"><input type="checkbox" data-feature="structure-control" data-key="homodimerOnly"' + (structure.homodimerOnly ? " checked" : "") + '><span>Use only the original homodimer proxy (same RNA and HYB overlap score ≥ 5)</span></label>';
+    return '<label class="structure-check"><input type="checkbox" data-feature="structure-control" data-key="homodimerOnly"' + (structure.homodimerOnly ? " checked" : "") + '><span>Homodimer proxies only (both arms on one RNA, overlap ≥ 5)</span></label>';
   }
 
   function renderStructureProgress(structure) {
@@ -1736,7 +1725,7 @@
     const bonusMatrixExport = structure.operation === "bonus-matrix";
     return [
       '<div class="structure-progress" role="status" aria-live="polite">',
-      '<div><strong>' + (capacity ? "Measuring browser capacity…" : (bonusMatrixExport ? "Preparing local inputs…" : "Predicting locally…")) + '</strong><span>' + escape(structure.message || (capacity ? "Preparing the local CPLfold capacity test…" : (bonusMatrixExport ? "Preparing the CPLfold bonus matrix…" : (cplfold ? "Preparing CPLfold calculation…" : "Preparing ViennaRNA MFE calculation…")))) + "</span></div>",
+      '<div><strong>' + (capacity ? "Measuring browser capacity…" : (bonusMatrixExport ? "Preparing local inputs…" : "Predicting…")) + '</strong><span>' + escape(structure.message || (capacity ? "Preparing the local CPLfold capacity test…" : (bonusMatrixExport ? "Preparing the CPLfold bonus matrix…" : (cplfold ? "Preparing CPLfold calculation…" : "Preparing ViennaRNA MFE calculation…")))) + "</span></div>",
       '<div class="progress-bar" role="progressbar" aria-label="' + (capacity ? "CPLfold browser capacity test" : (bonusMatrixExport ? "CPLfold local input export" : (cplfold ? "CPLfold" : "ViennaRNA") + ' structure prediction')) + ' progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span style="width:' + progress + '%"></span></div>',
       "</div>"
     ].join("");
@@ -1746,7 +1735,7 @@
   // its pre-run copy and downloads.
   function renderStructurePreparation(sequenceInfo, structure) {
     if (!sequenceInfo.sequence) {
-      return '<div class="structure-placeholder"><span class="placeholder-label">Waiting for a sequence</span><p>Reference regions require a mapped FASTA. A HYB sequence can be selected from a record, or you can paste A, C, G and U directly.</p></div>';
+      return '<div class="structure-placeholder"><span class="placeholder-label">Waiting for a sequence</span><p>A reference region needs a mapped FASTA; you can also fold a record’s sequence or paste A, C, G and U.</p></div>';
     }
 
     // An invalid sequence (unsupported characters, several records, too
@@ -1756,7 +1745,7 @@
       sequenceInfo.note ? '<p class="card-note structure-sequence-note" role="note">' + escape(sequenceInfo.note) + "</p>" : "",
       '<details class="structure-preview" data-open-key="structure-preview"' + openAttr("structure-preview") + ">",
       "<summary>Preview sequence" + (sequenceInfo.label ? ' <span class="structure-preview-label">' + escape(truncate(displaySequenceLabel(sequenceInfo.label), 48)) + "</span>" : "") + "</summary>",
-      sequenceInfo.assembly ? renderAssemblyPreview(sequenceInfo.assembly, structure) : '<p class="card-note">No HYB evidence in this input.</p>',
+      sequenceInfo.assembly ? renderAssemblyPreview(sequenceInfo.assembly, structure) : '<p class="card-note">No chimeric reads in this input.</p>',
       sequenceInfo.cutpoint ? '<p class="card-note">RNA A: 1–' + format(sequenceInfo.cutpoint) + ' · RNA B: ' + format(sequenceInfo.cutpoint + 1) + '–' + format(sequenceInfo.sequence.length) + ' · chain break after A (coordinates exclude &amp;).</p>' : "",
       renderAlignedSequence(sequenceInfo.sequence, null, null, "structure-sequence", sequenceInfo.cutpoint),
       '<div class="sequence-actions"><button class="button button-secondary" type="button" data-feature-action="copy-structure-sequence"' + off + '>Copy sequence</button><button class="button button-secondary" type="button" data-feature-action="structure-download-fasta"' + off + '>Download FASTA</button>' +
@@ -1799,9 +1788,9 @@
     if (structure.engine === "cplfold" && structure.cplfoldEvidence === "hyb-blocks") {
       use = (structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") + " will build its bonus matrix from RNAduplex pairs between read arms, with no arm-internal pairing.";
     }
-    const evidence = !use ? "No HYB evidence in this input." : assembly.eligibleRecordCount
-      ? countLabel(assembly.eligibleRecordCount, "eligible HYB row") + ". " + use
-      : "No eligible HYB rows in the selected region layout.";
+    const evidence = !use ? "No chimeric reads in this input." : assembly.eligibleRecordCount
+      ? countLabel(assembly.eligibleRecordCount, "eligible record") + ". " + use
+      : "No eligible records in the selected region layout.";
     return [
       '<section class="assembly-preview"><span class="drawer-kicker">Prepared reference layout</span><div class="assembly-segments">',
       (assembly.segments || []).map(function (segment) {
@@ -1834,8 +1823,8 @@
         : "Select a point along the sequence baseline, or focus it and use the arrow keys, to inspect a nucleotide.");
     const candidateCount = (result.candidates || []).length;
     const modeNote = cplfold
-      ? '<div class="structure-constraint-summary structure-cplfold-summary"><strong>' + escape(allowPseudoknot ? (result.topology === "pseudoknotted" ? "Pseudoknot candidate" : "Nested candidate") : "Pseudoknot search disabled") + '</strong><span>' + (allowPseudoknot ? escape(result.engine) + " ranked " + countLabel(candidateCount, "unique candidate") + ". Parentheses show phase-1 pairs; square brackets show the crossing phase-2 layer." : escape(result.engine) + " ranked " + countLabel(candidateCount, "phase-1 secondary-structure candidate") + ". No crossing Phase 2 layer was generated. Only Phase 1 secondary structures are ranked; beta is ignored.") + "</span></div>"
-      : (manualConstrained ? '<div class="structure-constraint-summary"><strong>Manual hard-pair result</strong><span>ViennaRNA enforced ' + format(constraintCount) + " user-entered pair" + (constraintCount === 1 ? "" : "s") + ". These pairs were not generated from HYB interaction evidence.</span></div>" : "");
+      ? '<div class="structure-constraint-summary structure-cplfold-summary"><strong>' + escape(allowPseudoknot ? (result.topology === "pseudoknotted" ? "Pseudoknot candidate" : "Nested candidate") : "Pseudoknot search disabled") + '</strong><span>' + (allowPseudoknot ? escape(result.engine) + " ranked " + countLabel(candidateCount, "unique candidate") + ". Parentheses show phase-1 pairs; square brackets show the crossing phase-2 layer." : escape(result.engine) + " ranked " + countLabel(candidateCount, "phase-1 secondary-structure candidate") + ". Phase 2 was skipped, so no pairs cross; beta is ignored.") + "</span></div>"
+      : (manualConstrained ? '<div class="structure-constraint-summary"><strong>Manual hard-pair result</strong><span>ViennaRNA enforced ' + format(constraintCount) + " user-entered pair" + (constraintCount === 1 ? "" : "s") + ". These pairs do not come from chimeric reads.</span></div>" : "");
     return [
       '<section class="structure-result-panel data-card" aria-labelledby="structure-result-heading">',
       '<div class="card-title-row structure-result-title"><h2 id="structure-result-heading" tabindex="-1">Structure result</h2><span class="card-note">' + escape(displaySequenceLabel(result.label)) + " · " + format(result.sequence.length) + " nt</span></div>",
@@ -1904,7 +1893,7 @@
   // What the output's Cij numbers are, or why there are none.
   function structureCijNote(result) {
     if (structurePairCij(result)) {
-      return "Cij is the number of chimeras supporting a base pair. Cij sum adds it once per pair; the COMRADES score adds it at both ends of each pair, up to 1,000,000 per end.";
+      return "Cij is the number of chimeras supporting a base pair; Cij sum counts it once per pair, the COMRADES score at both ends (up to 1,000,000 per end).";
     }
     if (isCplfoldResult(result) && result.evidence && result.evidence.source === "hyb-block-intervals") {
       return "Cij was not recorded for this prediction. Run it again to see each pair's Cij.";
@@ -1950,10 +1939,10 @@
   function renderStructureComputed(result, cplfold) {
     const body = cplfold ? renderCplfoldStages(result) : "";
     const scope = cplfold
-      ? "CPLfold ran in this browser without its compiled core; see About this method in the setup for the limits and the local run."
+      ? "CPLfold ran in this browser without its compiled core; About this method in the setup shows how to run it locally."
       : result.algorithm === "RNAcofold"
-      ? "ViennaRNA RNAcofold fold of strands A and B in a local WebAssembly worker, as RNAcofold --noconv --noPS: the sequence only, no HYB evidence."
-      : "ViennaRNA minimum-free-energy fold in a local WebAssembly worker" + (Number(result.constraintCount) > 0 ? ", with the hard pairs you entered." : ", without base-pair constraints.");
+      ? "ViennaRNA RNAcofold minimum-free-energy fold of strands A and B, from their sequences alone."
+      : "ViennaRNA minimum-free-energy fold" + (Number(result.constraintCount) > 0 ? ", with the hard pairs you entered." : ", without base-pair constraints.");
     return '<details class="structure-computed" data-open-key="structure-computed"' + openAttr("structure-computed") + "><summary>How this was computed</summary>" + body + '<p class="card-note">' + escape(scope) + "</p></details>";
   }
 
@@ -1964,13 +1953,13 @@
   function structureViewCopy(viewMode, cplfold, allowPseudoknot, manualConstrained, algorithm, counted) {
     const descriptions = {
       varna: "A VARNA-style drawing in the radiate layout. " + (counted
-        ? "Each paired base is coloured by log2(count + 1) of the chimeras supporting its pair, on Lau's VARNA colour scale; white bases have none."
+        ? "Each paired base is coloured by log2(count + 1) of the chimeras supporting its pair, on Lau's scale; white bases have none."
         : "This result has no chimera counts, so its bases are not coloured by support."),
-      folded: "The RNA backbone is laid out as a folded molecule: paired bases form stem rungs while unpaired bases open into hairpin and internal loops.",
+      folded: "Paired bases form stems; unpaired bases open into hairpin and internal loops.",
       arc: cplfold
-        ? (allowPseudoknot ? "Arc layers distinguish nested phase-1 pairs from crossing pseudoknot pairs; opacity reflects pair support when enabled." : "The arc diagram shows the pseudoknot-free Phase-1 candidate; opacity reflects pair support when enabled.")
+        ? (allowPseudoknot ? "Arc layers separate nested phase-1 pairs from crossing pseudoknot pairs; opacity shows pair support when enabled." : "Arcs show the pseudoknot-free phase-1 candidate; opacity shows pair support when enabled.")
         : (manualConstrained ? "Manual hard-pair arcs are thicker and marked in the base-pair list; all other arcs minimise free energy around them." : (algorithm === "RNAcofold" ? "Each arc represents an RNAcofold MFE base pair; A | B marks where strand A ends." : "Each arc represents a ViennaRNA MFE base pair.")),
-      matrix: "The symmetric contact matrix places each base pair at its two sequence coordinates; mirrored points preserve the full interaction map."
+      matrix: "Each base pair is a point at its two positions, mirrored across the diagonal."
     };
     return descriptions[structureViewMode(viewMode)];
   }
@@ -2010,11 +1999,11 @@
     const candidates = result.candidates || [];
     return [
       '<section class="cplfold-candidates" aria-label="CPLfold candidate structures">',
-      '<div class="candidate-table-intro"><strong>Select a candidate structure</strong><span>Select any row to update the RNA visualization and all result details below.</span></div>',
+      '<div class="candidate-table-intro"><strong>Select a candidate structure</strong><span>Choose a row to show that candidate in the diagram, the statistics and the exports.</span></div>',
       '<div class="data-table-wrap"><table class="data-table compact-table cplfold-candidate-table"><thead><tr><th class="num">Rank</th><th>Topology</th><th class="num">Energy</th><th class="num">Pairs</th><th>Status</th></tr></thead><tbody>',
       candidates.map(function (candidate, index) {
         const selected = index === Number(result.selectedCandidate || 0);
-        return '<tr class="cplfold-candidate-row' + (selected ? ' is-selected' : "") + '" data-feature-action="select-cplfold-candidate" data-candidate-index="' + index + '" tabindex="0" role="button" aria-pressed="' + (selected ? "true" : "false") + '" aria-label="View CPLfold candidate ' + format(index + 1) + '" title="' + attribute(candidate.dotBracket) + (Number(candidate.effectiveEnergy) !== Number(candidate.energy) ? " · effective " + formatEnergy(candidate.effectiveEnergy) : "") + '"><td class="num">#' + format(index + 1) + '</td><td><span class="candidate-type candidate-type-' + attribute(candidate.type) + '">' + escape(candidate.topology) + '</span></td><td class="num">' + formatEnergy(candidate.energy) + '</td><td class="num">' + format((candidate.pairs || []).length) + '</td><td><span class="candidate-view-state">' + (selected ? "Visualized" : "View structure") + '</span></td></tr>';
+        return '<tr class="cplfold-candidate-row' + (selected ? ' is-selected' : "") + '" data-feature-action="select-cplfold-candidate" data-candidate-index="' + index + '" tabindex="0" role="button" aria-pressed="' + (selected ? "true" : "false") + '" aria-label="View CPLfold candidate ' + format(index + 1) + '" title="' + attribute(candidate.dotBracket) + (Number(candidate.effectiveEnergy) !== Number(candidate.energy) ? " · effective " + formatEnergy(candidate.effectiveEnergy) : "") + '"><td class="num">#' + format(index + 1) + '</td><td><span class="candidate-type candidate-type-' + attribute(candidate.type) + '">' + escape(candidate.topology) + '</span></td><td class="num">' + formatEnergy(candidate.energy) + '</td><td class="num">' + format((candidate.pairs || []).length) + '</td><td><span class="candidate-view-state">' + (selected ? "Shown" : "View structure") + '</span></td></tr>';
       }).join(""),
       "</tbody></table></div>",
       "</section>"
@@ -2046,12 +2035,12 @@
     const title = '<section class="structure-cij" data-structure-cij aria-label="Cij used for this prediction"><div class="card-title-row"><h3>Cij used for this prediction</h3>';
     if (!cij) return title + '</div><p class="card-note">Cij was not recorded for this prediction. Run it again to view the input counts.</p></section>';
     let html = title + '<button class="button button-secondary button-compact" type="button" data-feature-action="download-cplfold-cij">Cij TSV</button></div>' +
-      '<p class="card-note">' + escape(cplfoldKernelLabel(evidence.supportKernel)) + ' · ' + countLabel(evidence.inputRecords, "HYB row") +
+      '<p class="card-note">' + escape(cplfoldKernelLabel(evidence.supportKernel)) + ' · ' + countLabel(evidence.inputRecords, "record") +
       '. Saved input counts; changing candidates does not change Cij.</p>' +
       '<p><strong>' + format(cij.supportedPairs) + ' supported pairs</strong> · ' + format(cij.observations) + ' pair observations · maximum Cij <strong>' + format(cij.maximumCount) + '</strong></p>';
     if (!cij.supportedPairs) return html + '<p class="card-note">No cross-arm support was found. Cij is 0 for all pairs.</p></section>';
-    html += '<p class="card-note">These counts build B = ' + formatEvidence(evidence.saturatingScale) + ' × Cij / (Cij + q), q = ' + formatEvidence(evidence.saturatingQ) +
-      '. One observation per HYB row, not read multiplicity. Cij is not ΔG or the candidate score.</p>' +
+    html += '<p class="card-note">These counts give the bonus B = ' + formatEvidence(evidence.saturatingScale) + ' × Cij / (Cij + q), q = ' + formatEvidence(evidence.saturatingQ) +
+      '. One observation per record, whatever its read count; Cij is not ΔG or the candidate score.</p>' +
       '<p class="card-note">Top ' + format(cij.preview.length) + ' of ' + format(cij.supportedPairs) + ' input pairs. Positions are 1-based in this prepared sequence' +
       (result.cutpoint ? ' (compact A+B; &amp; has no coordinate)' : '') + '. TSV contains all nonzero counts.</p>' +
       '<div class="data-table-wrap"><table class="data-table compact-table"><thead><tr><th scope="col" class="num">Position i</th><th scope="col" class="num">Position j</th><th scope="col" class="num">Cij</th></tr></thead><tbody>';
@@ -2130,7 +2119,7 @@
         if (!state.reference) throw new Error("Reference FASTA required for two RNA regions.");
         const evidence = state.view && state.view.structureEvidence;
         if (!evidence || evidence.guided !== guided || [structure.rna, structure.secondRna].some(function (rna) { return rna && (evidence.rnas || []).indexOf(rna) === -1; })) {
-          return { sequence: "", label: "", error: "Loading both reference RNA sequences and HYB evidence…", loading: true };
+          return { sequence: "", label: "", error: "Loading both reference RNA sequences and chimeric reads…", loading: true };
         }
         if (evidence.error) throw new Error(evidence.error);
         const rangeIssue = structureRegionIssue(evidence.fasta, [
@@ -2188,7 +2177,7 @@
         sourceSegments: assembly ? assembly.segments : null, assembly: assembly,
         evidenceDatasets: guided && state.view && state.view.structureEvidence ? state.view.structureEvidence.datasets || [] : [],
         evidenceDatasetIds: guided && state.view && state.view.structureEvidence ? state.view.structureEvidence.datasetIds || [] : [],
-        error: guided && (!assembly || !assembly.evidenceArms.length) ? "No eligible forward-strand HYB rows are fully contained in the two RNA regions." : ""
+        error: guided && (!assembly || !assembly.evidenceArms.length) ? "No eligible forward-strand records lie fully inside the two RNA regions." : ""
       };
     } catch (error) {
       return { sequence: "", label: "", error: error.message || "Invalid two-RNA input." };
@@ -2253,7 +2242,7 @@
       // page-data.js into state.view.structureEvidence.
       const evidence = state.view && state.view.structureEvidence;
       if (!evidence || evidence.guided !== cplfoldGuided || (structure.rna && (evidence.rnas || []).indexOf(structure.rna) === -1)) {
-        return { sequence: "", label: "", error: "Loading the reference sequence and HYB evidence…", loading: true };
+        return { sequence: "", label: "", error: "Loading the reference sequence and chimeric reads…", loading: true };
       }
       if (evidence.error) {
         return { sequence: "", label: "", error: evidence.error };
@@ -2285,7 +2274,7 @@
             assembly: assembly,
             evidenceDatasets: evidence.datasets || [],
             evidenceDatasetIds: evidence.datasetIds || [],
-            error: assembly.evidenceArms.length ? "" : "No forward-strand HYB rows are fully contained in the selected region layout."
+            error: assembly.evidenceArms.length ? "" : "No forward-strand records lie fully inside the selected region layout."
           };
         } catch (error) {
           return { sequence: "", label: "", error: error && error.message ? error.message : "The CPLfold HYB reference region is invalid." };
@@ -2338,7 +2327,7 @@
   // record the user did not choose would look like a valid result.
   function pastedSequenceIssue(normalised) {
     if (normalised.records > 1) {
-      return "The pasted text has " + normalised.records + " FASTA records (lines starting with >). RNA Structure folds one sequence: paste only the record to fold.";
+      return "The pasted text has " + normalised.records + " FASTA records (lines starting with >). This page folds one sequence: paste only the record to fold.";
     }
     if (normalised.invalid.length) {
       return "Only A, C, G and U are accepted (T is read as U). Unsupported characters: " + normalised.invalid.join(", ");
@@ -2421,12 +2410,12 @@
     };
     const parts = [];
     if (others.length) {
-      parts.push('<div class="files-section"><span class="drawer-kicker">Compare datasets</span>');
+      parts.push('<div class="files-section"><span class="drawer-kicker">Compare samples</span>');
       others.forEach(function (dataset) {
         const summary = dataset.summary || {};
         parts.push("<strong>" + escape(dataset.fileName) + "</strong><span>" + escape((dataset.label ? dataset.label + " · " : "") + conditionLabel(dataset.condition)) + (Number.isFinite(summary.validRecords) ? " · " + format(summary.validRecords) + " valid records" : "") + "</span>");
       });
-      parts.push("<span>" + (primary ? "The interaction data above is " + escape(conditionLabel(primary.condition)) + ". " : "") + "Add, relabel or reassign datasets on the Compare page.</span></div>");
+      parts.push("<span>" + (primary ? "The interaction data above is " + escape(conditionLabel(primary.condition)) + ". " : "") + "Add, relabel or reassign samples on the Compare page.</span></div>");
     }
     if (arcFiles.length) {
       parts.push('<div class="files-section"><span class="drawer-kicker">Arc map files</span>');
@@ -2971,40 +2960,26 @@
 
   function structureLengthNotice(length, allowLarge, engine, structure, cutpoint) {
     if (engine === "cplfold") {
-      const capacity = cplfoldCapacity(structure);
-      if (length > capacity.hardCeiling) {
-        return "This " + format(length) + " nt sequence is too long for the browser, which folds " + cplfoldLimitSentence(capacity) + ". Select a shorter region or run CPLfold locally.";
-      }
-      if (length > capacity.baselineLength && capacity.status === "probing") {
-        return "The browser CPLfold capacity test is running. Wait for it to finish before predicting this " + format(length) + " nt sequence.";
-      }
-      if (length > capacity.baselineLength && capacity.status !== "ready") {
-        return "This " + format(length) + " nt sequence needs the capacity test first. The browser folds " + cplfoldLimitSentence(capacity) + ".";
-      }
-      if (length > capacity.baselineLength && capacity.profileKey !== cplfoldProfileKey(structure)) {
-        return "CPLfold settings changed after the last browser capacity test. Measure capacity again before predicting this sequence.";
-      }
-      if (length > capacity.recommendedLength) {
-        return "This browser capacity test recommends up to " + format(capacity.recommendedLength) + " nt for the current settings. Select a shorter region, reduce the search settings, or retest this browser.";
+      // a length CPLfold cannot fold yet: the run bar beside Predict says why
+      if (cplfoldCannotRun(length, structure)) {
+        return "";
       }
       if (length > 50) {
         const cofoldSearch = structure && structure.cplfoldMode === "cofold";
         const strands = cofoldSearch && cutpoint > 0 && cutpoint < length ? " (A " + format(cutpoint) + " + B " + format(length - cutpoint) + " nt)" : "";
-        return "This " + format(length) + " nt " + (cofoldSearch ? "CPLcofold" : "CPLfold") + " search" + strands + " may take tens of seconds in Pyodide. It runs in a worker and can be cancelled safely.";
+        return "This " + format(length) + " nt " + (cofoldSearch ? "CPLcofold" : "CPLfold") + " search" + strands + " may take tens of seconds; it can be cancelled.";
       }
       return "";
     }
-    if (length > 3000) {
-      return "HYB2 Web Lite supports ViennaRNA browser folding up to 3,000 nt. Reduce this region before predicting.";
-    }
-    if (length > 2000 && !allowLarge) {
-      return "This region contains " + format(length) + " nt. Browser folding can consume substantial memory; review and enable the large-region option to continue.";
+    // above 3,000 nt, or 2,000 nt unconfirmed: the run bar says why
+    if (length > 3000 || (length > 2000 && !allowLarge)) {
+      return "";
     }
     if (length > 1000) {
-      return "This " + format(length) + " nt sequence may take noticeably longer. ViennaRNA runs in a dedicated worker so the interface remains responsive.";
+      return "This " + format(length) + " nt fold may take noticeably longer; the page stays responsive.";
     }
     if (length > 500) {
-      return "This " + format(length) + " nt sequence may take a moment to fold in the local ViennaRNA worker.";
+      return "This " + format(length) + " nt fold may take a moment.";
     }
     return "";
   }

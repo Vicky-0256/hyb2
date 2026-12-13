@@ -494,7 +494,7 @@ func stArcOpacity(padj float64) float64 {
 
 // stArcMapNote is the web arc map card's note on the differential arcs
 // (arc-map.js), without what concerns its files and panels.
-const stArcMapNote = "HYB-derived merged differential interactions: condition one above in red, condition two below in blue. Arc height follows span; opacity follows −log10(padj), full at 20. Its padj cutoff is separate from the differential test's."
+const stArcMapNote = "HYB-derived merged differential interactions: condition A above in red, condition B below in blue; arc height follows span, opacity −log10(padj) (full at 20). Its padj cutoff is separate from the differential test's."
 
 func stUnique(items []string) []string {
 	seen := map[string]bool{}

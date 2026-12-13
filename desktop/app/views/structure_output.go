@@ -130,8 +130,8 @@ func stCijNote(a *structureResult, records []structureRecord) string {
 	comrades := stComradesResult(a)
 	for _, r := range records {
 		if stCijRecorded(r, comrades) {
-			return "Cij is the number of chimeras supporting a base pair. Cij sum adds it once per pair; " +
-				"the COMRADES score adds it at both ends of each pair, up to 1,000,000 per end."
+			return "Cij is the number of chimeras supporting a base pair; Cij sum counts it once per pair, " +
+				"the COMRADES score at both ends (up to 1,000,000 per end)."
 		}
 	}
 	switch {

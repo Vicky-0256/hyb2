@@ -109,7 +109,7 @@ const (
 	drawStatusEdited    = "Manually edited pairs: prediction energy does not describe this drawing."
 	drawStatusUnchanged = "Prediction and energy are unchanged."
 	drawCopy            = "Edit a copy of this prediction: layout, colours, labels and pairs. The prediction and its exports stay unchanged."
-	drawHelp            = "Click a base to select it · Shift-click or Shift-drag a box to extend the selection · double-click selects the base’s domain · drag a selected base to move the selection · drag the background to pan · Ctrl/⌘ + scroll to zoom · arrow keys nudge the selection (Shift: 10 units). Layout, styles and annotations are saved separately from the prediction; edited pairs do not recalculate its energy."
+	drawHelp            = "Click a base to select it · Shift-click or Shift-drag a box to extend the selection · double-click selects the base’s domain · drag a selected base to move the selection · drag the background to pan · Ctrl/⌘ + scroll to zoom. Arrow keys move the selection (Shift: 10 units)."
 )
 
 func drawColor(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }

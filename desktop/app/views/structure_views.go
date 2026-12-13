@@ -467,19 +467,19 @@ func (p *structurePage) otherView(c *ui.Context, a *structureResult) bool {
 func stViewCopy(a *structureResult, view string) string {
 	switch view {
 	case "folded":
-		return "The RNA backbone is laid out as a folded molecule: paired bases form stem rungs while unpaired bases open into hairpin and internal loops."
+		return "Paired bases form stems; unpaired bases open into hairpin and internal loops."
 	case "matrix":
-		return "The symmetric contact matrix places each base pair at its two sequence coordinates; mirrored points preserve the full interaction map."
+		return "Each base pair is a point at its two positions, mirrored across the diagonal."
 	}
 	on, _ := a.Meta.Parameters["allow_pseudoknot"].(bool)
 	if estimator := stScoredEstimator(a.Records); estimator != "" {
-		return "Arc colours show raw " + estimator + " counts for pairs in the displayed candidate. The saturating HYB bonus is used for folding, not for the COMRADES score."
+		return "Arc colours show raw " + estimator + " counts of this candidate's pairs; the saturating bonus is used for folding, not for the COMRADES score."
 	}
 	switch {
 	case stIsCPL(a) && on:
-		return "Arc layers distinguish nested phase-1 pairs from crossing pseudoknot pairs; opacity reflects HYB bonus support when enabled."
+		return "Arc layers separate nested phase-1 pairs from crossing pseudoknot pairs; opacity shows pair support when enabled."
 	case stIsCPL(a):
-		return "The arc diagram shows the pseudoknot-free Phase-1 candidate; opacity reflects HYB bonus support when enabled."
+		return "Arcs show the pseudoknot-free phase-1 candidate; opacity shows pair support when enabled."
 	case stComradesResult(a):
 		return "Arc colour intensity shows aggregated " + stComradesModel(a) + " evidence; fitted constraint arcs are thicker."
 	case stEngine(a) == "ViennaRNA" && len(stHardPairs(a)) > 0:

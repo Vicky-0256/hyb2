@@ -199,13 +199,13 @@ func (p *qcPage) overview(c *ui.Context) {
 			}
 			ui.Text(c, ovHeading(a, a.SelectionIDs(a.Selected.Key), records)).FontSize(FontSmall).TextColor(t.TextMuted)
 		})
-		if ui.Button(c, "Summary JSON…").Tooltip("Save the counts below as the web's overview summary").Disabled(!ready).Clicked() && ready {
+		if ui.Button(c, "Summary JSON…").Tooltip("Save the counts below as the overview summary").Disabled(!ready).Clicked() && ready {
 			p.exportOverviewJSON()
 		}
-		if ui.Button(c, "RNA counts CSV…").Tooltip("Every RNA: arm occurrences, reads and cluster support (the web's rna_counts.csv)").Disabled(!ready).Clicked() && ready {
+		if ui.Button(c, "RNA counts CSV…").Tooltip("Every RNA: arm occurrences, reads and cluster support (rna_counts.csv)").Disabled(!ready).Clicked() && ready {
 			p.exportOverviewCSV(false)
 		}
-		if ui.Button(c, "RNA pairs CSV…").Tooltip("Every RNA pair: records, reads and cluster support (the web's rna_pairs.csv)").Disabled(!ready).Clicked() && ready {
+		if ui.Button(c, "RNA pairs CSV…").Tooltip("Every RNA pair: records, reads and cluster support (rna_pairs.csv)").Disabled(!ready).Clicked() && ready {
 			p.exportOverviewCSV(true)
 		}
 	})
@@ -272,7 +272,7 @@ func ovFilesName(a *App, ids []string) string {
 		name, _, _ := webHybFile(a, ids[0])
 		return name
 	}
-	return FormatNumber(int64(len(ids))) + " datasets"
+	return FormatNumber(int64(len(ids))) + " samples"
 }
 
 // ovHeading is the web Overview's "<file> · loaded locally · N valid
@@ -328,7 +328,7 @@ func (p *qcPage) referenceStatus(c *ui.Context) {
 				sequences = "1 FASTA sequence · "
 			}
 			ui.Text(c, "Reference sequences loaded").Bold()
-			ui.Text(c, sequences+FormatNumber(m.Matched)+" of "+FormatNumber(m.RNANames)+" HYB RNA names matched locally.").
+			ui.Text(c, sequences+FormatNumber(m.Matched)+" of "+FormatNumber(m.RNANames)+" HYB RNA names matched.").
 				TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 			if ui.Button(c, "Review mapping").Tooltip("Open the name matching on the Data page").Clicked() {
 				a.Navigate("data", map[string]any{"section": "data-mapping"})
@@ -338,7 +338,7 @@ func (p *qcPage) referenceStatus(c *ui.Context) {
 		if len(a.Project.References) > 0 {
 			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, "Reference sequences are not set for these samples").Bold()
-				ui.Text(c, "Interaction analysis and contact maps are available now. Set a reference on these samples on the Data page to extract reference regions and prepare structure input.").
+				ui.Text(c, "Interactions and contact maps work without them; set a reference on these samples on the Data page to extract reference regions and prepare structure input.").
 					FontSize(12).TextColor(t.TextMuted)
 			})
 			if ui.Button(c, "Set reference on Data").Tooltip("Select the samples on the Data page and use Set reference…").Clicked() {
@@ -348,7 +348,7 @@ func (p *qcPage) referenceStatus(c *ui.Context) {
 		}
 		ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, "Reference sequences are not loaded").Bold()
-			ui.Text(c, "Interaction analysis and contact maps are available now. Add a local FASTA to extract reference regions and prepare structure input.").
+			ui.Text(c, "Interactions and contact maps work without them; add a FASTA to extract reference regions and prepare structure input.").
 				FontSize(12).TextColor(t.TextMuted)
 		})
 		if ui.Button(c, "Add reference FASTA").Tooltip("Add a reference on the Data page and set it for these samples").Clicked() {
@@ -526,8 +526,8 @@ func ovImportItems(d *ovData) []ovImportItem {
 // validation CSV.
 func (p *qcPage) ovImportCheck(c *ui.Context, d *ovData) {
 	t := c.Theme()
-	ui.Text(c, "The parser expects at least 15 tab-separated fields, RNA names in both arms, and positive one-based RNA start/end coordinates. "+
-		"Standard HYB2 17-column annotations are retained explicitly.").FontSize(FontSmall).TextColor(t.TextMuted)
+	ui.Text(c, "The parser expects at least 15 tab-separated fields, RNA names in both arms and positive one-based RNA start/end coordinates; "+
+		"standard HYB2 17-column annotations are kept.").FontSize(FontSmall).TextColor(t.TextMuted)
 	ui.Row(c).Gap(Space6).Wrap().Children(func() {
 		for _, item := range ovImportItems(d) {
 			ui.Column(c).Gap(2).Children(func() {
@@ -538,7 +538,7 @@ func (p *qcPage) ovImportCheck(c *ui.Context, d *ovData) {
 	})
 	p.ovFiles(c, d)
 	if d.Invalid == 0 {
-		ui.Text(c, "No invalid data rows were found during local validation.").FontSize(FontSmall).TextColor(t.TextMuted)
+		ui.Text(c, "No invalid rows were found.").FontSize(FontSmall).TextColor(t.TextMuted)
 	} else {
 		ui.Text(c, FormatNumber(d.Invalid)+" invalid rows were skipped. The files remain usable with their valid records.").FontSize(FontSmall).TextColor(t.Warning)
 	}
@@ -550,8 +550,8 @@ func (p *qcPage) ovImportCheck(c *ui.Context, d *ovData) {
 		return
 	}
 	if d.OmittedErrors > 0 {
-		ui.Text(c, fmt.Sprintf("The downloadable error sample contains the first %s invalid rows; %s additional invalid-row details were omitted to keep the analysis index small. "+
-			"The total invalid count above remains complete.", FormatNumber(int64(len(d.Errors))), FormatNumber(d.OmittedErrors))).FontSize(FontSmall).TextColor(t.Warning)
+		ui.Text(c, fmt.Sprintf("The download lists the first %s invalid rows; the details of %s more were omitted to keep the analysis index small. "+
+			"The invalid count above is complete.", FormatNumber(int64(len(d.Errors))), FormatNumber(d.OmittedErrors))).FontSize(FontSmall).TextColor(t.Warning)
 	}
 	rows := d.Errors
 	if len(rows) > ovShownErrors {
@@ -580,7 +580,7 @@ func (p *qcPage) ovImportCheck(c *ui.Context, d *ovData) {
 	ui.Row(c).Children(func() {
 		label, tip := "Download validation report…", "Every invalid row with its line number and reason"
 		if d.OmittedErrors > 0 {
-			label, tip = "Download error sample…", "The invalid rows kept with their line number and reason"
+			label, tip = "Download first invalid rows…", "The invalid rows kept with their line number and reason"
 		}
 		if ui.Button(c, label).Tooltip(tip).Clicked() {
 			p.exportValidationCSV(d)
@@ -599,7 +599,7 @@ func (p *qcPage) ovFiles(c *ui.Context, d *ovData) {
 	ui.Column(c).Gap(Space1).Children(func() {
 		ui.Row(c).Gap(Space2).Children(func() {
 			ui.Text(c, "File").FontSize(FontSmall).Bold().TextColor(t.TextMuted).Grow(1).Basis(0).MinWidth(0)
-			ui.Text(c, "Dataset").FontSize(FontSmall).Bold().TextColor(t.TextMuted).Width(140)
+			ui.Text(c, "Sample").FontSize(FontSmall).Bold().TextColor(t.TextMuted).Width(140)
 			for _, h := range []string{"Valid records", "Invalid rows", "Homodimer-proxy"} {
 				ui.Text(c, h).FontSize(FontSmall).Bold().TextColor(t.TextMuted).Width(110).TextAlign(ui.End)
 			}

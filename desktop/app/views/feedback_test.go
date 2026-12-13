@@ -133,7 +133,7 @@ func TestCompareListErrorIsNotAnEmptyList(t *testing.T) {
 	a.Navigate("compare", nil)
 	csSettle(a, tt)
 	dataExpect(t, tt, "Retry")
-	if tt.HasText("No differential tests yet. Pick A and B, then Run differential test.") {
+	if tt.HasText("No differential tests yet: choose Condition A and Condition B, then Run differential test.") {
 		t.Fatalf("empty state with a list error: %q", tt.Texts())
 	}
 	f.ops["list_comparisons"] = fixture(t, "compare_list.json")
@@ -323,7 +323,7 @@ func TestCreateProjectSaysWhatIsMissing(t *testing.T) {
 // TestHybridCountsShowTheExactNumber: the compact count has the exact one
 // as its tooltip.
 func TestHybridCountsShowTheExactNumber(t *testing.T) {
-	if got := dataExactCount(224154); got != "224,154 hybrids" {
+	if got := dataExactCount(224154); got != "224,154 records" {
 		t.Fatalf("tooltip %q", got)
 	}
 }

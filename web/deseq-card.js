@@ -24,7 +24,7 @@
   const VALIDATION = "Checked with R's default median-of-ratios size factors, not the target-RNA library sizes the test now uses: on the ZIKV virion comparison (ZAFR_REP1/2 vs ZILM_REP2/3, 1,038,539 tested 10-nt cells) it matches R DESeq2 1.46: the same 83,023 significant cells (20,660 up / 62,363 down) and 668 / 1,725 merged interactions at padj < 0.05 (one interaction is an exactly tied neighbour of R's pick, because ties are merged in table order); against HYB2 Desktop's numpy port, log2 fold changes agree to 2e-9 and padj to 3e-7 (relative) over every tested cell. On smaller inputs the gap can be wider (1-in-10 subsamples of the same files: padj within 0.3%, one cell on either side of 0.05), because the browser's Math.log is not always correctly rounded and the desktop's is.";
 
   // the next step after a failed run
-  const RETRY = "Check the datasets and the three fields above, then press Run differential test again; if it fails again, export the HYB2 count table from the page's Export menu and run DESeq2 in R or HYB2 Desktop";
+  const RETRY = "Check the samples and the three fields above, then press Run differential test again; if it fails again, export the HYB2 count table from the page's Export menu and run DESeq2 in R or HYB2 Desktop";
 
   let worker = null;
   let runToken = 0;
@@ -67,7 +67,7 @@
       return dataset && (dataset.condition === "A" || dataset.condition === "B");
     }).forEach(function (dataset) {
       if (typeof dataset.label === "string" && !dataset.label.trim()) {
-        issues.push("The dataset " + (dataset.fileName || dataset.id) + " has an empty label.");
+        issues.push("The sample " + (dataset.fileName || dataset.id) + " has an empty label.");
         return;
       }
       const name = key(dataset.label || dataset.fileName || dataset.id);
@@ -76,7 +76,7 @@
     Object.keys(seen).forEach(function (name) {
       const group = seen[name];
       if (group.length > 1) {
-        issues.push(group.length + " datasets have the label " + String(group[0].label || group[0].fileName).trim() + " (" + group.map(function (dataset) { return dataset.fileName || dataset.id; }).join(", ") + ").");
+        issues.push(group.length + " samples have the label " + String(group[0].label || group[0].fileName).trim() + " (" + group.map(function (dataset) { return dataset.fileName || dataset.id; }).join(", ") + ").");
       }
     });
     return issues;
@@ -89,15 +89,15 @@
     const labels = labelIssues(comparison);
     let reason = "";
     if (comparison.loading) {
-      reason = "Finish parsing the selected datasets first.";
+      reason = "Finish parsing the selected files first.";
     } else if (labels.length) {
-      reason = "Give every condition and dataset its own label: " + labels[0];
+      reason = "Give every condition and sample its own label: " + labels[0];
     } else if (!comparison.rnaX || !comparison.rnaY) {
       reason = "Choose RNA X and RNA Y above.";
     } else if (!nA || !nB) {
-      reason = "Assign datasets to both conditions.";
+      reason = "Assign samples to both conditions.";
     } else if (assigned.length < 3) {
-      reason = "The test needs at least three datasets (replicates); " + assigned.length + " are assigned.";
+      reason = "The test needs at least three samples (two replicates in one condition); " + assigned.length + " are assigned.";
     } else if (nA < 2 && nB < 2) {
       reason = "At least one condition needs two or more replicates.";
     }
@@ -265,7 +265,7 @@
     const out = [
       '<section class="data-card deseq-card" id="deseq-card">',
       '<div class="card-title-row"><div><h2>A · Differential test (DESeq2 Wald test)</h2><span class="card-note">Which contacts differ between ' +
-        esc(labelA) + ' and ' + esc(labelB) + '? Each 10-nt × 10-nt contact cell is tested with the replicates as the noise estimate; significant neighbouring cells are merged into interactions, as hyb2_compare does. Runs in this tab; nothing is uploaded.</span></div><span class="card-kicker">' +
+        esc(labelA) + ' and ' + esc(labelB) + '? Each 10-nt cell is tested with the replicates as the noise estimate, and significant neighbouring cells are merged into interactions.</span></div><span class="card-kicker">' +
         num(check.nA) + ' + ' + num(check.nB) + ' replicates</span></div>',
       '<div class="comparison-control-grid">',
       field("Test cells with total count above", "minCount", deseq.minCount),
@@ -273,11 +273,11 @@
       field("Significant if padj below", "padjCutoff", deseq.padjCutoff),
       '</div>',
       '<p class="card-note deseq-field-help">' + [
-        help("minCount", "Total count", "cells whose counts summed over all datasets are at most this are not tested (hyb2_compare -m)."),
-        help("radius", "Merge range", "significant cells within this many nt (in x and y) of a stronger one of the same direction are merged (hyb2_compare -r)."),
-        help("padjCutoff", "padj", "cells with padj below this are significant; independent filtering uses alpha 0.01, as DESeq_run.R.")
+        help("minCount", "Total count", "cells whose counts summed over all samples are at most this are not tested."),
+        help("radius", "Merge range", "significant cells within this many nt (in x and y) of a stronger one of the same direction merge into it."),
+        help("padjCutoff", "padj", "cells with padj below this are significant; independent filtering uses alpha 0.01.")
       ].join(" ") + "</p>",
-      '<div class="deseq-include"><span class="card-note">Datasets in the test:</span>' + (comparison.datasets || []).map(function (dataset) {
+      '<div class="deseq-include"><span class="card-note">Samples in the test:</span>' + (comparison.datasets || []).map(function (dataset) {
         // a dataset with no condition is left out by assignedDatasets
         const assigned = dataset.condition === "A" || dataset.condition === "B";
         const on = assigned && !(deseq.excluded || {})[dataset.id];
@@ -287,7 +287,7 @@
     ];
     const substituted = plan.filter(function (item) { return item.substituted; });
     if (substituted.length) {
-      out.push('<div class="deseq-rna-map"><p class="card-note">These datasets have no ' + esc(comparison.rnaX) + '; their homodimer map uses another RNA (another strain\'s genome is compared on its own coordinates, as hyb2_compare does):</p>');
+      out.push('<div class="deseq-rna-map"><p class="card-note">These samples have no ' + esc(comparison.rnaX) + '; their homodimer map uses another RNA (another strain\'s genome, compared on its own coordinates):</p>');
       substituted.forEach(function (item) {
         out.push('<label class="control-field"><span>' + esc(item.dataset.label || item.dataset.fileName || item.dataset.id) + '</span><select data-feature="deseq-rna" data-dataset-id="' + esc(item.dataset.id) + '">' +
           item.options.map(function (name) { return '<option value="' + esc(name) + '"' + (name === item.rnaX ? " selected" : "") + ">" + esc(name) + "</option>"; }).join("") + "</select></label>");
@@ -299,7 +299,7 @@
     });
     const params = parameters(deseq);
     params.errors.forEach(function (message) { out.push('<p class="notice notice-error">' + esc(message) + "</p>"); });
-    labelIssues(comparison).forEach(function (message) { out.push('<p class="notice notice-error" data-deseq-label-issue>' + esc(message) + " The test needs a distinct label for each condition and dataset.</p>"); });
+    labelIssues(comparison).forEach(function (message) { out.push('<p class="notice notice-error" data-deseq-label-issue>' + esc(message) + " The test needs a distinct label for each condition and sample.</p>"); });
     // said before the run; a current result repeats it beside its numbers
     const caveat = check.ok ? replicateCaveat(check.nA, check.nB, labelA, labelB) : "";
     if (caveat && !(result && !stale)) {
@@ -319,7 +319,7 @@
       out.push(renderResult(comparison, deseq, result, stale, labelA, labelB));
     }
     const methodOpen = window.Hyb2OpenSections && window.Hyb2OpenSections["deseq-method"] ? " open" : "";
-    out.push('<details class="comparison-note-details deseq-method" data-open-key="deseq-method"' + methodOpen + '><summary>Method and how it was checked against R</summary><p class="card-note">A JavaScript port of HYB2 Desktop\'s numpy port of the DESeq2 1.46 Wald test (size factors from each dataset\'s target-RNA library size, its records with either arm on RNA X, over their geometric mean; Cox-Reid gene-wise dispersions, parametric trend with local fallback, MAP shrinkage, Wald test, Cook\'s filtering with three or more replicates, outlier replacement and refit with seven or more, independent filtering at alpha 0.01, Benjamini-Hochberg), then hyb2_compare\'s greedy merge by padj. It is not R: ' + esc(VALIDATION) + "</p></details>");
+    out.push('<details class="comparison-note-details deseq-method" data-open-key="deseq-method"' + methodOpen + '><summary>Method and check against R</summary><p class="card-note">DESeq2 1.46 Wald test with size factors from each sample\'s target-RNA library size (its records with either arm on RNA X) over their geometric mean; Cox-Reid gene-wise dispersions, a parametric trend with local fallback, MAP shrinkage, Cook\'s filtering with three or more replicates, outlier replacement and refit with seven or more, independent filtering at alpha 0.01 and Benjamini-Hochberg. Significant cells are then merged by padj with hyb2_compare\'s greedy merge (Total count and Merge range are its -m and -r). Checked against R DESeq2 1.46 with R\'s median-of-ratios size factors: on the ZIKV virion comparison it finds the same 83,023 significant cells and the same counts of merged interactions (668 / 1,725) at padj &lt; 0.05.</p></details>');
     out.push("</section>");
     return out.join("");
   }
@@ -359,7 +359,7 @@
     const selected = deseq.selected;
     const out = [];
     if (stale) {
-      out.push('<p class="notice notice-warning">Datasets, conditions or parameters changed after this result was computed; run the test again to update it.</p>');
+      out.push('<p class="notice notice-warning">Samples, conditions or parameters changed after this result was computed; run the test again to update it.</p>');
     }
     if (resultCaveat(result)) {
       out.push('<p class="notice notice-warning" data-deseq-caveat>' + esc(resultCaveat(result)) + "</p>");
@@ -381,7 +381,7 @@
       }).join("") + "</select></label></div>");
     out.push('<div class="inline-actions">' + [["in", "Zoom in"], ["out", "Zoom out"], ["reset", "Reset zoom"]].map(function (item) {
       return '<button class="quiet-button" type="button" data-feature-action="deseq-zoom" data-zoom="' + item[0] + '">' + item[1] + '</button>';
-    }).join("") + '<span class="card-note" id="deseq-map-keys">Ctrl/⌘&nbsp;+&nbsp;wheel to zoom · drag to pan · double-click to reset. With the map focused: arrow keys pan, +&nbsp;/&nbsp;− zoom, 0 resets, Enter picks the interaction nearest the centre</span></div>');
+    }).join("") + '<span class="card-note" id="deseq-map-keys">Ctrl/⌘&nbsp;+&nbsp;scroll to zoom · drag to pan · double-click to reset; focused map: arrow keys pan, +&nbsp;/&nbsp;− zoom, 0 resets, Enter picks the interaction nearest the centre</span></div>');
     out.push('<div class="canvas-wrap deseq-canvas-wrap"><canvas id="deseq-panel-canvas" class="deseq-canvas" width="640" height="640" tabindex="0" role="img" aria-label="Differential coverage map" aria-describedby="deseq-map-summary deseq-map-keys"></canvas></div>');
     out.push('<p class="card-note deseq-map-summary" id="deseq-map-summary" aria-live="polite">' + esc(mapSummary(comparison, deseq, result, labelA, labelB)) + "</p>");
     // K2: the card's downloads sit in one Export menu; "Use in arc map" is an action
@@ -393,9 +393,9 @@
       '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="deseq-export-significant">Export significant cells TSV</button>' +
       '</div></details></div>');
     if (window.Hyb2Batch) out.push(window.Hyb2Batch.renderMaps(comparison, stale));
-    out.push('<p class="card-note">Before reporting an interaction, check that every replicate supports it: click the same position in the effect map below to see each dataset\'s count. A small padj with a low mean count can still come from one replicate.</p>');
+    out.push('<p class="card-note">Before reporting an interaction, check that every replicate supports it (click its position in the effect map below for each sample\'s count): a small padj with a low mean count can still come from one replicate.</p>');
     if (deseq.arcMapFed && !stale) {
-      out.push('<p class="card-note">The arc map below now draws these HYB-derived merged interactions; the region structures (D, E) and folding energies (F, G) follow from it. Those panels use their own padj cutoff (0.01 by default), so they can show fewer interactions than this table.</p>');
+      out.push('<p class="card-note">The arc map (C) now draws these merged interactions, and panels D to G follow from it. Each uses its own padj cutoff (0.01 by default), so they can show fewer interactions than this table.</p>');
     }
     const listed = Math.min(rows.length, Math.max(TABLE_ROWS, Number(deseq.tableRows) || TABLE_ROWS));
     out.push('<div class="card-title-row"><h3>Merged interactions</h3><span class="card-note">' + num(rows.length) + " shown by padj" +
@@ -878,7 +878,7 @@
       return;
     }
     if (typeof api.getArms !== "function") {
-      deseq.error = "This view cannot read the datasets' interaction arms. Reload the page, load the datasets again on the Data page and run the test again.";
+      deseq.error = "This view cannot read the samples' interaction arms. Reload the page, load the files again on the Data page and run the test again.";
       api.render();
       return;
     }
@@ -1063,13 +1063,13 @@
       api.render();
     } else if (action === "deseq-export-interactions") {
       api.download(base + "-interactions.tsv", window.Hyb2Deseq.interactionsToTsv(result.interactions), "text/tab-separated-values");
-      api.showToast("Interactions TSV downloaded locally.");
+      api.showToast("Interactions TSV downloaded.");
     } else if (action === "deseq-export-significant") {
       api.download(base + "-significant.tsv", window.Hyb2Deseq.significantToTsv(result.significant), "text/tab-separated-values");
-      api.showToast("Significant cells TSV downloaded locally.");
+      api.showToast("Significant cells TSV downloaded.");
     } else if (action === "deseq-download-svg") {
       api.download(base + "-map.svg", panelSvg(comparison).svg, "image/svg+xml");
-      api.showToast("Differential coverage map SVG downloaded locally.");
+      api.showToast("Differential coverage map SVG downloaded.");
     } else if (action === "deseq-download-png") {
       const canvas = document.createElement("canvas");
       canvas.width = 1600;
@@ -1080,7 +1080,7 @@
       canvas.toBlob(function (blob) {
         if (blob) {
           api.downloadBlob(base + "-map.png", blob);
-          api.showToast("Differential coverage map PNG downloaded locally.");
+          api.showToast("Differential coverage map PNG downloaded.");
         } else {
           api.showToast("This browser could not create the PNG. Try the SVG export instead.");
         }

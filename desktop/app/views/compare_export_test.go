@@ -187,7 +187,7 @@ func TestCompareSettings(t *testing.T) {
 		t.Fatalf("started %+v (%q)", started, p.runMsg)
 	}
 	params := started[0].Parameters.(map[string]any)
-	if params["label_one"] != "African" || params["label_two"] != "BRA · 2 datasets merged" ||
+	if params["label_one"] != "African" || params["label_two"] != "BRA · 2 samples merged" ||
 		params["gene_id"] != "ZIKV_African_KX377335-1_virusRNA" || params["gene2"] != "ZIKV_Brazilian_MF073357-1_virusRNA" {
 		t.Fatalf("params %+v", params)
 	}
@@ -206,7 +206,7 @@ func TestCompareSettings(t *testing.T) {
 	if ctx := p.quickContext(); ctx.LabelA != "African" || ctx.Partner != "ZIKV_Brazilian_MF073357-1_virusRNA" {
 		t.Fatalf("quick context %+v", ctx)
 	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Quick view · African vs BRA · 2 datasets merged") {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Quick view · African vs BRA · 2 samples merged") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	if err := tt.Click("Back to tests"); err != nil {

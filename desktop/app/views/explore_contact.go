@@ -19,8 +19,8 @@ import (
 // data table and the method note.
 //
 // As the web's, the map draws the selection's datasets merged when it has
-// several, or one dataset chosen in the Dataset picker (contactDatasetIDs);
-// its exports, Show hybrids, Explore region and the folds use those
+// several, or one dataset chosen in the Sample picker (contactDatasetIDs);
+// its exports, Open in Interactions, Explore region and the folds use those
 // datasets too. Unlike the web's, a dataset chosen gives way to the next
 // selection made in the top bar (track).
 
@@ -77,7 +77,7 @@ func contactPalettes() []string {
 }
 
 type contactState struct {
-	// dataset is the sample chosen in the Dataset picker ("" = the
+	// dataset is the sample chosen in the Sample picker ("" = the
 	// default, see contactDatasetIDs), until the top bar's selection
 	// changes; stamp is the datasets drawn and their index (contactStamp),
 	// so a change of the other samples (pinned ones) keeps the map.
@@ -114,7 +114,7 @@ type contactState struct {
 }
 
 // contactCounts are a dragged region's totals for key: the records,
-// cluster support and reads of the hybrids Show hybrids lists for it.
+// cluster support and reads of the records Open in Interactions lists for it.
 type contactCounts struct {
 	key                     string
 	records, support, reads int
@@ -179,7 +179,7 @@ func (p *explorePage) contactKey() string {
 	return strings.Join([]string{p.contactStamp(), p.contactGene2(), s.bin, s.measure, s.orientation, s.typ, s.homodimer}, "\x00")
 }
 
-// contactDatasets are the datasets the Dataset picker offers: every
+// contactDatasets are the datasets the Sample picker offers: every
 // analysed sample of the project (the web's loaded datasets).
 func (p *explorePage) contactDatasets() []string {
 	if p.a.Project == nil {
@@ -188,10 +188,10 @@ func (p *explorePage) contactDatasets() []string {
 	return p.a.SelectionIDs(AllSelection)
 }
 
-// contactMergedLabel is the Dataset picker's option for the selection's
+// contactMergedLabel is the Sample picker's option for the selection's
 // datasets merged, worded as the web's.
 func contactMergedLabel(n int) string {
-	return fmt.Sprintf("All %d datasets in scope merged", n)
+	return fmt.Sprintf("All %d samples in scope merged", n)
 }
 
 // contactMerged: the map draws the selection's samples merged, as the web's
@@ -204,7 +204,7 @@ func (p *explorePage) contactMerged() bool {
 }
 
 // contactDatasetIDs are the samples the map draws: the one chosen in the
-// Dataset picker, else the selection's (merged when it has several).
+// Sample picker, else the selection's (merged when it has several).
 func (p *explorePage) contactDatasetIDs() []string {
 	if p.cm.dataset != "" && slicesIndex(p.contactDatasets(), p.cm.dataset) >= 0 {
 		return []string{p.cm.dataset}
@@ -571,7 +571,7 @@ func (p *explorePage) contactView(c *ui.Context) {
 	ui.Scroll(c).Grow(1).Children(func() {
 		ui.Column(c).Gap(Space4).Children(func() {
 			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Fixed-width binning mirrors the current HYB2 coverage accumulation rule.").TextColor(t.TextMuted).Grow(1)
+				ui.Text(c, "Each cell counts the records whose two arms fall in that pair of bins.").TextColor(t.TextMuted).Grow(1)
 				// the menu leaves the keyboard focus on the map
 				exportMenu(c, p.contactExports()...).KeepFocus()
 			})
@@ -608,7 +608,7 @@ func (p *explorePage) contactView(c *ui.Context) {
 			if s.showTable {
 				Card(c, "", func() { contactTable(c, d) })
 			}
-			methodNote(c, "Each RNA arm covers every fixed-width bin between its start and end coordinates. The chosen measure is added to each bin pair: one per row for record count, or legacy cluster support when count metadata exists. Standard HYB2 overlap scores are preserved as annotations; overlap ≥ 5 is available separately as the original homodimer proxy.")
+			methodNote(c, "Bins are keyed floor(position / bin size) × bin size, so the first bin is 0 and holds positions 1 to bin size − 1; exports clamp the last bin's end to the RNA length.")
 		})
 	})
 }
@@ -638,7 +638,7 @@ func (p *explorePage) contactControls(c *ui.Context) {
 						}
 					}
 				}
-				picker(c, "cm-dataset", "Dataset", &chosen, labels, 0).OnChange(func() { s.dataset = byLabel[chosen] })
+				picker(c, "cm-dataset", "Sample", &chosen, labels, 0).OnChange(func() { s.dataset = byLabel[chosen] })
 			}
 			if len(genes) > 0 {
 				gene := p.gene
@@ -677,7 +677,7 @@ func (p *explorePage) contactControls(c *ui.Context) {
 			if ui.Button(c, "Reset map").Clicked() {
 				s.resetMap()
 			}
-			ui.Text(c, "Drag across the map to zoom to a region, or click a cell to inspect it. Double-click the map, or Reset zoom above it, to return to the full extent.").
+			ui.Text(c, "Double-click the map, or use Reset zoom above it, to return to the full extent.").
 				FontSize(FontSmall).TextColor(t.TextMuted).Grow(1)
 		})
 		if note := p.contactScopeNote(); note != "" {
@@ -730,8 +730,8 @@ func (p *explorePage) contactStage(c *ui.Context, d *contactData) {
 			}
 		})
 		p.contactDisplay(c)
-		ui.Text(c, "Drag to select a region. Click a cell to inspect it.").FontSize(FontSmall).TextColor(t.TextMuted)
-		ev := s.cmap.Show(c, side, side, "Contact map of "+d.gene+" × "+d.gene2+". Drag to select a region. Click a cell to inspect it.")
+		ui.Text(c, "Drag to zoom to a region and select it. Click a cell to inspect it.").FontSize(FontSmall).TextColor(t.TextMuted)
+		ev := s.cmap.Show(c, side, side, "Contact map of "+d.gene+" × "+d.gene2+". Drag to zoom to a region and select it. Click a cell to inspect it.")
 		s.hover = ""
 		if ev.Hover {
 			s.hover = d.readout(ev.X, ev.Y)
@@ -788,7 +788,7 @@ func (p *explorePage) contactDisplay(c *ui.Context) {
 				})
 			}
 		})
-		ui.Text(c, "Applies at once and keeps the zoom; exports use these settings.").FontSize(FontSmall).TextColor(t.TextMuted)
+		ui.Text(c, "Applies at once and keeps the zoom; image exports use these settings and the visible extent.").FontSize(FontSmall).TextColor(t.TextMuted)
 	})
 }
 
@@ -870,7 +870,7 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 		b, ok := s.picked()
 		if !ok {
 			ui.Text(c, "Select a heatmap cell").FontSize(FontTitle).Bold()
-			ui.Text(c, "Hover to inspect a bin. Click a cell to load its local record summary and continue into the Region Explorer.").
+			ui.Text(c, "Its records and cluster support then appear here, ready to explore, fold or export.").
 				FontSize(FontSmall).TextColor(t.TextMuted)
 			ui.Row(c).Gap(Space4).Wrap().Children(func() {
 				stat(c, "Records in map", FormatNumber(int64(d.recordsTotal)))
@@ -906,7 +906,7 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 			}
 		})
 		ui.Row(c).Gap(Space2).Wrap().Children(func() {
-			if ui.Button(c, "Show hybrids").Tooltip("Interactions filtered to this selection").Clicked() {
+			if ui.Button(c, "Open in Interactions").Tooltip("Interactions filtered to this selection").Clicked() {
 				p.showCellHybrids(d, x0, x1, y0, y1)
 			}
 		})
@@ -923,7 +923,6 @@ func (p *explorePage) contactInfoCard(c *ui.Context, d *contactData) {
 			how = "log1p display"
 		}
 		ui.Text(c, strings.ToUpper(s.style().kicker+" · "+how)).FontSize(FontSmall).Bold().TextColor(t.TextMuted)
-		ui.Text(c, "Image exports use the currently visible extent.").FontSize(FontSmall).TextColor(t.TextMuted)
 		ui.Row(c).Gap(Space3).Wrap().Children(func() {
 			ui.Text(c, d.gene+" · X axis").FontSize(FontSmall)
 			ui.Text(c, d.gene2+" · Y axis").FontSize(FontSmall)

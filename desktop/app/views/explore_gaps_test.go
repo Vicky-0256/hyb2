@@ -11,7 +11,7 @@ import (
 )
 
 // The contact map draws the selection's datasets merged by default, as the
-// web's, or one dataset from the Dataset picker; its drill-downs use them.
+// web's, or one dataset from the Sample picker; its drill-downs use them.
 func TestContactMapDatasets(t *testing.T) {
 	a, f, p, tt := openExplore(t)
 	tt.SetSize(1400, 1400)
@@ -19,7 +19,7 @@ func TestContactMapDatasets(t *testing.T) {
 	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP1 SUB_REP2]" || !p.contactMerged() {
 		t.Fatalf("default datasets %s", got)
 	}
-	for _, text := range []string{"Dataset", "All 2 datasets in scope merged", "Map data: All 2 datasets in scope merged (SUB_REP1, SUB_REP2)"} {
+	for _, text := range []string{"Sample", "All 2 samples in scope merged", "Map data: All 2 samples in scope merged (SUB_REP1, SUB_REP2)"} {
 		if !tt.HasText(text) {
 			t.Fatalf("no %q: %q", text, tt.Texts())
 		}
@@ -58,7 +58,7 @@ func TestContactMapDatasets(t *testing.T) {
 	p.tab = tabContact
 	a.selectKey("s:SUB_REP2")
 	settle(a, tt)
-	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP2]" || tt.HasText("All 2 datasets in scope merged") || !tt.HasText("Map data: SUB_REP2 only") {
+	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP2]" || tt.HasText("All 2 samples in scope merged") || !tt.HasText("Map data: SUB_REP2 only") {
 		t.Fatalf("one-sample selection: %s %q", got, tt.Texts())
 	}
 }
@@ -302,7 +302,7 @@ func TestBindingEnergiesEstimateAndReference(t *testing.T) {
 			t.Fatalf("%v: %q", c, got)
 		}
 	}
-	if !tt.HasText("Unmapped, antisense, ambiguous, over-limit or unselected rows retain their original energy and are listed in the audit.") {
+	if !tt.HasText("Unmapped, antisense, ambiguous, over-limit or unselected records keep their original energy and are listed in the audit.") {
 		t.Fatalf("no audit note: %q", tt.Texts())
 	}
 	for i := range a.Project.Samples {

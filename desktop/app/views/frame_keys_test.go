@@ -19,7 +19,7 @@ func TestPaletteFuzzyKeysAndPageActions(t *testing.T) {
 	// "/" opens it too; with no query the entries come by group
 	tt.Key(0, ui.KeySlash)
 	tt.Frame()
-	if !a.palette.open || !tt.HasText("Go to") || !tt.HasText("Datasets") || !tt.HasText("Analyse All 6 datasets merged") ||
+	if !a.palette.open || !tt.HasText("Go to") || !tt.HasText("Samples") || !tt.HasText("Analyse All 6 samples merged") ||
 		!tt.HasText("Explore › Binding energies") || !tt.HasText("Reduce motion") || !tt.HasText("Privacy") {
 		t.Fatalf("palette %v: %q", a.palette.open, tt.Texts())
 	}
@@ -73,7 +73,7 @@ func TestPaletteFuzzyKeysAndPageActions(t *testing.T) {
 	}
 	// Analyse … chooses the top bar's samples
 	for _, c := range a.commands() {
-		if c.title == "Analyse All 6 datasets merged" {
+		if c.title == "Analyse All 6 samples merged" {
 			c.run()
 		}
 	}
@@ -240,7 +240,7 @@ func TestAllDatasetsSelection(t *testing.T) {
 	if got := a.SelectionIDs(AllSelection); len(got) != 6 {
 		t.Fatalf("all ids %v", got)
 	}
-	if got := a.SelectionLabel(AllSelection); got != "All 6 datasets merged" {
+	if got := a.SelectionLabel(AllSelection); got != "All 6 samples merged" {
 		t.Fatalf("label %q", got)
 	}
 	for _, o := range a.GroupOptions() {

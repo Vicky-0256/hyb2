@@ -372,7 +372,7 @@ type SelectionOption struct {
 }
 
 // AllSelection is the selection key of every analysed sample merged (the
-// web's "All N datasets merged" scope).
+// web's "All N samples merged" scope).
 const AllSelection = "all"
 
 // SelectionOptions: every analysed sample merged (two or more), the
@@ -482,13 +482,13 @@ func (a *App) SelectionIDs(key string) []string {
 func (a *App) SelectionLabel(key string) string {
 	switch {
 	case key == AllSelection:
-		return fmt.Sprintf("All %d datasets merged", len(a.SelectionIDs(key)))
+		return fmt.Sprintf("All %d samples merged", len(a.SelectionIDs(key)))
 	case strings.HasPrefix(key, "c:"):
 		n := len(a.SelectionIDs(key))
 		if n == 1 {
 			return key[2:] + " · 1 dataset"
 		}
-		return fmt.Sprintf("%s · %d datasets merged", key[2:], n)
+		return fmt.Sprintf("%s · %d samples merged", key[2:], n)
 	case strings.HasPrefix(key, "s:"):
 		if a.Project != nil {
 			if s := a.Project.Sample(key[2:]); s != nil {

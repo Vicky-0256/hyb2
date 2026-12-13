@@ -71,7 +71,7 @@ func TestQCPageCounts(t *testing.T) {
 	tt.Frame()
 	dataExpect(t, tt,
 		// The web's per-dataset table: its columns first, then the desktop's.
-		"Per-dataset summary", "2 of 6 datasets analysed", "Dataset", "Condition", "HYB records", "Source reads", "RNAs", "RNA pairs",
+		"Per-sample summary", "2 of 6 samples analysed", "Sample", "Condition", "HYB records", "Source reads", "RNAs", "RNA pairs",
 		"Analysed", "Chimeric / mapped", "757", "224,154", "239,156", "349,387", "411,891", "Yes", "No", "rep 2",
 		// Shares as the web's Intl percent: all intra-molecular, no ΔG; the four largest types as columns.
 		"100%", "0%", "Type 2", "Type 1", "Type 7", "Type 13", "55.5%", "56%",
@@ -81,13 +81,13 @@ func TestQCPageCounts(t *testing.T) {
 		t.Fatalf("still loading or old labels: %q", tt.Texts())
 	}
 	// The web's Overview for the top bar's selection.
-	dataExpect(t, tt, "Overview", "2 datasets · loaded locally · 44,832 valid records", "include a numeric dG value", "HYB records", "44,832", "One valid tab-delimited record per row", "Source reads", "46,005",
+	dataExpect(t, tt, "Overview", "2 samples · loaded locally · 44,832 valid records", "include a numeric dG value", "HYB records", "44,832", "One valid tab-delimited record per row", "Source reads", "46,005",
 		"Recovered from 43,118 sequence IDs", "Unique RNAs", "RNA pairs", "RNA arm order is normalised for summary",
 		"Top interacting RNAs", "Cluster support, per arm", "87,440", "4,204", "Chimera patterns", "24,528 records · 54.7%",
 		"Top RNA pairs", "Normalised pairs", "41,618", "Data quality", "Local validation", "2.9%", "613",
 		"homodimer-proxy records (overlap ≥ 5)", "Summary JSON…", "RNA counts CSV…", "RNA pairs CSV…",
 		// the reference callout (analysis_reference_matching)
-		"Reference sequences loaded", "2 FASTA sequences · 1 of 2 HYB RNA names matched locally.", "Review mapping")
+		"Reference sequences loaded", "2 FASTA sequences · 1 of 2 HYB RNA names matched.", "Review mapping")
 	if tt.HasText("Legacy column 16 detected.") {
 		t.Fatal("no legacy column 16 rows in this selection")
 	}
@@ -281,7 +281,7 @@ func TestQCChimericFraction(t *testing.T) {
 	tip("SUB_REP1", "125 chimeric of 1,000 mapped reads (875 single)")
 	tip("SUB_REP2", "Not counted: run this sample again to count its mapped reads")
 	snapshot(t, tt, "qc-chimeric-tooltip")
-	tip("AFR_REP1", "Not known: an imported .hyb lists the hybrids, not the single reads")
+	tip("AFR_REP1", "Not known: an imported .hyb lists the records, not the single reads")
 
 	// Once SUB_REP2 is counted too, the SUB row adds both up: 755 of 4,000.
 	counted(1, 3000, 2370, 630)
@@ -422,7 +422,7 @@ func TestQCImportCheck(t *testing.T) {
 	tt.Frame()
 	waitFlush(a)
 	tt.Frame()
-	dataExpect(t, tt, "Import check", "2 datasets are ready (counts added up)", "Valid records", "Skipped comment lines", "Skipped blank lines", "Invalid records",
+	dataExpect(t, tt, "Import check", "2 samples are ready (counts added up)", "Valid records", "Skipped comment lines", "Skipped blank lines", "Invalid records",
 		"Standard 17-column records", "44,830", "Records with overlap score", "43,805", "IDs with collapsed-read count",
 		"Homodimer-proxy records",
 		// each file's own counts
@@ -450,8 +450,8 @@ func TestQCImportCheck(t *testing.T) {
 	legacy := int64(3)
 	d.LegacyColumn16 = &legacy
 	tt.Frame()
-	dataExpect(t, tt, "The downloadable error sample contains the first 2 invalid rows; 5 additional invalid-row details were omitted",
-		"Download error sample…", "Skipped comment and blank lines",
+	dataExpect(t, tt, "The download lists the first 2 invalid rows; the details of 5 more were omitted",
+		"Download first invalid rows…", "Skipped comment and blank lines",
 		"3 rows use a positive-integer legacy column 16. They are interpreted as legacy cluster counts; the input has no column 17 type for those rows.",
 		"Legacy column 16 detected. 3 16-column rows contain a positive integer in column 16 without a chimera-type column. "+
 			"They are treated as legacy cluster support, following the bundled HYB2 merge format. If these rows are instead truncated "+
@@ -484,10 +484,10 @@ func TestQCSingleFileWording(t *testing.T) {
 	qcFor(a).ov.data.WithDG = 0
 	tt.Frame()
 	dataExpect(t, tt, "Not provided", "numeric dG values in this file")
-	if got := ovHeading(a, []string{"SUB_REP1", "SUB_REP2"}, nil); got != "2 datasets · loaded locally" {
+	if got := ovHeading(a, []string{"SUB_REP1", "SUB_REP2"}, nil); got != "2 samples · loaded locally" {
 		t.Fatal(got)
 	}
-	if got := ovReadyHeading(a, []string{"SUB_REP1", "SUB_REP2"}); got != "2 datasets are ready (counts added up)" {
+	if got := ovReadyHeading(a, []string{"SUB_REP1", "SUB_REP2"}); got != "2 samples are ready (counts added up)" {
 		t.Fatal(got)
 	}
 }

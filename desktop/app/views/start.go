@@ -153,7 +153,7 @@ func (a *App) startView(c *ui.Context) {
 					ui.Spacer(c)
 					a.localChip(c) // the web's landing header
 				})
-				ui.Text(c, "From raw chimeric reads (FASTQ) to hybrids, interactions and RNA structure — all on this computer.").TextColor(t.TextMuted)
+				ui.Text(c, "From raw chimeric reads (FASTQ) to .hyb files, interactions and RNA structure — all on this computer.").TextColor(t.TextMuted)
 			})
 			if s.runtimeErr != "" {
 				ui.Text(c, "Runtime unavailable: "+s.runtimeErr).TextColor(t.Danger)
@@ -178,7 +178,7 @@ func (a *App) startView(c *ui.Context) {
 			})
 			ui.Row(c).Gap(Space4).AlignItems(ui.Stretch).Wrap().Children(func() {
 				card(c, "Start a new project", func() {
-					ui.Text(c, "Use this the first time you analyse a data set.").FontSize(FontSmall).TextColor(t.TextMuted)
+					ui.Text(c, "Use this the first time you analyse your data.").FontSize(FontSmall).TextColor(t.TextMuted)
 					Field(c, "Project name", func() {
 						name := ui.TextInput(c.Key("new-name"), &s.newName).Placeholder("e.g. ZIKV virion RNA").Label("Project name")
 						if s.focusName { // the palette's New project

@@ -256,7 +256,7 @@
     }
     const ids = drawn.length ? drawn.map(function (item) { return item.id; }) : scope.slice(0, 1);
     const label = merged
-      ? "All " + drawn.length + " datasets in scope merged"
+      ? "All " + drawn.length + " samples in scope merged"
       : (dataset ? dataset.label || dataset.fileName || dataset.id : "");
     return { id: merged ? "" : (dataset ? dataset.id : (scope[0] || "")), dataset: dataset, datasets: drawn, ids: ids, merged: merged, label: label, rnas: rnas };
   }
@@ -1082,7 +1082,7 @@
 
       if (!Number.isSafeInteger(xBinCount) || !Number.isSafeInteger(yBinCount) ||
           !Number.isSafeInteger(recordContributions) || recordContributions > maximumCells) {
-        limitReason = "Contact map not generated: one interaction spans more than " + maximumCells.toLocaleString("en-US") + " bin pairs under the adaptive browser budget. Increase the bin size or correct unusually large arm coordinates.";
+        limitReason = "Contact map not generated: one record spans more than " + maximumCells.toLocaleString("en-US") + " bin pairs under the adaptive browser budget. Increase the bin size or correct unusually large arm coordinates.";
         break;
       }
       if (recordContributions > maximumBinContributions - binContributions) {
@@ -1917,8 +1917,8 @@
           ready: false,
           reason: !groupA.length || !groupB.length
             ? (!groupB.length && groupA.length
-              ? "Condition B has no dataset yet. Use Add HYB datasets for the second sample, then set its Condition to B."
-              : "Condition A has no dataset yet. Set at least one dataset's Condition to A.")
+              ? "Condition B has no sample yet. Use Add HYB files for the second sample, then set its Condition to B."
+              : "Condition A has no sample yet. Set at least one sample's Condition to A.")
             : "Choose RNA X and RNA Y to compare.",
           groupA: groupA,
           groupB: groupB,
@@ -2008,14 +2008,14 @@
       const dataset = datasets[datasetIndex];
       const bins = allBins[datasetIndex];
       if (bins.ready === false) {
-        matrixFailure = bins.reason || "A dataset exceeded the browser contact-map limits.";
+        matrixFailure = bins.reason || "A sample exceeded the browser contact-map limits.";
         break;
       }
       const xs = bins.x || [];
       const ys = bins.y || [];
       const counts = bins.count || [];
       if (datasetCellContributions + xs.length > MAX_COMPARISON_DATASET_CELLS) {
-        matrixFailure = "The combined maps contain more than " + MAX_COMPARISON_DATASET_CELLS.toLocaleString("en-US") + " dataset-cell contributions. Increase the bin size or compare fewer datasets.";
+        matrixFailure = "The combined maps contain more than " + MAX_COMPARISON_DATASET_CELLS.toLocaleString("en-US") + " sample-cell contributions. Increase the bin size or compare fewer samples.";
         break;
       }
       datasetCellContributions += xs.length;
@@ -2296,7 +2296,7 @@
     if (packed.empty) {
       builder.result = {
         ready: false,
-        reason: "No interactions were found for the selected RNA pair across the assigned datasets.",
+        reason: "No records were found for the selected RNA pair in the assigned samples.",
         groupA: groupA,
         groupB: groupB,
         cells: [],

@@ -519,7 +519,7 @@ func (p *reportPage) View(c *ui.Context) {
 	d := p.data
 	ui.Scroll(c.Key("report-scroll")).Fill().Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Padding(Space6).Gap(Space4).Children(func() {
-			PageHeaderActions(c, "Report", "The project at a glance: data, counts, differential tests and structures.", func() {
+			PageHeaderActions(c, "Report", "The analysis at a glance, to save as HTML, as a PDF or as a ZIP of tables and figures.", func() {
 				if p.loading {
 					ui.Spinner(c).Label("Loading")
 				}

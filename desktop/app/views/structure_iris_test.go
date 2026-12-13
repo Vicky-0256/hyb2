@@ -37,7 +37,7 @@ func TestStructureIrisKRange(t *testing.T) {
 
 func TestStructureIrisHelpers(t *testing.T) {
 	what, next, ok := stIrisExplain("No complete HYB arm pair is inside G:1-200. Both arms of each row must fit inside the same region (IRIS limit: 1,000 nt).")
-	if !ok || !strings.HasPrefix(what, "No complete HYB arm pair") || !strings.Contains(next, "nearby HYB-supported region") {
+	if !ok || !strings.HasPrefix(what, "No complete HYB arm pair") || !strings.Contains(next, "nearby supported region") {
 		t.Fatalf("explain %q %q %v", what, next, ok)
 	}
 	if _, next, ok := stIrisExplain("IRIS desktop limit: more than 1,000 constrained folds. Select a smaller region or a higher support quantile."); !ok ||
@@ -78,9 +78,9 @@ func TestStructureIrisForm(t *testing.T) {
 	p.mode, p.windows = "windows", "1-200"
 	csSettle(a, tt)
 	for _, text := range []string{"IRIS · for comparison", "IRIS source", "Licence", "Predict IRIS ensemble",
-		"IRIS requires HYB evidence inside the selected reference region.",
-		"HYB evidence: 900 loaded; 850 with both arms on this RNA; 850 with forward coordinates; 0 fully inside this region.",
-		"Use nearby HYB-supported region " + africaGene + ":3001-4000",
+		"IRIS needs chimeric reads inside the selected reference region.",
+		"Records: 900 loaded; 850 with both arms on this RNA; 850 with forward coordinates; 0 fully inside this region.",
+		"Use nearby supported region " + africaGene + ":3001-4000",
 		"K 2 · C 20 · support quantile 0.75 · stem lengths 4 5 6 7 · 37 °C · defaults"} {
 		if !tt.HasText(text) {
 			t.Fatalf("form lacks %q: %q", text, tt.Texts())
@@ -89,7 +89,7 @@ func TestStructureIrisForm(t *testing.T) {
 	snapshot(t, tt, "structure_iris_form")
 	f.queries["analysis_iris_region"] = map[string]any{
 		"counts": map[string]any{"total": 900, "sameRna": 850, "forward": 850, "contained": 12, "tooWide": 3}, "message": ""}
-	if err := tt.Click("Use nearby HYB-supported region " + africaGene + ":3001-4000"); err != nil {
+	if err := tt.Click("Use nearby supported region " + africaGene + ":3001-4000"); err != nil {
 		t.Fatal(err)
 	}
 	csSettle(a, tt)
@@ -102,7 +102,7 @@ func TestStructureIrisForm(t *testing.T) {
 	}
 	// the desktop limits and the option checks
 	p.windows = "1-1500"
-	if pl := p.plan(); !slices.Contains(pl.problems, "IRIS desktop limit is 1,000 nt; select a smaller region.") {
+	if pl := p.plan(); !slices.Contains(pl.problems, "IRIS folds at most 1,000 nt; select a smaller region.") {
 		t.Fatalf("limit %q", pl.problems)
 	}
 	p.windows = "1-300\n400-600"

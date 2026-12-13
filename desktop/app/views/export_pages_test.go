@@ -119,7 +119,7 @@ func TestExploreInteractionsExportTSV(t *testing.T) {
 	if name != "SUB_interactions.tsv" {
 		t.Fatalf("name %q", name)
 	}
-	if !strings.Contains(text, "# HYB2 interactions · selection SUB · 2 datasets merged\n") || !strings.Contains(text, "# 40 of 1724 rows") {
+	if !strings.Contains(text, "# HYB2 interactions · selection SUB · 2 samples merged\n") || !strings.Contains(text, "# 40 of 1724 rows") {
 		t.Fatalf("comments %.300q", text)
 	}
 	records := tsvRecords(t, text)

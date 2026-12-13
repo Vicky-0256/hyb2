@@ -529,7 +529,7 @@ func (p *comparePage) exportsCard(c *ui.Context, e *comparisonEntry, stale bool)
 	t := c.Theme()
 	Card(c, "", func() {
 		ui.Text(c, "Exports").FontSize(FontTitle).Bold()
-		ui.Text(c, "Files for R: the raw DESeq2 count table (every 10-nt cell, one column per sample) and HYB2's headerless names.table, as the web app writes them.").
+		ui.Text(c, "Files for R: the raw DESeq2 count table (every 10-nt cell, one column per sample) and HYB2's headerless names.table.").
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		ui.Row(c).Gap(Space2).Wrap().Children(func() {
 			if ui.Button(c, "Count table…").Tooltip("HYB2-compatible raw count table (feature_id x_y, one column per sample)").Clicked() {
@@ -552,7 +552,7 @@ func (p *comparePage) exportsCard(c *ui.Context, e *comparisonEntry, stale bool)
 				p.exportTopMapsZIP()
 			}
 		})
-		ui.Text(c, "Each map shows every replicate separately, ±150 nt around one of the ten smallest-padj merged interactions of each direction, white to black up to one count cap shared by all replicates (the quantile of every replicate's cell counts; lower values increase contrast).").
+		ui.Text(c, "Each map shows every replicate in the test separately, ±150 nt around one of the ten smallest-padj merged interactions per direction, white to black up to one shared count cap (the chosen quantile of all replicates' cell counts; lower values increase contrast).").
 			FontSize(FontSmall).TextColor(t.TextMuted)
 	})
 }

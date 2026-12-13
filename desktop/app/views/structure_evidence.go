@@ -8,9 +8,9 @@ import (
 )
 
 // The fold's evidence: the samples whose chimeras guide it. As the web's
-// RNA Structure, which "takes its evidence as set by HYB evidence from"
+// RNA structure, which takes its chimeric reads from its own choice
 // rather than the header's merge, the top bar's selection is followed only
-// as far as it fits the RNA to fold: of "All datasets merged" (or a
+// as far as it fits the RNA to fold: of "All samples merged" (or a
 // followed selection that mixes references) only the samples mapped to
 // that RNA's reference are used. A prefill's "sampleIds" are used exactly.
 

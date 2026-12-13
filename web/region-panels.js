@@ -305,7 +305,7 @@
       return { ready: false, reason: "Load structure A and structure B in the Arc map card (genome-wide folds of the two lineages)." };
     }
     if (!s.interactions) {
-      return { ready: false, reason: "No differential interactions yet: run the differential test above and press Use in arc map, or load a differential interaction table in the Arc map card (C)." };
+      return { ready: false, reason: "No differential interactions yet: run the differential test (A) and press Use in arc map, or load an interactions TSV in the Arc map card (C)." };
     }
     const seq = sequences(s, rp);
     const notes = [];
@@ -426,7 +426,7 @@
       return ctx;
     }
     const o = options(r);
-    const labels = { one: arcMap.labelOne || "condition one", two: arcMap.labelTwo || "condition two" };
+    const labels = { one: arcMap.labelOne || "condition A", two: arcMap.labelTwo || "condition B" };
     const regions = [];
     [["A", true], ["B", false]].forEach(function (spec) {
       const up = spec[1];
@@ -735,7 +735,7 @@
         (empty ? '<span class="card-fold-reason" title="' + esc(empty) + '">' + esc(empty) + "</span>" : "") + actions + "</div></section>";
     }
     const out = ['<section class="data-card region-panels-card" id="region-panels-card">',
-      '<div class="card-title-row card-fold-row"><div><h2>D, E · Region structures</h2><span class="card-note">For each direction, the most significant interaction that the enriched lineage\'s own structure forms (a predicted pair within reach of both arms), cut from both structures loaded in the Arc map card. Structure A is condition one\'s lineage, B is condition two\'s.</span></div>' + actions + "</div>",
+      '<div class="card-title-row card-fold-row"><div><h2>D, E · Region structures</h2><span class="card-note">For each direction, the most significant interaction that the enriched lineage\'s own structure forms (a predicted pair within reach of both arms), cut from both structures in the Arc map card. Structure A is condition A\'s lineage, B is condition B\'s.</span></div>' + actions + "</div>",
       '<div class="comparison-control-grid">', control("padj <", "padj", r.padj, "e.g. 0.01…", "decimal"), control("Reach (nt)", "reach", r.reach, "e.g. 50…", "numeric"), control("Flank (nt)", "flank", r.flank, "e.g. 15…", "numeric"), "</div>"];
     if (fastaShown) {
       out.push('<div class="arcmap-files">', fasta("fastaA", "Reference of A (FASTA)", r.fastaA), fasta("fastaB", "Reference of B (FASTA)", r.fastaB), "</div>");
@@ -888,7 +888,7 @@
       api.download("regions-layout.tsv", panelsTsv(model), "text/tab-separated-values");
     }
     if (api.showToast) {
-      api.showToast("Downloaded locally.");
+      api.showToast("File downloaded.");
     }
     return true;
   }

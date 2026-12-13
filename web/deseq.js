@@ -2290,7 +2290,7 @@
         if (!(sf[j] > 0 && Number.isFinite(sf[j]))) {
           // estimateSizeFactorsForMatrix: "every gene contains at least one zero"
           throw new Error("every cell has a zero count in at least one sample, so size factors (log geometric means) " +
-            "cannot be computed; check that every sample has hybrids for this RNA pair");
+            "cannot be computed; check that every sample has records for this RNA pair");
         }
       }
     }

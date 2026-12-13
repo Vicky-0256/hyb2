@@ -86,7 +86,7 @@
   function cplfoldLengthIssue(length, structure) {
     const capacity = ensureCplfoldCapacity(structure || {});
     if (length > CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) {
-      return "Browser CPLfold has a hard safety ceiling of " + nt(CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) + " in this pure-Python Pyodide build. Select a shorter region or use bin/cplfold locally.";
+      return "Browser CPLfold has a hard safety ceiling of " + nt(CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) + ". Select a shorter region or run bin/cplfold locally.";
     }
     if (length <= capacity.baselineLength) {
       return "";
@@ -95,7 +95,7 @@
       return "The browser CPLfold capacity test is still running. Wait for it to finish or cancel it before predicting.";
     }
     if (capacity.status !== "ready") {
-      return "This " + nt(length) + " CPLfold request is above the " + nt(capacity.baselineLength) + " browser baseline. Run the local browser capacity test first.";
+      return "This " + nt(length) + " CPLfold request is above the " + nt(capacity.baselineLength) + " browser baseline; measure this browser first.";
     }
     if (!cplfoldCapacityMatches(structure)) {
       return "CPLfold settings changed after the last browser capacity test. Run the capacity test again before using a sequence longer than " + nt(capacity.baselineLength) + ".";
@@ -167,7 +167,7 @@
     if (cplfold) {
       try {
         if (cplfoldGuided && (!sequenceInfo.assembly || !sequenceInfo.assembly.evidenceArms.length)) {
-          throw new Error("No eligible forward-strand HYB records are fully contained in the selected reference region.");
+          throw new Error("No eligible forward-strand records lie fully inside the selected reference region.");
         }
         cplfoldParameters = readCplfoldParameters(structure);
       } catch (error) {
@@ -208,7 +208,7 @@
     structure.operation = "prediction";
     structure.progress = 2;
     structure.message = cplfold
-      ? "Starting pure-Python CPLfold in a local Pyodide worker…"
+      ? "Starting CPLfold…"
       : (rnacofold ? "Starting ViennaRNA RNAcofold…" : "Starting ViennaRNA WebAssembly…");
     structure.result = null;
     structure.runningSequenceInfo = sequenceInfo;
@@ -279,12 +279,12 @@
           structure.status = "complete";
           structure.progress = 100;
           structure.message = message.result && ["CPLfold", "CPLcofold"].indexOf(message.result.engine) !== -1
-            ? message.result.engine + " completed locally with " + ((message.result.candidates || []).length) + " ranked candidate" + ((message.result.candidates || []).length === 1 ? "." : "s.")
+            ? message.result.engine + " completed with " + ((message.result.candidates || []).length) + " ranked candidate" + ((message.result.candidates || []).length === 1 ? "." : "s.")
             : message.result && message.result.algorithm === "RNAcofold"
-            ? "RNAcofold folded the two strands locally."
+            ? "RNAcofold folded the two strands."
             : (constraintCount
-              ? "ViennaRNA MFE structure predicted locally with " + constraintCount + " manual hard base-pair constraint" + (constraintCount === 1 ? "." : "s.")
-              : "ViennaRNA MFE structure predicted locally.");
+              ? "ViennaRNA MFE structure predicted with " + constraintCount + " manual hard base-pair constraint" + (constraintCount === 1 ? "." : "s.")
+              : "ViennaRNA MFE structure predicted.");
           structure.result = Object.assign({}, message.result || {}, {
             runId: runId,
             elapsedMs: Date.now() - predictStartedAt,
@@ -323,7 +323,7 @@
         structure.status = "error";
         structure.progress = 0;
         structure.message = cplfold
-          ? "The browser CPLfold worker stopped unexpectedly. Confirm that the generated Pyodide assets are available, then reload the page and predict again."
+          ? "The CPLfold worker stopped unexpectedly. Reload the page and predict again; if it stops again, the generated Pyodide assets may be missing."
           : "The ViennaRNA structure worker stopped unexpectedly. Reload the page and predict again; if it stops again, select a shorter region.";
         api.render();
       };
@@ -396,7 +396,7 @@
     structure.status = "running";
     structure.operation = "capacity";
     structure.progress = 2;
-    structure.message = "Measuring this browser's local CPLfold capacity…";
+    structure.message = "Measuring this browser's CPLfold capacity…";
     capacity.status = "probing";
     capacity.profileKey = profileKey;
     capacity.probeLength = CPLFOLD_CAPACITY_PROBE_LENGTH;
@@ -466,7 +466,7 @@
     };
 
     worker.onerror = function () {
-      failCapacityProbe(state, worker, runId, api, "The browser CPLfold capacity worker stopped unexpectedly. Confirm that the generated Pyodide assets are available.");
+      failCapacityProbe(state, worker, runId, api, "The CPLfold capacity worker stopped unexpectedly; the generated Pyodide assets may be missing.");
     };
 
     function startCapacityTimeout() {
@@ -523,7 +523,7 @@
       return false;
     }
     if (!prepared.assembly || !Array.isArray(prepared.assembly.evidenceArms) || !prepared.assembly.evidenceArms.length) {
-      api.showToast("No eligible HYB rows are available for a CPLfold bonus matrix.");
+      api.showToast("No eligible records for a CPLfold bonus matrix.");
       return false;
     }
     const previousStatus = structure.result ? "complete" : "idle";
@@ -533,7 +533,7 @@
     structure.status = "running";
     structure.operation = "bonus-matrix";
     structure.progress = 2;
-    structure.message = "Preparing the CPLfold HYB bonus matrix for download…";
+    structure.message = "Preparing the CPLfold bonus matrix for download…";
     structure.runningSequenceInfo = prepared;
     api.render();
 
@@ -593,7 +593,7 @@
       structure.operation = null;
       structure.progress = 0;
       structure.runningSequenceInfo = null;
-      structure.message = "The CPLfold bonus-matrix worker stopped unexpectedly. Confirm that the generated Pyodide assets are available.";
+      structure.message = "The CPLfold bonus-matrix worker stopped unexpectedly; the generated Pyodide assets may be missing.";
       api.render();
       api.showToast(structure.message);
     };

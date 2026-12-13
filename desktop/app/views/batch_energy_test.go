@@ -132,7 +132,7 @@ func TestBatchEnergyStartsTaskAndSavesOutputs(t *testing.T) {
 		cij        map[string]any
 	}{
 		{"zero", "Cij is 0 for all pairs", map[string]any{"evaluatedRecords": 2}},
-		{"uncomputed", "No eligible rows were calculated", map[string]any{"evaluatedRecords": 0}},
+		{"uncomputed", "No eligible records were calculated", map[string]any{"evaluatedRecords": 0}},
 		{"legacy", "Cij was not recorded for this run", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {

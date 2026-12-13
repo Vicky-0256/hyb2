@@ -255,7 +255,7 @@ func (p *structurePage) previewPanel(c *ui.Context, pl foldPlan) {
 		ui.Column(c).Gap(Space2).Padding(6, 0, 0, 0).Children(func() {
 			if len(pl.lengths) == 0 {
 				ui.Text(c, "Waiting for a sequence").FontSize(FontSmall).Bold()
-				ui.Text(c, "Reference regions require a mapped FASTA. A HYB sequence can be selected from a record, or you can paste A, C, G and U directly.").
+				ui.Text(c, "A reference region needs a mapped FASTA; you can also fold a record's sequence or paste A, C, G and U.").
 					FontSize(12).TextColor(t.TextMuted)
 				return
 			}
@@ -356,7 +356,7 @@ func (p *structurePage) evidenceProvenance(c *ui.Context, a *structureResult) {
 	if len(used) == 0 {
 		return
 	}
-	ui.Text(c, "HYB evidence from "+p.evidenceNames(e)+".").FontSize(FontSmall).TextColor(t.TextMuted)
+	ui.Text(c, "Chimeric reads from "+p.evidenceNames(e)+".").FontSize(FontSmall).TextColor(t.TextMuted)
 	// as the web's, against the evidence the form would fold with now:
 	// none for a form set to fold without chimeras
 	current := p.evidenceIDs()
@@ -369,7 +369,7 @@ func (p *structurePage) evidenceProvenance(c *ui.Context, a *structureResult) {
 	if len(now) == 0 || slices.Equal(used, now) {
 		return
 	}
-	Notice(c, "The HYB evidence has changed since this fold: it would now come from "+p.sampleNames(current)+
+	Notice(c, "The chimeric reads have changed since this fold: they would now come from "+p.sampleNames(current)+
 		". Run again to update the structure.", t.Warning)
 }
 

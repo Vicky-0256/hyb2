@@ -58,11 +58,11 @@ class MfoldOutputTests(unittest.TestCase):
         self.tables = self.root / "tables"
         self.tables.mkdir()
 
-    def native(self, data, status, executable=sys.executable, diagnostic=""):
+    def native(self, data, status, executable=sys.executable, diagnostic="", stderr=""):
         def run(args, *, cwd, **kwargs):
             self.assertTrue((cwd / args[0]).is_file())
             (cwd / "s.ct").write_text(data)
-            return subprocess.CompletedProcess(args, status, diagnostic, "")
+            return subprocess.CompletedProcess(args, status, diagnostic, stderr)
 
         with mock.patch.object(mfold, "data_dir", return_value=self.tables), mock.patch.object(mfold, "_run", run):
             return mfold.fold(SEQUENCE, {}, executable=executable)
@@ -87,6 +87,38 @@ class MfoldOutputTests(unittest.TestCase):
                     self.native(data, code)
                 if code:
                     self.assertIn("exit status 9", str(error.exception))
+
+    def test_energy_helper_diagnostics(self):
+        success = "Free energies re-evaluated using efn2 and added to ct file.\nAll done."
+        plotting = "epstopdf: command not found\nconvert: command not found"
+        initial = ct(header="9 dG = -7.60 s")
+        for failure, reason in (
+            ("*** buffer overflow detected ***: terminated\nmfold: line 506: 2237582 Aborted (core dumped) efn2 $i $j",
+             "Aborted.*efn2"),
+            ("efn2: command not found", "efn2: command not found"),
+            (" miscloop missing", "miscloop"),
+            ("One of the data files is missing", "data files is missing"),
+        ):
+            with self.subTest(failure=failure), self.assertRaisesRegex(mfold.MfoldError, reason):
+                self.native(initial, 0, diagnostic=success, stderr=failure + "\n" + plotting)
+        with self.assertRaisesRegex(mfold.MfoldError, "miscloop"):
+            self.native("", 1, diagnostic="miscloop missing\nNo foldings.")
+        # Other wrappers can emit plain CT without claiming efn2 ran.
+        self.assertEqual(self.native(initial, 0, stderr=plotting)["energy"], -7.6)
+
+    def test_silent_efn2_failure_leaves_initial_ct(self):
+        success = "Free energies re-evaluated using efn2 and added to ct file.\nAll done."
+        initial = ct(header="9 dG = -7.60 s")
+        with self.assertRaisesRegex(mfold.MfoldError, "efn2"):
+            self.native(initial + ct(), 0, diagnostic=success)
+        # Re-evaluation may legitimately leave the energy unchanged.
+        self.assertEqual(self.native(ct(), 0, diagnostic=success)["energy"], -3.9)
+
+    def test_plotting_failure_in_efn2_directory(self):
+        record = self.native(ct(header="9 dG = -7.90 [initially -7.60] s"), 0,
+                             diagnostic="Free energies re-evaluated using efn2 and added to ct file.",
+                             stderr="/opt/efn2/bin/mfold: line 569: convert: command not found")
+        self.assertEqual(record["energy"], -7.9)
 
     @unittest.skipIf(os.name == "nt", "POSIX process groups")
     def test_timeout_ends_the_programs_mfold_started(self):

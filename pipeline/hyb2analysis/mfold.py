@@ -45,8 +45,12 @@ TEMPERATURE = _RANGES["temperature"][0]
 # mfold is slower than ViennaRNA and refolds once per accepted stem
 MAX_MFOLD_NT = 3000
 TIMEOUT_S = 3600
-_CT_HEADER = re.compile(r"\s*([0-9]+)\s+dG\s*=\s*"
-                        r"([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(?=\s|$)")
+_ENERGY = r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+_CT_HEADER = re.compile(rf"\s*([0-9]+)\s+dG\s*=\s*({_ENERGY})(?=\s|$)(?:\s+\[initially\s+({_ENERGY})\])?")
+_ENERGY_FAILURE = re.compile(
+    r"\bmiscloop(?:\.dat)? missing\b|\bone of the data files is missing\b|"
+    r"^(?=.*\befn2(?=[:\s]|$)).*\b(?:aborted|core dumped|segmentation fault|killed|failed|not found|permission denied)\b",
+    re.IGNORECASE)
 
 
 class MfoldError(RuntimeError):
@@ -191,7 +195,7 @@ def version(executable: Optional[str] = None) -> Optional[str]:
     return match.group(1) if match else None
 
 
-def _pairs_from_ct(path: Path, sequence: str) -> Tuple[float, List[Tuple[int, int]]]:
+def _pairs_from_ct(path: Path, sequence: str, *, expect_efn2: bool) -> Tuple[float, List[Tuple[int, int]]]:
     """Read the first complete CT structure for this single linear sequence."""
     length = len(sequence)
     partners = []
@@ -199,6 +203,9 @@ def _pairs_from_ct(path: Path, sequence: str) -> Tuple[float, List[Tuple[int, in
         header = _CT_HEADER.match(ct.readline())
         if not header:
             raise ValueError("Invalid mfold CT header.")
+        # mfold 3.6 prints its success message even if efn2 silently leaves the original CT in place.
+        if expect_efn2 and header[3] is None:
+            raise ValueError("mfold reported efn2 re-evaluation but the CT lacks the [initially ...] energy marker.")
         energy = float(header[2])
         if not math.isfinite(energy):
             raise ValueError("Invalid mfold CT free energy.")
@@ -274,10 +281,15 @@ def fold(sequence: str, params: Dict[str, Any], hard_pairs: Sequence[Tuple[int, 
             raise MfoldUnavailable(f"mfold could not be started ({executable}): {error}") from error
         except subprocess.TimeoutExpired as error:
             raise MfoldError(f"mfold did not finish within {TIMEOUT_S // 60} minutes.") from error
+        # mfold 3.6 can claim success and leave a complete CT with the initial
+        # energy after efn2 aborts. Plotting warnings alone do not affect dG.
+        output = "\n".join((done.stderr or "", done.stdout or ""))
+        for line in output.splitlines():
+            if _ENERGY_FAILURE.search(line):
+                raise MfoldError(f"mfold energy re-evaluation failed; check efn2 and its energy tables: {line.strip()}")
         ct = directory / "s.ct"
         has_ct = ct.is_file() and ct.stat().st_size > 0
         if done.returncode or not has_ct:
-            output = "\n".join((done.stdout or "", done.stderr or ""))
             if not has_ct and done.returncode in (0, 1) and re.search(r"\bno foldings?\b", output, re.IGNORECASE):
                 # mfold 3.6 reports infeasible constraints this way. COMRADES can try the next stem.
                 raise ValueError("mfold found no structure.")
@@ -287,7 +299,8 @@ def fold(sequence: str, params: Dict[str, Any], hard_pairs: Sequence[Tuple[int, 
             tail = " / ".join((done.stderr or done.stdout or "").strip().splitlines()[-2:])
             raise MfoldError(message + (f": {tail}" if tail else "."))
         try:
-            energy, pairs = _pairs_from_ct(ct, sequence)
+            expect_efn2 = "free energies re-evaluated using efn2" in output.lower()
+            energy, pairs = _pairs_from_ct(ct, sequence, expect_efn2=expect_efn2)
         except (OSError, ValueError) as error:
             raise MfoldError(str(error)) from error
     missing = set(hard_pairs) - set(pairs)

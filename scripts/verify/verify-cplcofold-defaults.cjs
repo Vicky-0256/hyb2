@@ -40,7 +40,7 @@ assert.equal(other.rna,'B');assert.equal(other.records,2);
   assert.equal(D.contactDataset(state).id,'c1','a one-dataset scope is the default');
 }
 
-const source=fs.readFileSync(path.join(root,'web','analysis-pages.js'),'utf8');
+const source=fs.readFileSync(path.join(root,'web','analysis-pages.js'),'utf8').replace(/\r\n/g,'\n');
 const start=source.indexOf('  function renderAlignedSequence(');
 const end=source.indexOf('\n  }\n',start)+4;
 const render=vm.runInContext('(function(){const escape=s=>String(s);'+source.slice(start,end)+';return renderAlignedSequence;})()',vm.createContext({}));

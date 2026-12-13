@@ -262,7 +262,7 @@ function fakeFetch(responses, calls) {
   const index = fs.readFileSync(path.join(web, "index.html"), "utf8");
   assert.ok(index.indexOf("./evidence.js") > index.indexOf("./structure-ui.js") && index.indexOf("./evidence.js") < index.indexOf("./analysis-ui.js"),
     "evidence.js loads before analysis-ui.js routes to it");
-  const app = fs.readFileSync(path.join(web, "app.js"), "utf8");
+  const app = fs.readFileSync(path.join(web, "app.js"), "utf8").replace(/\r\n/g, "\n");
   assert.equal((app.match(/state\.structure = null;\n\s*state\.evidence = null;/g) || []).length, 3, "every session reset clears evidence with the structure");
 
   process.stdout.write("evidence-contract: ok\n");

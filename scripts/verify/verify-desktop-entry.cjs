@@ -149,7 +149,7 @@ const rawReadsLink = /<a class="desktop-cta" href="#hyb2-desktop" data-action="o
 has(html, new RegExp('<p class="dropzone-desktop">' + rawReadsLink.source + "</p>"), "the drop zone links raw reads to Desktop");
 hasNot(html, /HYB2 Desktop, below/, "no 'below' pointer");
 has(html, /Recommended working size: up to 50(?: |&nbsp;)MB\./, "the working-size sentence is unchanged");
-const appSource = fs.readFileSync(web("app.js"), "utf8");
+const appSource = fs.readFileSync(web("app.js"), "utf8").replace(/\r\n/g, "\n");
 assert.match(appSource, /hint: hybFormatHint\(\),\s*rawReadsHint: true/, "the parse error adds the raw-reads sentence");
 assert.match(appSource, /landing: \["Start a session", \[[\s\S]*?\{ html: rawReadsSentenceHtml \}/, "Help on the start page uses the same sentence");
 assert.match(appSource, /if \(dropzone && !event\.target\.closest\("a\[href\]"\) && \(event\.key === "Enter"/, "Enter on the link follows it instead of opening the file chooser");

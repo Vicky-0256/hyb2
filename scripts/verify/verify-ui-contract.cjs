@@ -1618,7 +1618,7 @@ console.log('structure-default-evidence-fallback: ok');
   const W = path.join(repository, "web");
   const ctx = vm.createContext({ window: {}, self: {}, console: console });
   vm.runInContext(fs.readFileSync(path.join(W, "analysis-data.js"), "utf8"), ctx);
-  const src = fs.readFileSync(path.join(W, "analysis-ui.js"), "utf8");
+  const src = fs.readFileSync(path.join(W, "analysis-ui.js"), "utf8").replace(/\r\n/g, "\n");
   const cut = function (name) {
     const start = src.indexOf("  function " + name + "(");
     assert.ok(start >= 0, name + " is in analysis-ui.js");

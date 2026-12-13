@@ -33,6 +33,47 @@ def run(command: list[str], *, cwd: Path, environment: dict[str, str], timeout: 
     return completed.stdout
 
 
+def verify_cache_permissions(cache: Path) -> None:
+    if os.name != "nt":
+        if stat.S_IMODE(cache.stat().st_mode) != 0o700:
+            raise SystemExit("The default Numba cache is not mode 0700")
+        return
+
+    # Windows stat reports 0777 even for a private directory. Check the ACL
+    # by SID (independent of display language) and exercise access as this user.
+    check = r"""
+    $ErrorActionPreference = 'Stop'
+    $sid = [System.Security.Principal.SecurityIdentifier]
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    # Current user, OWNER RIGHTS, Local System and built-in Administrators.
+    $trusted = @($user, 'S-1-3-4', 'S-1-5-18', 'S-1-5-32-544')
+    foreach ($path in @($env:CACHE_DIR, $env:CACHE_FILE)) {
+        $acl = Get-Acl -LiteralPath $path
+        if ($acl.GetOwner($sid).Value -ne $user) { throw "Unexpected cache owner: $path" }
+        $grants = @($acl.GetAccessRules($true, $true, $sid) | Where-Object AccessControlType -eq Allow)
+        if (!$grants.Count) { throw "No verifiable cache grants: $path" }
+        foreach ($grant in $grants) {
+            if ($grant.IdentityReference.Value -notin $trusted) {
+                throw "Unexpected cache access for $($grant.IdentityReference.Value): $path"
+            }
+        }
+    }
+    """
+    with tempfile.NamedTemporaryFile(dir=cache, delete=False) as file:
+        probe = Path(file.name)
+        file.write(b"cache")
+    try:
+        if probe.read_bytes() != b"cache":
+            raise SystemExit("Cannot read back the Numba cache probe")
+        run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", check],
+            cwd=cache,
+            environment=dict(os.environ, CACHE_DIR=str(cache), CACHE_FILE=str(probe)),
+        )
+    finally:
+        probe.unlink()
+
+
 def main() -> None:
     repository = Path(__file__).resolve().parents[2]
     vendor = repository / "third_party" / "cplfold"
@@ -107,8 +148,7 @@ def main() -> None:
         default_cache = default_cache_root / "hyb2" / "cplfold-numba"
         if not default_cache.is_dir():
             raise SystemExit("The wrapper did not create its user-scoped Numba cache")
-        if stat.S_IMODE(default_cache.stat().st_mode) != 0o700:
-            raise SystemExit("The default Numba cache is not mode 0700")
+        verify_cache_permissions(default_cache)
 
         no_pseudoknot_environment = environment.copy()
         no_pseudoknot_environment["NUMBA_DISABLE_JIT"] = "1"

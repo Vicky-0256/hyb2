@@ -948,30 +948,17 @@ class StreamingTest(unittest.TestCase):
 
 
 class Bowtie2StreamTest(unittest.TestCase):
-    # The stand-in Bowtie2 is a shell script, which Windows cannot execute.
-    @unittest.skipIf(sys.platform == "win32", "needs a POSIX shell script as the fake bowtie2")
     def test_killed_bowtie2_reports_exit_not_parse_error(self):
-        import os
-        import subprocess
-        with tempfile.TemporaryDirectory() as tmp:
-            fake = Path(tmp) / "bowtie2-align-s"
-            fake.write_text("#!/bin/sh\nprintf '@HD\\tVN:1.0\\nread_1\\t0\\tgen'\nkill -9 $$\n")
-            fake.chmod(0o755)
-            old = os.environ.get("HYB2PIPE_TOOL_DIR")
-            os.environ["HYB2PIPE_TOOL_DIR"] = tmp
-            try:
-                stream = inputs.Bowtie2Stream(Path(tmp) / "r.fa", Path(tmp) / "idx", threads=1)
-                lines = []
-                with self.assertRaises(subprocess.CalledProcessError):
-                    for line in stream:
-                        lines.append(line)
-                stream.close()
-            finally:
-                if old is None:
-                    os.environ.pop("HYB2PIPE_TOOL_DIR", None)
-                else:
-                    os.environ["HYB2PIPE_TOOL_DIR"] = old
-            self.assertEqual(lines, ["@HD\tVN:1.0"])
+        # A real subprocess exits abruptly in the middle of its last record.
+        child = r"import os; os.write(1, b'@HD\tVN:1.0\nread_1\t0\tgen'); os.kill(os.getpid(), 9)"
+        with mock.patch.object(inputs, "_tool", return_value=sys.executable):
+            stream = inputs.Bowtie2Stream(Path("r.fa"), Path("idx"), threads=1, options=["-c", child])
+        self.addCleanup(stream.close)
+        lines = []
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            lines.extend(stream)
+        self.assertEqual(error.exception.returncode, 9 if os.name == "nt" else -9)
+        self.assertEqual(lines, ["@HD\tVN:1.0"])
 
 
 class CliTest(unittest.TestCase):

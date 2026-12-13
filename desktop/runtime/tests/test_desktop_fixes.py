@@ -338,12 +338,14 @@ class PeakMemoryTests(unittest.TestCase):
         self.assertGreaterEqual(footprint, len(block))
         self.assertGreaterEqual(structure._peak_rss_bytes(), footprint)
 
-    @unittest.skipIf(sys.platform == "win32", "Windows has no getrusage: the peak is 0 (unknown)")
-    def test_peak_falls_back_to_resident_size_when_footprint_is_unreadable(self):
+    def test_peak_fallback_when_footprint_is_unreadable(self):
         from desktop.runtime import structure
 
         with mock.patch.object(structure, "_darwin_peak_footprint_bytes", return_value=0):
-            self.assertGreater(structure._peak_rss_bytes(), 0)
+            if sys.platform == "win32":
+                self.assertEqual(structure._peak_rss_bytes(), 0)  # getrusage unavailable
+            else:
+                self.assertGreater(structure._peak_rss_bytes(), 0)
 
 
 class TaskMainTests(unittest.TestCase):

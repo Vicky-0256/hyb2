@@ -571,7 +571,6 @@ class PackagedSourceTests(unittest.TestCase):
             self.stage.stage_sources(self.repo, self.native)
 
 
-@unittest.skipIf(os.name == 'nt', 'console scripts are launchers on Windows')
 class RelocatableScriptTests(unittest.TestCase):
     def test_host_shebang_names_only_build_machine_interpreters(self):
         stage = load_stage()
@@ -584,6 +583,7 @@ class RelocatableScriptTests(unittest.TestCase):
                 script.write_text(text)
                 self.assertEqual(stage.host_shebang(script), expected, text)
 
+    @unittest.skipIf(os.name == 'nt', 'console scripts are launchers on Windows')
     def test_relocated_script_runs_with_the_interpreter_beside_it(self):
         stage = load_stage()
         with tempfile.TemporaryDirectory() as d:

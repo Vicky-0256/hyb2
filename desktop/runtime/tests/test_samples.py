@@ -40,10 +40,17 @@ REFERENCE_NAMES = {"ZAFR": "ZIKV_African_KX377335-1_virusRNA", "ZBRA": "ZIKV_Bra
 
 def hold_owner_lock(run_dir: Path, add_cleanup) -> None:
     """Hold ``run_dir/owner.lock`` until the owning test or class cleans up."""
+    path = Path(run_dir) / "owner.lock"
     if os.name == "nt":
-        raise unittest.SkipTest("the owner lock is an unshared Windows handle the tests cannot take")
+        import _winapi
+        # Match lock_windows.go: no sharing until the task releases its handle.
+        path.touch()
+        lock = _winapi.CreateFile(str(path), _winapi.GENERIC_READ | _winapi.GENERIC_WRITE,
+                                  0, 0, _winapi.OPEN_EXISTING, 0, 0)
+        add_cleanup(_winapi.CloseHandle, lock)
+        return
     import fcntl
-    handle = open(Path(run_dir) / "owner.lock", "a+b")
+    handle = open(path, "a+b")
     add_cleanup(handle.close)
     fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 

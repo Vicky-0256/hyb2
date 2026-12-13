@@ -425,6 +425,10 @@ func TestExploreInteractionsTableAndLoadMore(t *testing.T) {
 	tt.Frame()
 	snapshot(t, tt, "explore-interactions-dark")
 	tt.SetDark(false)
+	// Sorting reloads immediately, before Apply submits draft filters. Let
+	// that query finish so it cannot race the filtered query in f.last.
+	p.ix.order = orderLabels[1]
+	settle(a, tt)
 	if err := tt.Click("Load more"); err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +438,6 @@ func TestExploreInteractionsTableAndLoadMore(t *testing.T) {
 	}
 	// Filters apply to the query (and reset the paging).
 	p.ix.minReads = "2"
-	p.ix.order = orderLabels[1]
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatal(err)
 	}

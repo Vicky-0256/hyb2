@@ -140,16 +140,22 @@ func TestShutdownMarksQueuedAndRunningInterrupted(t *testing.T) {
 	second, _ := submitSleeper(t, s, project, Budget{1, 100}, nil)
 	// Simulate a restart: the in-memory table is gone, disk says active.
 	s.mu.Lock()
-	for _, id := range []string{first, second} {
-		if e := s.tasks[id]; e != nil {
-			if e.cmd != nil {
-				_ = killTree(e.cmd.Process.Pid)
-			}
-			e.unlock() // the exited process's lock goes with it
-			delete(s.tasks, id)
-		}
+	running, queued := s.tasks[first], s.tasks[second]
+	if running == nil || running.cmd == nil || queued == nil || queued.pending == nil {
+		s.mu.Unlock()
+		t.Fatal("expected one running and one queued task")
 	}
+	child, exited := running.cmd, running.exited
+	running.unlock()
+	queued.unlock()
+	delete(s.tasks, first)
+	delete(s.tasks, second)
 	s.mu.Unlock()
+	// The child still holds its inherited owner lock until it exits.
+	if err := killTree(child.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	<-exited
 	for _, id := range []string{first, second} {
 		snap, err := s.Status(id, project)
 		if err != nil || snap["status"] != "interrupted" {

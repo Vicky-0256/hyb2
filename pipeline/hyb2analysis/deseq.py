@@ -1050,9 +1050,15 @@ def _local_fit(means: np.ndarray, disps: np.ndarray, query: np.ndarray, *, alpha
     keep = disps >= MIN_DISP * 10
     if not keep.any():
         return np.full(len(query), MIN_DISP)
-    x = np.log(means[keep])
-    yv = np.log(disps[keep])
+
+    # Use scalar logs like R for both fitting and prediction. A one-ULP difference
+    # in NumPy's SIMD log can break a distance tie and change a small fit.
+    def log_values(values):
+        return np.fromiter(map(math.log, values), dtype=float, count=len(values))
+
     w0 = means[keep]
+    x = log_values(w0)
+    yv = log_values(disps[keep])
     n = len(x)
     # the floor(n * alpha)-th nearest point; locfit adds 1e-12 so that 90 * 0.7 = 62.999…
     # counts as 63
@@ -1144,7 +1150,7 @@ def _local_fit(means: np.ndarray, disps: np.ndarray, query: np.ndarray, *, alpha
         grow(kids[node][1])
 
     grow(0)
-    lq = np.log(query)
+    lq = log_values(query)
     # atree_int: descend to the cell; outside the data range that is the edge cell
     ca = np.array([vx[a] for a, _ in cells])
     cb = np.array([vx[b] for _, b in cells])

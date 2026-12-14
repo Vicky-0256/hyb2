@@ -45,15 +45,22 @@ Chromium 148.0.7778.96、Firefox 150.0.2 和 WebKit 26.4 均完成首页加载�
 
 本地测试包 `HYB2 Desktop 0.1.9 arm64.dmg` 共 137,782,998 字节。其 SHA-256 为 `f35eecfa68a2057fcad8f57222a85dc38ab077b47888227dc8abbf864b6b462b`，仅用于识别本地测试包。
 
-## 原有三个待验用例中仍有两项未验证
+## 两项历史回归各通过两次，验收提交仍未复验
 
-| 用例 | 状态 | 依据 |
+| 用例 | `c313e4d` 状态 | 依据 |
 | --- | --- | --- |
 | `PeakMemoryTests.test_peak_includes_memory_macos_does_not_keep_resident` | 通过 | 真实 macOS 上原生 arm64 和 Rosetta 均通过，已计入 Python 测试 |
-| `ZikvRegression.test_windows_and_validated_pairs` | 未验证 | 未执行该提交的回归测试 |
-| `ZikvRegression.test_genome_wide_counts_track_hybrid_min` | 未验证 | 未执行该提交的回归测试 |
+| `ZikvRegression.test_windows_and_validated_pairs` | 未验证 | 两份历史日志均记录为 `ok` |
+| `ZikvRegression.test_genome_wide_counts_track_hybrid_min` | 未验证 | 两份历史日志均记录为 `ok` |
 
-6 份历史文件与 11 月 30 日记录的 SHA-256 一致。校验只确认文件内容一致，不能判定当前版本的回归结果。两个未执行用例均未计入通过或跳过。
+2026 年 11 月 30 日的两份运行日志分别记录了两项用例的结果。下表中的总数属于各自的历史测试套件。
+
+| 日志文件 | 用例及汇总行号 | 通过 | 失败 | 跳过 |
+| --- | --- | ---: | ---: | ---: |
+| `python-runtime.log` | 1573–1581 | 452 | 0 | 0 |
+| `desktop-python.log` | 1620–1628 | 455 | 0 | 0 |
+
+两份日志都早于 [12 月 9 日对测试文件的修改](https://github.com/Vicky-0256/hyb2/commit/509c20d)。6 份历史文件的 SHA-256 与 11 月 30 日记录一致，但未找到 `c313e4d` 的对应运行记录。两项用例均未计入本次通过或跳过数，macOS 独立测试通过数仍为 221。
 
 ## 发布前仍需补齐分发验证与历史记录
 

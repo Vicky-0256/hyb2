@@ -735,7 +735,7 @@
         (empty ? '<span class="card-fold-reason" title="' + esc(empty) + '">' + esc(empty) + "</span>" : "") + actions + "</div></section>";
     }
     const out = ['<section class="data-card region-panels-card" id="region-panels-card">',
-      '<div class="card-title-row card-fold-row"><div><h2>D, E · Region structures</h2><span class="card-note">For each direction, the most significant interaction that the enriched lineage\'s own structure forms (a predicted pair within reach of both arms), cut from both structures in the Arc map card. Structure A is condition A\'s lineage, B is condition B\'s.</span></div>' + actions + "</div>",
+      '<div class="card-title-row card-fold-row"><div><h2>D, E · Region structures</h2><span class="card-note">For each condition, compare both structures from the arc map at the enriched interaction with the lowest padj. A predicted pair in that condition must fall within reach of both arms.</span></div>' + actions + "</div>",
       '<div class="comparison-control-grid">', control("padj <", "padj", r.padj, "e.g. 0.01…", "decimal"), control("Reach (nt)", "reach", r.reach, "e.g. 50…", "numeric"), control("Flank (nt)", "flank", r.flank, "e.g. 15…", "numeric"), "</div>"];
     if (fastaShown) {
       out.push('<div class="arcmap-files">', fasta("fastaA", "Reference of A (FASTA)", r.fastaA), fasta("fastaB", "Reference of B (FASTA)", r.fastaB), "</div>");

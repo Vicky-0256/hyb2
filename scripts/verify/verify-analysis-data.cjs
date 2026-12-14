@@ -429,7 +429,7 @@ assert.equal(data.getFilteredRecords(invalidFilterState).length, 0,
   assert.match(notice({ armOneStart: "-50" }), /^Arm 1 start and Arm 1 end must be whole numbers/);
   assert.match(notice({ armOneStart: "5000", armOneEnd: "100" }), /^Arm 1 start 5,000 is after Arm 1 end 100\./);
   assert.match(notice({ armTwoStart: "0" }), /^Arm 2 start and Arm 2 end must be whole numbers/);
-  assert.match(notice({ minDg: "-5", maxDg: "-20" }), /^Minimum dG -5 is greater than Maximum dG -20\./);
+  assert.match(notice({ minDg: "-5", maxDg: "-20" }), /^Minimum ΔG \(-5\) exceeds Maximum ΔG \(-20\)\./);
   assert.equal(notice({ maxEvalue: "0", armOneStart: "5", armOneEnd: "5" }), "", "possible filters get no notice");
 }
 
@@ -686,6 +686,21 @@ assert.match(csvLines[1], /"true"/);
   assert.ok(/[^\n]\n$/.test(text), "text export " + index + " must end with exactly one newline");
 });
 assert.equal(data.comparisonLegacyNamesToTsv({ datasets: [] }), "", "an empty names table stays empty");
+{
+  const samples = [
+    { fileName: "ZAFR_REP1_1in10.hyb.gz", condition: "A" },
+    { fileName: "ZILM_REP2_1in10.hyb.gz", condition: "B" }
+  ];
+  assert.equal(data.inferComparisonCondition("ZAFR_REP3_1in10.hyb.gz", samples), "A");
+  assert.equal(data.inferComparisonCondition("ZILM_REP12_1in10.hyb", samples), "B");
+  assert.equal(data.inferComparisonCondition("ZAFR_REP3_1in20.hyb", samples), null);
+  assert.equal(data.inferComparisonCondition("unknown.hyb", samples), null);
+  samples.push({ fileName: "ZAFR_REP2_1in10.hyb", condition: "B" });
+  assert.equal(data.inferComparisonCondition("ZAFR_REP3_1in10.hyb", samples), null);
+  samples.push({ fileName: "unknown.hyb", condition: null });
+  assert.match(data.buildComparisonResults({ datasets: samples }).reason, /Assign every sample/);
+  assert.throws(() => data.comparisonLegacyNamesToTsv({ datasets: samples }), /Assign every sample/);
+}
 // merged records name their dataset next to `line`
 {
   const merged = data.recordsToCsv([Object.assign({}, homodimer, { datasetId: "d2" })], { d2: { label: "ZAFR_REP2", fileName: "ZAFR_REP2.hyb.gz" } }).split("\n");
@@ -775,6 +790,20 @@ const similarityInput = {
   measure: "records",
   normalise: "library"
 };
+{
+  const input = structuredClone(similarityInput);
+  input.datasets[0].sha256 = "a".repeat(64);
+  for (const duplicate of input.datasets.slice(1)) {
+    duplicate.summary.sha256 = " " + "A".repeat(64) + " ";
+    input.deseq = { excluded: { [duplicate.id]: true } };
+    const blocked = data.buildComparisonResults(input);
+    assert.equal(blocked.ready, false, "DESeq-only exclusions do not change descriptive Compare");
+    assert.match(blocked.reason, /same SHA-256/);
+    assert.throws(() => data.prepareComparison(input, () => true), /same SHA-256/, "reject before worker dispatch");
+    duplicate.summary.sha256 = " ";
+  }
+  assert.equal(data.buildComparisonResults(input).ready, true, "blank hashes are not duplicates");
+}
 const similarity = data.buildComparisonResults(similarityInput);
 const simByX = Object.fromEntries(similarity.cells.map(function (cell) { return [cell.x, cell]; }));
 assert.equal(simByX[0].rawA, 7);

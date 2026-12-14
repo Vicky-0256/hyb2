@@ -17,7 +17,7 @@
  *   DatasetInfo = { id, label, fileName, fileSize|null, sha256|null,
  *     sha256Unavailable: bool, condition: "A"|"B"|null, primary: bool,
  *     validRecords, supportInteractions, rnaNames: string[],
- *     rawReadInteractions?, uniqueRNAs?, uniquePairs?, invalidRecords?,
+ *     rawReadInteractions?, rawReadCountRecords?, uniqueRNAs?, uniquePairs?, invalidRecords?,
  *     homodimerRecords?,      // optional per-dataset Overview counts
  *     reference: null | { fileName, fileSize|null, sha256|null,
  *       sha256Unavailable: bool, sequenceCount,
@@ -314,7 +314,7 @@
     "skippedCommentLines", "supportInteractions", "rawReadInteractions", "rawReadCountRecords", "withDg",
     "supportMetadataRecords", "overlapScoreRecords", "canonicalRecords", "legacyClusterRecords",
     "ambiguousColumn16Records", "inferredChimeraTypeRecords", "intraRecords", "intraSupport", "interRecords", "interSupport",
-    "homodimerRecords", "homodimerRawReads", "omittedErrorCount"
+    "homodimerRecords", "homodimerRawReads", "homodimerRawReadCountRecords", "omittedErrorCount"
   ];
 
   // Merged summary for several datasets. Count lists are rebuilt from the
@@ -334,10 +334,12 @@
       });
       (entry.summary.errors || []).forEach(function (error) {
         if (merged.errors.length < merged.errorSampleLimit) {
-          merged.errors.push(Object.assign({ datasetId: entry.id }, error));
+          merged.errors.push(Object.assign({}, error, { datasetId: entry.id, fileName: entry.fileName }));
         }
       });
     });
+    if (!merged.rawReadCountRecords) merged.rawReadInteractions = null;
+    if (!merged.homodimerRawReadCountRecords) merged.homodimerRawReads = null;
     merged.errorSampleCount = merged.errors.length;
     merged.omittedErrorCount = Math.max(0, merged.invalidRecords - merged.errors.length);
     merged.errorSampleTruncated = merged.omittedErrorCount > 0;
@@ -395,6 +397,9 @@
         return right.support - left.support || left.rnaOne.localeCompare(right.rnaOne) || left.rnaTwo.localeCompare(right.rnaTwo);
       })
       .slice(0, 10);
+    merged.rnaCounts.concat(merged.pairCounts).forEach(function (item) {
+      if (!item.rawReadCountRecords) item.rawReads = null;
+    });
     merged.chimeraTypes = Object.keys(chimeraTypeMap).map(function (key) { return chimeraTypeMap[key]; })
       .sort(function (left, right) { return right.records - left.records || left.name.localeCompare(right.name); });
     merged.uniqueRNAs = Object.keys(rnaMap).length;
@@ -693,7 +698,8 @@
         validRecords: dataset.summary.validRecords || 0,
         supportInteractions: dataset.summary.supportInteractions || 0,
         rnaNames: (dataset.summary.rnaNames || []).slice(),
-        rawReadInteractions: dataset.summary.rawReadCountRecords ? dataset.summary.rawReadInteractions || 0 : null,
+        rawReadInteractions: dataset.summary.rawReadCountRecords ? dataset.summary.rawReadInteractions : null,
+        rawReadCountRecords: dataset.summary.rawReadCountRecords || 0,
         uniqueRNAs: dataset.summary.uniqueRNAs || 0,
         uniquePairs: dataset.summary.uniquePairs || 0,
         invalidRecords: dataset.summary.invalidRecords || 0,

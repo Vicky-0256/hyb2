@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -129,7 +130,7 @@ func TestPageShortcuts(t *testing.T) {
 		waitFlush(a)
 	}
 	press(ui.KeyG)
-	if !a.chord || !tt.HasText("g then: d Data · o QC · i Interactions · c Contact map · v Viewpoint · r Region · b Binding energies · p Compare · s Structure · e Report") {
+	if !a.chord || !tt.HasText("g then: d Data · o QC · i Interactions · c Contact map · v Viewpoint · r Region explorer · b Binding energies · p Compare · s RNA structure · e Report") {
 		t.Fatalf("chord %v: %q", a.chord, tt.Texts())
 	}
 	press(ui.KeyB)
@@ -177,7 +178,7 @@ func TestHelpKeysAndReferenceLinks(t *testing.T) {
 	a.Navigate("explore", nil)
 	a.helpOpen = true
 	tt.Frame()
-	for _, text := range []string{"g then a letter", "[ and ]", "Previous / next page", "Import check", "Privacy", "Binding energies recalculates"} {
+	for _, text := range []string{"g then a letter", "[ and ]", "Previous / next page", "Import check", "Privacy", "Binding energies: recalculate ΔG"} {
 		if !tt.HasText(text) && !strings.Contains(strings.Join(tt.Texts(), "\n"), text) {
 			t.Fatalf("help lacks %q: %q", text, tt.Texts())
 		}
@@ -324,6 +325,55 @@ func (f *uiStateFake) UpdateUIState(path string, state core.Obj) (core.Obj, erro
 	return core.Obj{"ok": true}, nil
 }
 
+func TestStopDrainsQueuedUIState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &uiStateFake{fakeBackend: newFake(t), gate: make(chan struct{})}
+		a := New(f, nil, "")
+		a.Open("/projects/zikv.hyb2proj")
+		waitFlush(a)
+		a.Navigate("qc", nil)
+		synctest.Wait()
+		a.Navigate("report", nil)
+		time.AfterFunc(time.Millisecond, func() { close(f.gate) })
+		a.Stop()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if len(f.written) == 0 || f.written[len(f.written)-1] != "report" {
+			t.Errorf("shutdown before the last page was saved: %v", f.written)
+		}
+	})
+}
+
+type unavailableTasks struct{ *fakeBackend }
+
+func (f unavailableTasks) ListTasks(string) ([]core.Obj, error) {
+	return nil, errors.New("cannot read runs")
+}
+
+func TestTaskDrawerRetriesFailedListing(t *testing.T) {
+	f := newFake(t)
+	f.tasks = []core.Obj{{"task_id": "old-1", "kind": "structure", "status": "succeeded"}}
+	a := New(unavailableTasks{f}, nil, "")
+	a.Open("/projects/zikv.hyb2proj")
+	waitFlush(a)
+	a.drawerOpen = true
+	tt := ui.NewTester(a.View, 1280, 820)
+	settle(a, tt)
+	snapshot(t, tt, "tasks-error")
+	if tt.HasText("No tasks in this project yet.") || !tt.HasText("Retry") {
+		t.Fatalf("no task recovery action: %q", tt.Texts())
+	}
+	a.B = f
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, tt)
+	snapshot(t, tt, "tasks-recovered")
+	if a.Tasks["old-1"].Status != "succeeded" || tt.HasText("Retry") {
+		t.Fatalf("tasks after retry: %q", tt.Texts())
+	}
+}
+
 func TestSaveUIStateInOrderLatestWins(t *testing.T) {
 	f := &uiStateFake{fakeBackend: newFake(t), gate: make(chan struct{})}
 	a := New(f, nil, "")
@@ -333,7 +383,7 @@ func TestSaveUIStateInOrderLatestWins(t *testing.T) {
 	waitIdle := func() {
 		for i := 0; i < 400; i++ {
 			a.uiSaves.mu.Lock()
-			idle := !a.uiSaves.writing
+			idle := a.uiSaves.done == nil
 			a.uiSaves.mu.Unlock()
 			if idle {
 				return

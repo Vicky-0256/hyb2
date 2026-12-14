@@ -71,6 +71,52 @@ func openReport(t *testing.T) (*App, *reportFake) {
 	return a, f
 }
 
+func TestReportSourceReads(t *testing.T) {
+	d := &reportData{Ready: []string{"missing", "partial", "zero"}, Samples: []reportSample{
+		{ID: "missing", Counts: &qcStats{Records: 3}},
+		{ID: "partial", Counts: &qcStats{Records: 4, Reads: 1234, ReadRecords: 2}},
+		{ID: "zero", Counts: &qcStats{Records: 1, ReadRecords: 1}},
+	}}
+	rows := d.sampleTable().Rows
+	for i, want := range []string{"—", "1,234\n2 known", "0"} {
+		if rows[i][3] != want {
+			t.Errorf("source reads: %q, want %q", rows[i][3], want)
+		}
+	}
+	r := buildResultRecord(d, time.Time{})
+	table := r.Tables[0]
+	if table.File != "tables/samples.tsv" || table.Header[9] != "records_with_reads" {
+		t.Fatal(table.File, table.Header)
+	}
+	for i, want := range []string{"NA/0", "1234/2", "0/1"} {
+		if got := table.Rows[i][5] + "/" + table.Rows[i][9]; got != want {
+			t.Errorf("reads/known: %s, want %s", got, want)
+		}
+	}
+}
+
+func TestReportSummaryFailureIsNotZero(t *testing.T) {
+	a, f := openReport(t)
+	delete(f.queries, "analysis_summary")
+	d := gatherReport(f, reportInput{project: *a.Project})
+	if !strings.Contains(strings.Join(d.Notes, "\n"), "Could not read the samples' counts") || d.conditionTable().Rows[0][3] != "—" {
+		t.Fatal(d.Notes, d.Conditions)
+	}
+	r := buildResultRecord(d, time.Time{})
+	if got := r.Results[0]; got.Key != "valid_records" || got.Status != "failed" || got.Value != nil {
+		t.Fatal(got)
+	}
+	for _, table := range r.Tables {
+		if table.File == "tables/samples.tsv" {
+			t.Fatal("unexpected samples table after summary failure")
+		}
+	}
+	d = &reportData{Ready: []string{"empty"}, Samples: []reportSample{{ID: "empty", Counts: &qcStats{}}}}
+	if got := buildResultRecord(d, time.Time{}).Results[0]; got.Status != "no_result" || got.Value != int64(0) {
+		t.Fatal(got)
+	}
+}
+
 func TestReportPageSections(t *testing.T) {
 	a, _ := openReport(t)
 	tt := ui.NewTester(a.View, 1100, 2600)
@@ -128,11 +174,7 @@ func TestReportPageSections(t *testing.T) {
 	if len(st.Arcs) != 1055 || st.Start != 3170 || st.End != 6229 {
 		t.Fatalf("structure arcs %d %d-%d", len(st.Arcs), st.Start, st.End)
 	}
-	snapshot(t, tt, "report")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "report-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "report")
 
 	// A narrower window: the wide tables scroll sideways, and come back
 	// when the window grows again, to the default width.
@@ -203,7 +245,7 @@ func TestReportChimericMapped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<th class="num">Chimeric / mapped</th>`, `35%<br><span class="sub">entered</span>`, "or entered by hand for an imported .hyb"} {
+	for _, want := range []string{`<th class="num">HYB records</th>`, `<th class="num">Source reads</th>`, `<th class="num">Chimeric / mapped</th>`, `35%<br><span class="sub">entered</span>`, "manual counts for imported HYB files"} {
 		if !strings.Contains(string(html), want) {
 			t.Errorf("HTML lacks %q", want)
 		}
@@ -239,7 +281,7 @@ func TestReportExportHTML(t *testing.T) {
 	for _, want := range []string{"<h2>Before you report these results</h2>",
 		"<li>These results cover the 6 analysed samples of this project;",
 		"<li>Differential tests are DESeq2 on 10-nt contact maps;",
-		"<li>Structures are computational predictions guided by chimeric reads;"} {
+		"<li>Structures are computational predictions. Verify key helices independently,"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("export lacks %q", want)
 		}
@@ -324,7 +366,7 @@ func TestReportRunSettings(t *testing.T) {
 		t.Fatalf("changed reads not noted: %q", note)
 	}
 	s.Outputs.Hyb = ""
-	if text, _ := reportRunSettings(project, s); text != "not run yet" {
+	if text, _ := reportRunSettings(project, s); text != "Not run" {
 		t.Fatalf("not run: %q", text)
 	}
 	// A failed run is not "not run".

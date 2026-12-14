@@ -252,6 +252,76 @@ noStorage.sync();
 assert.equal(noStorage.root.dataset.motion, 'full');
 console.log('motion-preferences: ok');
 
+// Resize the same DOM without navigating or rendering another scene.
+{
+  let resize;
+  let rowTop = 216;
+  let glider;
+  const sidebar = {
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ top: 60, left: 0 }),
+    querySelector: selector => selector.includes("nav-glider") ? glider : active,
+    classList: { add() {}, remove() {} },
+    insertBefore(node) { assert.ok(!glider, "only one glider per sidebar"); glider = node; }
+  };
+  const active = {
+    getAttribute: () => "report",
+    getBoundingClientRect: () => ({ top: 60 + rowTop - sidebar.scrollTop, left: 12, width: 215, height: rowTop ? 37 : 0 })
+  };
+  const sandbox = {
+    app: { querySelector: () => sidebar },
+    document: { createElement: () => ({ style: {}, setAttribute() {}, remove() { glider = null; } }) },
+    window: { addEventListener(type, fn) { if (type === "resize") resize = fn; } },
+    lastGliderTop: null, gliderFrom: null
+  };
+  vm.runInNewContext(motionJs.slice(motionJs.indexOf("// Sidebar glider"), motionJs.indexOf("// Eyebrow decode")) + "placeGlider(null);", sandbox);
+  assert.equal(glider.style.top, "216px");
+  for (const top of [81, 216, 0, 216]) {
+    rowTop = top;
+    sidebar.scrollTop = top ? 50 : 0;
+    resize();
+    if (top) assert.equal(glider.style.top, top + "px", "position in scrolled sidebar content coordinates");
+    else assert.ok(!glider, "no glider on the hidden mobile sidebar");
+  }
+}
+
+{
+  const nav = {
+    clientWidth: 390, scrollWidth: 742, scrollLeft: 0,
+    querySelector: () => ({ offsetLeft: 660, offsetWidth: 60 }),
+    addEventListener() { assert.fail("resize must not add another scroll listener"); },
+    classList: { toggle() {} }
+  };
+  const listener = appJs.match(/window\.addEventListener\("resize",.*?\n/);
+  const functions = appJs.slice(appJs.indexOf("  function revealActiveMobileNav("), appJs.indexOf("  function renderNavButton("));
+  let resize;
+  vm.runInNewContext(functions + listener[0], {
+    window: { addEventListener(type, fn) { resize = fn; } },
+    document: { documentElement: { dataset: { motion: "full" } } },
+    app: { querySelector: () => nav }
+  });
+  resize();
+  assert.equal(nav.scrollLeft, 352);
+  nav.clientWidth = 320;
+  resize();
+  assert.equal(nav.scrollLeft, 422, "keep the last tab in view when the phone viewport narrows");
+}
+
+{
+  const header = appJs.slice(appJs.indexOf("  function renderWorkspaceHeader("), appJs.indexOf("  function analysisScopes("));
+  const render = vm.runInNewContext(header + "renderWorkspaceHeader", {
+    state: { summary: { fileName: "example.hyb" } },
+    renderBrand: () => "", desktopEntriesShown: () => false, renderDisplayButton: () => "",
+    escapeHtml: String, escapeAttribute: String, renderHeaderDatasets: () => picker
+  });
+  let picker = "";
+  assert.match(render(), /header-file-name[^>]*>example\.hyb/);
+  picker = '<select id="analysis-scope"></select>';
+  assert.doesNotMatch(render(), /header-file-name/);
+  assert.match(render(), /ready-chip.*analysis-scope/);
+}
+console.log("responsive-navigation: ok");
+
 // ------------------------------------------------- palette theme switch
 // The palette's "Switch to dark/light theme" used to open the Display panel
 // to press its switch, and left the panel open (g c then did nothing until

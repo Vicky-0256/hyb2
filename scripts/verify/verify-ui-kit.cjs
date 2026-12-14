@@ -93,7 +93,38 @@ const kitCss = fs.readFileSync(web("ui-kit.css"), "utf8");
 assert.match(kitCss, /\.export-menu-list \{/);
 assert.match(kitCss, /\.export-menu\.export-menu--start \.export-menu-list \{\s*right: auto;\s*left: 0;/, "a list that would leave the screen opens rightwards");
 assert.match(kitCss, /\.cell-truncate:not\(td\):not\(th\) \{\s*display: block;/, "outside a table, .cell-truncate keeps its width");
-assert.match(fs.readFileSync(web("ui-kit.js"), "utf8"), /addEventListener\("toggle"/);
+assert.match(kitCss, /\.export-menu-list \{[^}]*overflow-y: auto;/);
+assert.match(kitCss, /\.export-menu--above \.export-menu-list \{\s*top: auto;\s*bottom:/);
+
+// A short workspace has fixed chrome at both ends. Refit an already-open
+// menu on rotation without resetting focus or retaining its old direction.
+const events = {};
+const classes = new Set();
+const list = { style: {}, scrollHeight: 270, getBoundingClientRect: () => ({ left: 30 }), contains: () => false };
+const menu = {
+  open: true, matches: () => true, querySelector: () => list, querySelectorAll: () => [],
+  getBoundingClientRect: () => ({ top: 158, bottom: 202 }),
+  classList: { remove: name => classes.delete(name), toggle: (name, on) => on ? classes.add(name) : classes.delete(name) }
+};
+const nav = { offsetHeight: 54, getBoundingClientRect: () => ({ top: 266 }) };
+const addEventListener = (name, fn) => { events[name] = fn; };
+const win = { innerHeight: 320, addEventListener };
+const doc = {
+  addEventListener, querySelectorAll: () => [menu],
+  querySelector: selector => selector === ".mobile-nav" ? nav : { getBoundingClientRect: () => ({ bottom: 58 }) }
+};
+vm.runInNewContext(fs.readFileSync(web("ui-kit.js"), "utf8"), { window: win, document: doc });
+events.toggle({ target: menu });
+assert.ok(classes.has("export-menu--above"));
+assert.equal(list.style.maxHeight, "90px");
+menu.getBoundingClientRect = () => ({ top: 80, bottom: 124 });
+events.resize();
+assert.ok(!classes.has("export-menu--above"));
+assert.equal(list.style.maxHeight, "132px", "stop before the mobile nav");
+nav.offsetHeight = 0;
+win.innerHeight = 800;
+events.resize();
+assert.ok(parseFloat(list.style.maxHeight) >= list.scrollHeight, "no space reserved for hidden navigation");
 
 // ---- K9
 const desk = kit.desktop;

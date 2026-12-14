@@ -37,8 +37,9 @@ context.window.crypto = globalThis.crypto;
 context.window.HYB2_BUILD = { commit: "0123456789abcdef0123" };
 context.window.Hyb2Data = {
   recordsToCsv: function (records) {
-    return ["sequence_id,rna_1,rna_1_start,rna_1_end,rna_2,rna_2_start,rna_2_end,support_count,dG"].concat(records.map(function (r) {
-      return [r.id, r.rnaOne, r.rnaOneStart, r.rnaOneEnd, r.rnaTwo, r.rnaTwoStart, r.rnaTwoEnd, r.supportCount, r.dg === null ? "" : r.dg].map(function (v) {
+    return ["sequence_id,rna_1,rna_1_start,rna_1_end,rna_2,rna_2_start,rna_2_end,support_count,dG,overlap_score,homodimer_overlap_ge_5,chimera_type,chimera_type_source"].concat(records.map(function (r) {
+      return [r.id, r.rnaOne, r.rnaOneStart, r.rnaOneEnd, r.rnaTwo, r.rnaTwoStart, r.rnaTwoEnd, r.supportCount, r.dg === null ? "" : r.dg,
+        r.overlapScore ?? "", !!r.isHomodimer, r.chimeraType || "", r.chimeraTypeSource || ""].map(function (v) {
         const text = String(v);
         return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
       }).join(",");
@@ -164,6 +165,19 @@ assert.equal(record.steps.find(function (s) { return s.key === "structure"; }).c
 assert.equal(record.steps.find(function (s) { return s.key === "contact_map"; }).completedAt, null, "computed on demand: no completion time");
 assert.match(record.run.id, /^run-[0-9a-f]{16}$/);
 assert.equal(R.build(full, { generatedAt: "2026-10-17T00:00:00.000Z", interactionRows: records, interactionTotal: 3 }).run.id, record.run.id, "same inputs and results: same run id, whatever the export time");
+{
+  const regrouped = JSON.parse(JSON.stringify(full));
+  const comparison = regrouped.comparison;
+  const run = () => R.build(regrouped, { interactionRows: records, interactionTotal: 3 }).run.id;
+  comparison.datasets[1].id = "comparison_other_session_0";
+  assert.equal(run(), record.run.id, "temporary dataset IDs do not identify the run");
+  comparison.datasets[0].condition = "B";
+  const primaryChanged = run();
+  assert.notEqual(primaryChanged, record.run.id, "the primary assignment counts too");
+  comparison.datasets[1].condition = "A";
+  assert.notEqual(run(), primaryChanged, "a secondary assignment changes the run");
+  assert.notEqual(run(), record.run.id, "swapping groups with unchanged aggregate counts changes the run");
+}
 const changed = JSON.parse(JSON.stringify(full));
 changed.contact.matrix.cells.pop();
 assert.notEqual(R.build(changed, { interactionRows: records, interactionTotal: 3 }).run.id, record.run.id, "a different result: a different run id");
@@ -217,9 +231,9 @@ record.results.forEach(function (r) {
   assert.equal(shown[r.id], R.formatValue(r), r.id + " on the Report page = record");
 });
 assert.match(html, /Results at a glance/);
-// Export: For people and one Result package; the page names each table's file
+// Export: Offline report and one Result package; the page names each table's file
 // in the package and offers no download of its own
-assert.deepEqual(Array.from(html.matchAll(/data-action="report-export" data-audience="(\w+)">([^<]*)</g), function (m) { return m[1] + " " + m[2]; }), ["people For people", "package Result package"]);
+assert.deepEqual(Array.from(html.matchAll(/data-action="report-export" data-audience="(\w+)">([^<]*)</g), function (m) { return m[1] + " " + m[2]; }), ["people Offline report", "package Result package"]);
 assert.doesNotMatch(html, /For AI|For further analysis|data-audience="(?:ai|analysis)"/);
 assert.ok(html.indexOf("<code>tables/top_rnas.tsv</code>") > 0, "a table names its file");
 assert.doesNotMatch(html, /report-export-file|>Download</);
@@ -232,6 +246,28 @@ assert.match(html, /<strong>Scope<\/strong> Session report/);
 const pkg = R.files(record);
 const byPath = function (list, p) { return list.find(function (f) { return f.path === p; }); };
 const md = byPath(pkg, "report.md").text;
+for (const [normalise, measure, unit, p] of [
+  ["library", "records", "records per million valid records", 1],
+  ["library", "support", "cluster support units per million support units", 1],
+  ["none", "records", "raw records", 0.5],
+  ["none", "support", "raw cluster support units", 0.5]
+]) {
+  const selected = R.build({ ...full, comparison: { ...full.comparison, normalise, measure, similarityMinimum: "10" } }, { steps: ["comparison"] });
+  const files = R.files(selected);
+  const dictionary = JSON.parse(byPath(files, "data_dictionary.json").text);
+  const columns = dictionary.tables.find(t => t.file === "tables/compare_cells.tsv").columns;
+  for (const name of ["condition_a", "condition_b"]) {
+    const column = columns.find(c => c.name === name);
+    assert.equal(column.unit, unit);
+    assert.ok(column.description.includes(unit));
+  }
+  const formula = `log₂((A + ${p}) / (B + ${p}))`;
+  assert.match(columns.find(c => c.name === "similarity").description, /zero if either condition falls below 10\./);
+  assert.ok(columns.find(c => c.name === "log2_effect").description.includes(formula));
+  const markdown = byPath(files, "report.md").text;
+  assert.ok(markdown.includes(unit) && markdown.includes(formula));
+  assert.doesNotMatch(markdown, /DESeq2|adjusted p-values/);
+}
 record.results.forEach(function (r) {
   const row = "| " + r.id + " | " + r.step + " | " + r.label.replace(/\|/g, "\\|") + " | " + R.formatValue(r) + " | ";
   assert.ok(md.indexOf(row) >= 0, r.id + " in report.md: " + row);
@@ -263,6 +299,10 @@ assert.deepEqual(Array.from(byPath(pkg, "tables/top_rnas.tsv").fields), ["name",
 // so, and the per-pair table keeps the plain per-record wording
 const dictionaryTable = function (file) { return JSON.parse(byPath(pkg, "data_dictionary.json").text).tables.find(function (t) { return t.file === file; }); };
 const describes = function (file, column) { return dictionaryTable(file).columns.find(function (c) { return c.name === column; }).description; };
+assert.match(describes("tables/interactions.tsv", "overlap_score"), /17-column HYB2.*column 17 in 18-column sam2hyb/);
+assert.match(describes("tables/interactions.tsv", "chimera_type"), /17-column HYB2.*column 18 in 18-column sam2hyb/);
+assert.match(describes("tables/interactions.tsv", "chimera_type_source"), /column_17.*column_18.*inferred/);
+assert.match(describes("tables/interactions.tsv", "homodimer_overlap_ge_5"), /same RNA and overlap score >= 5/);
 assert.match(dictionaryTable("tables/top_rnas.tsv").scope, /each record counts once per arm/);
 // table scopes (Report data notes, manifest.json, data_dictionary.json): a
 // count of one is singular, larger counts have thousands separators
@@ -271,6 +311,15 @@ assert.equal(tableScope(record, "tables/viewpoint_bins.tsv"), "1 bin");
 assert.equal(tableScope(record, "tables/contact_map_cells.tsv"), "all 2 non-empty cells");
 assert.equal(tableScope(record, "tables/compare_cells.tsv"), "1 comparable bin");
 assert.equal(tableScope(record, "tables/compare_datasets.tsv"), "all 2 datasets");
+{
+  const pending = R.build({ ...full, comparison: { datasets: [
+    ...full.comparison.datasets, { id: "d3", fileName: "unknown.hyb", label: "pending", condition: null, summary: { validRecords: 17 } }
+  ] } });
+  assert.equal(status(pending, "comparison"), "not_run", "unassigned samples must not keep report export waiting");
+  assert.match(byPath(R.files(pending), "tables/compare_datasets.tsv").text, /unknown\.hyb\tpending\t\tUnassigned\t17/);
+  const replicates = full.comparison.datasets.map(d => ({ ...d, condition: "A" }));
+  assert.equal(status(R.build({ ...full, comparison: { datasets: replicates } }), "comparison"), "not_run");
+}
 assert.equal(tableScope(record, "tables/interactions.tsv"), "all 3 filtered records");
 const manyBins = Object.assign({}, full, { viewpoint: { rna: "RNA_A", results: Object.assign({}, full.viewpoint.results, { end: 108070, max: 1,
   bins: Array.from({ length: 10807 }, function (_, i) { return { start: i * 10 + 1, end: i * 10 + 10, value: i % 2 }; }) }) } });
@@ -300,6 +349,25 @@ assert.equal(selected.run.id, record.run.id, "a selection is a view of the same 
 assert.ok(selected.scope.omittedSteps.indexOf("S12") >= 0);
 assert.match(R.reportMarkdown(selected), /Scope: \*\*Selected results report\*\*\. Only the steps the researcher chose/);
 const selectedFiles = R.files(selected);
+{
+  context.window.Hyb2Evidence = { reportCards: s => s.evidence.cards };
+  const researched = { ...full, evidence: { cards: [{ status: "success", hit_count: 4, entries: [] }] } };
+  const omitted = R.build(researched, { steps: ["parse"] });
+  const retained = R.build(researched, { steps: ["literature_search"] });
+  delete context.window.Hyb2Evidence;
+  const files = R.files(omitted);
+  const evidence = JSON.parse(byPath(files, "evidence.json").text);
+  assert.deepEqual(Object.keys(JSON.parse(byPath(files, "provenance.json").text).methods), ["parsing"]);
+  assert.deepEqual(JSON.parse(byPath(files, "provenance.json").text).inputs.map(input => input.fileName), ["sample.hyb"]);
+  assert.doesNotMatch(byPath(files, "report.md").text, /ref\.fa|other\.hyb/);
+  assert.ok(R.build(full, { steps: ["structure"] }).inputs.some(input => input.fileName === "ref.fa"));
+  assert.deepEqual(evidence.sources, []);
+  assert.deepEqual(evidence.literature_search, { status: "not_run", lookups: 0, includedInReport: 0, hit_count: null });
+  assert.deepEqual(JSON.parse(byPath(files, "summary.json").text).literature_search, evidence.literature_search);
+  assert.doesNotMatch(byPath(files, "report.md").text, /## External sources|Literature search status|External sources \(S13\)|Structures \(S09/);
+  assert.match(R.reportMarkdown(retained), /4 hits in the added cards/);
+  assert.equal(retained.run.id, omitted.run.id);
+}
 assert.match(byPath(selectedFiles, "README.md").text, /\*\*This is a selected-results package, not the whole session\.\*\*/);
 assert.ok(!byPath(selectedFiles, "results/structure_prediction.json"), "a left-out step's structure is not exported");
 assert.deepEqual(schemaCheck.validate(schemaFor(selectedFiles, byPath(selectedFiles, "summary.json").text), JSON.parse(byPath(selectedFiles, "summary.json").text)), []);
@@ -362,6 +430,19 @@ assert.equal(dualJson.positionOffset, 0, "a dual-reference result has no single 
 assert.deepEqual(dualJson.strandLengths, [4, 4]);
 assert.equal(dualJson.sourceSegments.length, 2);
 assert.equal(dualJson.energyMetadata.energy_kind, "heuristic");
+for (const energy of [null, "  ", 0]) {
+  const copy = JSON.parse(JSON.stringify(dualState));
+  const prediction = copy.structure.result;
+  for (const item of [prediction, ...prediction.candidates]) Object.assign(item, { energy, effectiveEnergy: energy });
+  const built = R.build(copy);
+  const expected = energy === 0 ? 0 : null;
+  assert.equal(result(built, "R38").value, expected);
+  const json = JSON.parse(byPath(R.files(built), "results/structure_prediction.json").text);
+  for (const item of [json, ...json.candidates]) {
+    assert.equal(item.energy, expected);
+    assert.equal(item.effectiveEnergy, expected);
+  }
+}
 const dualDbn = byPath(dualFiles, "results/structure_prediction.dbn");
 assert.match(dualDbn.text, /GGGA&AACC\n\(\(\(\.&\.\)\)\)/);
 assert.equal(dualRecord.structures.find(item => item.file === dualDbn.path).length, 8);

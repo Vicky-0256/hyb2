@@ -217,7 +217,7 @@
         Array.prototype.forEach.call(scopeSelect.options, function (option) {
           out.push({
             group: "Samples",
-            label: "Analyse " + option.textContent.trim(),
+            label: "Select: " + option.textContent.trim(),
             hint: "",
             icon: "page",
             current: option.selected,
@@ -1036,7 +1036,10 @@
   // Layout is read only when the current page changed (or after a resize):
   // a re-render of the same page just puts the saved scroll position back.
   let sidebarPage = null;
-  window.addEventListener("resize", function () { sidebarPage = null; }, { passive: true });
+  window.addEventListener("resize", function () {
+    sidebarPage = null;
+    if (app) keepSidebarScroll();
+  }, { passive: true });
 
   function keepSidebarScroll() {
     const sidebar = app.querySelector(".sidebar");

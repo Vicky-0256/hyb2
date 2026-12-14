@@ -959,7 +959,7 @@
     const shown = model.overlay.filter(function (o) { return o.j >= start && o.i <= end; });
     const up = shown.filter(function (o) { return o.up; }).length;
     return "Arc map of " + formatNumber(start) + "–" + formatNumber(end) + " nt: " + formatNumber(shown.length) + " HYB differential arcs, " +
-      formatNumber(up) + " higher in " + (s.labelOne || "condition A") + " (above, red) and " + formatNumber(shown.length - up) + " higher in " +
+      formatNumber(up) + " higher in " + (s.labelOne || "condition A") + " (above, vermilion) and " + formatNumber(shown.length - up) + " higher in " +
       (s.labelTwo || "condition B") + " (below, cyan)" +
       (s.showStructures ? "; predicted structure pairs: " + formatNumber(model.pairsA.length) + " in A" + (s.b ? ", " + formatNumber(model.pairsB.length) + " in B" : "") : "") +
       (model.features.length ? "; gene track with " + formatNumber(model.features.length) + " features" : "") + ".";
@@ -1092,7 +1092,7 @@
     }
     const out = [
       '<section class="data-card arcmap-card" id="arcmap-card">',
-      '<div class="card-title-row card-fold-row"><div><h2>C · Arc map</h2><span class="card-note">HYB-derived merged differential interactions: condition A above in red, condition B below in cyan; arc height follows span, opacity −log10(padj) (full at 20). Its padj cutoff is separate from the differential test\'s; structures are optional overlays. Files stay in this browser.</span></div>' + actions + "</div>",
+      '<div class="card-title-row card-fold-row"><div><h2>C · Arc map</h2><span class="card-note">Higher in A: vermilion above. Higher in B: cyan below. Taller arcs span longer distances. Opacity increases with −log₁₀(padj), up to 20. This map has its own padj cutoff.</span></div>' + actions + "</div>",
       '<div class="arcmap-files">',
       fileRow("a", "Reference structure A (optional; .dbn / .ct)", ".dbn,.db,.ct,.txt", s.a && s.a.name, s.a ? formatNumber(s.a.pairs.length) + " pairs · " + formatNumber(s.a.length) + " nt" : ""),
       fileRow("b", "Reference structure B (optional)", ".dbn,.db,.ct,.txt", s.b && s.b.name, s.b ? formatNumber(s.b.pairs.length) + " pairs" : ""),
@@ -1106,7 +1106,7 @@
       select("Condition A cells are on", "oneOn", s.oneOn, [["a", "A's reference"], ["b", "B's reference"]]),
       select("Condition B cells are on", "twoOn", s.twoOn, [["a", "A's reference"], ["b", "B's reference"]]),
       select("Structure overlay", "showStructures", s.showStructures ? "yes" : "no", [["no", "Off · HYB interactions only"], ["yes", "Show predicted structures"]]),
-      select("Structure colours", "mono", s.mono ? "mono" : "colour", [["mono", "Default colours"], ["colour", "A red, B cyan"]]),
+      select("Structure colours", "mono", s.mono ? "mono" : "colour", [["mono", "Default colours"], ["colour", "A vermilion, B cyan"]]),
       // empty means the whole structure: the placeholder says so in words,
       // so that an empty field does not read as a disabled one
       control("From (nt)", "start", s.start, "Start, e.g. 1…", "numeric"),

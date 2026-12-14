@@ -111,7 +111,7 @@ func TestCompareResultsAndActions(t *testing.T) {
 	}
 	for _, text := range []string{"Differential tests", "AFR (2 merged) vs BRA (2 merged)", "SUB (2 merged) vs AFR (2 merged)",
 		"82,132", "Cells tested", "1,023,236 of 1,121,855 (the rest have a total count of 2 or less)", "Significant (padj < 0.05)", "82,132 cells",
-		"25,276 cells · 742 interactions", "56,856 cells · 1,547 interactions", "1.0846 · 1.6905 · 1.1376 · 0.5441", "Run time", "23.3 s",
+		"2,289 interactions", "742 interactions", "25,276 cells", "1,547 interactions", "56,856 cells", "1.0846 · 1.6905 · 1.1376 · 0.5441", "Run time", "23.3 s",
 		"Merged interactions (300)", "The map shows the 1,500 strongest of 82,132 significant cells.",
 		// the web card's controls, colour bar and table
 		"Zoom in", "Zoom out", "Reset zoom", "Scroll to zoom · drag to pan · double-click to reset", "−log10 padj (opacity); colour: direction",
@@ -124,11 +124,7 @@ func TestCompareResultsAndActions(t *testing.T) {
 	if n := len(p.heat.Cells()); n != 1500 {
 		t.Fatalf("heatmap cells %d", n)
 	}
-	snapshot(t, tt, "compare")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "compare-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "compare")
 
 	// Direction filter.
 	p.direction = 1
@@ -198,7 +194,7 @@ func TestCompareResultsAndActions(t *testing.T) {
 	if p.row != 0 {
 		t.Fatalf("row lost: %d", p.row)
 	}
-	if err := tt.Click("Region"); err != nil {
+	if err := tt.Click("Region explorer"); err != nil {
 		t.Fatal(err)
 	}
 	if explore.options["view"] != "region" {
@@ -414,7 +410,8 @@ func TestCompareQuickView(t *testing.T) {
 		t.Fatal(err)
 	}
 	csSettle(a, tt)
-	if !tt.HasText("Quick view · SUB · 2 samples merged vs AFR · 2 samples merged") {
+	if !tt.HasText("Quick view · SUB · 2 samples merged vs AFR · 2 samples merged") ||
+		!strings.Contains(strings.Join(tt.Texts(), " "), "Log₂ ratio of mean counts (A/B) adds a pseudocount of 1 to each mean") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	rows := p.quickRows()

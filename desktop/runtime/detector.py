@@ -407,12 +407,16 @@ class RuntimeDetector:
         if not command:
             return ProbeResult("platform.wsl", "unavailable", "wsl", summary="WSL executable was not found")
         try:
-            completed = subprocess.run([command, "--list", "--quiet"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=self.timeout_seconds, check=False)
-            distributions = [line.strip().replace("\x00", "") for line in (completed.stdout or "").splitlines() if line.strip()]
-            platform_info.wsl = bool(distributions) or completed.returncode == 0
+            completed = subprocess.run([command, "--list", "--quiet"], capture_output=True, timeout=self.timeout_seconds, check=True)
+            # wsl.exe writes UTF-16LE to a pipe, even on UTF-8 Windows systems.
+            raw = completed.stdout
+            encoding = "utf-16-le" if b"\x00" in raw or raw.startswith(b"\xff\xfe") else "utf-8"
+            output = raw.decode(encoding).lstrip("\ufeff")
+            distributions = [line.strip() for line in output.splitlines() if line.strip()]
+            platform_info.wsl = bool(distributions)
             platform_info.wsl_distributions = distributions
             return ProbeResult("platform.wsl", "available" if platform_info.wsl else "degraded", "wsl", command, summary="WSL distributions: " + (", ".join(distributions) or "none"))
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as exc:
             return ProbeResult("platform.wsl", "degraded", "wsl", command, summary="WSL exists but could not be queried", error=str(exc))
 
     def _deseq_probe(self, probes: Sequence[ProbeResult]) -> ProbeResult:

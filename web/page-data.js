@@ -193,7 +193,7 @@
           supportInteractions: dataset.supportInteractions,
           rnaNames: dataset.rnaNames || []
         },
-        condition: prior ? prior.condition : (dataset.condition || (dataset.primary ? "A" : "B")),
+        condition: prior ? prior.condition : (dataset.condition || (dataset.primary ? "A" : null)),
         label: prior ? prior.label : (dataset.label || data().datasetLabel(dataset.fileName, dataset.primary ? "Primary" : ""))
       };
     });
@@ -662,7 +662,7 @@
           });
           const hasA = assigned.some(function (dataset) { return dataset.condition === "A"; });
           const hasB = assigned.some(function (dataset) { return dataset.condition === "B"; });
-          if (!comparison.rnaX || !comparison.rnaY || !hasA || !hasB) {
+          if (assigned.length !== datasets.length || !comparison.rnaX || !comparison.rnaY || !hasA || !hasB) {
             return Promise.resolve(data().buildComparisonResults(comparison));
           }
           if (typeof root.Worker === "function" && !comparisonWorkerFailed) {
@@ -762,7 +762,7 @@
       const prepared = data().prepareComparison(comparison, function () { return true; });
       const datasets = prepared.allDatasets;
       const sources = [];
-      setComparisonProgress(comparison, "Reading datasets…", 0);
+      setComparisonProgress(comparison, "Reading samples…", 0);
       return datasets.reduce(function (chain, dataset, index) {
         return chain.then(checkCurrent).then(function () {
           const selection = { datasetIds: [dataset.id] };
@@ -776,7 +776,7 @@
             });
           }).then(function (source) {
             sources.push(source);
-            setComparisonProgress(comparison, "Reading datasets…", .1 * sources.length / datasets.length);
+            setComparisonProgress(comparison, "Reading samples…", .1 * sources.length / datasets.length);
           });
         });
       }, Promise.resolve()).then(checkCurrent).then(function () {

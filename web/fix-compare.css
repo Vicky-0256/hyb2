@@ -59,20 +59,19 @@
   outline: none;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 899px) {
   .compare-subnav {
-    margin: 0 calc(var(--space-4) * -1) var(--space-4);
-    padding: var(--space-2) var(--space-4);
+    margin-bottom: var(--space-2);
+    padding: 0;
   }
 
-  /* phone: one row of chips that scrolls sideways */
+  /* Reserve room for the focus ring, including on the last chip. */
   .compare-subnav-list {
     flex-wrap: nowrap;
     overflow-x: auto;
+    padding: var(--space-1);
     scrollbar-width: none;
     overscroll-behavior-x: contain;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
   }
 
   .compare-subnav-list::-webkit-scrollbar {
@@ -81,6 +80,8 @@
 
   .compare-subnav-item {
     flex: 0 0 auto;
+    padding-inline: var(--space-2);
+    scroll-margin-inline: var(--space-1);
   }
 }
 
@@ -293,6 +294,84 @@
   padding: 0 10px;
 }
 
+@media (max-width: 899px) {
+  .comparison-datasets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .comparison-dataset-table {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .comparison-dataset-table table {
+    display: block;
+  }
+
+  /* Keep column headers for assistive technology. The controls already
+     have file-specific accessible names; captions below are visual only. */
+  .comparison-dataset-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .comparison-dataset-table tbody {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .comparison-dataset-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(45%);
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+
+  .comparison-dataset-table tbody td {
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .comparison-dataset-table td.compare-dataset-action {
+    grid-area: 1 / 2;
+    width: auto;
+  }
+
+  .comparison-dataset-table td:has(input, select) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .comparison-dataset-table :is(input, select) {
+    min-width: 0;
+    min-height: 36px;
+  }
+
+  .comparison-dataset-table td::before {
+    display: block;
+    font: 600 var(--text-label) var(--font-sans);
+  }
+
+  .comparison-dataset-table td:first-child::before { content: "File" / ""; }
+  .comparison-dataset-table td:nth-child(2)::before { content: "Label" / ""; }
+  .comparison-dataset-table td:nth-child(3)::before { content: "Condition" / ""; }
+  .comparison-dataset-table td:nth-child(4)::before { content: "Valid records" / ""; }
+  .comparison-dataset-table td:nth-child(5)::before { content: "Support" / ""; }
+}
+
 .compare-badge {
   display: inline-flex;
   align-items: center;
@@ -312,18 +391,7 @@
 
 .page-heading .compare-heading-actions {
   flex: 0 0 auto;
-  flex-wrap: nowrap;
   align-items: center;
-}
-
-.page-heading .compare-heading-actions .button {
-  margin-top: 0;
-}
-
-@media (max-width: 767px) {
-  .page-heading .compare-heading-actions {
-    margin-top: var(--space-4);
-  }
 }
 
 /* ---- Comparison data table: virtual scrolling as on the Interactions page

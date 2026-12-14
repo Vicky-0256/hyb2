@@ -288,10 +288,7 @@ func TestResearchPanelOff(t *testing.T) {
 	if !f.cleared {
 		t.Fatal("cache not cleared")
 	}
-	snapshot(t, tt, "research-prefs")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "research-prefs-dark")
+	snapshotThemes(t, a, tt, "research-prefs")
 	// Turning off saves at once.
 	mustClick(t, tt, "Allow external public-data lookups (RNAcentral)")
 	rsSettle(a, tt)
@@ -330,12 +327,7 @@ func TestResearchPanelConfirmGateSuccessAndSave(t *testing.T) {
 	mustHave(t, tt, model.EvidenceBoundary, "Summary found", "hsa-mir-21 · taxon 9606", rsSummary,
 		"Cited in the text (citations not verified): PMC5549916",
 		"Retrieved "+FormatTime("2026-10-15T08:00:01Z")+" · RNAcentral REST API · hyb2-evidence 2.0")
-	snapshot(t, tt, "research-success")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "research-success-dark")
-	tt.SetDark(false)
-	tt.Frame()
+	snapshotThemes(t, a, tt, "research-success")
 
 	mustClick(t, tt, "Open source")
 	if got := tt.OpenedURLs(); len(got) != 1 || got[0] != rsSourceURL {
@@ -521,10 +513,7 @@ func TestReportExternalSources(t *testing.T) {
 	tt.Scroll(500, 500, 0, 4000)
 	tt.Frame()
 	tt.Frame()
-	snapshot(t, tt, "report-evidence")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "report-evidence-dark")
+	snapshotThemes(t, a, tt, "report-evidence")
 
 	html, err := renderReportHTML(p.data)
 	if err != nil {

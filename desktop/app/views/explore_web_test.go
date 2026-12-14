@@ -56,6 +56,11 @@ func TestInteractionRecordDrawerMatchesWeb(t *testing.T) {
 			t.Fatalf("drawer lacks %q: %q", text, tt.Texts())
 		}
 	}
+	r.TypeSource = "column_18"
+	settle(a, tt)
+	if !tt.HasText("Column 18") {
+		t.Fatalf("drawer lost sam2hyb type source: %q", tt.Texts())
+	}
 	for _, row := range []struct {
 		name  string
 		reads int
@@ -174,7 +179,7 @@ func TestRegionRecordsReferenceAndShowHybrids(t *testing.T) {
 	}
 	for _, text := range []string{"Reference sequence", "3,000", "UACGUACGUA CGUACGUACG UACGUACGUA CGUACGUACG UACGUACGUA",
 		"Showing the first 300 of 601 nt. Copy sequence and Download FASTA use the whole region.", "Send both regions to CPLcofold",
-		"Coordinates are inclusive, as in the records.", "either arm fully inside · partner " + shortGene(zikvGene) + ":5,000–5,100"} {
+		"Positions start at 1 and include both endpoints.", "either arm fully inside · partner " + shortGene(zikvGene) + ":5,000–5,100"} {
 		if !tt.HasText(text) {
 			t.Fatalf("region lacks %q: %q", text, tt.Texts())
 		}
@@ -255,7 +260,7 @@ func TestViewpointWebControls(t *testing.T) {
 		t.Fatalf("payload %v", sent)
 	}
 	for _, text := range []string{"Coordinate range", "Selected coordinates", "1 nt", "Record count", "All records",
-		"With a mapped reference FASTA, Full mapped reference plots the whole RNA, zero-coverage positions included.",
+		"Choose Full mapped reference to include positions with no coverage.",
 		zikvGene + " interaction coverage", "Select a viewpoint bar", "Maximum coverage", "57.56", "Resolution", "25 nt"} {
 		if !tt.HasText(text) {
 			t.Fatalf("viewpoint lacks %q: %q", text, tt.Texts())
@@ -275,7 +280,7 @@ func TestViewpointWebControls(t *testing.T) {
 	if sent["full_reference"] != true || sent["start"] != nil {
 		t.Fatalf("payload %v", sent)
 	}
-	if !tt.HasText("The full mapped reference uses coordinates 1 through its FASTA length; Start and End are ignored.") {
+	if !tt.HasText("The plot spans the full RNA and ignores Start and End.") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	p.vp.profile.Picked = 3

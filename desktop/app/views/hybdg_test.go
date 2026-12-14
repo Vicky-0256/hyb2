@@ -73,7 +73,7 @@ func TestProvenanceHybDGSource(t *testing.T) {
 		t.Fatal("provenance names a local program path")
 	}
 	md := r.reportMarkdown()
-	for _, w := range []string{".hyb dG ViennaRNA RNAduplex 2.7.2", ".hyb dG from the imported .hyb file", ".hyb dG not computed", "Lorenz et al. (2011)", "Markham & M. Zuker (2008)"} {
+	for _, w := range []string{".hyb ΔG ViennaRNA RNAduplex 2.7.2", ".hyb ΔG from the imported .hyb file", ".hyb ΔG not computed", "Lorenz et al. (2011)", "Markham & M. Zuker (2008)"} {
 		if !strings.Contains(md, w) {
 			t.Fatalf("report.md lacks %q", w)
 		}

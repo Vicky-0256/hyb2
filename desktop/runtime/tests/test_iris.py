@@ -73,6 +73,17 @@ class ParameterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown IRIS parameter: beam"):
             iris.parameters({"beam": 20})
 
+    def test_parameter_object_and_candidate_minimum(self):
+        self.assertEqual(iris.parameters(), iris.parameters(None))
+        for raw in (False, 0, "", "{}", [], [1]):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "IRIS parameters must be an object"):
+                iris.parameters(raw)
+        for host in ("web", "desktop"):
+            self.assertEqual(engine_parameters(host)["iris"]["ranges"]["C"], (2, 50))
+        with self.assertRaisesRegex(ValueError, "candidate count C must be an integer from 2 to 50"):
+            iris.parameters({"K": 1, "C": "1"})
+        self.assertEqual(iris.parameters({"K": 1, "C": 2})["C"], 2)
+
     def test_k_range_contract(self):
         cases = json.loads((ROOT / "desktop/app/views/testdata/iris_k_range.json").read_text(encoding="utf-8"))
         for text, want in cases["validText"].items():
@@ -180,6 +191,28 @@ class ParameterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "IRIS desktop limit: more than 3 constrained folds"):
             iris.collect_constraints(iris.collect_stems(sequence, iris.support_matrix(len(sequence), arms),
                                                         iris.parameters({})), max_folds=3)
+
+    def test_internal_coordinates_are_not_coerced(self):
+        for value in (True, False, 1.5, float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                arm = {"oneStart": value, "oneEnd": 2, "twoStart": 8, "twoEnd": 10}
+                with self.assertRaisesRegex(ValueError, "coordinates must be integers"):
+                    iris.support_matrix(10, [arm])
+                with self.assertRaisesRegex(ValueError, "coordinates must be integers"):
+                    iris.diagnose([("X", value, 2, "X", 8, 10)], 1, "X", 1, 10, 10)
+                with self.assertRaisesRegex(ValueError, "coordinates must be integers"):
+                    iris.region_arms([], "X", "A" * 10, value, 10)
+
+    def test_index_diagnosis_does_not_truncate_coordinates(self):
+        from desktop.runtime.iris import diagnose_indexes
+        from unittest.mock import Mock
+
+        index = Mock(meta={"records": 1}, genes={"X": (1, 10)})
+        index.gene.return_value = 1
+        index.con.execute.return_value = [(1, 2, 8, 10.5)]
+        with patch("hyb2analysis.query._indexes", return_value=[index]):
+            with self.assertRaisesRegex(ValueError, "coordinates must be integers"):
+                diagnose_indexes([], "X", 1, 10, None)
 
     def test_folder_reuse_matches_fresh_folds(self):
         # one fold compound with its hard constraints reset each time
@@ -447,6 +480,8 @@ class IrisRunTests(unittest.TestCase):
 
     def test_refusals(self):
         for extra, message in (({"parameters": {"K": 4}}, "IRIS ensemble size K"),
+                               ({"parameters": {"K": 1, "C": 1}}, "IRIS candidate count C"),
+                               ({"parameters": []}, "IRIS parameters must be an object"),
                                ({"parameters": {"K": 2, "stemLength": 4, "beam": 20}}, "^unknown IRIS parameter: beam, stemLength$"),
                                ({"windows": [{"start": 1, "end": 40}, {"start": 50, "end": 100}]}, "one window"),
                                ({"source": "paste", "sequence": "ACGU" * 10, "mode": "genome", "windows": None},

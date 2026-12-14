@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 
 from . import deseq, hybfile
+from .coverage import BIN_SIZE
 
 PathLike = Union[str, "os.PathLike[str]"]
 Progress = Optional[Callable[[str, str], None]]
@@ -71,35 +72,69 @@ def rna_library_sizes(hybs: Sequence[Optional[PathLike]], genes: Sequence[Option
     return sizes, "hyb-target-rna"
 
 
-def read_contact(path: PathLike) -> Tuple[np.ndarray, np.ndarray]:
-    """``(keys, counts)`` of a contact.txt; header and comment lines are skipped.
+def read_contact(path: PathLike, *, for_compare: bool = False) -> Tuple[np.ndarray, np.ndarray]:
+    """Return packed ``x << 32 | y`` keys and counts, one pair per data line.
 
-    ``keys`` packs ``x << 32 | y`` (cells are non-negative 10-nt bin starts).
+    Only compare requires record counts on the fixed coverage grid. Legacy
+    maps have no metadata, so check the coordinates even without a declaration.
     """
-    raw = Path(path).read_bytes()
-    lines = raw.split(b"\n")
-    body = [line for line in lines if line and not line.startswith(b"#") and line[:1].isdigit()]
-    if not body:
-        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
-    values = np.array(b"\t".join(body).replace(b"\t", b" ").split(), dtype=np.int64)
-    if len(values) % 3:
-        raise ValueError(f"{path}: expected x, y, count on every line")
-    values = values.reshape(-1, 3)
-    # x occupies the high half of a signed int64 key. Accepting uint32 x
-    # would wrap its sign and move contacts to negative coordinates.
-    if (values[:, :2] < 0).any() or (values[:, :2] > 2 ** 31 - 1).any():
-        raise ValueError(f"{path}: cell coordinates out of range")
-    return values[:, 0] * _SHIFT + values[:, 1], values[:, 2]
+    keys, counts = [], []
+    header_allowed = True
+    with open(path, encoding="utf-8-sig", errors="surrogateescape") as handle:
+        for number, line in enumerate(handle, 1):
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("#"):
+                if for_compare:
+                    fields = line[1:].split()
+                    if fields[:1] == ["hyb2-contact"] and sorted(fields[1:]) != [f"bin_size={BIN_SIZE}", "measure=records"]:
+                        raise ValueError(f"{path}:{number}: compare requires bin_size={BIN_SIZE} measure=records; got {line}")
+                continue
+            fields = line.split()
+            if header_allowed and fields == ["x", "y", "count"]:
+                header_allowed = False
+                continue
+            header_allowed = False
+            if len(fields) != 3 or not line.isascii() or not all(field.isdigit() for field in fields):
+                raise ValueError(f"{path}:{number}: expected x, y, count as three non-negative integers")
+            x, y, count = map(int, fields)
+            # The high half of the packed int64 key must not wrap its sign.
+            if max(x, y) >= 2 ** 31:
+                raise ValueError(f"{path}:{number}: cell coordinates out of range")
+            if count >= 2 ** 63:
+                raise ValueError(f"{path}:{number}: count out of range")
+            if for_compare and (x % BIN_SIZE or y % BIN_SIZE):
+                raise ValueError(f"{path}:{number}: compare requires a {BIN_SIZE}-nt grid; got ({x}, {y})")
+            keys.append((x << 32) | y)
+            counts.append(count)
+    return np.asarray(keys, dtype=np.int64), np.asarray(counts, dtype=np.int64)
 
 
-def count_table(contacts: Sequence[PathLike]) -> Tuple[np.ndarray, np.ndarray]:
+def accumulate_counts(target: np.ndarray, rows: np.ndarray, counts: np.ndarray) -> None:
+    """Sum non-negative counts into a fresh column without int64 wraparound."""
+    if not len(counts) or int(counts.max()) * len(counts) < 2**63:
+        np.add.at(target, rows, counts)
+        return
+    # Only exceptionally large weights need exact, per-cell checks.
+    for row, count in zip(rows, counts):
+        total = int(target[row]) + int(count)
+        if total >= 2**63:
+            raise ValueError("contact count exceeds the signed 64-bit range")
+        target[row] = total
+
+
+def count_table(contacts: Sequence[PathLike], *, for_compare: bool = False) -> Tuple[np.ndarray, np.ndarray]:
     """``(keys, counts[cells, samples])`` over the union of cells (missing = 0)."""
-    parts = [read_contact(path) for path in contacts]
+    parts = [read_contact(path, for_compare=for_compare) for path in contacts]
     keys = np.unique(np.concatenate([part[0] for part in parts])) if parts else np.zeros(0, dtype=np.int64)
     table = np.zeros((len(keys), len(parts)), dtype=np.int64)
     for column, (part_keys, part_counts) in enumerate(parts):
         index = np.searchsorted(keys, part_keys)
-        np.add.at(table[:, column], index, part_counts)
+        accumulate_counts(table[:, column], index, part_counts)
+    if for_compare and table.size and int(table.max()) * len(parts) >= 2**63:
+        if any(sum(map(int, row)) >= 2**63 for row in table):
+            raise ValueError("contact count across samples exceeds the signed 64-bit range")
     return keys, table
 
 
@@ -215,7 +250,7 @@ def compare(contacts: Sequence[PathLike], names: Sequence[str], condition_one: S
 
     say("table", "reading %d contact maps" % len(contacts))
     t0 = time.monotonic()
-    keys, table = count_table(contacts)
+    keys, table = count_table(contacts, for_compare=True)
     total_cells = len(keys)
     sim = similarity(keys, table, one, similarity_min)
     keep = table.sum(axis=1) > min_count

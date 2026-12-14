@@ -228,6 +228,7 @@
     app.addEventListener("drop", handleDrop);
     window.addEventListener("hashchange", handleHashChange);
     window.addEventListener("hyb2:motion-change", handleMotionChange);
+    window.addEventListener("resize", function () { revealActiveMobileNav(); });
     // the website keeps files and results only in tab memory
     window.addEventListener("beforeunload", handleBeforeUnload);
     syncRoute();
@@ -1239,12 +1240,12 @@
       "    <div>",
       '      <span class="file-card-kicker">Step 1 complete</span>',
       '      <h2>Review files before analysis</h2>',
-      '      <p>The HYB file is parsed; add a reference FASTA now if you need one.</p>',
+      '      <p>Check the HYB file and reference below.</p>',
       "    </div>",
       '    <span class="status-chip">Files ready</span>',
       "  </div>",
       '  <section class="prepared-next-step" aria-label="Enter analysis workspace">',
-      '    <div><span class="file-card-kicker">Step 2</span><strong>Open the analysis workspace</strong><span>Overview, Interactions, Contact map, Compare, RNA structure and the Report.</span></div>',
+      '    <div><span class="file-card-kicker">Step 2</span><strong>Open the analysis workspace</strong><span>Start with Overview to check counts and data quality.</span></div>',
       '    <button class="button" type="button" data-action="enter-analysis">Enter analysis</button>',
       "  </section>",
       '  <section class="prepared-file-list" aria-label="Files ready for analysis">',
@@ -1262,7 +1263,7 @@
       "    </div>",
       "  </section>",
       renderExampleFileRows(),
-      '  <p class="prepared-file-note"><strong>FASTA is optional.</strong> Interactions and Contact map work without it. With several genomes, choose one FASTA per genome (several files at once); add or replace them later in the Data panel.</p>',
+      '  <p class="prepared-file-note"><strong>FASTA is optional.</strong> Interactions and Contact map work without it. Select one FASTA per genome now or add it later in Data.</p>',
       renderExampleSetup(),
       '  <div class="prepared-file-actions"><button class="button button-secondary" type="button" data-action="reset-file">Choose another HYB</button></div>',
       '  <input id="fasta-file-input" class="visually-hidden" type="file" tabindex="-1" accept=".fa,.fasta,.fna,.fas,text/plain" multiple aria-label="Choose an optional reference FASTA file">',
@@ -1351,18 +1352,16 @@
   }
 
   function renderWorkspaceHeader() {
-    // the analysed scope, as in renderSidebar: one dataset shows its file, a merged scope its label
     const summary = state.summary;
-    const scope = analysisScopes().find(function (item) { return item.value === currentScopeValue(); });
-    const scopeName = scope && currentScopeValue().indexOf(",") !== -1 ? scope.label : summary.fileName;
+    const scopePicker = renderHeaderDatasets();
     return [
       '  <header class="workspace-header">',
       '    <div class="workspace-header-left">',
       renderBrand(),
       '      <div class="header-file">',
-      '        <span class="header-file-name" title="' + escapeAttribute(summary.fileName) + '">' + escapeHtml(scopeName) + "</span>",
+      scopePicker ? "" : '        <span class="header-file-name" title="' + escapeAttribute(summary.fileName) + '">' + escapeHtml(summary.fileName) + "</span>",
       '        <span class="ready-chip">Ready</span>',
-      renderHeaderDatasets(),
+      scopePicker,
       "      </div>",
       "    </div>",
       '    <div class="toolbar-actions">',
@@ -1428,7 +1427,7 @@
     if (!options) {
       return "";
     }
-    return '        <label class="header-scope"><span class="visually-hidden">Samples analysed</span><select id="analysis-scope" title="Samples merged by Overview, Interactions, Viewpoint, Region explorer and the Report; Contact map, RNA structure and Compare keep their own choice.">' +
+    return '        <label class="header-scope"><span class="visually-hidden">Selected samples</span><select id="analysis-scope" title="Samples merged by Overview, Interactions, Viewpoint, Region explorer and the Report; Contact map, RNA structure and Compare keep their own choice.">' +
       options + "</select></label>";
   }
 
@@ -1440,8 +1439,8 @@
     if (!options) {
       return "";
     }
-    return drawerSection("Samples analysed", '<label class="control-field drawer-scope"><span class="visually-hidden">Samples analysed</span><select id="analysis-scope-drawer">' + options + "</select></label>" +
-      "<p>Overview, Interactions, Viewpoint, Region explorer and the Report merge these samples; Contact map, RNA structure and Compare keep their own choice.</p>");
+    return drawerSection("Selected samples", '<label class="control-field drawer-scope"><span class="visually-hidden">Selected samples</span><select id="analysis-scope-drawer">' + options + "</select></label>" +
+      "<p>Overview, Interactions, Viewpoint, Region explorer and Report use this selection. Contact map, RNA structure and Compare have separate controls.</p>");
   }
 
   // The header's scope list while the page keeps its old markup during a data
@@ -1617,7 +1616,7 @@
       const conditions = {};
       (state.comparison && state.comparison.datasets || []).forEach(function (dataset) { conditions[dataset.id] = dataset.condition; });
       const ids = (datasets || []).filter(function (dataset) {
-        return !excluded[dataset.id] && (kind === "all" || (conditions[dataset.id] || dataset.condition) === kind);
+        return !excluded[dataset.id] && (kind === "all" || (dataset.id in conditions ? conditions[dataset.id] : dataset.condition) === kind);
       }).map(function (dataset) { return dataset.id; });
       const kindNow = state.analysisScopeChosen ? state.analysisScopeKind : "all";
       if (kindNow === kind && ids.length && (kind !== "all" || ids.length > 1) && ids.join(",") !== currentScopeValue()) {
@@ -1637,7 +1636,7 @@
       return (condition === "B" ? comparison.conditionBLabel : comparison.conditionALabel) || "Condition " + (condition === "B" ? "B" : "A");
     };
     const count = function (condition) {
-      return (comparison.datasets || []).filter(function (dataset) { return (dataset.condition === "B" ? "B" : "A") === condition; }).length;
+      return (comparison.datasets || []).filter(function (dataset) { return dataset.condition === condition; }).length;
     };
     return '      <span class="sidebar-file-info sidebar-file-compare" title="' + escapeAttribute(others.map(function (dataset) { return dataset.fileName; }).join(", ")) + '">Compare: ' + escapeHtml(label("A")) + " ×" + count("A") + " vs " + escapeHtml(label("B")) + " ×" + count("B") + "</span>";
   }
@@ -1696,16 +1695,13 @@
     if (!nav || typeof nav.addEventListener !== "function") {
       return;
     }
-    const updateEdges = function () {
-      const max = nav.scrollWidth - nav.clientWidth;
-      nav.classList.toggle("can-scroll-left", nav.scrollLeft > 2);
-      nav.classList.toggle("can-scroll-right", nav.scrollLeft < max - 2);
-    };
-    nav.addEventListener("scroll", updateEdges, { passive: true });
-    nav.scrollLeft = previousScrollLeft || 0;
+    if (previousScrollLeft !== undefined) {
+      nav.addEventListener("scroll", updateMobileNavEdges, { passive: true });
+      nav.scrollLeft = previousScrollLeft;
+    }
     const active = nav.querySelector(".nav-button.is-active");
     if (!active || nav.scrollWidth <= nav.clientWidth) {
-      updateEdges();
+      updateMobileNavEdges.call(nav);
       return;
     }
     const target = Math.max(0, Math.min(nav.scrollWidth - nav.clientWidth,
@@ -1717,7 +1713,13 @@
     } else {
       nav.scrollLeft = target;
     }
-    updateEdges();
+    updateMobileNavEdges.call(nav);
+  }
+
+  function updateMobileNavEdges() {
+    const max = this.scrollWidth - this.clientWidth;
+    this.classList.toggle("can-scroll-left", this.scrollLeft > 2);
+    this.classList.toggle("can-scroll-right", this.scrollLeft < max - 2);
   }
 
   function renderNavButton(page) {
@@ -1814,13 +1816,9 @@
     }
 
     if (state.dialog === "privacy") {
-      return renderDrawer("privacy", "Your data stays on this device", "HYB2 Web Lite runs entirely in this browser tab. Nothing you load is uploaded.", [
-        drawerSection("What happens to your files", "<ul class=\"drawer-list\">" +
-          "<li>HYB and FASTA files are read by this tab; there is no upload step and no server.</li>" +
-          "<li>Results are kept in this tab’s memory only. Refreshing the page or starting over removes them.</li>" +
-          "<li>Your files and results are never stored in the browser; only the Display settings (theme, motion, table density) and the measured RNA structure size limit are kept for your next visit. The site has no analytics.</li>" +
-          "</ul>"),
-        drawerSection("The one exception you control", "<p>Related research on the RNA structure page is off by default. When you turn it on, only the identifier and species you confirm are sent to EBI (RNAcentral and Europe PMC).</p>"),
+      return renderDrawer("privacy", "Privacy", "Files stay in this tab. No uploads or analytics.", [
+        drawerSection("Local storage", "<p>Refresh or choose Start over to clear files and results. Only Display settings and measured folding limits carry over to later visits.</p>"),
+        drawerSection("Public lookups · off by default", "<p>In RNA structure → Related research, enable lookups, confirm the identifier and species, then select Look up. EBI Search receives the public identifier and any selected species. Europe PMC receives only the identifier.</p>"),
         state.analysisEntered ? '<div class="drawer-links"><button class="quiet-button" type="button" data-action="navigate" data-page="privacy">Read the full privacy notes</button></div>' : ""
       ].join(""));
     }
@@ -1854,7 +1852,7 @@
     }
 
     if (state.dialog === "files" && state.summary) {
-      return renderDrawer("files", "Data", "The files analysed, how their RNA names match the reference and how to reproduce the results.",
+      return renderDrawer("files", "Data", "Review files, match RNA names and check analysis settings.",
         renderDrawerScope() +
         window.Hyb2Pages.getFilesDialogBody(state) +
         drawerSection("Start over", '<p>Removes every loaded file and result from this tab and returns to the start page.</p><div class="inline-actions"><button class="button button-danger" type="button" data-action="start-over">Start over…</button></div>', "drawer-danger"));
@@ -1887,7 +1885,7 @@
       const reduced = document.documentElement.dataset.motion === "reduced";
       return renderDrawer("display", "Display", "How the workspace looks on this device. Results and exports are not affected.", [
         drawerSection("Theme", '<div class="segmented" role="group" aria-label="Theme"><button type="button" class="segmented-option' + (dark ? "" : " is-selected") + '" aria-pressed="' + !dark + '"' + (dark ? ' data-action="toggle-theme"' : "") + '>Light</button><button type="button" class="segmented-option' + (dark ? " is-selected" : "") + '" aria-pressed="' + dark + '"' + (dark ? "" : ' data-action="toggle-theme"') + ">Dark</button></div>"),
-        drawerSection("Motion", '<div class="segmented" role="group" aria-label="Motion"><button type="button" class="segmented-option' + (reduced ? "" : " is-selected") + '" aria-pressed="' + !reduced + '"' + (reduced ? " data-motion-toggle" : "") + '>Animated</button><button type="button" class="segmented-option' + (reduced ? " is-selected" : "") + '" aria-pressed="' + reduced + '"' + (reduced ? "" : " data-motion-toggle") + ">Reduced</button></div><p>Reduced keeps every change instant; it follows your system setting until you choose here.</p>"),
+        drawerSection("Motion", '<div class="segmented" role="group" aria-label="Motion"><button type="button" class="segmented-option' + (reduced ? "" : " is-selected") + '" aria-pressed="' + !reduced + '"' + (reduced ? " data-motion-toggle" : "") + '>Animated</button><button type="button" class="segmented-option' + (reduced ? " is-selected" : "") + '" aria-pressed="' + reduced + '"' + (reduced ? "" : " data-motion-toggle") + ">Reduced</button></div><p>Motion follows your system by default. Choose Reduced to skip animations.</p>"),
         drawerSection("Table density", '<label class="control-field"><span class="visually-hidden">Table density</span><select id="density-input"><option value="comfortable"' + (state.density === "comfortable" ? " selected" : "") + '>Comfortable rows</option><option value="compact"' + (state.density === "compact" ? " selected" : "") + ">Compact rows</option></select></label><p>Compact fits more interaction records on screen.</p>")
       ].join(""));
     }
@@ -1916,65 +1914,53 @@
   // What the current page shows, how to read it, and what to do next.
   const PAGE_HELP = {
     landing: ["Start a session", [
-      "Drop a .hyb file (the output of the hyb pipeline) or press Try example to load the ZIKV virion comparison.",
-      "Add a reference FASTA for region sequences, reference-based RNA structure and full-reference Viewpoint.",
+      "Drop a .hyb file or select Try example for the ZIKV comparison.",
+      "Add a FASTA for reference sequences, guided folding and full-reference Viewpoint.",
       { html: rawReadsSentenceHtml }
     ]],
     overview: ["Overview", [
-      "Counts and data quality of the samples analysed.",
-      "Top interacting RNAs counts each record once per arm, so an RNA paired with itself counts twice.",
-      "Next: open Interactions to filter records, or Contact map to see where on the RNA they fall."
+      "Top interacting RNAs counts both arms, so a same-RNA record counts twice.",
+      "Filter records in Interactions or locate them in Contact map."
     ]],
     interactions: ["Interactions", [
-      "Filter, inspect and export records.",
-      "Filter by RNA, partner or score; click a row to see both arms, their coordinates and the read it came from.",
-      "Export the filtered records as CSV or HYB to continue in other tools."
+      "Filter by RNA, partner or score. Select a row to inspect both arms and the read sequence.",
+      "Export the filtered records as CSV or HYB."
     ]],
     "contact-map": ["Contact map", [
-      "Each cell counts the records whose two arms fall in that pair of bins (X: first RNA, Y: second).",
-      "Bright cells are frequent contacts; a diagonal band is local folding, off-diagonal spots are long-range.",
-      "Drag to zoom, click a cell to list its records, then send it to Region explorer or RNA structure."
+      "Use Measure to count records or cluster support per cell.",
+      "Drag to zoom. Select a cell to inspect records or fold the region."
     ]],
     viewpoint: ["Viewpoint", [
-      "How many record arms cover each position along one RNA.",
-      "Pick one region of an RNA and see where along the RNA its partners bind.",
-      "Peaks are positions that pair with your viewpoint more often than elsewhere; select a bar to inspect those records."
+      "Each bar shows mean coverage across an interval. Choose a partner to filter contacts.",
+      "Select a bar, then Explore region to inspect its records."
     ]],
     region: ["Region explorer", [
-      "Find interactions that overlap a chosen RNA region.",
-      "Enter a range to list every record that touches it and its main partners; with a reference FASTA, also its sequence to copy or fold.",
-      "Send the region to RNA structure to predict its fold with these interactions as evidence."
+      "Enter a range and select Explore to see overlapping records and partners.",
+      "With a matching FASTA, copy the sequence or send it to RNA structure."
     ]],
     compare: ["Compare", [
-      "Find contacts that differ between two conditions, using replicates.",
-      "Only the differential test (panel A) says whether a contact differs; the other maps describe counts.",
-      "Below it: arc maps of both structures, the strongest regions (D, E) and their folding energies (F, G)."
+      "Use replicates to test for differences (A). The effect and similarity maps (B) describe counts, not significance.",
+      "Inspect the arc map (C), regions (D, E) and folding energies (F, G)."
     ]],
     structure: ["RNA structure", [
-      "Fold one region or two, guided by chimeric reads or from the sequence alone.",
-      "Short sequences fold instantly; longer ones need the capacity test first (the page says why).",
-      "Related research, at the bottom, looks up public records for the RNA only if you turn it on."
+      "Choose Evidence and Regions to see available folding methods.",
+      "For longer CPLfold or CPLcofold runs, select Check browser capacity."
     ]],
     report: ["Report", [
-      "The analysis at a glance, to save as HTML, as a PDF or as a ZIP of tables and figures.",
-      "It shows every analysis you configured and the checks to make before reporting.",
-      "It reflects the current session; change an analysis and the report follows."
+      "Untick steps to exclude them from the report and exports.",
+      "Save as HTML or PDF, or export a ZIP of results."
     ]],
     validation: ["Import check", [
-      "What the parser found while reading the file: valid, skipped and invalid rows, and the column layout.",
-      "Invalid rows are listed with the reason, so you can fix the file at its source.",
-      "Nothing here changes your data; it explains what was used."
+      "Review invalid rows before correcting the source file. HYB2 leaves it unchanged."
     ]],
     methods: ["Methods", [
-      "How each result is computed.",
-      "Sections follow the order of the pages; use them to describe the analysis in a paper or to check a result."
+      "Check how HYB2 counts records, bins contacts, compares samples and folds RNA."
     ]],
     "file-format": ["File format", [
-      "The tab-separated .hyb layouts HYB2 reads.",
-      "Check this when a file is rejected or a column looks wrong."
+      "Check the .hyb columns if a file is rejected or a value looks wrong."
     ]],
     privacy: ["Privacy", [
-      "Where your data goes (nowhere outside this tab) and the one optional public lookup."
+      "Check what stays local and what optional EBI lookups send."
     ]]
   };
 
@@ -2000,7 +1986,7 @@
         '<button class="quiet-button" type="button" data-action="navigate" data-page="validation">Import check</button>' +
         '<button class="quiet-button" type="button" data-action="navigate" data-page="privacy">Privacy</button></div>'));
     }
-    return renderDrawer("help", "Help", "What this page shows, how to read it and where to go next.", body.join(""));
+    return renderDrawer("help", "Help", "Tips for this page.", body.join(""));
   }
 
   function handleClick(event) {
@@ -2436,7 +2422,7 @@
     }
     if (event.target.id === "analysis-scope" || event.target.id === "analysis-scope-drawer") {
       applyAnalysisScope(event.target.value, true).catch(function (error) {
-        showToast("Could not change the samples analysed: " + (error && error.message ? error.message : "unknown error"));
+        showToast("Could not change the sample selection: " + (error && error.message ? error.message : "unknown error"));
       });
       return;
     }
@@ -3163,7 +3149,7 @@
             const firstProblem = summary && summary.errors && summary.errors[0];
             state.error = {
               title: "This does not appear to be a valid HYB file",
-              message: "No records with at least 15 tab-separated columns, RNA names, and valid RNA coordinates were found.",
+              message: "No records with at least 15 tab-separated columns, RNA names and valid RNA coordinates were found.",
               fileName: file.name || "Untitled file",
               detail: firstProblem ? describeParseProblem(firstProblem) : "",
               hint: hybFormatHint(),
@@ -3802,7 +3788,7 @@
           sha256Unavailable: !sha256,
           summary: parsed.summary,
           records: records,
-          condition: assign[index] && assign[index].condition || "B",
+          condition: assign[index] && assign[index].condition || window.Hyb2Data.inferComparisonCondition(file.name, comparisonSession.datasets),
           label: assign[index] && assign[index].label ||
             window.Hyb2Data.datasetLabel(file.name, "Dataset " + (comparisonSession.datasets.length + index + 1))
         });
@@ -4342,8 +4328,8 @@
   }
 
   function downloadValidationReport() {
-    const rows = [["line", "error", "content"]].concat(state.summary.errors.map(function (error) {
-      return [error.line, error.error, error.content];
+    const rows = [["dataset_id", "file_name", "line", "error", "content"]].concat(state.summary.errors.map(function (error) {
+      return [error.datasetId || "", error.fileName || (!error.datasetId ? state.summary.fileName : ""), error.line, error.error, error.content];
     }));
     const csv = rows.map(function (row) {
       return row.map(csvCell).join(",");

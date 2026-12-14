@@ -60,9 +60,9 @@ var (
 		"R06": "Records whose chimera type was inferred; the desktop's indexes do not record it.",
 		"R07": "Sequences in the project's reference FASTA files.",
 		"R08": "RNA names of the analysed records found in a project reference.",
-		"R18": "Samples in condition A of the S08 test.",
-		"R19": "Samples in condition B of the S08 test.",
-		"R21": "Bins of the S08 test's similarity heatmap (smaller summed count of A and B).",
+		"R18": "Samples in condition A of the S07 comparison.",
+		"R19": "Samples in condition B of the S07 comparison.",
+		"R21": "Bins of the S07 similarity heatmap (smaller summed count of A and B).",
 		"R37": "Length folded by the S12 structure (all its windows).",
 		"R38": "Free energy of the S12 structure (one window or the whole RNA; null for several windows).",
 		"R41": "Saved external sources the researcher included in the report.",
@@ -70,9 +70,10 @@ var (
 	rpTitles = map[string]string{
 		"S01": "Analysed samples (HYB records in the analysis indexes)",
 		"S02": "Reference FASTA files",
+		"S06": "Region explorer",
 		"S08": "Compare: differential test (DESeq2 1.46 Wald test, numpy port)",
 	}
-	rpViews = "An interactive view on the desktop (Explore, or Compare's quick view); the project report covers saved results."
+	rpViews = "Interactive view in Explore; the report covers saved results only."
 )
 
 func rpLoadCatalog() rpCatalog {
@@ -134,7 +135,6 @@ type rpRecord struct {
 	Structures  []rpFile
 	Evidence    []map[string]any
 	Warnings    []map[string]string
-	Limitations []string
 	Literature  map[string]any
 	// HybEnergy is provenance methods.hybEnergy: per sample, where the
 	// .hyb dG column came from (hybEnergyMethod).
@@ -157,13 +157,6 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		"description": "Every saved result of the HYB2 Desktop project " + d.Name + ": its analysed samples, differential tests and structures. " +
 			"Steps that are interactive views on the desktop, or were not run, are listed as not_run.",
 		"primaryDataset": nil, "purpose": nil}
-	r.Limitations = []string{
-		"Results describe the project's samples only. Counts are not normalised against other experiments.",
-		"Only S08 (and the paired t-tests of S11) are statistical tests; counts and maps are descriptive.",
-		"S08 is HYB2 Desktop's numpy port of DESeq2 1.46, not R itself; check key results against R before publication.",
-		"Structures (S12) are computational predictions, not experimental structures.",
-		"External sources (S13) are background material; citations are not verified and a mention is not evidence for a structure.",
-	}
 	steps := map[string]*rpStep{}
 	for _, spec := range cat.Steps {
 		title := spec[2]
@@ -229,16 +222,20 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 			}
 			parts = append(parts, *s.Counts)
 			c := s.Counts
-			rows = append(rows, []string{s.ID, s.Label, s.Condition, s.Replicate, itoa64(c.Records), itoa64(c.Reads), itoa64(c.WithDG), itoa64(c.Intra), itoa64(c.Inter)})
+			rows = append(rows, []string{s.ID, s.Label, s.Condition, s.Replicate, itoa64(c.Records), qcExportReads(*c, "NA"), itoa64(c.WithDG), itoa64(c.Intra), itoa64(c.Inter), itoa64(c.ReadRecords)})
 		}
-		merged := qcMerge(parts)
-		values["valid_records"] = merged.Records
-		status("parse", "ok", "")
-		if merged.Records == 0 {
-			status("parse", "no_result", "The analysed samples have no records.")
+		if len(parts) != len(d.Ready) {
+			status("parse", "failed", "Could not read counts for all analysed samples.")
+		} else {
+			merged := qcMerge(parts)
+			values["valid_records"] = merged.Records
+			status("parse", "ok", "")
+			if merged.Records == 0 {
+				status("parse", "no_result", "The analysed samples have no records.")
+			}
+			table("parse", &rpTable{File: "tables/samples.tsv", Title: "Analysed samples",
+				Scope: fmt.Sprintf("all %d analysed samples", len(rows)), Header: []string{"sample", "label", "condition", "replicate", "valid_records", "reads", "with_dg", "intra", "inter", "records_with_reads"}, Rows: rows})
 		}
-		table("parse", &rpTable{File: "tables/samples.tsv", Title: "Analysed samples",
-			Scope: fmt.Sprintf("all %d analysed samples", len(rows)), Header: []string{"sample", "label", "condition", "replicate", "valid_records", "reads", "with_dg", "intra", "inter"}, Rows: rows})
 		if ov := d.Overview; ov != nil {
 			values["invalid_records"], values["unique_rnas"], values["rna_pairs"], values["cluster_support"] = ov.Invalid, ov.UniqueRNAs, ov.UniquePairs, ov.Support
 			if ov.Invalid > 0 {
@@ -309,7 +306,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		steps[key].Detail = strPtr(rpViews)
 	}
 	for _, key := range []string{"arc_map", "region_structures"} {
-		steps[key].Detail = strPtr("Drawn on demand on the Compare and Structure pages; not saved with the project.")
+		steps[key].Detail = strPtr("Drawn on demand in Compare and RNA structure; not saved with the project.")
 	}
 
 	// S07 / S08 the newest differential test; every test in the tables
@@ -332,7 +329,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		if x.Summary.SimilarityCells > 0 {
 			values["similarity_bins"] = x.Summary.SimilarityCells
 		}
-		status("comparison", "ok", "Desktop tests are saved with their similarity heatmap; the effect map (quick view) is not saved.")
+		status("comparison", "ok", "Tests save the similarity heatmap, not the Quick view map.")
 		// as the web's scopes: "Datasets AFR_REP1 (AFR), …"
 		steps["comparison"].Scope = strPtr("Datasets " + x.Datasets)
 		steps["differential_test"].Scope = strPtr("Datasets " + x.Datasets + "; 10-nt cells")
@@ -428,7 +425,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 			table("folding_energy", &rpTable{File: "tables/folding_energy_tests.tsv", Title: "Paired t-tests",
 				Scope: "both sides", Header: []string{"comparison", "length", "enriched_in", "n", "mean_dG_one", "mean_dG_two", "mean_diff_one_minus_two", "t", "p"}, Rows: tests})
 		} else {
-			steps["folding_energy"].Detail = strPtr("Not computed for the S08 test (Compare › Folding energy).")
+			steps["folding_energy"].Detail = strPtr("Not computed for this comparison (Compare › Folding energy).")
 		}
 	}
 
@@ -762,8 +759,9 @@ func rpStructureFiles(base string, s reportStructure, step string, selected bool
 var rpColumns = map[string][3]string{
 	"sample": {"string", "", "Sample id in the project."}, "label": {"string", "", "Sample label."},
 	"condition": {"string", "", "Condition of the sample."}, "replicate": {"string", "", "Replicate number."},
-	"valid_records": {"integer", "records", "Valid records of the sample's analysis index."}, "reads": {"integer", "reads", "Collapsed source reads of the records."},
-	"with_dg": {"integer", "records", "Records with a ΔG value."}, "intra": {"integer", "records", "Records with both arms on one RNA."},
+	"valid_records": {"integer", "records", "Valid records of the sample's analysis index."}, "reads": {"integer", "reads", "Collapsed source reads summed over records_with_reads only; NA when none are known."},
+	"records_with_reads": {"integer", "records", "Records with a known collapsed source read count, including zero."},
+	"with_dg":            {"integer", "records", "Records with a ΔG value."}, "intra": {"integer", "records", "Records with both arms on one RNA."},
 	"inter": {"integer", "records", "Records with arms on two RNAs."}, "name": {"string", "", "RNA name."},
 	"records": {"integer", "records", "Number of records (per arm for RNAs)."}, "support": {"number", "support units", "Sum of cluster support."},
 	"rna": {"string", "", "RNA name."}, "rna_1": {"string", "", "RNA of arm 1 (name order)."}, "rna_2": {"string", "", "RNA of arm 2 (name order)."},
@@ -809,6 +807,9 @@ func (t *rpTable) columns() []map[string]any {
 	out := make([]map[string]any, len(t.Header))
 	for i, name := range t.Header {
 		spec, ok := rpColumns[name]
+		if t.Step == "S11" && name == "log2FoldChange" {
+			spec[2] = "Log2 fold change A/B of the interaction selected for folding."
+		}
 		if !ok {
 			spec = [3]string{"string", "", name}
 		}
@@ -854,7 +855,29 @@ func (r *rpRecord) summaryJSON() map[string]any {
 	}
 	return map[string]any{"$schema": "schema/summary.schema.json", "schema": r.Schema, "generatedAt": r.GeneratedAt, "application": r.Application,
 		"scope": r.Scope, "run": r.Run, "steps": r.stepsJSON(false), "results": r.Results, "natureVocabulary": r.natureVocabulary(),
-		"warnings": warnings, "literature_search": r.Literature, "limitations": r.Limitations}
+		"warnings": warnings, "literature_search": r.Literature, "limitations": r.limitations()}
+}
+
+func (r *rpRecord) hasStep(key string) bool {
+	return slices.ContainsFunc(r.Steps, func(st *rpStep) bool { return st.Key == key })
+}
+
+func (r *rpRecord) limitations() []string {
+	limits := []string{"Results describe the project's samples only. Counts are not normalised against other experiments.",
+		"Counts and maps are descriptive."}
+	if r.hasStep("differential_test") {
+		limits = append(limits, "S08 is HYB2 Desktop's numpy port of DESeq2 1.46, not R itself; check key results against R before publication.")
+	}
+	if r.hasStep("folding_energy") {
+		limits = append(limits, "S11 uses paired t-tests for folding energies.")
+	}
+	if r.hasStep("structure") {
+		limits = append(limits, "Structures (S12) are computational predictions, not experimental structures.")
+	}
+	if r.hasStep("literature_search") {
+		limits = append(limits, "External sources (S13) are background material; citations are not verified and a mention is not evidence for a structure.")
+	}
+	return limits
 }
 
 func (r *rpRecord) dataDictionary(tables []*rpTable) map[string]any {
@@ -882,14 +905,21 @@ func (r *rpRecord) provenance() map[string]any {
 	if inputs == nil {
 		inputs = []map[string]any{}
 	}
+	methods := map[string]any{"parsing": "HYB2 analysis index (hyb2analysis, the web parser's rules)",
+		"hybEnergy": r.HybEnergy}
+	if r.hasStep("structure") {
+		methods["structure"] = "CPLfold (evidence-guided), ViennaRNA MFE or COMRADES (ViennaRNA or mfold)"
+	}
+	if r.hasStep("differential_test") {
+		methods["differentialTest"] = "DESeq2 1.46 Wald test, numpy port; hyb2_compare interaction merge"
+	}
+	if r.hasStep("folding_energy") {
+		methods["foldingEnergy"] = "ViennaRNA, 37 °C; the result's engine is recorded in S11 parameters (Compare's interaction energies)"
+	}
 	return map[string]any{"$schema": "schema/provenance.schema.json", "schema": r.Schema, "run": r.Run, "application": r.Application,
 		"generatedAt": r.GeneratedAt, "environment": "HYB2 Desktop on this computer; all computation local", "scope": r.Scope,
 		"inputs": inputs, "steps": r.stepsJSON(true),
-		"methods": map[string]any{"parsing": "HYB2 analysis index (hyb2analysis, the web parser's rules)",
-			"differentialTest": "DESeq2 1.46 Wald test, numpy port; hyb2_compare interaction merge",
-			"foldingEnergy":    "ViennaRNA, 37 °C; the result's engine is recorded in S11 parameters (Compare's interaction energies)",
-			"hybEnergy":        r.HybEnergy,
-			"structure":        "CPLfold (evidence-guided), ViennaRNA MFE or COMRADES (ViennaRNA or mfold)"},
+		"methods":         methods,
 		"reproducibility": "Versions, parameters and input names are recorded so results can be traced. Re-running needs the same input files; the package does not contain them."}
 }
 
@@ -1077,7 +1107,7 @@ func (r *rpRecord) reportMarkdown() string {
 	w("")
 	w("## Limitations")
 	w("")
-	for _, l := range r.Limitations {
+	for _, l := range r.limitations() {
 		w("- %s", l)
 	}
 	w("")
@@ -1100,21 +1130,23 @@ func (r *rpRecord) reportMarkdown() string {
 			line += " (" + l + ")"
 		}
 		if dg, _ := in["hybDG"].(string); dg != "" {
-			line += "; .hyb dG " + dg
+			line += "; .hyb ΔG " + dg
 		}
 		w("%s", line)
 	}
 	if c, _ := r.HybEnergy["citation"].(string); c != "" {
 		w("")
-		w("The .hyb dG values: cite %s", c)
+		w("The .hyb ΔG values: cite %s", c)
 	}
-	w("")
-	w("## External sources")
-	w("")
-	w("Literature search status: `%s`.", r.Literature["status"])
-	w("")
-	for _, e := range r.Evidence {
-		w("- **%s** %s, query `%s`: %s; review `%s`; citations not verified.", e["id"], e["source"], e["query"], e["evidenceNature"], e["review"].(map[string]any)["state"])
+	if r.hasStep("literature_search") {
+		w("")
+		w("## External sources")
+		w("")
+		w("Literature search status: `%s`.", r.Literature["status"])
+		w("")
+		for _, e := range r.Evidence {
+			w("- **%s** %s, query `%s`: %s; review `%s`; citations not verified.", e["id"], e["source"], e["query"], e["evidenceNature"], e["review"].(map[string]any)["state"])
+		}
 	}
 	w("")
 	w("## Tables and figures")

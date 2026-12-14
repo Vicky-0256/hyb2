@@ -416,9 +416,8 @@ func (p *researchPanel) View(c *ui.Context, target *researchTarget) {
 			return
 		}
 		if !a.lookup.on {
-			ui.Text(c, "Look up RNAcentral's AI-generated literature summary of a public RNA identifier, with its sources, as background for your own reading.").TextColor(t.TextMuted)
-			ui.Text(c, "External lookups are off. When you turn them on, only the identifier and species you enter are sent to "+
-				"RNAcentral; no sequence, structure or project data leaves this computer.").FontSize(FontSmall).TextColor(t.TextMuted)
+			ui.Text(c, "Find RNAcentral’s AI-generated literature summary and sources for a public RNA identifier.").TextColor(t.TextMuted)
+			ui.Text(c, "External lookups are off. If enabled, only the identifier and species you enter are sent to RNAcentral, never sequences, structures or project files.").FontSize(FontSmall).TextColor(t.TextMuted)
 			ui.Row(c).Children(func() {
 				if ui.Link(c, "Turn on in Preferences…", "").Clicked() {
 					a.openPrefs()
@@ -454,7 +453,7 @@ func (p *researchPanel) queryView(c *ui.Context) {
 		})
 	})
 	ui.Checkbox(c.Key("rs-confirm"), &p.confirmed, "I confirm this identifier and species refer to the RNA I am studying").Disabled(running)
-	ui.Text(c, "Sends only: identifier, taxon. Nothing else leaves this computer.").FontSize(FontSmall).TextColor(t.TextMuted)
+	ui.Text(c, "Sends only: identifier, taxon.").FontSize(FontSmall).TextColor(t.TextMuted)
 	id, taxon := strings.TrimSpace(p.identifier), strings.TrimSpace(p.taxon)
 	// A species name is only checked against a miRBase name (a summary);
 	// RNAcentral maps identifiers within a taxonomy id.

@@ -920,7 +920,7 @@ assert.match(fastaLoaderSource, /loadedFasta\.sha256Unavailable = true;[\s\S]*?r
   "a FASTA hash failure must leave an explicit terminal unavailable state");
 assert.match(appSource, /stillPrimary = function \(\) \{\s*return state\.summary === summary \|\| state\.primarySummary === summary;[\s\S]*?digestFile\(file\)\.then[\s\S]*?if \(stillPrimary\(\)\) \{\s*summary\.sha256 = hash;\s*summary\.sha256Unavailable = !hash;[\s\S]*?\.catch[\s\S]*?summary\.sha256Unavailable = true;/,
   "primary HYB hashing must handle failures without an unhandled rejection or a permanent pending label");
-assert.match(analysisPagesSource, /sha256Unavailable \? "Unavailable" : "Calculating locally…"/,
+assert.match(analysisPagesSource, /sha256Unavailable \? "Unavailable" : "Calculating…"/,
   "the Files drawer must distinguish terminal hash failure from pending calculation");
 assert.match(indexSource, /<script src="\.\/build-info\.js" defer><\/script>/);
 // every text download ends with a newline; a local copy writes buildCommit "unknown"
@@ -930,7 +930,7 @@ assert.match(appSource, /HYB2_BUILD\.commit \|\| "unknown"/);
 // the Region FASTA uses RNA letters, like the Structure FASTA
 assert.match(fs.readFileSync(path.join(repository, "web", "analysis-ui.js"), "utf8"), /region-download-fasta[\s\S]{0,400}\.replace\(\/T\/g, "U"\)\.replace\(\/t\/g, "u"\)/);
 // the Contact Map names the datasets it reads; merged scope is the default option
-assert.match(analysisPagesSource, /samples in scope merged/);
+assert.match(analysisPagesSource, /contactScopeSize\(state\) \+ " samples merged"/);
 assert.match(analysisPagesSource, /data-contact-scope>Map data: /);
 assert.match(appSource, /data-action="start-over"/,
   "the Data panel must expose a start-over action");
@@ -1126,10 +1126,10 @@ assert.match(reportPageSource, /Print \/ Save PDF/,
   "the report page must expose browser PDF instructions");
 assert.match(reportPageSource, /Executive summary/,
   "the report page must include an executive summary");
-assert.match(reportPageSource, /Contact Map/,
-  "the report page must include Contact Map state");
-assert.match(reportPageSource, /RNA Structure/,
-  "the report page must include RNA Structure state");
+assert.match(reportPageSource, /"Contact map"/,
+  "the report page must include Contact map state");
+assert.match(reportPageSource, /"RNA structure"/,
+  "the report page must include RNA structure state");
 assert.match(reportCssSource, /@media print/,
   "the report must have print-specific CSS");
 assert.match(reportCssSource, /\.workspace-header[\s\S]*\.sidebar[\s\S]*\.report-actions/,

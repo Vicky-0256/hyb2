@@ -255,8 +255,9 @@ func (p *structurePage) previewPanel(c *ui.Context, pl foldPlan) {
 		ui.Column(c).Gap(Space2).Padding(6, 0, 0, 0).Children(func() {
 			if len(pl.lengths) == 0 {
 				ui.Text(c, "Waiting for a sequence").FontSize(FontSmall).Bold()
-				ui.Text(c, "A reference region needs a mapped FASTA; you can also fold a record's sequence or paste A, C, G and U.").
-					FontSize(12).TextColor(t.TextMuted)
+				if p.src.kind == stSourceReference {
+					ui.Text(c, "Choose a region from a mapped FASTA.").FontSize(12).TextColor(t.TextMuted)
+				}
 				return
 			}
 			parts, _, loading, err := p.prepared(pl, true)

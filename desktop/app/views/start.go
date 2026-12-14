@@ -173,7 +173,7 @@ func (a *App) startView(c *ui.Context) {
 					startStep(c, "1", "Create a project", "A folder on your disk that keeps the sample list, pipeline outputs and results.")
 					startStep(c, "2", "Add data", "On the Data page: the reference (FASTA) and your raw reads (FASTQ, many GB is fine). Files are linked where they are, not copied.")
 					startStep(c, "3", "Run the pipeline", "Mapping and hybrid calling make the .hyb files, using the CPUs set in Preferences.")
-					startStep(c, "4", "Analyse", "QC, Explore, Compare (DESeq2) and Structure (CPLfold), then export a Report.")
+					startStep(c, "4", "Analyse", "QC, Explore, Compare (DESeq2) and RNA structure (CPLfold), then export a report.")
 				})
 			})
 			ui.Row(c).Gap(Space4).AlignItems(ui.Stretch).Wrap().Children(func() {
@@ -345,7 +345,7 @@ const exampleSummary = "ZIKV virion RNA of the African lineage (ZAFR, replicates
 	"(ZASI = ZILM, French Polynesian isolate, replicates 2 and 3): every 10th record of each replicate .hyb " +
 	"(133,457 records, 6.9 MB compressed), each on its own genome, with the NC_035889 gene track. " +
 	"The files are copied into a new project; Run all pending on the Data page indexes them, then QC, Explore, " +
-	"Compare and Structure work as with your own data. Because the data are a subset, the results reproduce the method, not the published numbers."
+	"Compare and RNA structure use a subset to reproduce the method, not the published numbers."
 
 // exampleStrip is the web's "Try example": a new project with the bundled
 // ZIKV example data set.
@@ -515,12 +515,12 @@ func (a *App) prefsDialog(c *ui.Context) {
 			}
 			ui.Text(c, "Resource budget for tasks").Bold()
 			ui.Text(c, "This computer: "+describeComputer(p)).FontSize(FontSmall).TextColor(t.TextMuted)
-			speed := "Time estimates use a typical rate until a sample has finished on this computer."
+			speed := "Estimates use a typical speed until the first sample finishes."
 			if p.measured > 0 {
-				speed = fmt.Sprintf("Time estimates use the speed measured on this computer (%s).", dataPlural(int(p.measured), "finished sample", "finished samples"))
+				speed = fmt.Sprintf("Estimates use this computer's speed (%s).", dataPlural(int(p.measured), "finished sample", "finished samples"))
 			}
-			ui.Text(c, "By default tasks may use every CPU and 75% of the memory; tasks that do not fit wait in the queue. "+
-				"One sample maps at a time with all CPUs while the next prepares its reads. "+speed).FontSize(FontSmall).TextColor(t.TextMuted)
+			ui.Text(c, "Default limits: all CPUs and 75% of memory. Tasks wait for resources. "+
+				"One sample maps while the next prepares its reads. "+speed).FontSize(FontSmall).TextColor(t.TextMuted)
 			maxCPU := p.sysCPU
 			if maxCPU < 1 {
 				maxCPU = 1
@@ -556,7 +556,7 @@ func (a *App) prefsDialog(c *ui.Context) {
 
 // The lookup switch's notice; the Privacy page says the same.
 const (
-	lookupOffText    = "Off by default. Used by Structure › Related research."
+	lookupOffText    = "Off by default. Used by RNA structure › Related research."
 	lookupNoticeText = "When you look up related research, HYB2 sends the public identifier and species you type — nothing else — " +
 		"to RNAcentral (EMBL-EBI) over the internet. No sequence, structure, read file or project data is sent."
 	lookupCaveatText = "Even public identifiers can reveal what you are working on. Summaries are AI-generated background, " +

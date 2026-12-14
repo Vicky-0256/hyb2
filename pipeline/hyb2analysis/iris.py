@@ -72,6 +72,11 @@ def _fmt(n: int) -> str:
 # evidence: the support matrix and stems
 # ---------------------------------------------------------------------------
 
+def _check_coordinates(*values: int) -> None:
+    if any(type(value) is not int for value in values):
+        raise ValueError("IRIS coordinates must be integers.")
+
+
 def support_matrix(n: int, arms: Sequence[Dict[str, int]]):
     """The n x n log1p Gaussian support of the arms ({oneStart, oneEnd,
     twoStart, twoEnd}, 1-based inclusive), as a numpy array."""
@@ -85,9 +90,10 @@ def support_matrix(n: int, arms: Sequence[Dict[str, int]]):
     counts = Counter()
     for arm in arms:
         try:
-            a, b, c, d = (int(arm[key]) for key in ("oneStart", "oneEnd", "twoStart", "twoEnd"))
-        except (KeyError, TypeError, ValueError):
+            a, b, c, d = arm["oneStart"], arm["oneEnd"], arm["twoStart"], arm["twoEnd"]
+        except (KeyError, TypeError):
             raise ValueError("IRIS evidence coordinates are outside the prepared sequence.") from None
+        _check_coordinates(a, b, c, d)
         if not (1 <= a <= b <= n and 1 <= c <= d <= n):
             raise ValueError("IRIS evidence coordinates are outside the prepared sequence.")
         counts[(a, b, c, d)] += 1
@@ -476,12 +482,14 @@ def diagnose(rows: Iterable[Tuple[str, int, int, str, int, int]], total: int, ge
     """The region diagnosis over (gene1, start1, end1, gene2, start2, end2)
     rows: counts, a ``window``-nt suggestion centred on the nearest complete
     forward row, and the message when none is inside."""
+    _check_coordinates(start, end, reference_length, window)
     counts = {"total": total, "sameRna": 0, "forward": 0, "contained": 0, "tooWide": 0}
     suggestion = None
     best = math.inf
     for g1, s1, e1, g2, s2, e2 in rows:
         if g1 != gene or g2 != gene:
             continue
+        _check_coordinates(s1, e1, s2, e2)
         counts["sameRna"] += 1
         if not (s1 <= e1 and s2 <= e2):
             continue
@@ -522,6 +530,7 @@ def region_arms(hyb_paths: Sequence[Path], gene: str, sequence: str, start: int,
     """The arms of every chimera with both arms on ``gene`` inside
     ``start``-``end`` (region positions, 1 = ``start``, file order), and the
     region's diagnosis (:func:`diagnose`) from the same rows."""
+    _check_coordinates(start, end)
     name = gene.encode()
     region = sequence[start - 1:end]
     arms: List[Dict[str, Any]] = []

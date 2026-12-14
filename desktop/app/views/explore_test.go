@@ -224,7 +224,7 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 			t.Fatalf("contact map lacks %q: %q", text, tt.Texts())
 		}
 	}
-	snapshot(t, tt, "explore-contact")
+	snapshotThemes(t, a, tt, "explore-contact")
 
 	// Click the strongest cell: it is selected and the whole map stays in
 	// view, as the web's.
@@ -251,11 +251,7 @@ func TestExploreContactMapPickShowHybridsAndFold(t *testing.T) {
 	if !strings.Contains(p.cm.hover, fmt.Sprintf("%s records · %s cluster support", FormatNumber(int64(d.records[best])), FormatNumber(int64(d.support[best])))) {
 		t.Fatalf("hover %q", p.cm.hover)
 	}
-	snapshot(t, tt, "explore-contact-picked")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "explore-contact-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "explore-contact-picked")
 
 	// Open in Interactions: Interactions filtered to the cell's ranges.
 	if err := tt.Click("Open in Interactions"); err != nil {
@@ -415,16 +411,12 @@ func TestExploreInteractionsTableAndLoadMore(t *testing.T) {
 	if len(p.ix.rows) != 40 || p.ix.total != 1724 {
 		t.Fatalf("rows %d total %d err %q", len(p.ix.rows), p.ix.total, p.ix.load.err)
 	}
-	for _, text := range []string{"Showing 40 of 1,724 records", "Partner", "Choose an RNA in the filter bar to see its interaction partners.", "Sequence ID", "100001_1", "Region 2 (nt)", "Reads", "Load more", "Sample"} {
+	for _, text := range []string{"Showing 40 of 1,724 records", "Partner", "Choose an RNA to see its partners.", "Sequence ID", "100001_1", "Region 2 (nt)", "Reads", "Load more", "Sample"} {
 		if !tt.HasText(text) {
 			t.Fatalf("interactions lack %q: %q", text, tt.Texts())
 		}
 	}
-	snapshot(t, tt, "explore-interactions")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "explore-interactions-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "explore-interactions")
 	// Sorting reloads immediately, before Apply submits draft filters. Let
 	// that query finish so it cannot race the filtered query in f.last.
 	p.ix.order = orderLabels[1]
@@ -499,11 +491,7 @@ func TestExploreViewpointAndRegion(t *testing.T) {
 			t.Fatalf("region lacks %q: %q", text, tt.Texts())
 		}
 	}
-	snapshot(t, tt, "explore-region")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "explore-region-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "explore-region")
 	if err := tt.Click("Fold this region"); err != nil {
 		t.Fatal(err)
 	}
@@ -631,7 +619,7 @@ func TestExploreInteractionFiltersAndRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("minimum dG must not exceed maximum dG") {
+	if !tt.HasText("minimum ΔG must not exceed maximum ΔG") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	if err := tt.Click("Clear"); err != nil {
@@ -730,7 +718,7 @@ func TestExploreContactHomodimerAndCustomCap(t *testing.T) {
 func contactCellPoint(t *testing.T, p *explorePage, tt *ui.Tester, x, y int) (float32, float32) {
 	t.Helper()
 	d := p.cm.data
-	box, ok := tt.Find("Contact map of " + d.gene + " × " + d.gene2 + ". Drag to zoom to a region and select it. Click a cell to inspect it.")
+	box, ok := tt.Find("Contact map of " + d.gene + " × " + d.gene2 + ". Drag to select and zoom in. Click a cell to inspect it.")
 	if !ok {
 		t.Fatalf("no contact map in %q", tt.Texts())
 	}
@@ -787,7 +775,7 @@ func TestInteractionLabelsMatchWeb(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(a, tt)
-	for _, text := range []string{"Arm 1 start", "Arm 1 end", "Arm 2 start", "Arm 2 end", "Minimum dG", "Maximum dG",
+	for _, text := range []string{"Arm 1 start", "Arm 1 end", "Arm 2 start", "Arm 2 end", "Minimum ΔG", "Maximum ΔG",
 		"Maximum e-value", "Minimum support", "RNA", "Partner"} {
 		if !tt.HasText(text) {
 			t.Fatalf("no %q: %q", text, tt.Texts())

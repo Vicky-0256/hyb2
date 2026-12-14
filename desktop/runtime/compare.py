@@ -132,6 +132,7 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
     manifest = load_manifest(project)
     samples = {sample.get("id"): sample for sample in manifest.get("samples") or [] if isinstance(sample, dict)}
     inputs = []
+    sources = {}
     for sample_id in sample_ids:
         sample = samples.get(sample_id)
         if sample is None:
@@ -144,7 +145,6 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
         hyb = _sample_hyb(sample)
         hyb_path: Optional[Path] = None
         contact: Optional[Path] = None
-        records: Optional[int] = None
         # Older contact files used permissive parsing. Rebuild from HYB when
         # available so Compare cannot reuse counts that Explore rejects.
         if not hyb and outputs.get("contact") and gene == sample.get("gene_id") and partner == gene:
@@ -152,25 +152,38 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
                 contact = input_file(project, outputs["contact"], f"sample {sample_id} contact map")
             except ValueError:
                 contact = None
-        made = False
         if contact is None:
             if not hyb:
                 raise ValueError(f"sample {sample_id} has no .hyb output yet; run it first")
             hyb_path = input_file(project, hyb, f"sample {sample_id} .hyb")
-            contacts_dir = real_child_dir(out_dir, "contacts", exist_ok=True)
-            if partner == gene:
-                contact = contacts_dir / f"{sample_id}.{_safe_name(gene)}.contact.txt"
-                progress("contacts", f"contact map of {sample_id} ({gene})", None, None, units="none", force=True)
-                _build_contact_file(hyb_path, gene, contact)  # as the CLI's compare: a .hyb.gz is decompressed first
-            else:
-                contact = contacts_dir / f"{sample_id}.{_safe_name(gene)}__{_safe_name(partner)}.contact.txt"
-                progress("contacts", f"contact map of {sample_id} ({gene} x {partner})", None, None,
-                         units="none", force=True)
-                records = write_pair_contact(hyb_path, gene, partner, contact)
-            made = True
-        inputs.append({"id": sample_id, "gene_id": gene, "gene2": partner, "contact": contact, "generated": made,
-                       "hyb": hyb_path, "records": records, "condition": sample.get("condition"),
+            source = hyb_path
+        else:
+            source = contact
+        # Check the actual inputs before creating per-ID maps that hide aliases.
+        info = source.stat()
+        identity = (info.st_dev, info.st_ino) if info.st_ino else source
+        if identity in sources:
+            raise ValueError(f"duplicate sample: {sample_id} refers to the same file as {sources[identity]}")
+        sources[identity] = sample_id
+        inputs.append({"id": sample_id, "gene_id": gene, "gene2": partner, "contact": contact, "generated": contact is None,
+                       "hyb": hyb_path, "records": None, "condition": sample.get("condition"),
                        "label": sample.get("name") or sample_id, "file_name": Path(hyb).name if hyb else ""})
+
+    for item in inputs:
+        if not item["generated"]:
+            continue
+        sample_id, gene, partner = item["id"], item["gene_id"], item["gene2"]
+        contacts_dir = real_child_dir(out_dir, "contacts", exist_ok=True)
+        if partner == gene:
+            contact = contacts_dir / f"{sample_id}.{_safe_name(gene)}.contact.txt"
+            progress("contacts", f"contact map of {sample_id} ({gene})", None, None, units="none", force=True)
+            _build_contact_file(item["hyb"], gene, contact)
+        else:
+            contact = contacts_dir / f"{sample_id}.{_safe_name(gene)}__{_safe_name(partner)}.contact.txt"
+            progress("contacts", f"contact map of {sample_id} ({gene} x {partner})", None, None,
+                     units="none", force=True)
+            item["records"] = write_pair_contact(item["hyb"], gene, partner, contact)
+        item["contact"] = contact
     return inputs
 
 

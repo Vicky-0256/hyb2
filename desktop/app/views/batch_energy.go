@@ -227,8 +227,8 @@ func (p *explorePage) batchEnergyView(c *ui.Context) {
 	ui.Scroll(c.Key("be-scroll")).Grow(1).Children(func() {
 		ui.Column(c).Gap(Space3).Children(func() {
 			Card(c, "HYB binding energies", func() {
-				ui.Text(c, "Recalculate the ΔG of each record from its two arms, in column 3 of an imported .hyb, using the sample's reference. "+
-					"When complete, the analysis table uses the updated HYB and its new index. The original file stays unchanged; the updated HYB, audit and parameters are saved in the run folder.").
+				ui.Text(c, "Recalculate ΔG (column 3) for both arms of each record using the sample’s reference. "+
+					"Analysis uses the reindexed copy. The run folder holds the updated HYB, audit and parameters. The original stays unchanged.").
 					FontSize(12).TextColor(t.TextMuted)
 				running := cmpTaskRows(c, p.a, "batch_energy")
 				if len(labels) == 0 {

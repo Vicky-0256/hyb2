@@ -15,6 +15,7 @@ import os
 import sys
 import types
 from collections import Counter
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 
@@ -88,8 +89,16 @@ def _number(value: Any, minimum: float, maximum: float, label: str) -> float:
 
 
 def _integer(value: Any, minimum: int, maximum: int, label: str) -> int:
-    parsed = _number(value, minimum, maximum, label)
-    if not parsed.is_integer():
+    # Converting integer counts or decimal strings to float can round them into range.
+    try:
+        parsed = Decimal(value) if isinstance(value, str) else value
+    except InvalidOperation as error:
+        raise ValueError(f"{label} must be between {minimum} and {maximum}.") from error
+    if (isinstance(parsed, bool) or not isinstance(parsed, (int, float, Decimal))
+            or (isinstance(parsed, Decimal) and not parsed.is_finite())
+            or not minimum <= parsed <= maximum):
+        raise ValueError(f"{label} must be between {minimum} and {maximum}.")
+    if parsed != int(parsed):
         raise ValueError(f"{label} must be a whole number from {minimum} to {maximum}.")
     return int(parsed)
 
@@ -175,7 +184,7 @@ def _normalise_arm_counts(raw: Any, sequence_length: int, cutpoint: int) -> dict
     counts: Counter = Counter()
     for index, item in enumerate(raw):
         try:
-            if len(item) != 5:
+            if not isinstance(item, (list, tuple)) or len(item) != 5:
                 raise ValueError
             a, b, c, d = (_integer(value, 1, sequence_length, "HYB arm coordinate") for value in item[:4])
             rows = _integer(item[4], 1, 2**53, "HYB row count")
@@ -702,8 +711,8 @@ def _normalise_evidence_pairs(raw: Any, sequence_length: int) -> Counter:
     counts: Counter = Counter()
     for index, item in enumerate(raw):
         try:
-            values = (item["one"], item["two"], item["count"]) if isinstance(item, dict) else tuple(item)
-            if len(values) != 3:
+            values = (item["one"], item["two"], item["count"]) if isinstance(item, dict) else item
+            if not isinstance(values, (list, tuple)) or len(values) != 3:
                 raise ValueError
             one = _integer(values[0], 1, sequence_length, "Evidence pair position")
             two = _integer(values[1], 1, sequence_length, "Evidence pair position")

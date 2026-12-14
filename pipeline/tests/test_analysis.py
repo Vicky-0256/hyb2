@@ -20,7 +20,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from hyb2analysis import coverage, hybfile, index, query  # noqa: E402
+from hyb2analysis import compare_cli, coverage, hybfile, index, query  # noqa: E402
 from hyb2pipe import awk  # noqa: E402
 
 GOLDEN = HERE / "golden"
@@ -381,11 +381,12 @@ class IndexQueryTest(unittest.TestCase):
         self.assertEqual((row["id"], row["line"]), (rid, rid))
         self.assertEqual((row["read_start1"], row["read_end1"], row["read_start2"], row["read_end2"]),
                          tuple(float(cols[k]) for k in (4, 5, 10, 11)))
-        self.assertEqual(row["type_source"], "column_17")
+        self.assertEqual(row["type_source"], "column_18")
+        self.assertEqual(query._type_source([b""] * 15 + [b"7", b"Type_1"]), "column_17")
         self.assertNotIn("line", query.hybrids([self.index], {"id": rid}, limit=1)["rows"][0])
         self.assertEqual(query._type_source(b"a\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to".split(b"\t")), "inferred")
         self.assertEqual(query._type_source(b"1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\t14\t15\t\t7\tType_1".split(b"\t")),
-                         "column_17")
+                         "column_18")
         # either: both arm orders of an inter-RNA cell
         one = {"gene1": "Zika_virusRNA", "gene2": "18S_rRNA"}
         two = {"gene1": "18S_rRNA", "gene2": "Zika_virusRNA"}
@@ -837,6 +838,60 @@ class SupportTest(unittest.TestCase):
 
     def line(self, rid, tail, s1=1, e1=20, s2=101, e2=120):
         return (rid + "\t" + self.ARMS.format(s1=s1, e1=e1, s2=s2, e2=e2) + tail + "\n").encode()
+
+    def test_contact_overflow_across_indexes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hyb = Path(tmp) / "large.hyb"
+            row = self.line("a_1", f"\t{2**53 - 1}")
+            hyb.write_bytes(row * 513)
+            paths = [Path(tmp) / f"{i}.hyb2idx" for i in range(2)]
+            for path in paths:
+                index.build(hyb, path)
+            try:
+                self.assertEqual(query.contact_bins(paths[:1], 'G', measure='support')['max'], 513 * (2**53 - 1))
+                with self.assertRaisesRegex(ValueError, '64-bit'):
+                    query.contact_bins(paths, 'G', measure='support')
+            finally:
+                query.close_all()
+            hyb.write_bytes(row * 1025)
+            with self.assertRaisesRegex(ValueError, '64-bit'):
+                index.build(hyb, paths[0])
+
+            # Each gene fits separately, but the shared type's read count does not.
+            row = self.line(f"a_{2**53 - 1}", "\t1")
+            hyb.write_bytes(b''.join(row.replace(b'\tG\t', f'\tG{i}\t'.encode()) * 342 for i in range(3)))
+            with self.assertRaisesRegex(ValueError, '64-bit'):
+                index.build(hyb, paths[0])
+
+    def test_viewpoint_high_coordinates_and_partial_last_bin(self):
+        end = 6_000_000_000
+        with tempfile.TemporaryDirectory() as tmp:
+            hyb = Path(tmp) / "wide.hyb"
+            hyb.write_bytes(self.line("a_5", "\t4", s2=end - 13, e2=end - 1))
+            path = hyb.with_suffix(".hyb2idx")
+            index.build(hyb, path)
+            try:
+                # Fail before the old per-nt bincount can allocate 48 GB.
+                bincount = query.np.bincount
+
+                def bounded(marks, weights=None, minlength=0):
+                    self.assertLessEqual(max(minlength, int(marks.max()) + 1), query.MAX_PROFILE_BINS + 1)
+                    return bincount(marks, weights=weights, minlength=minlength)
+
+                with mock.patch.object(query.np, "bincount", bounded):
+                    wide = query.viewpoint([path], "G", lengths={"G": end}, full_reference=True)
+                    with mock.patch.object(compare_cli, "_CHUNK", 1):
+                        plain = compare_cli._hyb_viewpoint(hyb, "G", 1, end)
+                self.assertEqual(plain["records"], 1)
+                self.assertEqual(plain["bins"], wide["bins"])
+                self.assertEqual((wide["bin_size"], wide["records"], wide["arms"]), (200_000, 1, 2))
+                self.assertEqual(wide["bins"]["value"], [20 / 200_000] + [0.0] * 29_998 + [13 / 200_000])
+                for measure, w in (("records", 1), ("support", 4), ("reads", 5)):
+                    view = query.viewpoint([path], "G", end - 16, end, bin_size=7, measure=measure)
+                    self.assertEqual(view["bins"]["end"], [end - 10, end - 3, end])
+                    self.assertEqual(view["bins"]["value"], [4 * w / 7, w, 2 * w / 3])
+            finally:
+                query.close_all()
 
     def test_layouts(self):
         cases = [

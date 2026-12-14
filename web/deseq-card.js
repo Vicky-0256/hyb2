@@ -63,9 +63,7 @@
     if (typeof labelB === "string" && !labelB.trim()) issues.push("The Condition B label is empty.");
     if (key(labelA) && key(labelA) === key(labelB)) issues.push("Condition A and Condition B have the same label (" + String(labelA).trim() + ").");
     const seen = Object.create(null);
-    (comparison.datasets || []).filter(function (dataset) {
-      return dataset && (dataset.condition === "A" || dataset.condition === "B");
-    }).forEach(function (dataset) {
+    assignedDatasets(comparison).forEach(function (dataset) {
       if (typeof dataset.label === "string" && !dataset.label.trim()) {
         issues.push("The sample " + (dataset.fileName || dataset.id) + " has an empty label.");
         return;
@@ -82,14 +80,35 @@
     return issues;
   }
 
+  function hasUnassigned(comparison) {
+    return (comparison.datasets || []).some(function (dataset) { return !dataset.condition; });
+  }
+
+  function fingerprint(dataset) {
+    return String(dataset.sha256 || "").trim().toLowerCase() || String(dataset.summary && dataset.summary.sha256 || "").trim().toLowerCase();
+  }
+
   function eligibility(comparison) {
     const assigned = assignedDatasets(comparison);
     const nA = assigned.filter(function (dataset) { return dataset.condition === "A"; }).length;
     const nB = assigned.length - nA;
     const labels = labelIssues(comparison);
+    const seen = new Map();
+    const duplicate = assigned.find(function (dataset) {
+      const hash = fingerprint(dataset);
+      if (!hash) return false;
+      if (seen.has(hash)) return true;
+      seen.set(hash, dataset.label || dataset.fileName || dataset.id);
+      return false;
+    });
     let reason = "";
     if (comparison.loading) {
       reason = "Finish parsing the selected files first.";
+    } else if (hasUnassigned(comparison)) {
+      reason = "Assign every sample to Condition A or B.";
+    } else if (duplicate) {
+      reason = seen.get(fingerprint(duplicate)) + " and " + (duplicate.label || duplicate.fileName || duplicate.id) +
+        " have identical file contents (same SHA-256). Uncheck one; they are not independent samples.";
     } else if (labels.length) {
       reason = "Give every condition and sample its own label: " + labels[0];
     } else if (!comparison.rnaX || !comparison.rnaY) {
@@ -190,13 +209,26 @@
   }
 
   function inputKey(comparison) {
+    if (hasUnassigned(comparison)) return null;
     const deseq = ensure(comparison);
     return JSON.stringify([rnaPlan(comparison).map(function (plan) {
-      return [plan.dataset.id, plan.dataset.condition, plan.rnaX, plan.rnaY, plan.dataset.summary && plan.dataset.summary.validRecords];
-    }), deseq.minCount, deseq.radius, deseq.padjCutoff, "hyb-target-rna"]);
+      return [plan.dataset.id, plan.dataset.condition, plan.rnaX, plan.rnaY, plan.dataset.summary && plan.dataset.summary.validRecords,
+        fingerprint(plan.dataset), plan.dataset.label, plan.dataset.fileName];
+    }), comparison.rnaX, comparison.rnaY, comparison.conditionALabel, comparison.conditionBLabel,
+    deseq.minCount, deseq.radius, deseq.padjCutoff, "hyb-target-rna"]);
   }
 
   // ---- formatting
+
+  // Keep the map, legend and exports tied to the run even while edits are pending.
+  function resultView(comparison, result) {
+    return Object.assign({}, comparison, {
+      rnaX: result.rna ? result.rna.x : comparison.rnaX,
+      rnaY: result.rna ? result.rna.y : comparison.rnaY,
+      conditionALabel: result.labels ? result.labels.A : comparison.conditionALabel,
+      conditionBLabel: result.labels ? result.labels.B : comparison.conditionBLabel
+    });
+  }
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -265,7 +297,7 @@
     const out = [
       '<section class="data-card deseq-card" id="deseq-card">',
       '<div class="card-title-row"><div><h2>A · Differential test (DESeq2 Wald test)</h2><span class="card-note">Which contacts differ between ' +
-        esc(labelA) + ' and ' + esc(labelB) + '? Each 10-nt cell is tested with the replicates as the noise estimate, and significant neighbouring cells are merged into interactions.</span></div><span class="card-kicker">' +
+        esc(labelA) + ' and ' + esc(labelB) + '? The test uses 10-nt cells above the count threshold and merges significant neighbours into interactions.</span></div><span class="card-kicker">' +
         num(check.nA) + ' + ' + num(check.nB) + ' replicates</span></div>',
       '<div class="comparison-control-grid">',
       field("Test cells with total count above", "minCount", deseq.minCount),
@@ -273,9 +305,9 @@
       field("Significant if padj below", "padjCutoff", deseq.padjCutoff),
       '</div>',
       '<p class="card-note deseq-field-help">' + [
-        help("minCount", "Total count", "cells whose counts summed over all samples are at most this are not tested."),
-        help("radius", "Merge range", "significant cells within this many nt (in x and y) of a stronger one of the same direction merge into it."),
-        help("padjCutoff", "padj", "cells with padj below this are significant; independent filtering uses alpha 0.01.")
+        help("minCount", "Total count", "sum across all included samples."),
+        help("radius", "Merge range", "merge significant cells into a stronger cell in the same direction if both axes are within range."),
+        help("padjCutoff", "padj", "adjusted p-value. Independent filtering uses α = 0.01.")
       ].join(" ") + "</p>",
       '<div class="deseq-include"><span class="card-note">Samples in the test:</span>' + (comparison.datasets || []).map(function (dataset) {
         // a dataset with no condition is left out by assignedDatasets
@@ -316,7 +348,8 @@
       out.push('<p class="notice notice-error">' + esc(deseq.error) + "</p>");
     }
     if (result) {
-      out.push(renderResult(comparison, deseq, result, stale, labelA, labelB));
+      const view = resultView(comparison, result);
+      out.push(renderResult(view, deseq, result, stale, view.conditionALabel || labelA, view.conditionBLabel || labelB));
     }
     const methodOpen = window.Hyb2OpenSections && window.Hyb2OpenSections["deseq-method"] ? " open" : "";
     out.push('<details class="comparison-note-details deseq-method" data-open-key="deseq-method"' + methodOpen + '><summary>Method and check against R</summary><p class="card-note">DESeq2 1.46 Wald test with size factors from each sample\'s target-RNA library size (its records with either arm on RNA X) over their geometric mean; Cox-Reid gene-wise dispersions, a parametric trend with local fallback, MAP shrinkage, Cook\'s filtering with three or more replicates, outlier replacement and refit with seven or more, independent filtering at alpha 0.01 and Benjamini-Hochberg. Significant cells are then merged by padj with hyb2_compare\'s greedy merge (Total count and Merge range are its -m and -r). Checked against R DESeq2 1.46 with R\'s median-of-ratios size factors: on the ZIKV virion comparison it finds the same 83,023 significant cells and the same counts of merged interactions (668 / 1,725) at padj &lt; 0.05.</p></details>');
@@ -374,7 +407,7 @@
       ["Run time", seconds(s.timings.workerMs || s.timings.totalMs)]
     ]).map(function (entry) { return "<div><dt>" + esc(entry[0]) + "</dt><dd>" + esc(entry[1]) + "</dd></div>"; }).join("") + "</dl>");
     out.push('<div class="card-title-row deseq-panel-title"><div><h3>A · Differential coverage map</h3><span class="card-note">Significant 10-nt cells (padj &lt; ' + esc(s.parameters.padjCutoff) +
-      '); red: higher in ' + esc(labelA) + ', blue: higher in ' + esc(labelB) + '; opacity by −log10 padj (full at 20). Click near a cell to pick its merged interaction.</span></div>' +
+      '). Vermilion: higher in ' + esc(labelA) + '. Cyan: higher in ' + esc(labelB) + '. Opacity increases with −log₁₀(padj), up to 20. Select a cell to inspect its merged interaction.</span></div>' +
       '<label class="control-field deseq-show"><span>Show</span><select data-feature="deseq-control" data-key="show">' +
       [["both", "Both directions"], ["up", "Higher in " + labelA], ["down", "Higher in " + labelB]].map(function (option) {
         return '<option value="' + option[0] + '"' + (option[0] === show ? " selected" : "") + ">" + esc(option[1]) + "</option>";
@@ -393,7 +426,7 @@
       '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="deseq-export-significant">Export significant cells TSV</button>' +
       '</div></details></div>');
     if (window.Hyb2Batch) out.push(window.Hyb2Batch.renderMaps(comparison, stale));
-    out.push('<p class="card-note">Before reporting an interaction, check that every replicate supports it (click its position in the effect map below for each sample\'s count): a small padj with a low mean count can still come from one replicate.</p>');
+    out.push('<p class="card-note">Select a cell in the effect map to check each sample’s count. One replicate can drive a significant result, especially at low counts.</p>');
     if (deseq.arcMapFed && !stale) {
       out.push('<p class="card-note">The arc map (C) now draws these merged interactions, and panels D to G follow from it. Each uses its own padj cutoff (0.01 by default), so they can show fewer interactions than this table.</p>');
     }
@@ -583,7 +616,7 @@
     const labelA = comparison.conditionALabel || "Condition A";
     const labelB = comparison.conditionBLabel || "Condition B";
     if (!legendKit()) {
-      draw("text", g.left, g.top + g.size + 54, 0, 0, "■ red: higher in " + labelA + "   ■ blue: higher in " + labelB + "   opacity: −log10 padj (0.2 at padj 1, full at 1e-20)", "left");
+      draw("text", g.left, g.top + g.size + 54, 0, 0, "Vermilion: higher in " + labelA + "   Cyan: higher in " + labelB + "   Opacity: 0.2 at padj 1, full at 1e-20", "left");
     }
   }
 
@@ -626,11 +659,11 @@
 
   function draw(state, api) {
     const canvas = typeof document !== "undefined" && document.getElementById("deseq-panel-canvas");
-    const comparison = state.comparison;
-    const deseq = comparison && comparison.deseq;
+    const deseq = state.comparison && state.comparison.deseq;
     if (!canvas || !deseq || !deseq.result) {
       return;
     }
+    const comparison = resultView(state.comparison, deseq.result);
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
     const width = Math.max(280, Math.round(rect.width || 640));
@@ -751,9 +784,10 @@
     return deseq.result.interactions.find(function (row) { return row.direction + ":" + row.x + ":" + row.y === deseq.selected; }) || null;
   }
 
-  function panelSvg(comparison, options) {
-    const deseq = comparison.deseq;
+  function panelSvg(config, options) {
+    const deseq = config.deseq;
     const result = deseq.result;
+    const comparison = resultView(config, result);
     const opts = options || {};
     const width = opts.width || 760;
     const height = opts.height || 820;
@@ -884,7 +918,13 @@
     }
     stopWorker();
     const token = ++runToken;
-    const plan = rnaPlan(comparison);
+    // Neither the arms read nor worker completion may consult live sample metadata.
+    const plan = rnaPlan(comparison).map(function (item) {
+      const dataset = item.dataset;
+      return { rnaX: item.rnaX, rnaY: item.rnaY, dataset: { id: dataset.id, condition: dataset.condition,
+        label: dataset.label, fileName: dataset.fileName, sha256: fingerprint(dataset) || null } };
+    });
+    const rna = { x: comparison.rnaX, y: comparison.rnaY };
     const key = inputKey(comparison);
     const labels = { A: comparison.conditionALabel || "Condition A", B: comparison.conditionBLabel || "Condition B" };
     const started = Date.now();
@@ -926,9 +966,9 @@
         result.labels = labels;
         result.datasets = plan.map(function (item, index) {
           return { id: item.dataset.id, label: item.dataset.label || "", fileName: item.dataset.fileName || "", condition: item.dataset.condition,
-            rnaX: item.rnaX, rnaY: item.rnaY, records: records[index] };
+            sha256: item.dataset.sha256, rnaX: item.rnaX, rnaY: item.rnaY, records: records[index] };
         });
-        result.rna = { x: comparison.rnaX, y: comparison.rnaY };
+        result.rna = rna;
         result.elapsedMs = Date.now() - started;
         result.completedAt = new Date().toISOString();
         deseq.result = result;
@@ -939,7 +979,8 @@
         // Show completed HYB comparison results without requiring structures.
         // Preserve a manually imported interaction table.
         deseq.arcMapFed = false;
-        if (window.Hyb2ArcMap && (!state.arcMap || !state.arcMap.interactions || state.arcMap.interactions.source === "comparison")) {
+        if (window.Hyb2ArcMap && state.comparison === comparison && comparison.deseq === deseq && key === inputKey(comparison) &&
+            (!state.arcMap || !state.arcMap.interactions || state.arcMap.interactions.source === "comparison")) {
           useInArcMap(state, result);
           deseq.arcMapFed = true;
         }
@@ -1076,7 +1117,7 @@
       canvas.height = 1640;
       const context = canvas.getContext("2d");
       context.scale(2, 2);
-      drawPanel(context, 800, 820, comparison, result, deseq.show || "both", null);
+      drawPanel(context, 800, 820, resultView(comparison, result), result, deseq.show || "both", null);
       canvas.toBlob(function (blob) {
         if (blob) {
           api.downloadBlob(base + "-map.png", blob);
@@ -1137,6 +1178,8 @@
       result: result ? {
         current: result.inputKey === inputKey(comparison),
         completedAt: result.completedAt || null,
+        labels: result.labels,
+        rna: result.rna,
         datasets: result.datasets,
         // set when one condition had a single replicate (see replicateCaveat)
         caveat: resultCaveat(result) || null,
@@ -1174,7 +1217,7 @@
         return [h.escape(row.direction === "up" ? labelA : labelB), h.formatNumber(row.x), h.formatNumber(row.y), fixed(row.log2FoldChange, 2), padjText(row.padj)];
       })) + "</div>",
       "</div>",
-      '<div class="report-visual-wrap"><div class="report-subsection-heading"><h3>A · Differential coverage map</h3><span class="report-note-inline">red = higher in ' + h.escape(labelA) + "; blue = higher in " + h.escape(labelB) + "; opacity by −log10 padj</span></div>" +
+      '<div class="report-visual-wrap"><div class="report-subsection-heading"><h3>A · Differential coverage map</h3><span class="report-note-inline">Vermilion: higher in ' + h.escape(labelA) + ". Cyan: higher in " + h.escape(labelB) + ". Opacity increases with −log₁₀(padj).</span></div>" +
         h.visualBlock(panel.svg, panel.drawn < panel.total ? "Showing the " + h.formatNumber(panel.drawn) + " most significant of " + h.formatNumber(panel.total) + " cells for printing; the page's SVG export has all." : "") + "</div>",
       '<p class="report-note">The differential test is a JavaScript port of HYB2 Desktop\'s numpy port of the DESeq2 1.46 Wald test, run in this browser. ' + h.escape(VALIDATION) + "</p>"
     ].join("");

@@ -191,7 +191,7 @@ func (p *explorePage) contactDatasets() []string {
 // contactMergedLabel is the Sample picker's option for the selection's
 // datasets merged, worded as the web's.
 func contactMergedLabel(n int) string {
-	return fmt.Sprintf("All %d samples in scope merged", n)
+	return fmt.Sprintf("%d samples merged", n)
 }
 
 // contactMerged: the map draws the selection's samples merged, as the web's
@@ -230,21 +230,28 @@ func (p *explorePage) contactStamp() string {
 	return strings.Join(parts, "|")
 }
 
-// sampleLabels are the samples' names for a picker (a repeated name gets
-// its id) and the sample of each.
+// sampleLabels are the samples' names for a picker and the sample of each.
 func (p *explorePage) sampleLabels(ids []string) ([]string, map[string]string) {
-	labels := make([]string, 0, len(ids))
-	byLabel := map[string]string{}
+	return p.samplePickerLabels(ids, 0)
+}
+
+// Reserve the merged option before disambiguating any sample names.
+func (p *explorePage) samplePickerLabels(ids []string, merged int) ([]string, map[string]string) {
+	options := make([]SelectionOption, 0, len(ids)+1)
+	if merged > 1 {
+		options = append(options, SelectionOption{Label: contactMergedLabel(merged)})
+	}
 	for _, id := range ids {
 		label := id
 		if s := p.a.Project.Sample(id); s != nil {
 			label = s.Label()
 		}
-		if _, taken := byLabel[label]; taken {
-			label += " (" + id + ")"
-		}
-		labels = append(labels, label)
-		byLabel[label] = id
+		options = append(options, SelectionOption{Key: id, Label: label})
+	}
+	labels := SelectionLabels(options)
+	byLabel := make(map[string]string, len(labels))
+	for i, label := range labels {
+		byLabel[label] = options[i].Key
 	}
 	return labels, byLabel
 }
@@ -570,11 +577,7 @@ func (p *explorePage) contactView(c *ui.Context) {
 	p.loadContact()
 	ui.Scroll(c).Grow(1).Children(func() {
 		ui.Column(c).Gap(Space4).Children(func() {
-			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Each cell counts the records whose two arms fall in that pair of bins.").TextColor(t.TextMuted).Grow(1)
-				// the menu leaves the keyboard focus on the map
-				exportMenu(c, p.contactExports()...).KeepFocus()
-			})
+			ui.Text(c, "Each cell shows contacts between two RNA regions.").FontSize(FontSmall).TextColor(t.TextMuted)
 			p.contactControls(c)
 			loadingLine(c, &s.load, "the contact map")
 			d := s.data
@@ -608,7 +611,7 @@ func (p *explorePage) contactView(c *ui.Context) {
 			if s.showTable {
 				Card(c, "", func() { contactTable(c, d) })
 			}
-			methodNote(c, "Bins are keyed floor(position / bin size) × bin size, so the first bin is 0 and holds positions 1 to bin size − 1; exports clamp the last bin's end to the RNA length.")
+			methodNote(c, "Bin start = floor(position / bin size) × bin size. Bin 0 spans positions 1 to bin size − 1. Exports stop at the RNA end.")
 		})
 	})
 }
@@ -621,15 +624,10 @@ func (p *explorePage) contactControls(c *ui.Context) {
 	Card(c, "Data", func() {
 		FieldGrid(c, p.pageWidth()-contactCardInset, func() {
 			if datasets := p.contactDatasets(); len(datasets) > 1 {
-				labels, byLabel := p.sampleLabels(datasets)
+				labels, byLabel := p.samplePickerLabels(datasets, len(p.ids))
 				chosen := ""
-				if len(p.ids) > 1 {
-					merged := contactMergedLabel(len(p.ids))
-					labels = append([]string{merged}, labels...)
-					byLabel[merged] = ""
-					if p.contactMerged() {
-						chosen = merged
-					}
+				if p.contactMerged() {
+					chosen = labels[0]
 				}
 				if ids := p.contactDatasetIDs(); chosen == "" && len(ids) == 1 {
 					for _, label := range labels {
@@ -677,7 +675,7 @@ func (p *explorePage) contactControls(c *ui.Context) {
 			if ui.Button(c, "Reset map").Clicked() {
 				s.resetMap()
 			}
-			ui.Text(c, "Double-click the map, or use Reset zoom above it, to return to the full extent.").
+			ui.Text(c, "Double-click the map or use Reset zoom to see the full map.").
 				FontSize(FontSmall).TextColor(t.TextMuted).Grow(1)
 		})
 		if note := p.contactScopeNote(); note != "" {
@@ -730,8 +728,9 @@ func (p *explorePage) contactStage(c *ui.Context, d *contactData) {
 			}
 		})
 		p.contactDisplay(c)
-		ui.Text(c, "Drag to zoom to a region and select it. Click a cell to inspect it.").FontSize(FontSmall).TextColor(t.TextMuted)
-		ev := s.cmap.Show(c, side, side, "Contact map of "+d.gene+" × "+d.gene2+". Drag to zoom to a region and select it. Click a cell to inspect it.")
+		const instruction = "Drag to select and zoom in. Click a cell to inspect it."
+		ui.Text(c, instruction).FontSize(FontSmall).TextColor(t.TextMuted)
+		ev := s.cmap.Show(c, side, side, "Contact map of "+d.gene+" × "+d.gene2+". "+instruction)
 		s.hover = ""
 		if ev.Hover {
 			s.hover = d.readout(ev.X, ev.Y)
@@ -788,7 +787,7 @@ func (p *explorePage) contactDisplay(c *ui.Context) {
 				})
 			}
 		})
-		ui.Text(c, "Applies at once and keeps the zoom; image exports use these settings and the visible extent.").FontSize(FontSmall).TextColor(t.TextMuted)
+		ui.Text(c, "Display changes preserve zoom. Exported images show the visible area.").FontSize(FontSmall).TextColor(t.TextMuted)
 	})
 }
 
@@ -870,7 +869,7 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 		b, ok := s.picked()
 		if !ok {
 			ui.Text(c, "Select a heatmap cell").FontSize(FontTitle).Bold()
-			ui.Text(c, "Its records and cluster support then appear here, ready to explore, fold or export.").
+			ui.Text(c, "View records and cluster support, then explore, fold or export the region.").
 				FontSize(FontSmall).TextColor(t.TextMuted)
 			ui.Row(c).Gap(Space4).Wrap().Children(func() {
 				stat(c, "Records in map", FormatNumber(int64(d.recordsTotal)))
@@ -898,7 +897,7 @@ func (p *explorePage) contactSelection(c *ui.Context, d *contactData) {
 			if ui.PrimaryButton(c, "Explore region").Clicked() {
 				p.exploreBins(d, b)
 			}
-			if ui.Button(c, "Fold this region").Tooltip("Open Structure with the ranges around this selection: one window when they overlap, else Region 1 and Region 2").Clicked() {
+			if ui.Button(c, "Fold this region").Tooltip("Open RNA structure with one window for overlapping ranges or two regions otherwise").Clicked() {
 				p.foldBins(d, b)
 			}
 			if ui.Button(c, "Export records").KeepFocus().Clicked() {

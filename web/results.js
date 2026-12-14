@@ -52,7 +52,7 @@
     ["S03", "interactions", "Interaction filtering"],
     ["S04", "contact_map", "Contact map"],
     ["S05", "viewpoint", "Viewpoint coverage"],
-    ["S06", "region", "Region Explorer"],
+    ["S06", "region", "Region explorer"],
     ["S07", "comparison", "Compare: effect map and similarity heatmap"],
     ["S08", "differential_test", "Compare: differential test (DESeq2 Wald test, JavaScript port)"],
     ["S09", "arc_map", "Compare: arc map of structures and differential interactions"],
@@ -78,7 +78,7 @@
     ["R12", "contact_bin_size", "contact_map", "Contact map bin size", "nt", "Bin width used (it can be larger than requested; see S04 parameters)."],
     ["R13", "viewpoint_records", "viewpoint", "Records covering the viewpoint", "records", "Records with an arm on the viewpoint RNA within the range."],
     ["R14", "viewpoint_max_coverage", "viewpoint", "Maximum viewpoint coverage", "records per bin", "Largest bin value of the viewpoint profile."],
-    ["R15", "region_records", "region", "Records overlapping the region", "records", "Records with an arm overlapping the Region Explorer interval (inclusive)."],
+    ["R15", "region_records", "region", "Records overlapping the region", "records", "Records with an arm overlapping the Region explorer interval (inclusive)."],
     ["R16", "region_support", "region", "Cluster support in the region", "support units", "Sum of cluster support of the R15 records."],
     ["R17", "region_partners", "region", "Partner RNAs of the region", "RNAs", "Distinct partner RNAs of the R15 records."],
     ["R18", "compare_datasets_a", "comparison", "Datasets in condition A", "datasets", "HYB datasets assigned to condition A."],
@@ -248,10 +248,10 @@
     support_count: ["number", "support units", "Cluster support of the record."],
     support_source: ["string", "", "Where support_count came from (column or default)."],
     raw_read_count: ["integer", "reads", "Collapsed source reads, when the read ID carries them."],
-    overlap_score: ["number", "", "Column 16 overlap score of standard HYB2 output."],
-    homodimer_overlap_ge_5: ["boolean", "", "Overlap score at least 5 (homodimer proxy)."],
-    chimera_type: ["string", "", "Chimera type (column 17 or inferred)."],
-    chimera_type_source: ["string", "", "column or inferred."],
+    overlap_score: ["number", "", "Column 16 in 17-column HYB2 or column 17 in 18-column sam2hyb (empty column 16)."],
+    homodimer_overlap_ge_5: ["boolean", "", "Both arms on the same RNA and overlap score >= 5 (homodimer proxy)."],
+    chimera_type: ["string", "", "Column 17 in 17-column HYB2 or column 18 in 18-column sam2hyb; inferred if absent."],
+    chimera_type_source: ["string", "", "column_17, column_18 or inferred."],
     dG: ["number", "kcal/mol", "Hybrid free energy from column 3."],
     line: ["integer", "", "Line of the record in the source file."],
     name: ["string", "", "RNA name."],
@@ -271,10 +271,6 @@
     condition: ["string", "", "A or B."],
     condition_label: ["string", "", "Name of the condition."],
     valid_records: ["integer", "records", "Valid records of the dataset."],
-    condition_a: ["number", "normalised count", "Mean library-normalised count of condition A in the bin."],
-    condition_b: ["number", "normalised count", "Mean library-normalised count of condition B in the bin."],
-    log2_effect: ["number", "log2", "Descriptive log2 effect A/B (not a test)."],
-    similarity: ["number", "count", "Smaller raw count of A and B (HYB2 plot_similarity_map)."],
     datasets_present: ["integer", "datasets", "Datasets with a count in the bin."],
     direction: ["string", "", "up = higher in A; down = higher in B."],
     log2FoldChange: ["number", "log2", "DESeq2 log2 fold change A/B."],
@@ -315,6 +311,7 @@
   // ---- small helpers
 
   function number(value) {
+    if (value == null || (typeof value === "string" && !value.trim())) return null;
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
   }
@@ -345,6 +342,16 @@
   function columnsOf(text) {
     const header = String(text || "").split("\n").filter(function (line) { return line && line[0] !== "#"; })[0] || "";
     return header ? header.split("\t") : [];
+  }
+
+  function comparisonText(comparison) {
+    const support = comparison.measure === "support";
+    const raw = comparison.normalise === "none";
+    const rawUnit = support ? "cluster support units" : "records";
+    const unit = raw ? "raw " + rawUnit : rawUnit + " per million " + (support ? "support units" : "valid records");
+    const p = raw ? 0.5 : 1;
+    const formula = "Log₂ ratio of mean counts: log₂((A + " + p + ") / (B + " + p + ")). The pseudocount is added after averaging.";
+    return { rawUnit, unit, formula, note: "A and B are means across datasets in each condition (" + unit + "). " + formula };
   }
 
   function describeColumns(names, overrides) {
@@ -381,11 +388,11 @@
       scope: {
         kind: "session_snapshot",
         label: "Session report",
-        description: "Every analysis of this browser tab as currently configured, from " +
-          ((summary.datasetIds || []).length > 1 ? summary.datasetIds.length + " HYB datasets merged (" + summary.fileName + ")"
-            : (!s.primarySummary || s.primarySummary.fileName === summary.fileName ? "one primary HYB file" : "one HYB dataset (" + summary.fileName + ")")) +
-          ((s.comparison && s.comparison.datasets || []).length > 1 ? " and the Compare datasets" : "") +
-          ". Not a selection of results: steps that were not run are listed as not_run.",
+        description: "All steps for " +
+          ((summary.datasetIds || []).length > 1 ? summary.datasetIds.length + " merged samples (" + summary.fileName + ")"
+            : (!s.primarySummary || s.primarySummary.fileName === summary.fileName ? "the primary HYB file" : "one sample (" + summary.fileName + ")")) +
+          ((s.comparison && s.comparison.datasets || []).length > 1 ? " and the samples in Compare" : "") +
+          ". Steps that did not run are marked “Not run”.",
         primaryDataset: (s.primarySummary || summary).fileName || null,
         // written by the researcher on the Report page; never generated
         purpose: s.reportPurpose && String(s.reportPurpose).trim() ? { text: String(s.reportPurpose).trim().slice(0, 1000), source: "researcher" } : null
@@ -398,13 +405,7 @@
       structures: [],
       evidence: [],
       warnings: [],
-      limitations: [
-        "Results describe the loaded files only. Counts are not normalised against other experiments.",
-        "The effect map and similarity heatmap are descriptive; only S08 is a statistical test.",
-        "S08 is a JavaScript port of DESeq2 1.46, not R itself; check key results against R before publication.",
-        "Structures (S09-S12) are computational predictions, not experimental structures.",
-        "External sources (S13) are background material; citations are not verified and a mention is not evidence for a structure."
-      ]
+      limitations: ["Results describe the loaded files only."]
     };
     const steps = {};
     STEPS.forEach(function (spec) {
@@ -626,8 +627,16 @@
     const datasets = Array.isArray(comparison.datasets) ? comparison.datasets : [];
     const labelA = comparison.conditionALabel || "Condition A";
     const labelB = comparison.conditionBLabel || "Condition B";
+    const conditionName = d => d.condition === "A" ? labelA : d.condition === "B" ? labelB : "Unassigned";
     steps.comparison.parameters = { conditionA: labelA, conditionB: labelB, rnaX: comparison.rnaX || null, rnaY: comparison.rnaY || null, binSize: number(comparison.binSize),
       measure: comparison.measure || "records", normalise: comparison.normalise || "library", similarityMinimum: number(comparison.similarityMinimum || 1) };
+    // Include the primary sample too. Session-local IDs are lookup keys only,
+    // never part of the parameters hashed for the run or saved in provenance.
+    steps.comparison.parameters.samples = datasets.map(function (dataset) {
+      return { fileName: dataset.fileName || null, sha256: dataset.sha256 || dataset.summary?.sha256 || null,
+        condition: dataset.condition || null, rnaOverride: comparison.deseq?.rnaByDataset?.[dataset.id] || null,
+        excludedFromTest: !!comparison.deseq?.excluded?.[dataset.id] };
+    });
     datasets.forEach(function (dataset) {
       if (dataset.id === "primary") {
         return;
@@ -636,13 +645,13 @@
       // the digest is kept on the dataset entry (page-data.js), not its summary
       const digest = dataset.sha256 || ds.sha256 || null;
       steps.comparison.inputs.push(addInput({ role: "compare_dataset", fileName: dataset.fileName || null, bytes: number(dataset.fileSize || ds.fileSize), sha256: digest,
-        sha256Status: digest ? "computed" : (dataset.sha256Unavailable ? "unavailable" : "not_computed"), records: number(ds.validRecords), label: dataset.label || null, condition: dataset.condition === "B" ? "B" : "A" }));
+        sha256Status: digest ? "computed" : (dataset.sha256Unavailable ? "unavailable" : "not_computed"), records: number(ds.validRecords), label: dataset.label || null, condition: dataset.condition || null }));
     });
     if (datasets.length) {
       addTable("comparison", {
         file: "tables/compare_datasets.tsv", title: "Compare datasets and conditions", scope: allScope(datasets.length, "dataset", "datasets"),
         make: () => tsv(["file", "label", "condition", "condition_label", "valid_records"], datasets.map(function (d) {
-          return [d.fileName, d.label || "", d.condition === "B" ? "B" : "A", d.condition === "B" ? labelB : labelA, d.summary ? d.summary.validRecords : null];
+          return [d.fileName, d.label || "", d.condition || "", conditionName(d), d.summary ? d.summary.validRecords : null];
         }))
       });
     }
@@ -652,16 +661,26 @@
       values.compare_datasets_b = count(cr.groupB);
       values.comparable_bins = cr.cells.length;
       values.similarity_bins = count(cr.conservedCells);
+      const { rawUnit, unit, formula } = comparisonText(steps.comparison.parameters);
       setStatus("comparison", cr.cells.length ? "ok" : "no_result");
       addTable("comparison", {
-        file: "tables/compare_cells.tsv", title: "Effect map cells (descriptive)", scope: allScope(cr.cells.length, "comparable bin", "comparable bins"),
+        file: "tables/compare_cells.tsv", title: "Effect map cells (descriptive)",
+        scope: allScope(cr.cells.length, "comparable bin", "comparable bins"),
+        columnText: {
+          condition_a: ["number", unit, "Mean " + unit + " in this bin across condition A datasets, before adding the pseudocount."],
+          condition_b: ["number", unit, "Mean " + unit + " in this bin across condition B datasets, before adding the pseudocount."],
+          log2_effect: ["number", "log2", formula + " Descriptive, not a test."],
+          similarity: ["number", rawUnit, "Smaller raw total in " + rawUnit + "; zero if either condition falls below " + steps.comparison.parameters.similarityMinimum + "."]
+        },
         make: () => tsv(["x", "y", "condition_a", "condition_b", "log2_effect", "similarity", "datasets_present"], cr.cells.map(function (c) {
           // 6 significant digits, as comparison.tsv
           const sig = root.Hyb2Data && typeof root.Hyb2Data.formatSignificant === "function" ? root.Hyb2Data.formatSignificant : function (v) { return v; };
           return [c.x, c.y, sig(c.conditionA), sig(c.conditionB), sig(c.effect), sig(c.similarity), c.presentDatasets];
         }))
       });
-    } else if (datasets.length > 1) {
+    } else if (datasets.some(d => !d.condition)) {
+      setStatus("comparison", "not_run", "Assign every sample to Condition A or B.");
+    } else if (datasets.some(d => d.condition === "A") && datasets.some(d => d.condition === "B")) {
       setStatus("comparison", "pending", cr && cr.reason || null);
     } else {
       steps.comparison.detail = "Needs at least one dataset in each condition.";
@@ -867,7 +886,7 @@
       if (root.Hyb2StructureUI && typeof root.Hyb2StructureUI.structureReport === "function") {
         const method = safe(function () { return root.Hyb2StructureUI.structureReport(s, sres); }, null);
         if (method) {
-          record.structures.push({ file: "results/structure_prediction_method.json", step: steps.structure.id, title: "Structure page report (the method's own record, unchanged; no HYB2 schema)", length: sres.sequence.length, text: JSON.stringify(method, null, 2) + "\n" });
+          record.structures.push({ file: "results/structure_prediction_method.json", step: steps.structure.id, title: "RNA structure page report (the method's own record, unchanged; no HYB2 schema)", length: sres.sequence.length, text: JSON.stringify(method, null, 2) + "\n" });
         }
       }
     }
@@ -900,7 +919,7 @@
 
     // what each step's numbers cover
     const file = summary.fileName || "the primary HYB file";
-    const conditionText = datasets.length ? datasets.map(function (d) { return (d.label || d.fileName) + " (" + (d.condition === "B" ? labelB : labelA) + ")"; }).join(", ") : null;
+    const conditionText = datasets.length ? datasets.map(function (d) { return (d.label || d.fileName) + " (" + conditionName(d) + ")"; }).join(", ") : null;
     steps.parse.scope = "All rows of " + file;
     steps.reference.scope = reference ? (reference.fileName || "the FASTA") + " against the RNA names of " + file : null;
     steps.interactions.scope = "Valid records of " + file + " matching the S03 filters";
@@ -959,6 +978,13 @@
         record.scope.selectedSteps = Object.keys(keep).sort();
         record.scope.omittedSteps = omitted;
         record.steps = record.steps.filter(function (st) { return keep[st.id]; });
+        // Some steps reuse files registered by another step. Keep their
+        // provenance even if the upstream results themselves were unticked.
+        const inputIds = new Set(record.steps.flatMap(step => step.inputs));
+        if (keep.S04 || keep.S05 || keep.S06 || keep.S12) steps.reference.inputs.forEach(id => inputIds.add(id));
+        if (keep.S04 || keep.S06 || keep.S08 || keep.S12) steps.comparison.inputs.forEach(id => inputIds.add(id));
+        if (keep.S10 || keep.S11) steps.arc_map.inputs.forEach(id => inputIds.add(id));
+        record.inputs = record.inputs.filter(input => inputIds.has(input.id));
         record.results = record.results.filter(function (r) { return keep[r.step]; });
         record.tables = record.tables.filter(function (t) { return keep[t.step]; });
         record.figures = record.figures.filter(function (f) { return keep[f.step]; });
@@ -966,8 +992,24 @@
         record.warnings = record.warnings.filter(function (w) { return keep[w.step]; });
         if (!keep.S13) {
           record.evidence = [];
+          // Both JSON schemas require this object. scope.omittedSteps distinguishes
+          // an excluded search from one that never ran.
+          record.literatureSearch = { status: "not_run", lookups: 0, includedInReport: 0, hit_count: null };
         }
       }
+    }
+    const structureSteps = record.steps.filter(step => ["S09", "S10", "S11", "S12"].includes(step.id));
+    if (structureSteps.length) {
+      record.limitations.push("Structures (" + structureSteps.map(step => step.id).join(", ") + ") are computational predictions, not experimental structures.");
+    }
+    if (record.steps.includes(steps.literature_search)) {
+      record.limitations.push("External sources (S13) are background material; citations are not verified and a mention is not evidence for a structure.");
+    }
+    if (record.steps.includes(steps.comparison) && steps.comparison.status === "ok") {
+      record.limitations.push("The effect map and similarity heatmap (S07) are descriptive, not tests of significance.");
+    }
+    if (record.steps.includes(steps.differential_test) && ["ok", "no_result", "stale"].includes(steps.differential_test.status)) {
+      record.limitations.push("The differential test (S08) uses a JavaScript port of DESeq2 1.46; check key results against R before publication.");
     }
     return record;
   }
@@ -1141,6 +1183,10 @@
     lines.push("");
     lines.push("## Results");
     lines.push("");
+    const maps = record.steps.find(step => step.key === "comparison" && step.status === "ok");
+    if (maps) {
+      lines.push("**S07** " + comparisonText(maps.parameters).note, "");
+    }
     lines.push("Results of steps that did not run are listed with no value (—), never as 0. Each result covers its step's scope above.");
     lines.push("");
     lines.push("| Id | Step | Result | Value | Unit | Status | Nature |");
@@ -1175,14 +1221,16 @@
       });
     });
     lines.push("");
-    lines.push("## External sources");
-    lines.push("");
-    lines.push("Literature search status: `" + record.literatureSearch.status + "`" + (record.literatureSearch.hit_count === null ? " (no hit count: " + (record.literatureSearch.status === "not_run" ? "not run" : "none added to the report") + ")" : ", " + record.literatureSearch.hit_count + " hits in the added cards") + ".");
-    lines.push("");
-    record.evidence.forEach(function (e) {
-      lines.push("- **" + e.id + "** " + e.source + ", query `" + e.query + "`" + (e.taxon ? " (taxon " + e.taxon + ")" : "") + ": " + e.evidenceNature + "; review `" + e.review.state + "`; citations not verified.");
-    });
-    lines.push("");
+    if (record.steps.some(step => step.key === "literature_search")) {
+      lines.push("## External sources");
+      lines.push("");
+      lines.push("Literature search status: `" + record.literatureSearch.status + "`" + (record.literatureSearch.hit_count === null ? " (no hit count: " + (record.literatureSearch.status === "not_run" ? "not run" : "none added to the report") + ")" : ", " + record.literatureSearch.hit_count + " hits in the added cards") + ".");
+      lines.push("");
+      record.evidence.forEach(function (e) {
+        lines.push("- **" + e.id + "** " + e.source + ", query `" + e.query + "`" + (e.taxon ? " (taxon " + e.taxon + ")" : "") + ": " + e.evidenceNature + "; review `" + e.review.state + "`; citations not verified.");
+      });
+      lines.push("");
+    }
     lines.push("## Tables and figures");
     lines.push("");
     record.tables.forEach(function (t) { lines.push("- **" + t.id + "** (" + t.step + ") `" + t.file + "`: " + t.title + "; " + t.scope + "."); });
@@ -1267,6 +1315,12 @@
   }
 
   function provenance(record) {
+    const included = new Set(record.steps.map(step => step.key));
+    const methods = { parsing: "HYB2 Web Lite parser (HYB 15-17 columns, sam2hyb 18 columns)" };
+    if (included.has("differential_test")) methods.differentialTest = "DESeq2 1.46 Wald test, JavaScript port of HYB2 Desktop's numpy port; hyb2_compare interaction merge";
+    if (included.has("arc_map")) methods.arcMap = "Banded global alignment of B onto A (HYB2 Desktop seqmap)";
+    if (included.has("folding_energy")) methods.foldingEnergy = "ViennaRNA, WebAssembly, 37 °C; the result's engine is recorded in S11 parameters";
+    if (included.has("structure")) methods.structure = "ViennaRNA (WebAssembly) or CPLfold (Pyodide)";
     return {
       $schema: "schema/provenance.schema.json",
       schema: SCHEMA,
@@ -1280,13 +1334,7 @@
         return { id: step.id, key: step.key, title: step.title, status: step.status, detail: step.detail, scope: step.scope, completedAt: step.completedAt,
           parameters: step.parameters, inputs: step.inputs, results: step.results, tables: step.tables, figures: step.figures };
       }),
-      methods: {
-        parsing: "HYB2 Web Lite parser (HYB 15-17 columns, sam2hyb 18 columns)",
-        differentialTest: "DESeq2 1.46 Wald test, JavaScript port of HYB2 Desktop's numpy port; hyb2_compare interaction merge",
-        arcMap: "Banded global alignment of B onto A (HYB2 Desktop seqmap)",
-        foldingEnergy: "ViennaRNA, WebAssembly, 37 °C; the result's engine is recorded in S11 parameters",
-        structure: "ViennaRNA (WebAssembly) or CPLfold (Pyodide)"
-      },
+      methods,
       reproducibility: "Versions, parameters and input digests are recorded so results can be traced. Re-running needs the same input files; the package does not contain them."
     };
   }
@@ -1529,6 +1577,7 @@
     structureEvidenceLabel: structureEvidenceLabel,
     structureRegions: structureRegions,
     formatValue: formatValue,
+    comparisonText: comparisonText,
     withManifest: withManifest,
     packageBytes: packageBytes,
     crc32: crc32,

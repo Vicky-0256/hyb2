@@ -174,12 +174,13 @@
 
 @media (max-width: 900px) {
   .overview-callout--compact {
-    display: flex;
     padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   }
+}
 
+@media (max-width: 767px) {
   .overview-callout--compact .quiet-button {
-    margin-top: 0;
+    margin-top: var(--space-2);
   }
 }
 
@@ -197,12 +198,6 @@
    <=767px; from 768px the menu is at the right edge and keeps ui-kit.css's
    right-aligned list (a 900px breakpoint here opened it past the right edge
    on tablets). */
-@media (max-width: 900px) {
-  .heading-export .export-menu > summary {
-    margin-top: 0;
-  }
-}
-
 @media (max-width: 767px) {
   .heading-export .export-menu-list {
     right: auto;

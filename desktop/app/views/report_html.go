@@ -62,10 +62,11 @@ type reportData struct {
 // reportSections maps the report's sections to the result steps behind
 // them: a section is left out when all its steps are.
 var reportSections = map[string][]string{
-	"references": {"reference"},
-	"tests":      {"comparison", "differential_test"},
-	"structures": {"structure"},
-	"evidence":   {"literature_search"},
+	"references":   {"reference"},
+	"tests":        {"comparison", "differential_test", "folding_energy"},
+	"differential": {"differential_test"},
+	"structures":   {"structure"},
+	"evidence":     {"literature_search"},
 }
 
 // withChoices is the report as the researcher chose it: the purpose, and
@@ -81,6 +82,9 @@ func (d *reportData) withChoices(ch reportChoices) *reportData {
 			if t, ok := rpTitles[spec[0]]; ok {
 				title = t
 			}
+			if spec[1] == "differential_test" {
+				title = reportDifferentialTitle
+			}
 			out.LeftOut = append(out.LeftOut, spec[0]+" "+title)
 		}
 	}
@@ -94,13 +98,25 @@ func (d *reportData) withChoices(ch reportChoices) *reportData {
 	if out.Left["references"] {
 		out.References = nil
 	}
-	if out.Left["tests"] {
-		out.Tests = nil
-	} else if ch.omitted("folding_energy") {
-		out.Tests = append([]reportTest(nil), d.Tests...)
-		for i := range out.Tests {
-			out.Tests[i].Energy = nil
+	// The same saved comparison carries three independently selectable results.
+	out.Tests = nil
+	for _, x := range d.Tests {
+		if ch.omitted("comparison") {
+			x.SimCells = nil
+			x.Summary.SimilarityCells, x.Summary.SimilarityCap = 0, 0
 		}
+		if ch.omitted("folding_energy") {
+			x.Energy = nil
+		}
+		if out.Left["differential"] {
+			if len(x.SimCells) == 0 && x.Energy == nil {
+				continue
+			}
+			x = reportTest{ID: x.ID, LabelA: x.LabelA, LabelB: x.LabelB, Length: x.Length,
+				SimCells: x.SimCells, Energy: x.Energy, Summary: comparisonSummary{
+					SimilarityCells: x.Summary.SimilarityCells, SimilarityCap: x.Summary.SimilarityCap}}
+		}
+		out.Tests = append(out.Tests, x)
 	}
 	if out.Left["structures"] {
 		out.Structures = nil
@@ -142,8 +158,7 @@ func (d *reportData) energyNote() string {
 	if len(d.Settings) == 0 {
 		return ""
 	}
-	note := ".hyb dG: computed by HYB2 Desktop's pipeline (the engine is recorded per sample), " +
-		"kept from an imported .hyb file, or not computed (analysed before HYB2 Desktop recorded it)."
+	note := ".hyb ΔG: calculated by HYB2 Desktop (engine listed per sample), imported or unavailable for older analyses."
 	var cites []string
 	for _, s := range d.Settings {
 		if c := dgCitation(s.DG); c != "" && !slices.Contains(cites, c) {
@@ -151,7 +166,7 @@ func (d *reportData) energyNote() string {
 		}
 	}
 	if len(cites) > 0 {
-		note += " dG values: cite " + strings.Join(cites, "; ")
+		note += " ΔG values: cite " + strings.Join(cites, "; ")
 	}
 	return note
 }
@@ -322,7 +337,7 @@ func reportTypes(s *qcStats) string {
 	return nameOr(strings.Join(parts, ", "), "—")
 }
 
-// reportCounts are the Hybrids, Reads, Chimeric / mapped, Intra and Inter
+// reportCounts are the HYB records, Source reads, Chimeric / mapped, Intra and Inter
 // cells. Chimeric / mapped is chimeric reads out of the mapped ones (single
 // + chimeric), marked "entered" when some were entered by hand.
 func reportCounts(s *qcStats, n *model.SampleReadCounts) []string {
@@ -336,7 +351,7 @@ func reportCounts(s *qcStats, n *model.SampleReadCounts) []string {
 	if s == nil {
 		return []string{"—", "—", chimeric, "—", "—"}
 	}
-	return []string{reportCount(s.Records), reportCount(s.Reads), chimeric, reportPercent(s.Intra, s.Records), reportPercent(s.Inter, s.Records)}
+	return []string{reportCount(s.Records), qcReads(*s), chimeric, reportPercent(s.Intra, s.Records), reportPercent(s.Inter, s.Records)}
 }
 
 func (d *reportData) referenceTable() reportTableData {
@@ -364,9 +379,9 @@ func (d *reportData) referenceTable() reportTableData {
 }
 
 func (d *reportData) sampleTable() reportTableData {
-	t := reportTableData{Cols: []reportCol{{Title: "Sample", Width: 120}, {Title: "Reads file · stages", Width: 190},
-		{Title: "Hybrids", Width: 80, Num: true}, {Title: "Reads", Width: 80, Num: true}, {Title: "Chimeric / mapped", Width: 120, Num: true},
-		{Title: "Intra", Width: 64, Num: true}, {Title: "Inter", Width: 56, Num: true}, {Title: "Main types", Width: 0}}}
+	t := reportTableData{Cols: []reportCol{{Title: "Sample", Width: 120}, {Title: "Reads file · stages", Width: 174},
+		{Title: "HYB records", Width: 84, Num: true}, {Title: "Source reads", Width: 88, Num: true}, {Title: "Chimeric / mapped", Width: 124, Num: true},
+		{Title: "Intra", Width: 56, Num: true}, {Title: "Inter", Width: 56, Num: true}, {Title: "Main types", Width: 0}}}
 	for _, s := range d.Samples {
 		reads := "—"
 		if s.Reads != "" {
@@ -385,7 +400,7 @@ func (d *reportData) sampleTable() reportTableData {
 
 func (d *reportData) conditionTable() reportTableData {
 	t := reportTableData{Cols: []reportCol{{Title: "Condition", Width: 110}, {Title: "Samples", Width: 0}, {Title: "Analysed", Width: 76, Num: true},
-		{Title: "Hybrids", Width: 84, Num: true}, {Title: "Reads", Width: 84, Num: true}, {Title: "Chimeric / mapped", Width: 120, Num: true},
+		{Title: "HYB records", Width: 108, Num: true}, {Title: "Source reads", Width: 112, Num: true}, {Title: "Chimeric / mapped", Width: 144, Num: true},
 		{Title: "Intra", Width: 60, Num: true}, {Title: "Inter", Width: 60, Num: true}}}
 	for _, c := range d.Conditions {
 		row := []string{c.Name, nameOr(strings.Join(c.Samples, ", "), "—"), fmt.Sprintf("%d of %d", c.Analysed, len(c.Samples))}
@@ -394,7 +409,17 @@ func (d *reportData) conditionTable() reportTableData {
 	return t
 }
 
+func (d *reportData) TestsTitle() string {
+	if d.Left["differential"] {
+		return "Comparison results"
+	}
+	return "Differential tests"
+}
+
 func (d *reportData) testTable() reportTableData {
+	if d.Left["differential"] {
+		return reportTableData{}
+	}
 	t := reportTableData{Cols: []reportCol{{Title: "Test (A vs B)", Width: 0}, {Title: "Cells tested", Width: 96, Num: true},
 		{Title: "Significant", Width: 90, Num: true}, {Title: "Higher in A / B", Width: 120, Num: true}, {Title: "Interactions A / B", Width: 150, Num: true}}}
 	for _, x := range d.Tests {
@@ -409,7 +434,7 @@ func (d *reportData) testTable() reportTableData {
 // topTable is the web report's "Strongest merged interactions".
 func (x *reportTest) topTable() reportTableData {
 	t := reportTableData{Cols: []reportCol{{Title: "Higher in", Width: 0}, {Title: "x", Width: 70, Num: true}, {Title: "y", Width: 70, Num: true},
-		{Title: "log2 A/B", Width: 76, Num: true}, {Title: "padj", Width: 76, Num: true}}}
+		{Title: "log₂ A/B", Width: 76, Num: true}, {Title: "padj", Width: 76, Num: true}}}
 	for _, r := range x.Top {
 		higher := x.LabelA
 		if r.Direction != "up" {
@@ -516,8 +541,8 @@ const reportFingerprintNote = "Quick fingerprint: SHA-256 of the file size and i
 	"(samples/<sample>/<name>.checkpoint.json), named as in the hyb2pipe options."
 
 // reportChimericNote explains the Samples table's Chimeric / mapped column.
-const reportChimericNote = "Chimeric / mapped: chimeric reads out of mapped reads (single + chimeric) in the sample's last run, " +
-	"or entered by hand for an imported .hyb, which lists no single reads (marked entered); — when not known."
+const reportChimericNote = "Intra and Inter show the share of HYB records within one RNA and between RNAs. " +
+	"Source reads sum only records with known counts. Chimeric / mapped = chimeric reads ÷ (single + chimeric reads). “entered” marks manual counts for imported HYB files; — means unavailable."
 
 // Line describes a structure in one line.
 func (s *reportStructure) Line() string {
@@ -563,7 +588,7 @@ func (d *reportData) projectFacts() [][2]string {
 		[2]string{"Last changed", nameOr(FormatTime(d.Updated), "—")},
 		[2]string{"Created with", nameOr(d.CreatedWith, "—")},
 		[2]string{"Samples", fmt.Sprintf("%d (%d analysed)", len(d.Samples), d.analysed())},
-		[2]string{"Differential tests", fmt.Sprint(len(d.Tests))},
+		[2]string{d.TestsTitle(), fmt.Sprint(len(d.Tests))},
 		[2]string{"Structures", fmt.Sprint(len(d.Structures))},
 	)
 	return facts
@@ -589,10 +614,14 @@ func (d *reportData) reviewChecks() []string {
 			analysed++
 		}
 	}
-	checks := []string{fmt.Sprintf("These results cover the %d analysed sample%s of this project; hybrid counts depend on the pipeline settings listed under Pipeline settings and input files.",
+	checks := []string{fmt.Sprintf("These results cover the %d analysed sample%s of this project; hybrid counts depend on pipeline settings.",
 		analysed, plural(analysed))}
 	if missing := len(d.Samples) - analysed; missing > 0 {
-		checks = append(checks, fmt.Sprintf("%d of %d samples are not analysed: they are missing from the condition counts and the differential tests.", missing, len(d.Samples)))
+		where := "the condition counts"
+		if !d.Left["differential"] {
+			where += " and the differential tests"
+		}
+		checks = append(checks, fmt.Sprintf("%d of %d samples are not analysed: they are missing from %s.", missing, len(d.Samples), where))
 	}
 	var single []string
 	for _, c := range d.Conditions {
@@ -615,14 +644,14 @@ func (d *reportData) reviewChecks() []string {
 	case changed > 1:
 		checks = append(checks, fmt.Sprintf("%d samples' inputs changed after they were analysed (see Pipeline settings); run them again before reporting.", changed))
 	}
-	if len(d.Tests) > 0 {
-		checks = append(checks, "Differential tests are DESeq2 on 10-nt contact maps; padj assumes the replicates are independent biological samples, so check how they were made.")
+	if !d.Left["differential"] && len(d.Tests) > 0 {
+		checks = append(checks, "Differential tests are DESeq2 on 10-nt contact maps; padj assumes independent biological replicates.")
 	}
 	if len(d.Structures) > 0 {
-		checks = append(checks, "Structures are computational predictions guided by chimeric reads; support key helices with independent evidence (for example probing or mutation) before stating them.")
+		checks = append(checks, "Structures are computational predictions. Verify key helices independently, for example by probing or mutation.")
 	}
 	if len(d.Evidence) > 0 {
-		checks = append(checks, "External sources are AI-generated literature summaries whose citations are not verified; read the cited papers before relying on them.")
+		checks = append(checks, "AI-generated literature summaries have unverified citations. Check the cited papers.")
 	}
 	if len(d.Notes) > 0 {
 		checks = append(checks, "Parts of the project could not be read for this report (see the notes at the top); it is incomplete.")
@@ -693,10 +722,10 @@ func (x *reportTest) energyFigure() (template.HTML, string) {
 	var parts []string
 	for side := range 2 {
 		st := r.Summary.Sides[energySides[side]]
-		parts = append(parts, fmt.Sprintf("enriched in %s: n = %s, mean dG %s %s vs %s %s kcal/mol, paired t-test p = %s", labels[side],
+		parts = append(parts, fmt.Sprintf("enriched in %s: n = %s, mean ΔG %s %s vs %s %s kcal/mol, paired t-test p = %s", labels[side],
 			FormatNumber(int64(st.N)), labels[0], formatFloat(st.MeanOne, "%.2f"), labels[1], formatFloat(st.MeanTwo, "%.2f"), formatP(st.P)))
 	}
-	caption := fmt.Sprintf("%s dG of 2 × %d nt around the arms of each interaction with padj < %g, in %s's sequence and in %s's at the aligned positions; %d interactions excluded from both lineages (missing dG); ",
+	caption := fmt.Sprintf("%s ΔG of 2 × %d nt around the arms of each interaction with padj < %g, in %s's sequence and in %s's at the aligned positions; %d interactions excluded from both lineages (missing ΔG); ",
 		r.Summary.model(), r.Summary.Parameters.Length, r.Summary.Parameters.Padj, x.LabelA, x.LabelB, r.Summary.ExcludedMissing) + strings.Join(parts, "; ") + "."
 	return template.HTML(svg), caption //nolint:gosec // generated and escaped by energySVG
 }
@@ -860,7 +889,7 @@ footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line);
 <section id="samples">
 <h2>Samples</h2>
 {{if .SampleTable.Rows}}{{template "table" .SampleTable}}
-<p class="meta">Hybrids and reads from the analysis index of each analysed sample; intra / inter are shares of hybrids within one RNA / between two. {{.ChimericNote}}</p>
+<p class="meta">{{.ChimericNote}}</p>
 {{else}}<p class="muted">No sample in this project.</p>{{end}}
 </section>
 
@@ -880,11 +909,12 @@ footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line);
 </section>
 
 <section id="differential-tests">
-<h2>Differential tests</h2>
-{{if .Left.tests}}<p class="muted">{{.LeftNote}}</p>{{else if .TestDetails}}{{template "table" .TestTable}}
+<h2>{{.TestsTitle}}</h2>
+{{if .Left.tests}}<p class="muted">{{.LeftNote}}</p>{{else if .TestDetails}}{{if not .Left.differential}}{{template "table" .TestTable}}{{end}}
 {{range .TestDetails}}<div class="test">
 <h3>{{.LabelA}} vs {{.LabelB}}</h3>
-<p class="meta">{{join .Genes ", "}} · {{.Params}} · log2 fold change = A / B · {{time .Created}} · {{.ID}}</p>
+{{if not $.Left.differential}}
+<p class="meta">{{join .Genes ", "}} · {{.Params}} · log₂ fold change (A/B) · {{time .Created}} · {{.ID}}</p>
 <h4>Differential test (DESeq2 Wald test)</h4>
 <dl class="facts">{{range .Facts}}
 <dt>{{index . 0}}</dt><dd>{{index . 1}}</dd>{{end}}
@@ -893,10 +923,11 @@ footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line);
 {{if .Table.Rows}}<div class="table"><h4>Strongest merged interactions</h4>{{template "rows" .Table}}</div>{{else}}<p class="muted">No significant interaction.</p>{{end}}
 {{if .Figure}}<h4>A · Differential coverage map <span class="muted">red = higher in {{.LabelA}}; blue = higher in {{.LabelB}}; opacity by −log10 padj</span></h4>
 <figure>{{.Figure}}{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>{{end}}
+{{end}}
 {{if .SimFigure}}<div class="cols"><figure>{{.SimFigure}}<figcaption>{{.SimCaption}}</figcaption></figure></div>{{end}}
 {{if .EnergyFigure}}<figure>{{.EnergyFigure}}<figcaption>{{.EnergyCaption}}</figcaption></figure>{{end}}
 </div>
-{{end}}<p class="meta">{{$.MethodNote}}</p>{{else}}<p class="muted">No differential test has been run.</p>{{end}}
+{{end}}{{if not .Left.differential}}<p class="meta">{{$.MethodNote}}</p>{{end}}{{else if .Left.differential}}<p class="muted">No selected comparison results.</p>{{else}}<p class="muted">No differential test has been run.</p>{{end}}
 </section>
 
 <section id="structures">

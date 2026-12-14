@@ -116,6 +116,7 @@ const state = {
     withDg: 2,
     overlapScoreRecords: 2,
     rawReadCountRecords: 1,
+    rawReadInteractions: 2,
     homodimerRecords: 0,
     supportInteractions: 5,
     uniqueRNAs: 2,
@@ -181,6 +182,74 @@ state.view = {
 
 const report = context.window.Hyb2Report;
 const html = report.render(state);
+assert.match(html, /Known subtotal: 1 of 2 records/);
+assert.match(html, /Same RNA and overlap score &gt;= 5/);
+assert.match(html, /Chimera type in 17-column HYB2; overlap score in 18-column sam2hyb/);
+assert.match(html, /Chimera type in 18-column sam2hyb with an empty column 16/);
+for (const energy of [null, "   ", 0]) {
+  const copy = JSON.parse(JSON.stringify(state));
+  copy.structure.result.energy = energy;
+  copy.structure.result.candidates[0].energy = energy;
+  const rendered = report.render(copy);
+  assert.equal(rendered.includes("0.00 kcal/mol"), energy === 0);
+}
+{
+  context.window.Hyb2Evidence = { reportCards: s => s.evidence.cards };
+  const selected = report.render({ ...state, reportSelection: { parse: true },
+    evidence: { cards: [{ status: "success", hit_count: 4 }] } });
+  delete context.window.Hyb2Evidence;
+  assert.equal((selected.match(/1 of 1 steps completed/g) || []).length, 2, "contents and status count only included steps");
+  assert.doesNotMatch(selected, /data-step="S12" data-status|reference\.fasta|Cards added to the report by the researcher/);
+  assert.doesNotMatch(selected, /R07|R08|Mapped names|data-cites="S02"|The RNA structure \(S12\)|External sources \(S13/);
+  assert.match(html, /R07, R08/);
+  assert.match(html, /The RNA structure \(S12\)/);
+}
+{
+  const merged = JSON.parse(JSON.stringify(state));
+  merged.summary.datasetIds = ["primary", "secondary"];
+  merged.summary.fileName = "primary (1).hyb, secondary.hyb";
+  merged.datasets = merged.comparison.datasets;
+  merged.datasets[1].condition = null;
+  Object.assign(merged.summary.errors[0], { datasetId: "secondary", fileName: "<secondary>.hyb" });
+  const rendered = report.render(merged);
+  assert.match(rendered, />secondary<\/td><td[^>]*>&lt;secondary&gt;\.hyb<\/td><td[^>]*>4<\/td>/);
+  const header = rendered.match(/<header class="report-hero">[\s\S]*?<\/header>/)[0];
+  assert.ok(header.includes("<strong>Source</strong> <code>" + merged.summary.fileName + "</code>"));
+  assert.equal(header.split(merged.summary.fileName).length, 2, "only Source lists the merged files");
+  assert.match(header, /All steps for 2 merged samples and the samples in Compare/);
+  assert.ok(context.window.Hyb2Results.build(merged).scope.description.includes(merged.summary.fileName));
+  assert.match(rendered, />Secondary<\/td><td[^>]*>Unassigned<\/td>/);
+  vm.runInContext(fs.readFileSync(path.join(repository, "web", "overview-page.js"), "utf8"), context, { filename: "overview-page.js" });
+  assert.match(context.window.Hyb2Overview.render(merged), />Secondary<\/th><td>Unassigned<\/td>/);
+  Object.assign(merged.datasets[0], { validRecords: 2, rawReadInteractions: 7, rawReadCountRecords: 1 });
+  Object.assign(merged.datasets[1], { condition: "A", validRecords: 3, rawReadInteractions: null, rawReadCountRecords: 0 });
+  const overview = context.window.Hyb2Overview.render(merged);
+  assert.ok(overview.includes("7 (Known subtotal: 1 of 2 records)"));
+  assert.ok(overview.includes("7 (Known subtotal: 1 of 5 records)"));
+  Object.assign(merged.datasets[0], { rawReadInteractions: null, rawReadCountRecords: 0 });
+  assert.match(context.window.Hyb2Overview.render(merged), /per-dataset-total[^]*?<td>5<\/td><td>—<\/td>/);
+}
+assert.match(html, /data-step="S08" data-status="not_run"[^>]*>Not run</);
+assert.match(html, /records per million valid records/);
+assert.ok(html.includes("Log₂ ratio of mean counts: log₂((A + 1) / (B + 1))"));
+assert.doesNotMatch(html, /violet|teal|Mean log2 effect|adjusted p-values|which was not run|Region Explorer/);
+{
+  const raw = JSON.parse(JSON.stringify(state));
+  raw.reportSelection = { comparison: true };
+  raw.comparison.normalise = "none";
+  raw.comparison.measure = "support";
+  raw.comparison.deseq = { result: { summary: { significant: 1 } } };
+  raw.comparison.result.cells = [2, -2].map((effect, i) => ({ ...raw.comparison.result.cells[0], x: 10 + i * 10, effect }));
+  const maps = report.render(raw);
+  assert.match(maps, /vermilion = higher in Control; cyan = higher in Treatment/);
+  assert.match(maps, /fill="rgb\(230, 75, 53\)"><title>[^<]+; effect 2</);
+  assert.match(maps, /fill="rgb\(77, 187, 213\)"><title>[^<]+; effect -2</);
+  assert.match(maps, /raw cluster support units/);
+  assert.ok(maps.includes("log₂((A + 0.5) / (B + 0.5))"));
+  assert.doesNotMatch(maps, /per million|library-size-normalised|adjusted p-values|differential test above|data-cites="[^"]*S08/);
+  raw.reportSelection = { differential_test: true };
+  assert.doesNotMatch(report.render(raw), /Log₂ ratio of mean counts|Selected comparison bin/);
+}
 {
   const bwState = JSON.parse(JSON.stringify(state));
   bwState.contact.palette = "monochrome";
@@ -198,7 +267,7 @@ const html = report.render(state);
 assert.match(html, /data-report-page/);
 assert.match(html, /assets\/hyb2-logo\.png/);
 assert.match(html, /Print \/ Save PDF/);
-["Executive summary", "Validation", "HYB File Format", "Interactions", "Contact Map", "Viewpoint", "Region Explorer", "Compare", "RNA Structure"].forEach(function (heading) {
+["Executive summary", "Validation", "HYB file format", "Interactions", "Contact map", "Viewpoint", "Region explorer", "Compare", "RNA structure"].forEach(function (heading) {
   assert.match(html, new RegExp(heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), heading + " must be present in the report");
 });
 assert.match(html, /&lt;bad&gt;\.hyb/, "user-controlled file names must be escaped");
@@ -291,9 +360,21 @@ assert.doesNotMatch(html, /HYB bonus-matrix provenance/, "no bonus-matrix proven
   if (guidedCase[2]) assert.match(guidedHtml, guidedCase[2]);
 });
 
-// ---- Export panel (Report -> Export -> For people / Result package)
+// ---- Export panel (Report -> Export -> Offline report / Result package)
 // A Windows checkout gives the sources CRLF; the checks below match LF.
 const read = function (file) { return fs.readFileSync(path.join(repository, "web", file), "utf8").replace(/\r\n/g, "\n"); };
+{
+  const app = read("app.js");
+  const download = app.match(/function downloadValidationReport\(\) \{[^]*?\n  \}/)[0];
+  const csvCell = app.match(/function csvCell\(value\) \{[^]*?\n  \}/)[0];
+  let csv;
+  vm.runInNewContext(download + "\n" + csvCell + "\ndownloadValidationReport();", {
+    state: { summary: { errors: ["a", "b"].map(datasetId => ({ datasetId, fileName: "same,name.hyb", line: 2, error: "invalid", content: "bad" })) } },
+    downloadText: (_, text) => { csv = text; }, showToast() {}
+  });
+  assert.deepEqual(csv.split("\n"), ['"dataset_id","file_name","line","error","content"',
+    '"a","same,name.hyb","2","invalid","bad"', '"b","same,name.hyb","2","invalid","bad"']);
+}
 
 // On a phone the panel opened below the fold with focus on <body>, so the
 // tap seemed to do nothing. report-page.js now brings it into view and
@@ -414,7 +495,7 @@ const read = function (file) { return fs.readFileSync(path.join(repository, "web
   // after a redraw without preventScroll, which would pull the page back
   state.reportExport = { audience: "people", status: "ready", list: [], error: "" };
   const panelHtml = live.render(state).match(/<section class="report-export-panel"[\s\S]*?<\/section>/)[0];
-  assert.match(panelHtml, /<h2 tabindex="-1" data-report-export-title>Export · For people<\/h2>/);
+  assert.match(panelHtml, /<h2 tabindex="-1" data-report-export-title>Export · Offline report<\/h2>/);
   assert.doesNotMatch(panelHtml, /<h2[^>]*\bid=/);
   state.reportExport = null;
 }

@@ -50,6 +50,7 @@ type viewpointState struct {
 }
 
 type viewpointData struct {
+	ids            []string
 	gene           string
 	start, end     int
 	bin, requested int
@@ -122,7 +123,7 @@ func (p *explorePage) loadViewpoint() {
 		if err != nil {
 			return nil, err
 		}
-		d := &viewpointData{gene: gene, start: int(num(got["start"])), end: int(num(got["end"])),
+		d := &viewpointData{ids: ids, gene: gene, start: int(num(got["start"])), end: int(num(got["end"])),
 			bin: int(num(got["bin_size"])), requested: int(num(got["requested_bin_size"])), adjusted: got["adjusted"] == true,
 			measure: measure, records: int64(num(got["records"])), reads: int64(num(got["reads"])), arms: int64(num(got["arms"])),
 			max: num(got["max"])}
@@ -203,9 +204,11 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 					s.profile.Picked = -1
 				}
 			})
-			hint := "With a mapped reference FASTA, Full mapped reference plots the whole RNA, zero-coverage positions included."
+			hint := "Add a matching reference FASTA to plot the full RNA."
 			if s.fullReference() {
-				hint = "The full mapped reference uses coordinates 1 through its FASTA length; Start and End are ignored."
+				hint = "The plot spans the full RNA and ignores Start and End."
+			} else if p.geneLength(p.gene) > 0 {
+				hint = "Choose Full mapped reference to include positions with no coverage."
 			}
 			ui.Text(c, hint).FontSize(FontSmall).TextColor(t.TextMuted)
 			if s.inputErr != "" {
@@ -227,7 +230,6 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 							FontSize(FontSmall).TextColor(t.TextMuted)
 					})
 					ui.Text(c, measureKicker(d.measure)).FontSize(FontSmall).TextColor(t.TextMuted)
-					exportMenu(c, p.viewpointExports()...)
 				})
 				_, height := p.a.ContentSize()
 				ev := s.profile.Show(c, clampF(height*0.42, 180, 520), "Viewpoint coverage of "+d.gene, profileColor(t))
@@ -256,7 +258,7 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 					i := s.profile.Picked
 					if i < 0 || i >= s.profile.Len() {
 						ui.Text(c, "Select a viewpoint bar").Bold()
-						ui.Text(c, "Its interval and mean coverage then appear here, ready to explore as a region.").FontSize(FontSmall).TextColor(t.TextMuted)
+						ui.Text(c, "View mean coverage or open Region explorer.").FontSize(FontSmall).TextColor(t.TextMuted)
 						ui.Row(c).Gap(Space6).Children(func() {
 							stat(c, "Maximum coverage", webFormatValue(d.max))
 							stat(c, "Resolution", FormatNumber(int64(d.bin))+" nt")

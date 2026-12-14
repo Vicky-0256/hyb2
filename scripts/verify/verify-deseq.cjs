@@ -564,6 +564,23 @@ async function workerAndCard() {
   state.comparison.datasets.push(ds("ZILM_REP3", "B", [ilm]));
   assert.equal(card.eligibility(state.comparison).ok, true);
   assert.doesNotMatch(card.renderCard(state), /data-deseq-caveat/, "2 + 2 replicates carry no caveat");
+  {
+    const [first, second, third] = state.comparison.datasets;
+    first.sha256 = "a".repeat(64);
+    for (const duplicate of [second, third]) {
+      duplicate.summary.sha256 = " " + "A".repeat(64) + " ";
+      assert.match(card.eligibility(state.comparison).reason, /same SHA-256/);
+      assert.match(card.renderCard(state), /data-feature-action="deseq-run"[^>]* disabled/);
+      state.comparison.deseq.excluded[duplicate.id] = true;
+      duplicate.label = first.label;
+      assert.equal(card.eligibility(state.comparison).ok, true, "excluded copies do not count");
+      duplicate.label = duplicate.id;
+      delete state.comparison.deseq.excluded[duplicate.id];
+      duplicate.summary.sha256 = " ";
+    }
+    delete first.sha256;
+    assert.equal(card.eligibility(state.comparison).ok, true, "unknown hashes are not matches");
+  }
   // empty or repeated labels keep the test from running
   {
     const labels = state.comparison.datasets.map(function (d) { return d.label; });
@@ -609,9 +626,7 @@ async function workerAndCard() {
   assert.match(html0, /data-feature="deseq-rna"/, "a substituted RNA can be changed");
   // a finished run, as run() stores it
   const result = Object.assign({}, workerScope.lastResult);
-  result.inputKey = JSON.stringify([card.rnaPlan(state.comparison).map(function (item) {
-    return [item.dataset.id, item.dataset.condition, item.rnaX, item.rnaY, 10];
-  }), "2", "100", "0.05", "hyb-target-rna"]);
+  result.inputKey = card.inputKey(state.comparison);
   result.labels = { A: "ZAFR", B: "ZILM" };
   result.datasets = plan.map(function (item) { return { id: item.dataset.id, label: item.dataset.label, condition: item.dataset.condition, rnaX: item.rnaX, rnaY: item.rnaY }; });
   state.comparison.deseq.result = result;
@@ -726,6 +741,9 @@ async function workerAndCard() {
     assert.equal(item[1], "not in the test");
     assert.match(item[0], / disabled>/);
     assert.doesNotMatch(item[0], / checked/);
+    assert.equal(card.eligibility(loose.comparison).ok, false);
+    assert.match(card.eligibility(loose.comparison).reason, /Assign every sample/);
+    assert.notEqual(card.inputKey(loose.comparison), card.inputKey(state.comparison));
   }
 
   // run() without Worker: arms read through api.getArms, test on a timer
@@ -777,6 +795,52 @@ async function workerAndCard() {
   assert.ok(deseqState.result.summary.interactionsUp >= 1);
   assert.deepEqual(calls, { bin: 4, compare: 1 });
   cardWindow.Hyb2Deseq = D;
+  assert.equal(deseqState.arcMapFed, true);
+
+  // Change inputs both before the arms resolve and after dispatch to the worker.
+  {
+    let pending;
+    class DeferredWorker {
+      postMessage(message) { pending = { worker: this, message }; }
+      terminate() {}
+    }
+    const win = { ...cardWindow };
+    vm.runInThisContext("(function (window, document, Worker) {" + cardSource + "\n})")(win, documentStub, DeferredWorker);
+    const test = win.Hyb2DeseqCard;
+    const comparison = structuredClone(state.comparison);
+    const previous = state.arcMap.interactions;
+    const running = { comparison, arcMap: state.arcMap };
+    const sample = comparison.datasets[1];
+    test.run(running, runApi(null));
+    sample.condition = "B";
+    sample.label = "new name";
+    await settle(0);
+    assert.deepEqual(pending.message.conditionOne, [true, true, false, false]);
+    assert.equal(pending.message.samples[1].name, sample.id);
+    comparison.rnaX = comparison.rnaY = "changedRNA";
+    comparison.conditionALabel = "new condition";
+    pending.worker.onmessage({ data: { type: "done", result: { ...workerScope.lastResult } } });
+    const saved = test.parameters(comparison).result;
+    assert.equal(saved.current, false);
+    assert.equal(saved.datasets.map(d => d.condition).join(""), "AABB");
+    assert.equal(saved.datasets[1].label, sample.id);
+    assert.deepEqual(saved.rna, { x: afr, y: afr });
+    assert.equal(saved.labels.A, "ZAFR");
+    assert.doesNotMatch(test.panelSvg(comparison).svg, /changedRNA|new condition/);
+    assert.match(test.renderCard(running), /changed after this result/);
+    assert.equal(comparison.deseq.arcMapFed, false);
+    assert.equal(running.arcMap.interactions, previous);
+    sample.condition = "A";
+    sample.label = sample.id;
+    comparison.conditionALabel = "ZAFR";
+    for (const item of plan) comparison.deseq.rnaByDataset[item.dataset.id] = item.rnaX;
+    assert.deepEqual(test.rnaPlan(comparison).map(item => item.rnaX), saved.datasets.map(d => d.rnaX));
+    assert.equal(test.parameters(comparison).result.current, false, "RNA selection matters even with substitutions");
+    comparison.rnaX = comparison.rnaY = afr;
+    assert.equal(test.parameters(comparison).result.current, true);
+    sample.sha256 = "b".repeat(64);
+    assert.equal(test.parameters(comparison).result.current, false);
+  }
 
   // split tasks give the same numbers as one task
   {

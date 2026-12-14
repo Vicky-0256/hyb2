@@ -19,6 +19,20 @@ class ParserWorker {
 }
 const record={id:'r',lineNumber:3,raw:['r','ACGUGC','old','one',1,3,2,4,0,'two',4,6,1,3,0,0,'Type_1','extra'].join('\t')};
 const fasta={mapping:{one:'one',two:'two'},sequences:[{id:'one',sequence:'AACGTAC'},{id:'two',sequence:'GCTAAA'}]};
+{
+ const state={summary:{}};
+ const initial=B.renderEnergy(state);
+ assert.match(initial,/<details data-open-key="batch-energy"><summary>HYB binding energies<\/summary>/);
+ assert.match(initial,/<\/details>.*data-batch-energy-status>Load and map a reference FASTA first/);
+ context.window.Hyb2OpenSections={'batch-energy':true};
+ state.fasta=fasta;
+ assert.match(B.renderEnergy(state),/<details data-open-key="batch-energy" open>.*batch-energy-run/);
+ delete context.window.Hyb2OpenSections;
+ Object.assign(state.hybEnergy,{running:true,message:'Calculating…'});
+ assert.match(B.renderEnergy(state),/<\/details>.*data-batch-energy-status>Calculating….*batch-energy-cancel/);
+ Object.assign(state.hybEnergy,{running:false,message:'Calculation failed: <error>'});
+ assert.match(B.renderEnergy(state),/<\/details>.*data-batch-energy-status>Calculation failed: &lt;error&gt;/);
+}
 assert.deepEqual(Array.from(B.prepareEnergy(record,fasta).arms),['ACG','GCU']);
 assert.deepEqual(Array.from(B.prepareEnergy(record,{...fasta,sequences:[{id:'one',sequence:'🧬atgca'},fasta.sequences[1]]}).arms),['AUG','GCU']);
 assert.throws(()=>B.prepareEnergy(record,{mapping:{},sequences:[]}),/No mapped/);

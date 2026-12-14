@@ -304,11 +304,7 @@ func TestStructurePastedSequence(t *testing.T) {
 	if tt.HasText("Structure topology") || tt.HasText("Allow pseudoknots") {
 		t.Fatal("CPLfold topology shown for ViennaRNA MFE")
 	}
-	snapshot(t, tt, "structure-paste")
-	a.theme = "system" // the default light preference overrides the tester's appearance
-	tt.SetDark(true)
-	snapshot(t, tt, "structure-paste-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "structure-paste")
 	mustClick(t, tt, "Run fold")
 	csSettle(a, tt)
 	started := f.startedKinds()
@@ -450,7 +446,7 @@ func TestStructureRecordSequence(t *testing.T) {
 	r := p.src.records[0]
 	p.src.record = &r
 	tt.Frame()
-	for _, text := range []string{"• A HYB record's sequence is one chimeric read, both arms joined: not necessarily a whole RNA or a region of it.",
+	for _, text := range []string{"A HYB record joins both arms of one chimeric read. It may not match a continuous RNA sequence.",
 		"the record's sequence, 40 nt"} {
 		if !tt.HasText(text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())

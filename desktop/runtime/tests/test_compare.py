@@ -212,6 +212,51 @@ class CompareRunTests(unittest.TestCase):
         self.assertEqual((packed / "results.tsv").read_text().splitlines()[1:],
                          (plain / "results.tsv").read_text().splitlines()[1:])
 
+    def test_contact_only_compare_checks_grid_and_rows(self):
+        manifest = load_manifest(self.project)
+        first = manifest["samples"][0]
+        first["reads"]["format"] = "fastq"
+        first.setdefault("outputs", {})["contact"] = "input.contact.txt"
+        (self.project / "project.json").write_text(json.dumps(manifest))
+        contact = self.project / "input.contact.txt"
+        for n, text in enumerate(("# hyb2-contact bin_size=5 measure=records\n10 30 4",
+                                  "# hyb2-contact bin_size=10 measure=reads\n10 30 4",
+                                  "10 30\n4 20 40 1", "10 30 -1")):
+            with self.subTest(text=text):
+                contact.write_text(text)
+                result = handle(self._request(task_id=f"invalid{n}"), repo_root=ROOT)
+                self.assertFalse(result["ok"])
+                self.assertIn("input.contact.txt:1:", result["error"])
+
+    def test_duplicate_hyb_alias_and_independent_same_name(self):
+        manifest = load_manifest(self.project)
+        first, other = manifest["samples"][0], manifest["samples"][3]
+        source = self.project / first["reads"]["path"]
+        target = self.project / source.name
+        other["outputs"]["hyb"] = target.name
+        (self.project / "project.json").write_text(json.dumps(manifest))
+        target.hardlink_to(source)
+        result = handle(self._request(), repo_root=ROOT)
+        self.assertFalse(result["ok"])
+        self.assertIn("same file", result["error"])
+        self.assertFalse((self.project / "comparisons/cmp1/contacts").exists())
+
+        target.unlink()
+        shutil.copyfile(self.project / other["reads"]["path"], target)
+        result = handle(self._request(task_id="independent"), repo_root=ROOT)
+        self.assertTrue(result["ok"], result)
+
+    def test_duplicate_contact_only_input(self):
+        manifest = load_manifest(self.project)
+        for sample in (manifest["samples"][0], manifest["samples"][3]):
+            sample["reads"]["format"] = "fastq"
+            sample["outputs"]["contact"] = "shared.contact.txt"
+        (self.project / "shared.contact.txt").write_text("10 30 4\n")
+        (self.project / "project.json").write_text(json.dumps(manifest))
+        result = handle(self._request(), repo_root=ROOT)
+        self.assertFalse(result["ok"])
+        self.assertIn("same file", result["error"])
+
     def test_rejects_bad_requests(self):
         with self.assertRaisesRegex(ValueError, "both conditions"):
             handle(self._request(samples_two=[self.ids[0], self.ids[3]]), repo_root=ROOT)

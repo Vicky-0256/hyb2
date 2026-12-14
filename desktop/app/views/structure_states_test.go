@@ -60,8 +60,7 @@ func stTaskState(a *App, tt *ui.Tester, task model.Task) {
 	csSettle(a, tt)
 }
 
-// TestStructureStateSnapshots renders each state of the Setup. It
-// asserts nothing so it also runs against earlier versions of the page for
+// TestStructureStateSnapshots renders each state of the Setup for
 // before/after comparisons (HYB2_SNAPSHOT_DIR).
 func TestStructureStateSnapshots(t *testing.T) {
 	now := time.Now().UTC()
@@ -125,12 +124,10 @@ func TestStructureStateSnapshots(t *testing.T) {
 			a.PageFor("structure").(*structurePage).loadList()
 			csSettle(a, tt)
 		}
-		snapshot(t, tt, "states-"+s.name)
 		if s.name == "partial" || s.name == "failed-memory" {
-			tt.SetDark(true)
-			tt.Frame()
-			snapshot(t, tt, "states-"+s.name+"-dark")
-			tt.SetDark(false)
+			snapshotThemes(t, a, tt, "states-"+s.name)
+		} else {
+			snapshot(t, tt, "states-"+s.name)
 		}
 	}
 }

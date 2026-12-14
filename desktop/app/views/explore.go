@@ -46,13 +46,13 @@ const (
 	tabEnergies
 )
 
-var exploreTabs = []string{"Interactions", "Contact map", "Viewpoint", "Region", "Binding energies"}
+var exploreTabs = []string{"Interactions", "Contact map", "Viewpoint", "Region explorer", "Binding energies"}
 var exploreTabIDs = []string{"interactions", "contact", "viewpoint", "region", "energies"}
 
 const (
 	allTypes    = "All types"
 	allPartners = "All partners"
-	anyGene     = "Any gene"
+	anyGene     = "All RNAs"
 )
 
 type explorePage struct {
@@ -576,7 +576,27 @@ func (p *explorePage) View(c *ui.Context) {
 	p.track()
 	PageRoot(c).Children(func() {
 		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, "Explore").FontSize(FontPage).Bold()
+			ui.Row(c).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Explore").FontSize(FontPage).Bold().Grow(1)
+				if len(p.ids) == 0 || p.gene == "" {
+					return
+				}
+				// Keep the current tab's export accessible while scrolling results.
+				switch p.tab {
+				case tabInteractions:
+					exportMenu(c.Key("ix-export"), p.interactionsExports()...)
+				case tabContact:
+					exportMenu(c.Key("cm-export"), p.contactExports()...).KeepFocus()
+				case tabViewpoint:
+					if p.vp.data != nil {
+						exportMenu(c.Key("vp-export"), p.viewpointExports()...)
+					}
+				case tabRegion:
+					if d := p.rg.data; d != nil {
+						exportMenu(c.Key("rg-export"), p.regionExports(d)...)
+					}
+				}
+			})
 			what, change := "Selection: "+a.SelectionLabel(a.Selected.Key), " · change it in the top bar."
 			if p.pinned != nil {
 				what, change = "Samples from "+nameOr(p.pinnedFrom, "Compare")+": "+p.samplesLabel(), ""
@@ -645,7 +665,7 @@ func (p *explorePage) emptyState(c *ui.Context) {
 		muted := c.Theme().TextMuted
 		switch {
 		case len(p.a.SelectionIDs(AllSelection)) == 0:
-			ui.Text(c, "No analysed sample yet. Run a sample on the Data page; it appears here when its analysis index is built.").TextColor(muted)
+			ui.Text(c, "No analysed samples yet. Run a sample on the Data page.").TextColor(muted)
 			if ui.PrimaryButton(c, "Go to Data").Clicked() {
 				p.a.Navigate("data", nil)
 			}
@@ -738,12 +758,14 @@ func (p *explorePage) pageWidth() float32 {
 // else on a row of their own, so every row lines up and ends at the same
 // edge.
 func filterGrid(c *ui.Context, width float32, n, need int, fields, actions func()) ui.Element {
-	cols := fieldColumns(width)
+	// Use the full width for complete rows of fields and actions instead
+	// of leaving a sparse final row at wide window sizes.
+	cols := min(fieldColumns(width), (n+need+1)/2)
 	span := cols - n%cols
 	if span < need {
 		span = cols
 	}
-	return ui.Grid(c).Columns(cols).Gap(Space3).Children(func() {
+	return ui.Grid(c).Columns(cols).Gap(Space2).Children(func() {
 		fields()
 		ui.Row(c).ColumnSpan(span).Gap(Space2).Wrap().AlignContent(ui.End).AlignItems(ui.End).Justify(ui.End).Children(actions)
 	})

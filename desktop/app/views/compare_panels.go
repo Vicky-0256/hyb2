@@ -355,7 +355,7 @@ func (p *comparePage) regionsCard(c *ui.Context, e *comparisonEntry, ctx cmpCont
 	case !s.foldsLoaded:
 		empty = "Looking for whole-RNA folds…"
 	case len(s.folds) < 2:
-		empty = "Needs a whole-RNA fold of each lineage (Structure page)."
+		empty = "Needs a whole-RNA fold of each lineage."
 	}
 	open := cmpCardOpen(s.regionsOpen, empty)
 	Card(c, "", func() {
@@ -378,7 +378,7 @@ func (p *comparePage) regionsCard(c *ui.Context, e *comparisonEntry, ctx cmpCont
 		ui.Text(c, fmt.Sprintf("For each direction, the most significant interaction that the enriched lineage's own whole-RNA fold forms (a predicted pair within reach of both arms), cut from both lineages' folds; windows are those pairs ± flank, joined by a %d-nt linker for the layout only.", 3)).
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		if s.foldsLoaded && len(s.folds) < 2 {
-			ui.Text(c, "Fold the whole RNA of each lineage on the Structure page (Setup → The whole RNA) to draw the regions.").TextColor(t.TextMuted)
+			ui.Text(c, "For each lineage, choose RNA structure → Setup → The whole RNA and run the fold.").TextColor(t.TextMuted)
 			return
 		}
 		filterGrid(c, p.cardWidth(), 5, 1, func() {
@@ -510,7 +510,7 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 					if ui.Button(c, "Export SVG…").Tooltip("Save both violin plots").Clicked() {
 						p.exportEnergySVG(ctx)
 					}
-					if ui.Button(c, "Export TSV…").Tooltip("Save every interaction's dG in both lineages").Clicked() {
+					if ui.Button(c, "Export TSV…").Tooltip("Save every interaction’s ΔG in both lineages").Clicked() {
 						p.exportEnergyTSV(ctx)
 					}
 				}
@@ -519,10 +519,10 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 		if !open {
 			return
 		}
-		ui.Text(c, fmt.Sprintf("New calculations use RNAduplex (ViennaRNA defaults, 37 °C) on a fragment centred on each arm (bin start + 5, %s's reference) of each interaction with padj below the cutoff, once with %s's sequence and once with %s's at aligned positions. Violin plots with a paired t-test per direction; pairs with a missing dG are left out of both lineages' plots and tests.",
-			labels[0], labels[0], labels[1])).FontSize(FontSmall).TextColor(t.TextMuted)
+		ui.Text(c, fmt.Sprintf("Below the padj cutoff, RNAduplex (ViennaRNA defaults, 37 °C) folds fragments centred at each arm’s bin start + 5 in %s and at aligned positions in %s. Violin plots and paired t-tests by direction exclude both lineages if either ΔG is missing.",
+			labels[0], labels[1])).FontSize(FontSmall).TextColor(t.TextMuted)
 		if res != nil && res.Summary != nil {
-			ui.Text(c, fmt.Sprintf("Displayed result: %s · %d interactions excluded (missing dG)", res.Summary.model(), res.Summary.ExcludedMissing)).FontSize(FontSmall).TextColor(t.TextMuted)
+			ui.Text(c, fmt.Sprintf("Displayed result: %s · %d interactions excluded (missing ΔG)", res.Summary.model(), res.Summary.ExcludedMissing)).FontSize(FontSmall).TextColor(t.TextMuted)
 		}
 		running := cmpTaskRows(c, p.a, "energy")
 		lengths := res != nil && len(res.Lengths) > 1
@@ -587,7 +587,7 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 					fig := energyFigure(stats, labels, title, subtitle, figPaletteOf(t), 400, 340)
 					ui.Box(c).Size(400, 340).Radius(RadiusSmall).Border(1, t.Border).Role(ui.RoleImage).Label(title + "; " + subtitle).
 						Draw(func(pt *ui.Painter, rect ui.Rect) { fig.paint(pt, rect) })
-					ui.Text(c, fmt.Sprintf("mean dG %s %s · %s %s kcal/mol · t = %s", labels[0], formatFloat(st.MeanOne, "%.2f"),
+					ui.Text(c, fmt.Sprintf("mean ΔG %s %s · %s %s kcal/mol · t = %s", labels[0], formatFloat(st.MeanOne, "%.2f"),
 						labels[1], formatFloat(st.MeanTwo, "%.2f"), formatFloat(st.T, "%.2f"))).FontSize(FontSmall).TextColor(t.TextMuted)
 				})
 			}

@@ -509,7 +509,7 @@ func (p *dataPage) applyMatch(r refMatchRef, rnas []string, notMatched bool) {
 				q.match.invalidate()
 			}
 			if sequence != "" {
-				a.Toast("Reference mapping updated locally.")
+				a.Toast("Reference mapping updated.")
 			} else {
 				a.Toast("RNA marked as not matched.")
 			}
@@ -558,7 +558,7 @@ func (p *dataPage) exportMatches(r refMatchRef) {
 				a.Toast("Could not export: %v", err)
 				return
 			}
-			a.Toast("FASTA mapping saved locally.")
+			a.Toast("FASTA mapping saved.")
 		}
 	})
 }

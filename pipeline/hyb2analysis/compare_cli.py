@@ -84,6 +84,27 @@ def _safe_filename(text: str) -> str:
     return "".join(c if c.isalnum() or c in "._-" else "_" for c in text)
 
 
+def _check_output_paths(inputs: Sequence[Optional[Path]], outputs: Sequence[Path]) -> None:
+    """Check the whole batch before writing, including symlink and hard-link aliases."""
+    seen = {}
+    for group, writing in ((inputs, False), (outputs, True)):
+        for path in group:
+            if path is None:
+                continue
+            keys = [str(path.resolve()).casefold()]
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                pass
+            else:
+                if stat.st_ino:
+                    keys.append((stat.st_dev, stat.st_ino))
+            for key in keys:
+                if writing and key in seen:
+                    raise ValueError(f"output path collision: {path} conflicts with {seen[key]}")
+                seen[key] = path
+
+
 def _hyb_lines(hyb: Path) -> Iterator[bytes]:
     """The lines of a .hyb, gzip-compressed or not (told by its first bytes)."""
     try:
@@ -158,7 +179,7 @@ def _parse_sample_table(table_path: Path) -> List[Entry]:
     rows = []
     fourth_column = ""
     table_dir = table_path.parent
-    lines = table_path.read_text(encoding="utf-8").splitlines()
+    lines = table_path.read_text(encoding="utf-8-sig").splitlines()
     for lineno, raw_line in enumerate(lines, start=1):
         stripped = raw_line.strip()
         if not stripped or stripped.startswith("#"):
@@ -280,7 +301,8 @@ def _hyb_contact_cells(
             unique, counts = np.unique(keys, return_counts=True)
         else:
             unique, inverse = np.unique(keys, return_inverse=True)
-            counts = np.bincount(inverse, weights=arr[owner, 4], minlength=len(unique)).astype(np.int64)
+            counts = np.zeros(len(unique), dtype=np.int64)
+            differential.accumulate_counts(counts, inverse, arr[owner, 4])
         parts_keys.append(unique)
         parts_counts.append(counts)
 
@@ -304,18 +326,22 @@ def _hyb_contact_cells(
     keys = np.concatenate(parts_keys)
     counts = np.concatenate(parts_counts)
     unique, inverse = np.unique(keys, return_inverse=True)
-    merged = np.bincount(inverse, weights=counts, minlength=len(unique)).astype(np.int64)
+    merged = np.zeros(len(unique), dtype=np.int64)
+    differential.accumulate_counts(merged, inverse, counts)
     xs = (unique // _SHIFT).astype(np.int64)
     ys = (unique % _SHIFT).astype(np.int64)
     return xs, ys, merged, records
 
 
-def _write_contact_tsv(path: Path, gene_x: str, gene_y: str, xs: Sequence[int], ys: Sequence[int], counts: Sequence[int]) -> Path:
+def _write_contact_tsv(path: Path, gene_x: str, gene_y: str, xs: Sequence[int], ys: Sequence[int], counts: Sequence[int],
+                       *, bin_size: int = BIN_SIZE, measure: str = "records") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(f"# hybrids between {gene_x} and {gene_y}\n")
+            if bin_size != BIN_SIZE or measure != "records":
+                handle.write(f"# hyb2-contact bin_size={bin_size} measure={measure}\n")
             if len(xs):
                 handle.write("x\ty\tcount\n")
                 for x, y, c in zip(xs, ys, counts):
@@ -409,27 +435,26 @@ def _hyb_viewpoint(
     }
     if hi is None or hi < 1:
         return out
-    covered = max(0, min(hi, max(ref_length or 0, obs_max or 0)) - lo + 1)
-    width = max(bin_size, -(-(hi - lo + 1) // query.MAX_PROFILE_BINS))
-    marks: List[int] = []
-    weights: List[float] = []
-    hit = set()  # the records with an arm in the range, which query.viewpoint counts
-    for number, s, e, w in arms:
-        if s <= hi and e >= lo:
-            hit.add(number)
-            if w:
-                marks += [max(s, lo) - lo, min(e, hi) - lo + 1]
-                weights += [w, -w]
-    if marks:
-        diff = np.bincount(np.asarray(marks, dtype=np.int64), weights=np.asarray(weights, dtype=np.float64),
-                           minlength=covered + 1)
-    else:
-        diff = np.zeros(covered + 1, dtype=np.float64)
-    starts, ends, values = query._bin_means(diff, lo, hi, width)
+    profile = query._ProfileBins(lo, hi, bin_size)
+    records = 0
+    previous = None
+    for offset in range(0, len(arms), _CHUNK):
+        left, right, weights = [], [], []
+        for number, s, e, w in arms[offset:offset + _CHUNK]:
+            if s <= hi and e >= lo:
+                if number != previous:  # both arms of a record are adjacent
+                    records += 1
+                    previous = number
+                left.append(max(s, lo))
+                right.append(min(e, hi))
+                weights.append(w)
+        if left:
+            profile.add(np.asarray(left), np.asarray(right), np.asarray(weights))
+    values = profile.means()
     out.update({
-        "records": len(hit),
-        "bin_size": width,
-        "bins": {"start": starts.tolist(), "end": ends.tolist(), "value": values.tolist()},
+        "records": records,
+        "bin_size": profile.width,
+        "bins": {"start": profile.starts.tolist(), "end": profile.ends.tolist(), "value": values.tolist()},
         "max": float(values.max()) if len(values) else 0.0,
     })
     return out
@@ -1063,7 +1088,13 @@ def run_compare(args: argparse.Namespace) -> int:
     # is of its own gene (-a overrides the table's gene column) and, with -b,
     # of that gene x -b. Always rebuild from a supplied HYB: cached contacts
     # may contain counts from older parsers. Contact-only inputs stay usable.
+    out_dir = Path(args.out_dir)
+    targets = [out_dir / filename for filename in (
+        "results.tsv", "significant.tsv", "interactions.tsv", "similarity.tsv",
+        "summary.json", "differential_map.svg", "similarity_heatmap.svg",
+    )]
     plan = []
+    sources = {}
     for name, (hyb, contact, _, row_gene, _) in zip(names, entries):
         gene = args.gene or row_gene
         partner = args.gene2 or gene
@@ -1077,7 +1108,19 @@ def run_compare(args: argparse.Namespace) -> int:
         elif not hyb.is_file():
             raise ValueError(f"HYB file not found: {hyb}")
         else:
-            plan.append((name, hyb, None, gene, partner))
+            tag = _safe_filename(gene if partner == gene else f"{gene}__{partner}")
+            target = out_dir / "contacts" / f"{_safe_filename(name)}.{tag}.contact.txt"
+            targets.append(target)
+            plan.append((name, hyb, target, gene, partner))
+        source = hyb if hyb is not None else contact
+        info = source.stat()
+        identity = (info.st_dev, info.st_ino) if info.st_ino else source.resolve()
+        if identity in sources:
+            raise ValueError(f"duplicate sample: {source} refers to the same file as {sources[identity]}")
+        sources[identity] = source
+
+    inputs = [args.input] + [p for entry in entries for p in (entry.hyb, entry.contact)]
+    _check_output_paths(inputs, targets)
 
     normalization = None  # differential.compare's "supplied-target-rna" for a coverage column
     if library_sizes is None:
@@ -1087,15 +1130,12 @@ def run_compare(args: argparse.Namespace) -> int:
             print("warning: contact-only inputs have no target-RNA library sizes, so size factors are "
                   "median-of-ratios; give HYB files or a coverage column to normalize by RNA reads", file=sys.stderr)
 
-    out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     contacts: List[Path] = []
-    for name, hyb, contact, gene, partner in plan:
-        if contact is not None:
-            contacts.append(contact)
+    for _, hyb, out_contact, gene, partner in plan:
+        if hyb is None:
+            contacts.append(out_contact)
             continue
-        tag = _safe_filename(gene if partner == gene else f"{gene}__{partner}")
-        out_contact = out_dir / "contacts" / f"{_safe_filename(name)}.{tag}.contact.txt"
         if partner == gene:
             contacts.append(_build_contact_file(hyb, gene, out_contact))
             continue
@@ -1195,6 +1235,7 @@ def run_coverage(args: argparse.Namespace) -> int:
     tsv_path, svg_path = _resolve_output_targets(
         args.out, src.parent, f"{stem}.{gene_tag}.contact.txt", "contact_map.svg", (".txt", ".tsv")
     )
+    _check_output_paths([src], [tsv_path, svg_path])
 
     if _is_sqlite(src):
         try:
@@ -1211,7 +1252,7 @@ def run_coverage(args: argparse.Namespace) -> int:
         finally:
             query.close_all()
         xs, ys, counts = data["x"], data["y"], data["count"]
-        _write_contact_tsv(tsv_path, args.gene, partner, xs, ys, counts)
+        _write_contact_tsv(tsv_path, args.gene, partner, xs, ys, counts, bin_size=args.bin_size, measure=args.measure)
     else:
         if partner == args.gene and args.bin_size == BIN_SIZE and args.measure == "records" and homodimer is None:
             _build_contact_file(src, args.gene, tsv_path)
@@ -1226,7 +1267,7 @@ def run_coverage(args: argparse.Namespace) -> int:
             )
             _warn_skipped(src, skipped)
             xs, ys, counts = x_arr.tolist(), y_arr.tolist(), c_arr.tolist()
-            _write_contact_tsv(tsv_path, args.gene, partner, xs, ys, counts)
+            _write_contact_tsv(tsv_path, args.gene, partner, xs, ys, counts, bin_size=args.bin_size, measure=args.measure)
 
     cap = float(np.quantile(counts, args.quantile)) if counts else 0.0
     cell_contributions = int(sum(counts))
@@ -1286,6 +1327,7 @@ def run_viewpoint(args: argparse.Namespace) -> int:
     gplot_path, svg_path = _resolve_output_targets(
         args.out, src.parent, f"{stem}_{gene_tag}.gplot", "viewpoint.svg", (".gplot", ".tsv", ".txt")
     )
+    _check_output_paths([src, args.reference], [gplot_path, svg_path])
 
     # both paths: from --start (default 1) to --end, else the gene's length
     # in -d, else the gene's last arm end
@@ -1373,7 +1415,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_cmp = sub.add_parser("compare", help="Differential interaction analysis and SVG heatmaps")
+    p_cmp = sub.add_parser("compare", help="Differential interaction analysis and SVG heatmaps",
+                           description="Use each sample file once. Contact-only inputs require 10-nt record counts. "
+                                       "For older files without metadata, verify the bin size and measure before use.")
     p_cmp.add_argument("-i", "--input", type=Path, default=None,
                        help="Sample table: <hyb or contact.txt> <condition>, or <hyb> <contact.txt or -> <condition> "
                             "[<coverage or gene>]. Numeric fourth columns supply positive focal-RNA read coverage "

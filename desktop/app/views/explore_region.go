@@ -70,6 +70,7 @@ type regionState struct {
 }
 
 type regionData struct {
+	ids                []string
 	gene               string
 	f                  regionFilters
 	records, reads     int64
@@ -225,7 +226,7 @@ func (p *explorePage) loadRegion() {
 		if v := int(num(got["start"])); v > 0 {
 			f.start, f.end = v, int(num(got["end"])) // as answered
 		}
-		d := &regionData{gene: gene, f: f, records: int64(num(got["records"])), reads: int64(num(got["reads"])),
+		d := &regionData{ids: ids, gene: gene, f: f, records: int64(num(got["records"])), reads: int64(num(got["reads"])),
 			support: int64(num(got["support"])), exact: got["rows_exact"] != false}
 		if v, ok := got["distinct"].(float64); ok {
 			d.distinct, d.hasDistinct = int64(v), true
@@ -398,12 +399,9 @@ func (p *explorePage) regionView(c *ui.Context) {
 		s.inputErr, s.applied = "", f
 	}
 	ui.Scroll(c).Grow(1).Children(func() {
-		need := 1 // Explore, and Fold this region once there is a region
-		if s.data != nil {
-			need = 2
-		}
 		ui.Column(c).Gap(Space4).Children(func() {
-			filterGrid(c, p.pageWidth(), 7, need, func() {
+			// Reserve room for Fold this region so results don't rearrange the fields.
+			filterGrid(c, p.pageWidth(), 7, 2, func() {
 				coordInput(c, "rg-start", "Start", &s.start, "Start").OnSubmit(submit)
 				coordInput(c, "rg-end", "End", &s.end, "End").OnSubmit(submit)
 				picker(c, "rg-overlap", "Overlap rule", &s.overlap, overlapRules, 0)
@@ -434,7 +432,7 @@ func (p *explorePage) regionView(c *ui.Context) {
 					}
 				})
 			} else {
-				ui.Text(c, "Coordinates are inclusive, as in the records.").FontSize(FontSmall).TextColor(t.TextMuted)
+				ui.Text(c, "Positions start at 1 and include both endpoints.").FontSize(FontSmall).TextColor(t.TextMuted)
 			}
 			if s.inputErr != "" {
 				errorLine(c, s.inputErr)
@@ -477,8 +475,6 @@ func (p *explorePage) regionView(c *ui.Context) {
 					if ui.PrimaryButton(c, "Open in Interactions").Tooltip("The region's records in Interactions").Clicked() {
 						p.showRegionHybrids(d)
 					}
-					ui.Row(c).Grow(1)
-					exportMenu(c, p.regionExports(d)...)
 				})
 			})
 			partnerCard(c, "Top partners", d.partners, measureSupport, 8)
@@ -552,7 +548,7 @@ func (p *explorePage) regionReference(c *ui.Context, d *regionData) {
 		if s.seq == "" {
 			ui.Text(c, "Reference sequence unavailable").FontSize(FontSmall).TextColor(t.TextMuted)
 			ui.Text(c, "Add a reference FASTA to extract this region.").FontSize(FontTitle).Bold()
-			ui.Text(c, "Records stay available without a FASTA, but the region's sequence needs one.").
+			ui.Text(c, "You can still explore matching records.").
 				FontSize(FontSmall).TextColor(t.TextMuted)
 			return
 		}

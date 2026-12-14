@@ -542,6 +542,23 @@ async function main() {
   // ---- Interface ----
   const provider = new api.BrowserProvider({ data: data });
   assert.deepEqual(plain(api.METHODS), ["listDatasets", "getSummary", "getContactBins", "queryHybrids", "getTopInteractions", "getSequence", "getArms"]);
+  {
+    const mixed = new api.BrowserProvider({ data });
+    for (const id of ["a", "b", "c"]) {
+      const reads = id === "a" ? 7 : null;
+      mixed.addDataset({ id, fileName: id + ".hyb", records: [{ ...records[0], rawReadCount: reads }],
+        summary: { validRecords: 1, invalidRecords: 1, rawReadInteractions: reads, rawReadCountRecords: reads ? 1 : 0,
+          errors: [{ line: 2, error: "invalid" }] } });
+    }
+    assert.deepEqual(plain((await mixed.listDatasets()).map(d => d.rawReadCountRecords)), [1, 0, 0]);
+    const partial = await mixed.getSummary({ datasetIds: ["a", "b"] });
+    assert.equal(partial.rawReadInteractions, 7);
+    assert.equal(partial.rawReadCountRecords, 1);
+    assert.deepEqual(plain(partial.errors.map(e => [e.datasetId, e.fileName, e.line])), [["a", "a.hyb", 2], ["b", "b.hyb", 2]]);
+    const absent = await mixed.getSummary({ datasetIds: ["b", "c"] });
+    assert.equal(absent.rawReadInteractions, null);
+    assert.equal(absent.pairCounts[0].rawReads, null);
+  }
   assert.ok(api.implementsProvider(provider), "BrowserProvider must implement every DataProvider method");
   api.METHODS.forEach(function (method) {
     assert.equal(provider[method].constructor.name, "AsyncFunction", method + " must be async");

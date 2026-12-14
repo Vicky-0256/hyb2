@@ -47,7 +47,7 @@ func TestDataNameMatching(t *testing.T) {
 	if len(calls) != 1 || calls[0]["reference_id"] != "ZAFR" || calls[0]["rna"] != "RNA18S" || calls[0]["sequence"] != "18S_ribosomal_RNA" {
 		t.Fatalf("calls %v", calls)
 	}
-	dataExpect(t, tt, "Reference mapping updated locally.")
+	dataExpect(t, tt, "Reference mapping updated.")
 	virus := "ZIKV_African_KX377335-1_virusRNA"
 	dataClick(t, tt, a, "Edit "+virus)
 	if p.match.rna != virus || p.match.sequence != virus {
@@ -73,7 +73,7 @@ func TestDataNameMatching(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitToast(a, before)
-	if got := lastToast(a); got != "FASTA mapping saved locally." {
+	if got := lastToast(a); got != "FASTA mapping saved." {
 		t.Fatalf("toast %q", got)
 	}
 	text := readExport(t, asked)
@@ -212,7 +212,7 @@ func TestDataReproducibilityWithoutReferences(t *testing.T) {
 	a, _, tt := dataMatchingOpen(t)
 	a.Project.References = nil
 	tt.Frame()
-	dataExpect(t, tt, "No reference yet. Add the FASTA the reads were (or will be) mapped to; sample sheets add theirs automatically.")
+	dataExpect(t, tt, "Add the FASTA used for mapping. Sample sheets add references automatically.")
 	dataClick(t, tt, a, "Reproducibility…")
 	dataExpect(t, tt, "Versions and file fingerprints for your methods section", "SUB_REP1 SHA-256")
 }

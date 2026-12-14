@@ -137,6 +137,7 @@ func (r *rpRecord) selectSteps(keep map[string]bool) {
 	}
 	if !keep["literature_search"] {
 		r.Evidence = nil
+		r.Literature = map[string]any{"status": "not_run", "lookups": 0, "includedInReport": 0, "hit_count": nil}
 	}
 }
 

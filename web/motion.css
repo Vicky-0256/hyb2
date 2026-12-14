@@ -677,8 +677,6 @@
 .nav-glider {
   position: absolute;
   z-index: 0;
-  right: 13px;
-  left: 13px;
   border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--line));
   border-radius: 7px;
   background: var(--primary-soft);

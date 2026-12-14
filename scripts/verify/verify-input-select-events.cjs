@@ -160,6 +160,29 @@ function harness() {
 }
 const regions = h => h.context.Hyb2Data.structureSteps(h.state().structure).regions;
 
+// Region drill-downs must describe the bins shown in the source analysis.
+{
+  const {Hyb2UI, Hyb2Data} = harness().context;
+  const region = {overlap: "contained"};
+  const state = {region, summary: {rnaExtents: {A: {max: 24}, B: {max: 37}}}};
+  const destinations = [];
+  const api = {navigate(page) { destinations.push(page); }};
+  state.comparison = {rnaX: "A", rnaY: "B", datasets: [], selection: {x: 20, y: 30}, result: {binSize: 10}};
+  Hyb2UI.handleAction(state, {dataset: {featureAction: "comparison-explore-region"}}, api);
+  assert.deepEqual([region.start, region.end, region.partnerStart, region.partnerEnd], [20, 24, 30, 37]);
+
+  region.overlap = "contained";
+  state.viewpoint = {rna: "A", partner: "A", chimeraType: "Type_3", homodimer: "only",
+    selection: {start: 20}, results: {bins: [{start: 20, end: 24}]}};
+  Hyb2UI.handleAction(state, {dataset: {featureAction: "viewpoint-explore-region"}}, api);
+  assert.deepEqual(destinations, ["region", "region"]);
+  assert.equal(region.overlap, "any");
+  const match = {rnaOne: "A", rnaOneStart: 1, rnaOneEnd: 5, rnaTwo: "A", rnaTwoStart: 18, rnaTwoEnd: 21,
+    chimeraType: "Type_3", isHomodimer: true};
+  const records = [match, {...match, chimeraType: "Type_1"}, {...match, isHomodimer: false}];
+  assert.deepEqual(Hyb2Data.filterRegionRecords(records, region), [match]);
+}
+
 // Opening click is not a committed choice; change must apply the Regions
 // step once, cancelling any older render from the numeric/text field.
 {

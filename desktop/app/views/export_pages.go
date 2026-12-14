@@ -34,6 +34,18 @@ func selectionName(key string) string {
 	return key
 }
 
+// Use the top bar's short name only when it describes the result. A map
+// can show another sample, and a drill-down can pin an arbitrary subset.
+func (p *explorePage) exportScope(ids []string) SelectionOption {
+	a := p.a
+	key := a.Selected.Key
+	if selected := a.SelectionIDs(key); len(ids) == len(selected) && cmpSameSet(ids, selected) {
+		return SelectionOption{Key: selectionName(key), Label: a.SelectionLabel(key)}
+	}
+	labels, _ := p.sampleLabels(ids)
+	return SelectionOption{Key: strings.Join(ids, "_"), Label: strings.Join(labels, ", ")}
+}
+
 // ---- ③ Explore: interactions table
 
 func (p *explorePage) exportInteractions() {
@@ -42,7 +54,8 @@ func (p *explorePage) exportInteractions() {
 	rows := append([]hybridRow(nil), s.rows...)
 	ids := append([]string(nil), p.ids...)
 	total := s.total
-	comments := []string{"HYB2 interactions · selection " + a.SelectionLabel(a.Selected.Key)}
+	scope := p.exportScope(ids)
+	comments := []string{"HYB2 interactions · selection " + scope.Label}
 	if f := describeFilters(s.applied); f != "" {
 		comments = append(comments, "Filters: "+f)
 	}
@@ -76,7 +89,7 @@ func (p *explorePage) exportInteractions() {
 		}
 		return tsvTable{Comments: comments, Header: header, Rows: out}.Bytes()
 	}
-	saveExport(a, "Export interactions", exportName(".tsv", selectionName(a.Selected.Key), "interactions"), render)
+	saveExport(a, "Export interactions", exportName(".tsv", scope.Key, "interactions"), render)
 }
 
 // exportItem is one file of a page's Export menu.
@@ -257,13 +270,13 @@ func (p *explorePage) exportRecordsOf(ids []string, title, name string, filters 
 
 func (p *explorePage) exportFilteredCSV() {
 	s := &p.ix
-	p.exportRecords("Export the filtered records", exportName(".csv", selectionName(p.a.Selected.Key), "filtered-interactions"),
+	p.exportRecords("Export the filtered records", exportName(".csv", p.exportScope(p.ids).Key, "filtered-interactions"),
 		[]core.Obj{s.applied.payload()}, s.orderValue(), false)
 }
 
 func (p *explorePage) exportFilteredHYB() {
 	s := &p.ix
-	p.exportRecords("Export the filtered records", exportName(".hyb", selectionName(p.a.Selected.Key), "filtered"),
+	p.exportRecords("Export the filtered records", exportName(".hyb", p.exportScope(p.ids).Key, "filtered"),
 		[]core.Obj{s.applied.payload()}, s.orderValue(), true)
 }
 
@@ -294,7 +307,7 @@ func (p *explorePage) contactExportName(ext string) string {
 	if d.gene2 != d.gene {
 		genes += "_x_" + shortName(d.gene2)
 	}
-	return exportName(ext, selectionName(p.a.Selected.Key), genes, fmt.Sprintf("%dnt", d.bin))
+	return exportName(ext, p.exportScope(d.ids).Key, genes, fmt.Sprintf("%dnt", d.bin))
 }
 
 // shortName keeps the first part of a long reference name for file names.
@@ -336,11 +349,11 @@ func (p *explorePage) contactExportMap() (*widgets.ContactMap, widgets.MapGeomet
 	return m, g, colors
 }
 
-// contactExportTitle is "RNA X × RNA Y", shortened to leave the colour bar
-// its room.
+// Put the sample first so long RNA names can't push it out of the title.
 func (p *explorePage) contactExportTitle(g widgets.MapGeometry) string {
 	d := p.cm.data
-	return widgets.FitLabel(d.gene+" × "+d.gene2, (g.PlotWidth-widgets.LegendWidth(g.PlotWidth)-16)*0.8)
+	title := p.exportScope(d.ids).Label + " · " + d.gene + " × " + d.gene2
+	return widgets.FitLabel(title, (g.PlotWidth-widgets.LegendWidth(g.PlotWidth)-16)*0.8)
 }
 
 // contactImage draws the export map at scale device pixels per CSS pixel.
@@ -630,7 +643,7 @@ func (p *explorePage) exportContactCellRecords() {
 	if s.cmap.Region != nil {
 		what, title = "region", "Export the region's records"
 	}
-	name := exportName(".csv", selectionName(p.a.Selected.Key), what, fmt.Sprintf("%d-%d_x_%d-%d", x0, x1, y0, y1), "records")
+	name := exportName(".csv", p.exportScope(d.ids).Key, what, fmt.Sprintf("%d-%d_x_%d-%d", x0, x1, y0, y1), "records")
 	p.exportRecordsOf(d.ids, title, name, contactBinFilters(d, b), "file", false)
 }
 
@@ -836,7 +849,7 @@ func (p *explorePage) exportViewpointTSV() {
 		return
 	}
 	rows := profileRows(s.profile)
-	saveExport(p.a, "Export the viewpoint", exportName(".tsv", selectionName(p.a.Selected.Key), shortName(d.gene), "viewpoint"), func() ([]byte, error) {
+	saveExport(p.a, "Export the viewpoint", exportName(".tsv", p.exportScope(d.ids).Key, shortName(d.gene), "viewpoint"), func() ([]byte, error) {
 		return tsvTable{Header: []string{"start", "end", "mean_interaction_coverage"}, Rows: rows}.Bytes()
 	})
 }
@@ -960,11 +973,12 @@ func (p *explorePage) viewpointFigure() (profileSVG, string) {
 	s := &p.vp
 	d := s.data
 	starts, ends, values := profileOf(s.profile)
+	scope := p.exportScope(d.ids)
 	fig := profileSVG{Starts: starts, Ends: ends, Values: values, Color: ui.LightTheme().Accent,
-		Title:  "HYB2 viewpoint · " + p.a.SelectionLabel(p.a.Selected.Key) + " · " + d.gene + ":" + span(d.start, d.end),
+		Title:  "HYB2 viewpoint · " + scope.Label + " · " + d.gene + ":" + span(d.start, d.end),
 		XLabel: d.gene + " (nt)", YLabel: "Mean " + strings.ToLower(d.measure) + " per nt",
 		Note: fmt.Sprintf("%d nt bins · partner: %s · type: %s · %s", d.bin, s.partner, s.typ, strings.ToLower(s.homodimer))}
-	return fig, exportName("", selectionName(p.a.Selected.Key), shortName(d.gene), "viewpoint")
+	return fig, exportName("", scope.Key, shortName(d.gene), "viewpoint")
 }
 
 func (p *explorePage) exportViewpointSVG() {
@@ -998,13 +1012,13 @@ func (p *explorePage) exportRegionRecords(d *regionData, hyb bool) {
 	if hyb {
 		ext = ".hyb"
 	}
-	p.exportRecords("Export the region records", p.regionExportName(d, ext, "records"), []core.Obj{regionAnchor(d)}, "file", hyb)
+	p.exportRecordsOf(d.ids, "Export the region records", p.regionExportName(d, ext, "records"), []core.Obj{regionAnchor(d)}, "file", hyb)
 }
 
 func (p *explorePage) exportRegionProfileSVG(d *regionData) {
 	starts, ends, values := profileOf(p.rg.profile)
 	fig := profileSVG{Starts: starts, Ends: ends, Values: values, Color: ui.LightTheme().Accent,
-		Title:  "HYB2 region · " + p.a.SelectionLabel(p.a.Selected.Key) + " · " + d.gene + ":" + span(d.f.start, d.f.end),
+		Title:  p.regionComments(d)[0],
 		XLabel: d.gene + " (nt)", YLabel: "Cluster support",
 		Note: fmt.Sprintf("%s · %d nt bins of the anchor arm", regionSubtitle(d.f), d.bin)}
 	saveExport(p.a, "Export the region profile", p.regionExportName(d, ".svg", "profile"), func() ([]byte, error) {
@@ -1013,12 +1027,12 @@ func (p *explorePage) exportRegionProfileSVG(d *regionData) {
 }
 
 func (p *explorePage) regionComments(d *regionData) []string {
-	return []string{"HYB2 region · " + p.a.SelectionLabel(p.a.Selected.Key) + " · " + d.gene + ":" + span(d.f.start, d.f.end),
+	return []string{"HYB2 region · " + p.exportScope(d.ids).Label + " · " + d.gene + ":" + span(d.f.start, d.f.end),
 		regionSubtitle(d.f)}
 }
 
 func (p *explorePage) regionExportName(d *regionData, ext, what string) string {
-	return exportName(ext, selectionName(p.a.Selected.Key), shortName(d.gene), span(d.f.start, d.f.end), what)
+	return exportName(ext, p.exportScope(d.ids).Key, shortName(d.gene), span(d.f.start, d.f.end), what)
 }
 
 func (p *explorePage) exportRegionProfileTSV(d *regionData) {

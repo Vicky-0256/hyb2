@@ -561,8 +561,8 @@ func (p *dataPage) View(c *ui.Context) {
 		q.ensureStats()
 	}
 	PageRoot(c).MinWidth(0).Children(func() {
-		PageHeaderActions(c, "Data", "References and samples of this project. Raw files stay in place unless copied.", func() {
-			if ui.Button(c, "Check inputs").Disabled(p.checking > 0).Clicked() {
+		PageHeaderActions(c, "Data", "Raw files stay in place unless copied.", func() {
+			if ui.Link(c, "Check inputs", "").Disabled(p.checking > 0).Clicked() {
 				p.runCheck(false)
 			}
 			if ui.Button(c, "Import sample sheet…").Clicked() {
@@ -612,7 +612,7 @@ func (p *dataPage) referencesCard(c *ui.Context) {
 		refs := a.Project.References
 		if len(refs) == 0 {
 			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, "No reference yet. Add the FASTA the reads were (or will be) mapped to; sample sheets add theirs automatically.").
+				ui.Text(c, "Add the FASTA used for mapping. Sample sheets add references automatically.").
 					TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 				p.reproButton(c)
 			})
@@ -824,7 +824,7 @@ func (p *dataPage) samplesCard(c *ui.Context) {
 		}
 	}
 	Card(c.Key("data-samples"), "", func() {
-		ui.Row(c).Gap(Space2).Wrap().Justify(ui.End).Children(func() {
+		ui.Row(c).Gap(Space2).Wrap().AlignItems(ui.Center).Justify(ui.End).Children(func() {
 			ui.Text(c, fmt.Sprintf("Samples (%d)", len(samples))).FontSize(FontTitle).Bold()
 			if len(samples) > 0 {
 				all := len(selected) == len(samples)
@@ -883,7 +883,7 @@ func (p *dataPage) samplesCard(c *ui.Context) {
 			if len(selected) > 0 {
 				runLabel = fmt.Sprintf("Run selected (%d)", len(selected))
 			}
-			if ui.PrimaryButton(c, runLabel).Disabled(len(selected) == 0 && len(pending) == 0).Clicked() {
+			if ui.Button(c, runLabel).Disabled(len(selected) == 0 && len(pending) == 0).Clicked() {
 				if len(selected) > 0 {
 					p.runSamples(selected)
 				} else {
@@ -894,10 +894,8 @@ func (p *dataPage) samplesCard(c *ui.Context) {
 		if len(samples) == 0 {
 			ui.Column(c).Gap(Space1).Padding(Space4, 0).Children(func() {
 				ui.Text(c, "No samples yet.").Bold()
-				ui.Text(c, "Next: click Import data folder… and pick the folder with your raw reads and reference FASTA: "+
-					"samples, replicates and references are matched from the file names, and you review them before anything is imported. "+
-					"Import raw files… adds single files; Import sample sheet… reads a TSV/CSV (name, condition, replicate, files, reference). "+
-					"Then Run all pending makes the .hyb files.").
+				ui.Text(c, "Choose Import data folder to review matches from file names before importing. "+
+					"You can also import individual files or a CSV/TSV sample sheet. Then select Run all pending.").
 					TextColor(t.TextMuted)
 				if len(a.Project.References) == 0 {
 					ui.Row(c).Gap(Space3).AlignItems(ui.Center).Padding(8, 0, 0, 0).Children(func() {
@@ -1589,8 +1587,7 @@ func (p *dataPage) editDialog(c *ui.Context) {
 						})
 					})
 				})
-				ui.Text(c, "Mapped reads for Chimeric / mapped in QC and the Report: a .hyb lists the records, not the single reads. "+
-					"Enter both from the pipeline that made it, or leave both empty.").FontSize(FontSmall).TextColor(t.TextMuted)
+				ui.Text(c, "HYB files omit single reads. Enter both mapped read counts from the original pipeline for QC and Report, or leave both blank.").FontSize(FontSmall).TextColor(t.TextMuted)
 			}
 			ui.Text(c, s.Reads.Path).FontSize(FontSmall).TextColor(t.TextMuted)
 			if d.status != "" {

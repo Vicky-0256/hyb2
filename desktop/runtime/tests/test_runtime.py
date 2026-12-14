@@ -1,7 +1,9 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from desktop.runtime.detector import RuntimeDetector, _version
 from desktop.runtime.project import safe_relative_path, validate_manifest, validate_project_directory, new_project
@@ -60,6 +62,21 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(_version("RNAfold 2.6.4"), "2.6.4")
         self.assertEqual(_version("R version 4.3.1 (2023-06-16)"), "4.3.1")
         self.assertIsNone(_version("command unavailable"))
+
+    def test_wsl_probe_only_lists_installed_distributions(self):
+        detector = RuntimeDetector()
+        platform = detector._platform()
+        with patch("desktop.runtime.detector.shutil.which", return_value="wsl.exe"), patch("desktop.runtime.detector.subprocess.run") as run:
+            for encoding in ("utf-16-le", "utf-8"):
+                run.return_value = subprocess.CompletedProcess([], 0, "\ufeffUbuntu\r\n测试\r\n".encode(encoding))
+                self.assertEqual(detector._wsl_probe(platform).status, "available")
+                self.assertEqual(platform.wsl_distributions, ["Ubuntu", "测试"])
+            run.return_value = subprocess.CompletedProcess([], 0, b"")
+            self.assertEqual(detector._wsl_probe(platform).status, "degraded")
+            self.assertFalse(platform.wsl)
+            run.side_effect = subprocess.CalledProcessError(1, "wsl.exe", output="未安装".encode("utf-16-le"))
+            self.assertEqual(detector._wsl_probe(platform).status, "degraded")
+            self.assertEqual(platform.wsl_distributions, [])
 
     def test_detector_serializes_expected_capabilities(self):
         matrix = RuntimeDetector(repo_root=ROOT).detect()

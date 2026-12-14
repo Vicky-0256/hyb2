@@ -451,19 +451,17 @@ def _rasterise(parts: List[Tuple[np.ndarray, ...]], bin_size: int, bounds: Tuple
     if nx * ny > MAX_GRID_CELLS:
         raise ValueError("contact map would need %d cells; increase bin_size or narrow the region" % (nx * ny))
     width = ny + 1
-    corners, weights = [], []
+    grid = np.zeros((nx + 1) * width, dtype=np.int64)
     for s1, e1, s2, e2, weight in parts:
         a = np.clip(s1 // bin_size, bx0, None) - bx0
         b = np.clip(e1 // bin_size, None, bx1) - bx0 + 1
         e = np.clip(s2 // bin_size, by0, None) - by0
         f = np.clip(e2 // bin_size, None, by1) - by0 + 1
-        w = weight.astype(np.float64)
-        corners += [a * width + e, a * width + f, b * width + e, b * width + f]
-        weights += [w, -w, -w, w]
-    diff = np.bincount(np.concatenate(corners), weights=np.concatenate(weights), minlength=(nx + 1) * width)
-    del corners, weights
-    grid = np.rint(diff).astype(np.int64).reshape(nx + 1, width)
-    del diff
+        np.add.at(grid, a * width + e, weight)
+        np.subtract.at(grid, a * width + f, weight)
+        np.subtract.at(grid, b * width + e, weight)
+        np.add.at(grid, b * width + f, weight)
+    grid = grid.reshape(nx + 1, width)
     np.cumsum(grid, axis=0, out=grid)
     np.cumsum(grid, axis=1, out=grid)
     return grid[:nx, :ny]
@@ -561,6 +559,11 @@ def _contact_grid(indexes: List[_Index], gene: str, gene2: Optional[str], bin_si
             s1, e1, s2, e2, weight = s1[mask], e1[mask], s2[mask], e2[mask], weight[mask]
         selections.append((s1, e1, s2, e2, weight))
     present = [sel for sel in selections if sel is not None and len(sel[0])]
+    # The selected total bounds every cell, including when exclusion
+    # subtracts a subset of the original rectangles. Check before rasterising.
+    if measure != "records" and sum(int(sel[4].max()) * len(sel[4]) for sel in present) >= 2**63:
+        if sum(sum(map(int, sel[4])) for sel in present) >= 2**63:
+            raise ValueError("contact total exceeds the signed 64-bit range")
     if bounds_nt is not None:
         x0, x1, y0, y1 = bounds_nt
         bx0, by0 = x0 // bin_size, y0 // bin_size
@@ -1179,15 +1182,15 @@ def _anchor_sql(index: _Index, anchor: Any) -> Optional[Tuple[str, list]]:
 
 def _type_source(cols: List[bytes]) -> str:
     """Where a line's chimera type comes from, as the web's parseAnnotations:
-    ``column_17`` when the HYB2 layout names one (column 17, or column 18 of
+    the actual column when the HYB2 layout names one (column 17, or column 18 of
     sam2hyb's 18 columns with an empty column 16), else ``inferred``."""
     if len(cols) >= 18 and not hybfile.strip_field(cols[15]):
-        named = cols[17]
+        column = 18
     elif len(cols) >= 17:
-        named = cols[16]
+        column = 17
     else:
         return "inferred"
-    return "column_17" if hybfile._type_name(named) else "inferred"
+    return f"column_{column}" if hybfile._type_name(cols[column - 1]) else "inferred"
 
 
 def _line_numbers(source: str, offsets: Iterable[int]) -> Dict[int, int]:
@@ -1303,7 +1306,7 @@ def hybrids(indexes: Sequence[PathLike], filters: Optional[Dict[str, Any]] = Non
     evalue1, evalue2, read_start1, read_end1, read_start2, read_end2,
     type_source, gene1, start1, end1, gene2, start2, end2, reads, support,
     dg, overlap, type}]}`` (the read coordinates are the .hyb's columns 5, 6,
-    11 and 12; ``type_source`` is ``column_17`` or ``inferred``, as the web's
+    11 and 12; ``type_source`` is ``column_17``, ``column_18`` or ``inferred``, as the web's
     record); ``with_raw`` adds each row's .hyb line as ``raw``
     (the web's HYB export), ``with_line`` its 1-based line number as ``line``
     (a scan of the file up to the row, so meant for a row or a few). ``partners`` with a ``gene`` filter adds
@@ -1521,22 +1524,34 @@ def _overlaps(start: np.ndarray, end: np.ndarray, lo: int, hi: int, rule: str) -
     return (start <= hi) & (end >= lo)
 
 
-def _bin_means(diff: np.ndarray, lo: int, hi: int, width: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Per-nt coverage from a difference array -> (bin starts, bin ends, mean per nt).
+class _ProfileBins:
+    """Accumulate inclusive, clipped intervals without allocating per nucleotide."""
 
-    ``diff`` may stop short of ``hi``: the nucleotides past it have no coverage."""
-    span = hi - lo + 1
-    covered = min(span, len(diff) - 1)
-    per_nt = np.cumsum(diff[:covered])
-    count = -(-span // width)
-    full = -(-covered // width)
-    padded = np.zeros(full * width, dtype=np.float64)
-    padded[:covered] = per_nt
-    sums = np.zeros(count, dtype=np.float64)
-    sums[:full] = padded.reshape(full, width).sum(axis=1)
-    starts = lo + np.arange(count, dtype=np.int64) * width
-    ends = np.minimum(starts + width - 1, hi)
-    return starts, ends, sums / (ends - starts + 1)
+    def __init__(self, lo: int, hi: int, bin_size: int):
+        span = hi - lo + 1
+        self.width = max(bin_size, -(-span // MAX_PROFILE_BINS))
+        count = -(-span // self.width)
+        self.starts = lo + np.arange(count, dtype=np.int64) * self.width
+        self.ends = np.minimum(self.starts + self.width - 1, hi)
+        self.edges = np.zeros(count, dtype=np.float64)
+        self.diff = np.zeros(count, dtype=np.float64)
+
+    def add(self, left: np.ndarray, right: np.ndarray, weight: np.ndarray) -> None:
+        first = (left - self.starts[0]) // self.width
+        last = (right - self.starts[0]) // self.width
+        np.add.at(self.edges, first, weight * (np.minimum(right, self.ends[first]) - left + 1))
+        crosses = first != last
+        if crosses.any():
+            end = last[crosses]
+            w = weight[crosses]
+            np.add.at(self.edges, end, w * (right[crosses] - self.starts[end] + 1))
+            # Every bin strictly between the boundaries has full coverage.
+            np.add.at(self.diff, first[crosses] + 1, w)
+            np.subtract.at(self.diff, end, w)
+
+    def means(self) -> np.ndarray:
+        sizes = self.ends - self.starts + 1
+        return (np.cumsum(self.diff) * sizes + self.edges) / sizes
 
 
 def _add_partner(partners: Dict[str, List[int]], name: str, rects: Dict[str, np.ndarray], mask: np.ndarray) -> None:
@@ -1598,14 +1613,7 @@ def viewpoint(indexes: Sequence[PathLike], gene: str, start: Optional[int] = Non
            "start": lo, "end": hi, "bins": {"start": [], "end": [], "value": []}, "partners": []}
     if hi is None:
         return out
-    span = hi - lo + 1
-    # coverage is kept per nucleotide only up to the gene's end (no arm lies
-    # past it), so a far end costs bins, not memory
-    covered = max(0, min(hi, max(length or 0, observed_max or 0)) - lo + 1)
-    width = max(bin_size, -(-span // MAX_PROFILE_BINS))
-    # arm starts (+weight) and ends (-weight), one bincount for them all
-    marks: List[np.ndarray] = []
-    marked: List[np.ndarray] = []
+    profile = _ProfileBins(lo, hi, bin_size)
     partners: Dict[str, List[int]] = {}
     records = support = reads = arms = 0
     for rects, on1, on2, name1, name2 in _anchor_parts(opened, gene, partner, types, homodimer):
@@ -1621,9 +1629,7 @@ def viewpoint(indexes: Sequence[PathLike], gene: str, start: Optional[int] = Non
             matched[arm] = keep
             if not keep.any():
                 continue
-            w = weight[keep]
-            marks += [np.maximum(s[keep], lo) - lo, np.minimum(e[keep], hi) - lo + 1]
-            marked += [w, -w]
+            profile.add(np.maximum(s[keep], lo), np.minimum(e[keep], hi), weight[keep])
             arms += int(count[keep].sum())
         none = np.zeros(len(count), dtype=bool)
         first, second = matched.get("1", none), matched.get("2", none)
@@ -1635,12 +1641,8 @@ def viewpoint(indexes: Sequence[PathLike], gene: str, start: Optional[int] = Non
         for name, mask in ((name2, first), (name1, second & ~first)):
             if mask.any():
                 _add_partner(partners, name, rects, mask)
-    if marks:
-        diff = np.bincount(np.concatenate(marks), weights=np.concatenate(marked), minlength=covered + 1)
-    else:
-        diff = np.zeros(covered + 1, dtype=np.float64)
-    del marks, marked
-    starts, ends, values = _bin_means(diff, lo, hi, width)
+    starts, ends, width = profile.starts, profile.ends, profile.width
+    values = profile.means()
     out.update({"bin_size": width, "adjusted": width != bin_size, "records": records, "support": support, "reads": reads,
                 "arms": arms,
                 "max": float(values.max()) if len(values) else 0.0,

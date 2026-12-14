@@ -295,7 +295,7 @@ func TestDataEnergyCheckErrorRefusesEverywhere(t *testing.T) {
 	tt := ui.NewTester(a.View, 1100, 720)
 	waitFlush(a)
 	tt.Frame()
-	want := "could not check how the .hyb dG column is computed: unsupported project operation pipeline_energy_check"
+	want := "could not check how the .hyb ΔG column is computed: unsupported project operation pipeline_energy_check"
 	dataClick(t, tt, a, "Select SUB_REP1")
 	dataClick(t, tt, a, "Run selected (1)")
 	dataExpect(t, tt, "Cannot start: "+want)
@@ -345,11 +345,7 @@ func TestDataPageSamplesAndRun(t *testing.T) {
 	dataExpect(t, tt, "Samples (6)", "References", "ZAFR", "ZIKV_African_KX377335-1_virusRNA · 10,807 nt",
 		"SUB_REP1", "ZBRA_REP2", "ZAFR_REP1_sub.fastq", "fastq · 29.1 MB · linked", "map done", "hyb done", "index done",
 		"map —", "Run all pending (0)", "224 k", "757", "Explore")
-	snapshot(t, tt, "data")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "data-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "data")
 
 	// Select two samples and run them: the disk estimate comes first.
 	dataClick(t, tt, a, "Select SUB_REP1")
@@ -599,11 +595,7 @@ func TestDataPageImportSheet(t *testing.T) {
 	dataClick(t, tt, a, "Import sample sheet…")
 	dataExpect(t, tt, "Import samples.tsv", "4 samples, 1 reference(s). Nothing has been imported yet.",
 		"AFR_REP2", "ZAFR_REP1.hyb", "ZAFR.fasta", "Import 4 samples")
-	snapshot(t, tt, "data-sheet")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "data-sheet-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "data-sheet")
 	dataClick(t, tt, a, "Import 4 samples")
 	calls := f.callsOf("import_sample_sheet")
 	if len(calls) != 2 || calls[0]["dry_run"] != true || calls[1]["dry_run"] != nil || calls[1]["mode"] != "linked" ||
@@ -752,7 +744,7 @@ func TestDataPageEditHybReadCounts(t *testing.T) {
 	tt.Frame()
 	page := a.PageFor("data").(*dataPage)
 	dataClick(t, tt, a, "Edit sample AFR_REP1")
-	dataExpect(t, tt, "Single reads", "Chimeric reads", "a .hyb lists the records, not the single reads")
+	dataExpect(t, tt, "Single reads", "Chimeric reads", "HYB files omit single reads.")
 	if page.edit.single != "260" || page.edit.chimeric != "140" {
 		t.Fatalf("entered counts %q %q", page.edit.single, page.edit.chimeric)
 	}

@@ -117,6 +117,132 @@ class CompareCliTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_compare_rejects_reused_sample_files(self):
+        a, b = [self.dir / name / 'sample.hyb' for name in ('a', 'b')]
+        for path in (a, b):
+            path.parent.mkdir()
+            path.touch()
+        out = self.dir / 'out'
+        table = self.dir / 'samples.tsv'
+        table.write_text('a/sample.hyb A\na/sample.hyb A\nb/sample.hyb B\n')
+        for inputs in (['-i', str(table)], ['--one', str(a), str(b), '--two', str(a)]):
+            with self.subTest(inputs=inputs), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(compare_cli.main(['compare', *inputs, '-a', GENE, '-o', str(out)]), 2)
+                self.assertIn('duplicate sample', err.getvalue())
+                self.assertFalse(out.exists())
+
+    def test_coverage_metadata_prevents_incompatible_comparisons(self):
+        source = self.dir / 'sample.hyb'
+        source.write_text(_row('r', GENE, 10, 11, GENE, 30, 31, reads=7))
+        idx = self.dir / 'sample.hyb2idx'
+        index.build(source, idx)
+        a, b, c = [self.dir / f'{name}.contact.txt' for name in 'abc']
+        for path in (a, b):
+            path.write_text('10 30 2\n')
+        for src, size, measure in ((source, 5, 'records'), (idx, 20, 'records'), (source, 10, 'reads'), (idx, 10, 'support')):
+            with self.subTest(src=src, size=size, measure=measure):
+                self.assertEqual(compare_cli.main(['coverage', '-i', str(src), '-a', GENE, '--bin-size', str(size),
+                                                   '--measure', measure, '-o', str(c)]), 0)
+                self.assertIn(f'# hyb2-contact bin_size={size} measure={measure}', c.read_text())
+                out = self.dir / 'compare'
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(compare_cli.main(['compare', '--one', str(a), str(b), '--two', str(c), '-o', str(out)]), 2)
+                self.assertIn(c.name, err.getvalue())
+                self.assertFalse((out / 'results.tsv').exists())
+
+    def test_coverage_exact_read_totals_across_batches_and_index(self):
+        from unittest.mock import patch
+        source = self.dir / 'large.hyb'
+        source.write_text(_row('a', GENE, 10, 12, GENE, 30, 31, reads=2**53 - 1) +
+                          _row('b', GENE, 11, 13, GENE, 30, 31, reads=2))
+        idx = self.dir / 'large.hyb2idx'
+        index.build(source, idx)
+        for src, chunk in ((source, 2), (source, 1), (idx, 2)):
+            with self.subTest(src=src, chunk=chunk), patch.object(compare_cli, '_CHUNK', chunk):
+                out = self.dir / 'large.contact.txt'
+                self.assertEqual(compare_cli.main(['coverage', '-i', str(src), '-a', GENE, '--measure', 'reads', '-o', str(out)]), 0)
+                self.assertEqual(_cells(out.read_bytes()), {(10, 30): 2**53 + 1})
+
+    def test_read_overflow_does_not_publish_wrapped_counts(self):
+        from unittest.mock import patch
+        source = self.dir / 'huge.hyb'
+        row = _row('r', GENE, 10, 12, GENE, 30, 31, reads=2**53 - 1)
+        source.write_text(row * 1025)
+        out = self.dir / 'result.contact.txt'
+        out.write_bytes(b'previous result')
+        for chunk in (512, 2048):
+            with self.subTest(chunk=chunk), patch.object(compare_cli, '_CHUNK', chunk), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(compare_cli.main(['coverage', '-i', str(source), '-a', GENE, '--measure', 'reads', '-o', str(out)]), 2)
+                self.assertIn('64-bit', err.getvalue())
+                self.assertEqual(out.read_bytes(), b'previous result')
+
+    def test_compare_path_collisions_before_writes(self):
+        for name in ('x.y.hyb', 'x.hyb', 'u.hyb'):
+            (self.dir / name).touch()
+        out = self.dir / 'out'
+        table = self.dir / 'samples.tsv'
+        rows = 'hyb contact condition gene\nx.y.hyb - A z\nx.hyb - B y.z\nu.hyb - B z\n'
+        table.write_text(rows, encoding='utf-8')
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(compare_cli.main(['compare', '-i', str(table), '-o', str(out)]), 2)
+        self.assertIn('output path collision', err.getvalue())
+        self.assertFalse(out.exists())
+
+        out = self.dir
+        table = out / 'results.tsv'
+        rows = rows.replace('y.z', 'other')
+        table.write_text(rows, encoding='utf-8')
+        before = set(out.iterdir())
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(compare_cli.main(['compare', '-i', str(table), '-o', str(out)]), 2)
+        self.assertIn('output path collision', err.getvalue())
+        self.assertEqual(set(out.iterdir()), before)
+        self.assertEqual(table.read_text(encoding='utf-8'), rows)
+
+    def test_compare_existing_contact_input_collision(self):
+        (self.dir / 'contacts').mkdir()
+        contact = self.dir / 'contacts' / 'x.z.contact.txt'
+        contact.write_bytes(b'keep')
+        table = self.dir / 'samples.tsv'
+        table.write_text('u.hyb - A z\nx.hyb - B z\n- contacts/x.z.contact.txt B z\n', encoding='utf-8')
+        for name in ('u.hyb', 'x.hyb'):
+            (self.dir / name).touch()
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(compare_cli.main(['compare', '-i', str(table), '-o', str(self.dir)]), 2)
+        self.assertIn('output path collision', err.getvalue())
+        self.assertEqual(contact.read_bytes(), b'keep')
+        self.assertEqual(list(contact.parent.iterdir()), [contact])
+
+    def test_compare_sample_table_bom(self):
+        table = self.dir / 'samples.tsv'
+        for header in ('', 'file condition\n'):
+            table.write_text(header + 'example.hyb A\n', encoding='utf-8-sig')
+            entry, = compare_cli._parse_sample_table(table)
+            self.assertEqual(entry.hyb.name, 'example.hyb')
+            self.assertEqual(entry.condition, 'A')
+
+    def test_map_output_input_collision(self):
+        source = self.dir / 'source.txt'
+        source.write_bytes(b'keep')
+        for command in ('coverage', 'viewpoint'):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                rc = compare_cli.main([command, '-i', str(source), '-a', 'x', '-o', str(source)])
+            self.assertEqual(rc, 2)
+            self.assertIn('output path collision', err.getvalue())
+            self.assertEqual(source.read_bytes(), b'keep')
+
+    def test_wrapper_help_without_cache(self):
+        cache = self.dir / 'cache'
+        env = dict(os.environ, XDG_CACHE_HOME=str(cache))
+        env.pop('NUMBA_CACHE_DIR', None)
+        for command, flag in (('cplfold', '--help'), ('cplcofold', '-h')):
+            result = subprocess.run([sys.executable, '-B', str(REPO / 'bin' / command), flag],
+                                    capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('usage: ' + command, result.stdout)
+            self.assertIn('--alpha 0.5', result.stdout)
+            self.assertFalse((cache / 'hyb2').exists())
+
     def test_compare_one_two_hyb_writes_tables_and_svgs(self):
         a1 = _make_intra_hyb(self.dir / "a1.hyb", seed=1, enriched=220)
         a2 = _make_intra_hyb(self.dir / "a2.hyb", seed=2, enriched=240)

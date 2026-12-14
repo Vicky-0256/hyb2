@@ -148,15 +148,21 @@ func TestHelpAndReferencePages(t *testing.T) {
 	if a.Page != "methods" || a.helpOpen {
 		t.Fatalf("page %q help %v", a.Page, a.helpOpen)
 	}
+	// Capture the contact-map defaults and all 18 fields below the fold.
+	tt = ui.NewTester(a.View, 1280, 1960)
+	tt.Frame()
 	for _, s := range methodsText {
 		if !tt.HasText(s.title) {
 			t.Fatalf("methods lacks %q: %q", s.title, tt.Texts())
 		}
 	}
+	if !strings.Contains(strings.Join(tt.Texts(), " "), "0.5 for raw counts and 1 for counts per million") {
+		t.Fatal("Methods must distinguish the two Quick view pseudocounts")
+	}
 	snapshot(t, tt, "methods")
 	a.Navigate("file-format", nil)
 	tt.Frame()
-	if !tt.HasText("Columns (1-indexed)") || !tt.HasText("Chimera type (18 columns)") {
+	if !tt.HasText("Tab-separated fields") || !tt.HasText("ΔG (kcal/mol), or \".\" if missing") || !tt.HasText("Chimera type (18 columns)") {
 		t.Fatalf("file format %q", tt.Texts())
 	}
 	snapshot(t, tt, "file-format")

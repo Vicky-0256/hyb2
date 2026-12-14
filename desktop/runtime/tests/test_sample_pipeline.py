@@ -184,6 +184,24 @@ class SamplePipelineTest(unittest.TestCase):
         self.assertEqual((stored["stages"]["hyb"]["status"], stored["stages"]["hyb"]["task_id"]), ("failed", "sample-missing"))
         self.assertIsNone(stored["outputs"]["hyb"])
 
+    def test_disk_estimate_error_records_first_stage_and_result(self):
+        from unittest.mock import patch
+
+        fastq = self.dir / "reads.fastq"
+        fastq.write_text("@read\nACGT\n+\nIIII\n")
+        for source, stage in ((fastq, "map"), (SAM, "hyb"), (GOLDEN, "index")):
+            with self.subTest(stage=stage):
+                sample = self.add(source, name=stage)
+                task = "disk-error-" + stage
+                with patch("desktop.runtime.sample_run.disk_estimate", side_effect=OSError("disk unavailable")):
+                    result, run_dir = self.run_sample(sample["id"], task)
+                self.assertFalse(result["ok"])
+                self.assertEqual((result["status"], result["stage"]), ("failed", stage))
+                self.assertIn("disk unavailable", result["error"])
+                self.assertEqual(json.loads((run_dir / "result.json").read_text()), result)
+                stored = self.sample(sample["id"])["stages"][stage]
+                self.assertEqual((stored["status"], stored["task_id"]), ("failed", task))
+
     def test_unknown_sample_and_bad_parameters(self):
         with self.assertRaises(ValueError):
             self.run_sample("nope", "sample-x")

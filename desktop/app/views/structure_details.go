@@ -307,7 +307,7 @@ func (p *structurePage) candidatesPanel(c *ui.Context, a *structureResult) {
 		if len(r.Candidates) == 0 {
 			return
 		}
-		ui.Text(c, "Choose a row to show that candidate in the diagram, the statistics and the exports.").FontSize(FontSmall).TextColor(t.TextMuted)
+		ui.Text(c, "Select a candidate for the diagram, statistics and exports.").FontSize(FontSmall).TextColor(t.TextMuted)
 		cols := []ui.TableColumn{{Title: "Rank", Width: 52, Align: ui.End}, {Title: "Topology", Width: 110},
 			{Title: "Energy", Width: 76, Align: ui.End}, {Title: "Effective", Width: 76, Align: ui.End},
 			{Title: "Pairs", Width: 60, Align: ui.End}, {Title: "Status"}}

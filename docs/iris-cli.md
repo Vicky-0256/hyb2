@@ -15,9 +15,11 @@ JSON includes every selected member's dot-bracket, weight, energy and region-loc
 
 ## Ensemble parameters
 
-`--ensemble-size +2.0 --candidate-count 2e1 --fraction .75` selects `K=2`, `C=20` and `fraction=0.75`. Each flag takes one ASCII decimal number, optionally surrounded by ASCII whitespace. The browser worker and desktop tasks accept the same text or a finite JSON number. Empty or whitespace-only strings, arrays, objects, booleans, `0x2`, `1_2`, `NaN` and infinities are invalid.
+`--ensemble-size +2.0 --candidate-count 2e1 --fraction .75` selects `K=2`, `C=20` and `fraction=0.75`. Each flag takes one ASCII decimal number, optionally surrounded by ASCII whitespace. Desktop tasks accept the same text or a finite JSON number. Empty or whitespace-only strings, arrays, objects, booleans, `0x2`, `1_2`, `NaN` and infinities are invalid.
 
-After conversion to double precision, `K` must be an integer from 1 to 3 and `C` an integer from `K` to 50. The support quantile accepts `0` but not `1` (`0 ≤ fraction < 1`). Omit a flag, or omit the task field or send `null`, to use its catalog default.
+After conversion to double precision, `K` must be an integer from 1 to 3 and `C` an integer from `max(2, K)` to 50. Even a single-member ensemble needs at least two candidates to compare support and energy. The support quantile accepts `0` but not `1` (`0 ≤ fraction < 1`). Omit a flag, or omit the task field or send `null`, to use its catalog default.
+
+**Migrating older forms:** Use the CLI or desktop app to run IRIS. For a saved `K=1, C=1` form, keep `K=1` and set `C` to at least 2 or omit it for the default of 20. Send desktop `parameters` as a JSON object containing only `K`, `C`, `fraction` and `kRange`. Remove unrelated fields, map stem lengths to `kRange`, and omit blank numeric fields instead of sending empty strings. For all defaults, omit `parameters` or send `null` or `{}`, not `[]` or `""`.
 
 ## Stem lengths
 

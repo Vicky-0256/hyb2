@@ -114,7 +114,11 @@
   top: calc(100% + 6px);
   right: 0;
   display: grid;
-  min-width: 220px;
+  grid-auto-rows: max-content;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-width: min(220px, calc(100vw - 32px));
   max-width: min(320px, calc(100vw - 32px));
   padding: var(--space-2);
   border: 1px solid var(--line);
@@ -128,6 +132,11 @@
 .export-menu.export-menu--start .export-menu-list {
   right: auto;
   left: 0;
+}
+
+.export-menu--above .export-menu-list {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 .export-menu-item {

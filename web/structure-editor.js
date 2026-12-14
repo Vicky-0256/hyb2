@@ -534,7 +534,10 @@
         field('Values','mapValues','<textarea rows="3" placeholder="'+n+' values, one per base, or “position value” lines, e.g. 12 0.85…"></textarea>')+
         buttons([['colormap','Apply values'],['evidence','Evidence colours'],['clearColors','Clear colours']]))+
       '</div></div>'+
-      '<p class="card-note editor-help" id="editor-help">Click a base to select it · Shift-click or Shift-drag a box to extend the selection · double-click selects the base’s domain · drag a selected base to move the selection · drag the background to pan · Ctrl/⌘ + scroll to zoom. Pinch also zooms; on a touch screen, tap the canvas first to drag in it. Keys: Tab to the bases, arrows move between them, Enter or Space selects, Shift + arrows extend, Alt/Option + arrows move the selection (Shift: 10 units); on the focused canvas, arrows pan.</p>'+
+      '<details class="editor-section editor-help"><summary>Controls</summary>'+
+      '<p class="card-note" id="editor-help"><strong>Keyboard:</strong> Tab to the bases. Arrows move between bases. Enter or Space selects. Shift + arrows extends the selection. Alt/Option + arrows moves it (add Shift for 10 units). On the canvas, arrows pan, + and − zoom, and 0 fits the drawing.</p>'+
+      '<p class="card-note"><strong>Mouse:</strong> Click a base to select it or double-click for its domain. Shift-click or Shift-drag a box to extend. Drag a selected base to move the selection or the background to pan. Ctrl/⌘ + scroll zooms.</p>'+
+      '<p class="card-note"><strong>Touch:</strong> Tap the canvas before dragging. Pinch to zoom.</p></details>'+
       '<input type="file" accept=".json,application/json" data-edit="file" hidden></div>';
     const host=target.querySelector('[data-editor-canvas]'),input=name=>target.querySelector('[data-edit="'+name+'"]');
     const message=text=>{target.querySelector('[data-editor-message]').textContent=text;};

@@ -3,8 +3,9 @@ const assert = require("node:assert/strict"), fs = require("node:fs"), path = re
 const root = path.resolve(__dirname, "..", "..");
 const source = name => fs.readFileSync(path.join(root, "web", name), "utf8");
 const context = vm.createContext({window: {}, Number, Math, Intl, console});
-vm.runInContext(source("analysis-ui.js").replace("window.Hyb2UI = {", "window.Hyb2UI = { changeComparisonView, comparisonView, getComparisonGeometry,"), context);
+vm.runInContext(source("analysis-ui.js").replace("window.Hyb2UI = {", "window.Hyb2UI = { changeComparisonView, comparisonView, getComparisonGeometry, comparisonMapTitle,"), context);
 const ui = context.window.Hyb2UI;
+assert.match(ui.comparisonMapTitle({datasets: []}, "effect", true, () => true), /^Log₂ ratio of mean counts · /);
 const result = {binSize: 10, xMin: 0, xMax: 990, yMin: 100, yMax: 1090};
 let view = ui.changeComparisonView(result, "effect", .5, .5, .5, 0, 0);
 assert.equal(view.xStart, 250); assert.equal(view.xEnd, 740);

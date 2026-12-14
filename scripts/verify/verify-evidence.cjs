@@ -249,7 +249,9 @@ function fakeFetch(responses, calls) {
     assert.match(html, /citations not verified/);
     assert.match(html, /Sends <code>ENST00000362134<\/code> and taxon <code>9606<\/code>/);
     const off = E.renderPanel({ structure: state.structure, records: [] });
-    assert.match(off, /Off by default/);
+    assert.match(off, />Off</);
+    assert.match(off, /identifier and species you confirm go to www\.ebi\.ac\.uk when you select Look up/);
+    assert.match(html, /to EBI Search, and the identifier alone to Europe PMC/);
     assert.match(off, /data-feature-action="evidence-enable"/);
   }
 

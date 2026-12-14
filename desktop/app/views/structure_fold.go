@@ -42,8 +42,8 @@ func cplSettings(cofold bool) foldEngine {
 
 // stReadSupport is the read support of every CPLfold and CPLcofold fold,
 // stKernels.DefaultKernel, as the web states it.
-const stReadSupport = "Read support (B_ij): RNAduplex pairs between the two arms of each read, with no arm-internal pairing. " +
-	"The raw counts C give candidate scores and colours, and 3.6 C / (C + q) kcal/mol the folding bonus."
+const stReadSupport = "RNAduplex pairs bases only across read arms. Raw pair counts C determine candidate scores and colours. " +
+	"Folding bonus B_ij = 3.6 C / (C + q) kcal/mol."
 
 // stKernelLabel is a kernel's short name in summaries. New folds always use
 // stKernels.DefaultKernel; saved results can name the others.
@@ -321,7 +321,7 @@ func (p *structurePage) twoRegions(pl *foldPlan) (r1, r2 core.Region, ok bool) {
 	if pl.referenceID != "" && (pl.referenceID2 == "" || length2 <= 0) {
 		pl.problems = append(pl.problems, "Choose a mapped RNA and its reference for Region 2.")
 	} else if pl.referenceID != "" && pl.referenceID != pl.referenceID2 {
-		pl.problems = append(pl.problems, "Both regions must be on RNAs of one reference, the reference of the samples.")
+		pl.problems = append(pl.problems, "Choose both regions from the same reference as the samples.")
 	}
 	r1.GeneID, r2.GeneID = p.gene, gene2
 	return r1, r2, err1 == "" && err2 == "" && pl.length > 0 && length2 > 0 && pl.referenceID != "" && pl.referenceID == pl.referenceID2
@@ -339,7 +339,7 @@ func (p *structurePage) cofoldPlan(pl *foldPlan) {
 	if ok {
 		pl.lengths = []int{int(r1.End - r1.Start + 1), int(r2.End - r2.Start + 1)}
 	}
-	pl.limits = []string{"Region 1 is strand A and region 2 strand B, each 5′→3′; the sequence between them is not folded."}
+	pl.limits = []string{"Regions 1 and 2 fold as strands A and B, each 5′→3′. Any sequence between them is excluded."}
 	if p.engine == engineRNAcofold {
 		p.rnacofoldPlan(pl)
 		return
@@ -650,9 +650,6 @@ func (p *structurePage) sequencePlan() foldPlan {
 				FormatNumber(stViennaMaxNT)))
 		}
 	}
-	if record {
-		pl.limits = append(pl.limits, "A HYB record's sequence is one chimeric read, both arms joined: not necessarily a whole RNA or a region of it.")
-	}
 	p.checkBudget(&pl)
 	return pl
 }
@@ -744,7 +741,7 @@ func (p *structurePage) recordChoice(c *ui.Context) {
 			p.src.record = &r
 		}
 	}
-	Notice(c, "Hybrid-read sequence: the chimeric sequence stored in the record, not necessarily a complete reference RNA or region.", t.Warning)
+	Notice(c, "A HYB record joins both arms of one chimeric read. It may not match a continuous RNA sequence.", t.Warning)
 }
 
 // span of the folded region: "10,807 nt" or "3,000 + 400 nt".
@@ -1791,9 +1788,8 @@ func stEntrySource(e *structureEntry) string {
 	return what
 }
 
-// list is the project's Results, newest first. A long list scrolls inside
-// the card, which stays within about the height h of the page.
-func (p *structurePage) list(c *ui.Context, h float32) {
+// list shows the project's Results, newest first, scrolling within the card.
+func (p *structurePage) list(c *ui.Context, maxHeight float32) {
 	t := c.Theme()
 	Card(c, "", func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
@@ -1824,7 +1820,7 @@ func (p *structurePage) list(c *ui.Context, h float32) {
 			return
 		}
 		// a long list scrolls in the card, which stays within the page
-		ui.Scroll(c.Key("st-results")).MaxHeight(clampF(h*0.6, 280, 720)).Gap(Space3).Children(func() {
+		ui.Scroll(c.Key("st-results")).MaxHeight(maxHeight).Gap(Space3).Children(func() {
 			for i := range p.structures {
 				e := &p.structures[i]
 				isA, isB := p.viewA == e.ID, p.viewB == e.ID

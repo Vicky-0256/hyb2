@@ -4,11 +4,83 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"hyb2desktop/model"
+	"hyb2desktop/widgets"
 )
+
+func TestReportIndependentComparisonChoices(t *testing.T) {
+	a, f := openReport(t)
+	f.ops["read_energy"] = fixture(t, "compare_energy.json")
+	tt := ui.NewTester(a.View, 1100, 6000)
+	a.Navigate("report", nil)
+	csSettle(a, tt)
+	p := a.PageFor("report").(*reportPage)
+	// Older captured comparisons predate similarity maps.
+	x := &p.data.Tests[0]
+	x.SimCells = []widgets.Cell{{W: 10, H: 10}}
+	x.Summary.SimilarityCells = 1
+	for _, tc := range []struct {
+		name              string
+		sim, diff, energy bool
+	}{
+		{"S07", true, false, true},
+		{"S08", false, true, true},
+		{"neither", false, false, true},
+		{"both without S11", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			*p.choice.keepBox("comparison") = tc.sim
+			*p.choice.keepBox("differential_test") = tc.diff
+			*p.choice.keepBox("folding_energy") = tc.energy
+			csSettle(a, tt)
+			if tt.HasText("Similarity heatmap cells: 1") != tc.sim || tt.HasText(reportMethodNote) != tc.diff || tt.HasText("DESeq2") != tc.diff ||
+				tt.HasText("Strongest merged interactions") != tc.diff || tt.HasText("Folding energy of enriched interactions") != tc.energy {
+				t.Error("preview does not match selection")
+			}
+			asked := pickSaveInto(t, t.TempDir())
+			previous := reportPDF
+			reportPDF = func(html []byte) ([]byte, error) { return html, nil }
+			t.Cleanup(func() { reportPDF = previous })
+			for _, button := range []string{"Export report…", "Save PDF…"} {
+				before := lastToast(a)
+				if err := tt.Click(button); err != nil {
+					t.Fatal(err)
+				}
+				waitToast(a, before)
+				html := readExport(t, asked)
+				for marker, want := range map[string]bool{"Similarity heatmap (hyb2": tc.sim, "DESeq2": tc.diff,
+					"Differential coverage map": tc.diff, "Strongest merged interactions": tc.diff, "Cells tested": tc.diff,
+					"paired t-test p": tc.energy} {
+					if strings.Contains(html, marker) != want {
+						t.Errorf("%s: %q presence should be %v", button, marker, want)
+					}
+				}
+			}
+			before := lastToast(a)
+			savePackage(t, tt)
+			waitToast(a, before)
+			files := unzipExport(t, (*asked)[2])
+			for path, want := range map[string]bool{"tables/differential_tests.tsv": tc.diff,
+				"figures/A_differential_map.svg": tc.diff, "tables/folding_energy.tsv": tc.energy} {
+				if _, ok := files[path]; ok != want {
+					t.Errorf("ZIP: %s presence should be %v", path, want)
+				}
+			}
+			if strings.Contains(files["summary.json"], "similarity_bins") != tc.sim || strings.Contains(files["provenance.json"], "foldingEnergy") != tc.energy {
+				t.Error("ZIP metadata does not match S07/S11")
+			}
+			for _, path := range []string{"summary.json", "report.md", "provenance.json", "data_dictionary.json"} {
+				if strings.Contains(files[path], "DESeq2") != tc.diff {
+					t.Errorf("ZIP: %s does not match S08", path)
+				}
+			}
+		})
+	}
+}
 
 // Finishing a background fold must update the visible report and its
 // exports without another Show or a manual Refresh after completion.
@@ -240,7 +312,7 @@ func openChosenReport(t *testing.T) (*App, *reportPage, *ui.Tester) {
 	if len(p.steps) != 13 {
 		t.Fatalf("%d steps", len(p.steps))
 	}
-	for _, text := range []string{"Steps, scope and purpose", "S12 RNA structure prediction", "Result package", "Save PDF…"} {
+	for _, text := range []string{"Steps, scope and purpose", "S12 RNA structure prediction", "Not run", "Result package", "Save PDF…"} {
 		if !tt.HasText(text) {
 			t.Fatalf("report lacks %q: %q", text, tt.Texts())
 		}
@@ -257,6 +329,21 @@ func openChosenReport(t *testing.T) (*App, *reportPage, *ui.Tester) {
 	}
 	snapshot(t, tt, "report-choices")
 	return a, p, tt
+}
+
+func TestReportOmittedEvidenceMetadata(t *testing.T) {
+	_, p, _ := openChosenReport(t)
+	d := *p.data
+	d.Cards = 4
+	ch := p.choice.choices()
+	ch.Omit["literature_search"] = true
+	r := recordFor(&d, ch, time.Now())
+	if r.Literature["lookups"] != 0 || r.Literature["status"] != "not_run" || strings.Contains(r.reportMarkdown(), "Literature search status") {
+		t.Fatalf("omitted literature still reported: %v", r.Literature)
+	}
+	if r.provenance()["methods"].(map[string]any)["structure"] != nil || strings.Contains(r.reportMarkdown(), "Structures (S12)") {
+		t.Fatal("omitted structure method or limitation still reported")
+	}
 }
 
 func TestReportSelectedResultsPackage(t *testing.T) {

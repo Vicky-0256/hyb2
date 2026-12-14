@@ -46,7 +46,7 @@ var Pages = []PageInfo{
 	{"qc", "2", "QC"},
 	{"explore", "3", "Explore"},
 	{"compare", "4", "Compare"},
-	{"structure", "5", "Structure"},
+	{"structure", "5", "RNA structure"},
 	{"report", "6", "Report"},
 }
 
@@ -69,6 +69,9 @@ type App struct {
 	opening int // counts Open calls: only the latest one's reply applies
 	Tasks   map[string]model.Task
 	labels  map[string]string
+
+	loadingTasks bool
+	taskListErr  error
 
 	Page     string
 	pages    map[string]Page
@@ -618,9 +621,9 @@ func (a *App) saveUIState() {
 // while one is written replaces any still waiting, so the latest is the
 // last written.
 type uiSaver struct {
-	mu      sync.Mutex
-	writing bool
-	next    *uiSave
+	mu   sync.Mutex
+	done chan struct{}
+	next *uiSave
 }
 
 type uiSave struct {
@@ -631,11 +634,11 @@ type uiSave struct {
 func (s *uiSaver) save(a *App, path string, state map[string]any) {
 	s.mu.Lock()
 	s.next = &uiSave{path, state}
-	if s.writing {
+	if s.done != nil {
 		s.mu.Unlock()
 		return
 	}
-	s.writing = true
+	s.done = make(chan struct{})
 	s.mu.Unlock()
 	go func() {
 		for {
@@ -643,7 +646,8 @@ func (s *uiSaver) save(a *App, path string, state map[string]any) {
 			job := s.next
 			s.next = nil
 			if job == nil {
-				s.writing = false
+				close(s.done)
+				s.done = nil
 				s.mu.Unlock()
 				return
 			}
@@ -917,12 +921,12 @@ func (a *App) energyRefusals(path string, ids []string, resuming bool) []error {
 // cannot compute its .hyb dG column; either way it does not start.
 func energyRefusal(checks map[string]core.EnergyCheck, err error, id string) error {
 	if err != nil {
-		return fmt.Errorf("could not check how the .hyb dG column is computed: %v", err)
+		return fmt.Errorf("could not check how the .hyb ΔG column is computed: %v", err)
 	}
 	check, ok := checks[id]
 	switch {
 	case !ok:
-		return fmt.Errorf("could not check how the .hyb dG column is computed for %s", id)
+		return fmt.Errorf("could not check how the .hyb ΔG column is computed for %s", id)
 	case check.Problem != "":
 		return errors.New(check.Problem)
 	}
@@ -981,11 +985,16 @@ func (a *App) RefreshTasks() {
 	if a.Project == nil {
 		return
 	}
+	a.loadingTasks, a.taskListErr = true, nil
 	path, gen := a.Project.Path, a.opened
 	a.Go(func() func() {
 		list, err := a.B.ListTasks(path)
 		return func() {
-			if err != nil || !a.current(path, gen) {
+			if !a.current(path, gen) {
+				return
+			}
+			a.loadingTasks, a.taskListErr = false, err
+			if err != nil {
 				return
 			}
 			for _, item := range list {
@@ -1148,13 +1157,23 @@ func (a *App) pollTasks(path string, gen int, ids []string) {
 	})
 }
 
-// Stop ends background polling (window closed).
+// Stop drains queued UI writes before main shuts down the backend. A stuck
+// project drive must not prevent the application from quitting.
 func (a *App) Stop() {
 	if a.pollStop != nil {
 		select {
 		case <-a.pollStop:
 		default:
 			close(a.pollStop)
+		}
+	}
+	a.uiSaves.mu.Lock()
+	done := a.uiSaves.done
+	a.uiSaves.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
 		}
 	}
 }

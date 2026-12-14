@@ -19,7 +19,7 @@ import (
 const interactionsPage = 200
 
 var (
-	orderLabels = []string{"File order", "Reads (most first)", "Support (most first)", "Arm 1 position", "dG (lowest first)"}
+	orderLabels = []string{"File order", "Reads (most first)", "Support (most first)", "Arm 1 position", "ΔG (lowest first)"}
 	orderValues = []string{"file", "reads", "support", "position", "dg"}
 	// scopeLabels are the web's interaction types; the homodimer proxy is
 	// both arms on one RNA with an overlap score of 5 or more. The last, as
@@ -146,7 +146,7 @@ type hybridRow struct {
 	EValue2  *float64 `json:"evalue2"`
 	Raw      string   `json:"raw"`
 	// ReadStart1..ReadEnd2 are the arms' read coordinates (columns 5, 6,
-	// 11 and 12); TypeSource is "column_17" or "inferred", as the web's.
+	// 11 and 12); TypeSource is "column_17", "column_18" or "inferred".
 	ReadStart1 *float64 `json:"read_start1"`
 	ReadEnd1   *float64 `json:"read_end1"`
 	ReadStart2 *float64 `json:"read_start2"`
@@ -261,13 +261,13 @@ func (s *interactionsState) fromInputs() (ixFilters, error) {
 	}
 	f.minSupport = max(support, 1)
 	if f.minDG, ok = parseDG(s.minDG); !ok {
-		return f, fmt.Errorf("minimum dG must be a number")
+		return f, fmt.Errorf("minimum ΔG must be a number")
 	}
 	if f.maxDG, ok = parseDG(s.maxDG); !ok {
-		return f, fmt.Errorf("maximum dG must be a number")
+		return f, fmt.Errorf("maximum ΔG must be a number")
 	}
 	if f.minDG != nil && f.maxDG != nil && *f.minDG > *f.maxDG {
-		return f, fmt.Errorf("minimum dG must not exceed maximum dG")
+		return f, fmt.Errorf("minimum ΔG must not exceed maximum ΔG")
 	}
 	if f.maxEvalue, ok = parseDG(s.maxEvalue); !ok || f.maxEvalue != nil && *f.maxEvalue < 0 {
 		return f, fmt.Errorf("maximum e-value must be a number, 0 or more")
@@ -496,7 +496,7 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 			picker(c, "ix-order", "Sort by", &s.order, orderLabels, 0)
 			picker(c, "ix-count-mode", "Count mode", &s.countMode, countModes, 0)
 			Field(c, "Search", func() {
-				ui.TextInput(c.Key("ix-search"), &s.search).Label("Search").Placeholder("Search ID or RNA").FillWidth().
+				ui.TextInput(c.Key("ix-search"), &s.search).Label("Search").Placeholder("RNA, ID or sequence").FillWidth().
 					Tooltip("Matches an RNA name, sequence ID or record sequence").OnSubmit(submit)
 			})
 			Field(c, "Minimum reads", func() {
@@ -536,21 +536,21 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 					Field(c, "Maximum e-value", func() {
 						ui.TextInput(c.Key("ix-evalue"), &s.maxEvalue).Label("Maximum e-value").Placeholder("Any").FillWidth().OnSubmit(submit)
 					})
-					Field(c, "Minimum dG", func() {
-						ui.TextInput(c.Key("ix-dg0"), &s.minDG).Label("Minimum dG").Placeholder("Any").FillWidth().OnSubmit(submit)
+					Field(c, "Minimum ΔG", func() {
+						ui.TextInput(c.Key("ix-dg0"), &s.minDG).Label("Minimum ΔG").Placeholder("Any").FillWidth().OnSubmit(submit)
 					})
-					Field(c, "Maximum dG", func() {
-						ui.TextInput(c.Key("ix-dg1"), &s.maxDG).Label("Maximum dG").Placeholder("Any").FillWidth().OnSubmit(submit)
+					Field(c, "Maximum ΔG", func() {
+						ui.TextInput(c.Key("ix-dg1"), &s.maxDG).Label("Maximum ΔG").Placeholder("Any").FillWidth().OnSubmit(submit)
 					})
 				})
-				ui.Text(c, "A ΔG bound leaves out records without ΔG; a missing e-value passes. Positions are 1-based; Enter or Apply filters.").
+				ui.Text(c, "ΔG filters exclude missing values. The e-value filter keeps them. Positions start at 1. Press Enter or click Apply.").
 					FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 		})
 		if s.inputErr != "" {
 			errorLine(c, s.inputErr)
 		}
-		ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space2).Wrap().AlignItems(ui.Center).Justify(ui.End).Children(func() {
 			summary := "No records loaded yet."
 			if s.key != "" {
 				summary = fmt.Sprintf("Showing %s of %s records", FormatNumber(int64(len(s.rows))), FormatNumber(int64(s.total)))
@@ -558,7 +558,7 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 					summary += " · " + d
 				}
 			}
-			ui.Text(c, summary).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0).SingleLine().Tooltip(summary)
+			ui.Text(c, summary).TextColor(t.TextMuted).Basis(180).Grow(1).Shrink(1).MinWidth(0).SingleLine().Tooltip(summary)
 			if s.applied.anchor.gene != "" && ui.Button(c, "Remove region").Tooltip("List every record again, not only the region's").Clicked() {
 				f := s.applied
 				f.anchor = ixAnchor{}
@@ -573,12 +573,11 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 			}
 			density := nameOr(p.a.Density, densityLabels[0])
 			ui.Select(c.Key("ix-density"), &density, densityLabels).Label("Table density").Width(170).OnChange(func() { p.a.setDensity(density) })
-			exportMenu(c, p.interactionsExports()...)
 		})
 		if s.applied.withPartners() && s.key != "" {
 			p.ixPartners(c)
 		} else if s.applied.gene1 == "" {
-			ui.Text(c, "Choose an RNA in the filter bar to see its interaction partners.").FontSize(FontSmall).TextColor(t.TextMuted)
+			ui.Text(c, "Choose an RNA to see its partners.").FontSize(FontSmall).TextColor(t.TextMuted)
 		}
 		p.hybridTable(c)
 		p.hybridDetail(c)
@@ -589,11 +588,11 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 // palette lists too.
 func (p *explorePage) interactionsExports() []exportItem {
 	s := &p.ix
-	none := s.key == "" || s.total == 0
+	none := s.key != p.interactionsKey() || s.total == 0
 	return []exportItem{
 		{"Filtered records · CSV…", none, p.exportFilteredCSV},
 		{"Filtered records · HYB…", none, p.exportFilteredHYB},
-		{"Loaded rows · TSV…", len(s.rows) == 0, p.exportInteractions},
+		{"Loaded rows · TSV…", none || len(s.rows) == 0, p.exportInteractions},
 	}
 }
 
@@ -671,16 +670,18 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 			break
 		}
 	}
+	// Reserve space for 99,999–99,999 on both arms even at 1100 px. Let
+	// the name columns share spare width instead of shrinking the spans.
 	all := []ui.TableColumn{
-		{Title: "Sequence ID", Width: 190},
+		{Title: "Sequence ID", MinWidth: 104},
 		{Title: "RNA 1", MinWidth: 80},
-		{Title: "Region 1 (nt)", Width: 140, Align: ui.End},
+		{Title: "Region 1 (nt)", Width: 124, Align: ui.End},
 		{Title: "RNA 2", MinWidth: 80},
-		{Title: "Region 2 (nt)", Width: 140, Align: ui.End},
+		{Title: "Region 2 (nt)", Width: 124, Align: ui.End},
 		{Title: "Reads", Width: 64, Align: ui.End},
-		{Title: "Chimera type", Width: 200},
+		{Title: "Chimera type", MinWidth: 164},
 		{Title: "ΔG (kcal/mol)", Width: 122, Align: ui.End},
-		{Title: "Sample", Width: 110},
+		{Title: "Sample", MinWidth: 94},
 		{Title: "Support", Width: 72, Align: ui.End},
 	}
 	var cols []ui.TableColumn
@@ -690,9 +691,6 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 		col := all[i]
 		if (oneGene && (i == 1 || i == 3)) || (i == 8 && !multi) {
 			continue
-		}
-		if oneGene && (i == 2 || i == 4) {
-			col.Width, col.MinWidth = 0, 120
 		}
 		cols, index = append(cols, col), append(index, i)
 	}
@@ -719,10 +717,12 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 			text = r.Gene1
 		case 2:
 			text = span(r.Start1, r.End1)
+			tip = text + " nt"
 		case 3:
 			text = r.Gene2
 		case 4:
 			text = span(r.Start2, r.End2)
+			tip = text + " nt"
 		case 5:
 			text = FormatNumber(int64(r.Reads))
 		case 6:
@@ -730,6 +730,9 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 			text, tip = patternName(r.Type), patternCodeLabel(r.Type)
 		case 7:
 			text = webFormat(r.DG)
+			if r.DG != nil {
+				tip = text + " kcal/mol"
+			}
 		case 8:
 			// the dataset's label, as the web's row dataset
 			if r.Index < len(ids) {
@@ -741,12 +744,12 @@ func (p *explorePage) hybridTable(c *ui.Context) {
 		case 9:
 			text = FormatNumber(int64(r.Support))
 		}
-		el := ui.Text(c, text).SingleLine().Padding(3, 6)
+		el := ui.Text(c, text).SingleLine().Padding(3, 0)
 		if tip != "" {
 			el.Tooltip(tip)
 		}
 		if compact {
-			el.Padding(0, 6).FontSize(FontSmall)
+			el.Padding(0).FontSize(FontSmall)
 		}
 		if muted {
 			el.TextColor(t.TextMuted)
@@ -825,7 +828,7 @@ func (p *explorePage) hybridDetail(c *ui.Context) {
 			if ui.Button(c, "Explore RNA 2 region").Tooltip("Region around arm 2, with arm 1's RNA as the partner").Clicked() {
 				p.recordRegion(r, false)
 			}
-			if ui.Button(c, "Fold sequence").Tooltip("Open Structure with this record's arms").Clicked() {
+			if ui.Button(c, "Fold sequence").Tooltip("Open RNA structure with this record's arms").Clicked() {
 				p.recordFold(r)
 			}
 			if ui.Button(c, "Copy record").Tooltip("Copy the record's .hyb line").Disabled(r.Raw == "").Clicked() && r.Raw != "" {
@@ -886,6 +889,8 @@ func typeSourceLabel(r hybridRow) string {
 	switch r.TypeSource {
 	case "column_17":
 		return "Column 17"
+	case "column_18":
+		return "Column 18"
 	case "inferred":
 		return "Inferred from arms"
 	}

@@ -1688,8 +1688,12 @@ def parse_dbn(text: str) -> List[Dict[str, Any]]:
     for index in range(0, len(lines), 3):
         header, sequence, structure = lines[index], lines[index + 1], lines[index + 2]
         # a CPLcofold record marks the strand break with '&' in both lines
-        cutpoint = sequence.find("&") if "&" in sequence and sequence.find("&") == structure.find("&") else None
-        if cutpoint is not None:
+        cutpoint = None
+        if "&" in sequence or "&" in structure:
+            cutpoint = sequence.find("&")
+            if (sequence.count("&") != 1 or structure.count("&") != 1
+                    or cutpoint != structure.find("&") or not 0 < cutpoint < len(sequence) - 1):
+                raise ValueError("structure.dbn has a malformed strand break near record %d" % (index // 3 + 1))
             sequence, structure = sequence.replace("&", ""), structure.replace("&", "")
         if not header.startswith(">") or len(sequence) != len(structure):
             raise ValueError("structure.dbn is malformed near record %d" % (index // 3 + 1))
@@ -1804,24 +1808,61 @@ def _read_cofold(entry: Dict[str, Any], meta: Dict[str, Any], parsed: List[Dict[
     record over A+B, with ``positions`` (where
     each nucleotide is drawn, see :func:`cofold_positions`), ``cutpoint`` and
     the two ``segments``; ``pairs`` are in those positions."""
-    summary = (meta.get("records") or [{}])[0]
-    segments = summary.get("segments") or meta.get("regions") or []
-    if len(parsed) != 1 or len(segments) != 2:
+    summaries = meta.get("records") or [{}]
+    if (len(parsed) != 1 or not isinstance(summaries, list) or len(summaries) != 1
+            or not isinstance(summaries[0], dict)):
+        raise ValueError("the CPLcofold result is malformed")
+    summary = summaries[0]
+    regions = summary.get("segments", meta.get("regions"))
+    if not isinstance(regions, list) or len(regions) != 2:
         raise ValueError("the CPLcofold result is malformed")
     record = parsed[0]
-    positions = cofold_positions(segments)
-    if len(positions) != len(record["sequence"]):
+    n = len(record["sequence"])
+
+    def check_coordinates(source, **expected):
+        for key, value in expected.items():
+            if key in source and (type(source[key]) is not int or source[key] != value):
+                raise ValueError(f"the CPLcofold {key} does not match its regions")
+
+    # Derive the A+B layout from the RNA spans before allocating positions.
+    # Older records may omit prepared coordinates or the explicit cutpoint.
+    segments = []
+    offset = 0
+    for region in regions:
+        if (not isinstance(region, dict) or not region.get("gene_id")
+                or type(region.get("start")) is not int or type(region.get("end")) is not int
+                or not 1 <= region["start"] <= region["end"]):
+            raise ValueError("the CPLcofold result has a malformed region")
+        start = offset + 1
+        offset += region["end"] - region["start"] + 1
+        segments.append(dict(region, prepared_start=start, prepared_end=offset))
+    if offset != n or len(record["dbn"]) != n:
         raise ValueError("the CPLcofold result does not match its regions")
+    for source in (summary.get("segments", []), meta.get("regions", []), meta.get("windows", [])):
+        if source == []:
+            continue
+        if not isinstance(source, list) or len(source) != 2:
+            raise ValueError("the CPLcofold result has malformed regions")
+        for region, segment in zip(source, segments):
+            if not isinstance(region, dict) or region.get("gene_id", segment["gene_id"]) != segment["gene_id"]:
+                raise ValueError("the CPLcofold result has conflicting regions")
+            check_coordinates(region, start=segment["start"], end=segment["end"],
+                              prepared_start=segment["prepared_start"], prepared_end=segment["prepared_end"],
+                              length=segment["end"] - segment["start"] + 1)
+    cutpoint = segments[0]["prepared_end"]
+    check_coordinates(record, cutpoint=cutpoint)
+    check_coordinates(meta, cutpoint=cutpoint)
+    check_coordinates(summary, cutpoint=cutpoint, length=n, start=1, end=n)
+    positions = cofold_positions(segments)
     local = [(i, j) for i, j, _ in _pairs(record["dbn"])]
     energy = summary["energy"] if "energy" in summary else record["energy"]
-    n = len(record["sequence"])
     return {"structure": entry, "meta": meta, "records": [{
         "window_start": min(positions), "window_end": max(positions),
         "sequence": record["sequence"], "dbn": record["dbn"],
         # i < j also when region 2 lies before region 1 on the RNA
         "pairs": [sorted((positions[i - 1], positions[j - 1])) for i, j in local],
         "bonus": [_bonus_of(bonus, 1, n, i, j) for i, j in local] if bonus else None,
-        "energy": energy, "positions": positions, "cutpoint": summary.get("cutpoint", segments[0]["prepared_end"]),
+        "energy": energy, "positions": positions, "cutpoint": cutpoint,
         "segments": segments,
     }]}
 

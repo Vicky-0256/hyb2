@@ -192,7 +192,7 @@ globalThis.Hyb2EngineParameters = {
         3
       ],
       "C": [
-        1,
+        2,
         50
       ],
       "fraction": [

@@ -58,6 +58,52 @@ class PoolFailureTests(unittest.TestCase):
         self.assertEqual(sorted(seen), [1, 2, 4, 8, 16])
 
 
+class StructureValidationTests(unittest.TestCase):
+    def test_dbn_requires_one_aligned_interior_break_or_none(self):
+        from desktop.runtime.structure import parse_dbn
+
+        for sequence, dbn in (("A&C&G", ".&.&."), ("A&CG", "..&."), ("A&CG", "...."),
+                              ("ACGU", "..&."), ("&ACG", "&..."), ("ACG&", "...&")):
+            with self.subTest(sequence=sequence, dbn=dbn), self.assertRaises(ValueError):
+                parse_dbn(f">test\n{sequence}\n{dbn}\n")
+
+    def test_cofold_checks_each_span_and_metadata_before_mapping_pairs(self):
+        from desktop.runtime.structure import _read_cofold, parse_dbn
+
+        one = dict(gene_id="a", start=5, end=6, prepared_start=1, prepared_end=2)
+        two = dict(gene_id="b", start=1, end=3, prepared_start=3, prepared_end=5)
+        parsed = parse_dbn(">test\nAC&GUA\n(.&..)\n")
+        for summary in ({"cutpoint": 3}, {"length": 4}, {"segments": [one, dict(two, start=2, end=4)]}):
+            with self.subTest(summary=summary), self.assertRaises(ValueError):
+                _read_cofold({}, {"regions": [one, two], "records": [summary]}, parsed, {})
+        for segments in ([dict(one, end=7), two], [one, dict(two, prepared_start=2)],
+                         [dict(one, prepared_end=3), two], [one, dict(two, prepared_end=6)],
+                         [dict(one, end=7, prepared_end=3), dict(two, end=2, prepared_start=4)]):
+            with self.subTest(segments=segments), self.assertRaises(ValueError):
+                _read_cofold({}, {"regions": segments}, parsed, {})
+        for records in (parsed, parse_dbn(">old\nACGUA\n(...)\n")):
+            record = _read_cofold({}, {"regions": [one, two]}, records, {})["records"][0]
+            self.assertEqual((record["cutpoint"], record["pairs"]), (2, [[1, 5]]))
+
+    def test_evidence_row_types_and_exact_integer_bounds(self):
+        web = base._module()
+        for row in ("11221", b"11221"):
+            with self.assertRaises(ValueError):
+                web._normalise_arm_counts([row], 2, 1)
+        with self.assertRaises(ValueError):
+            web._normalise_evidence_pairs(["121"], 2)
+        limit = 2**53
+        for count in (limit + 1, str(limit + 1), f"{limit + 1}.0", "9.007199254740993e15",
+                      "1.00000000000000001", True, "NaN", "Infinity"):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                web._normalise_arm_counts([[1, 1, 2, 2, count]], 2, 1)
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                web._normalise_evidence_pairs([[1, 2, count]], 2)
+        self.assertEqual(web._normalise_arm_counts([[1, 1, 2, 2, limit]], 2, 1), {(1, 1, 2, 2): limit})
+        pairs = [[1, 2, "1e0"], {"one": 2, "two": 1, "count": str(limit - 1)}]
+        self.assertEqual(web._normalise_evidence_pairs(pairs, 2), {(1, 2): limit})
+
+
 class PairBonusTests(unittest.TestCase):
     def test_native_operations_never_ignore_an_explicit_removed_kernel(self):
         from desktop.runtime.project import new_project

@@ -38,7 +38,7 @@
     [
       "S06",
       "region",
-      "Region Explorer"
+      "Region explorer"
     ],
     [
       "S07",
@@ -195,7 +195,7 @@
       "region",
       "Records overlapping the region",
       "records",
-      "Records with an arm overlapping the Region Explorer interval (inclusive)."
+      "Records with an arm overlapping the Region explorer interval (inclusive)."
     ],
     [
       "R16",

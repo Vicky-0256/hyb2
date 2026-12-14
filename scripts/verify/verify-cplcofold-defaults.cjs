@@ -30,7 +30,7 @@ assert.equal(other.rna,'B');assert.equal(other.records,2);
   assert.equal(chosen.id,'');assert.equal(chosen.dataset,null);assert.deepEqual(Array.from(chosen.ids),['primary','c1']);
   assert.deepEqual(Array.from(chosen.rnas),['AFR','ILM'],'RNA X/Y list the RNAs of every merged dataset');
   assert.equal(state.contact.rnaX,'ILM','a merged RNA stays selected');
-  assert.match(chosen.label,/All 2 samples in scope merged/);
+  assert.equal(chosen.label,'2 samples merged');
   state.contact.datasetId='primary';chosen=D.contactDataset(state);
   assert.equal(chosen.id,'primary');assert.equal(chosen.merged,false);assert.deepEqual(Array.from(chosen.ids),['primary']);
   assert.equal(state.contact.rnaX,'AFR','RNA X follows the picked dataset');

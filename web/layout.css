@@ -336,11 +336,14 @@ html:has(:focus-visible) {
   display: none;
 }
 
-/* Phones: the fixed page nav (.mobile-nav, 54 px) covers the bottom of the
-   screen, so the run bar (Predict, Cancel, why it waits) sticks above it. */
+/* Leave room for the fixed phone navigation under both the run bar and toasts. */
 @media (max-width: 767px) {
+  body:has(.mobile-nav) {
+    --mobile-nav-clearance: 56px;
+  }
+
   .structure-run-bar {
-    bottom: calc(56px + env(safe-area-inset-bottom));
+    bottom: calc(var(--mobile-nav-clearance, 0px) + env(safe-area-inset-bottom));
   }
 }
 

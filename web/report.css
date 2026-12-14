@@ -406,6 +406,79 @@ html:has(.workspace-main [data-report-page]) :is(.report-export-panel, .report-e
   font-size: var(--text-sm);
 }
 
+/* The workspace already carries the brand. Keep the cover for print and offline HTML. */
+@media screen {
+  .workspace-main .report-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-4);
+    padding: 0 0 var(--space-5);
+    border-bottom: 1px solid var(--report-line);
+  }
+
+  .workspace-main .report-identity,
+  .workspace-main .report-hero-copy > .report-kicker {
+    display: none;
+  }
+
+  .workspace-main .report-hero-copy {
+    display: contents;
+  }
+
+  .workspace-main .report-hero-top {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: start;
+  }
+
+  .workspace-main .report-hero-copy h1 {
+    margin: 0;
+    font-size: 38px;
+    line-height: 1;
+  }
+
+  .workspace-main .report-lede {
+    margin: 0;
+    font-size: var(--text-base);
+  }
+
+  .workspace-main .report-hero-meta,
+  .workspace-main .report-scope-note,
+  .workspace-main .report-print-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-main .report-hero-meta {
+    margin-top: var(--space-2);
+  }
+}
+
+@media screen and (max-width: 767px) {
+  .workspace-main .report-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-main .report-hero-copy h1 {
+    font-size: var(--text-2xl);
+  }
+
+  .workspace-main .report-hero-top {
+    grid-area: 3 / 1;
+    display: block;
+  }
+
+  .workspace-main .report-actions {
+    margin-top: var(--space-1);
+    justify-content: flex-start;
+  }
+
+  .workspace-main .report-export-menu .export-menu-list {
+    right: auto;
+    left: 0;
+  }
+}
+
 .report-section {
   padding: 38px 0 42px;
   border-bottom: 1px solid var(--report-line);

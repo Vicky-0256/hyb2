@@ -168,7 +168,7 @@ func TestCompareSettings(t *testing.T) {
 		t.Fatalf("defaults %q %q %q %g", p.measure, p.normalise, p.simPanel, p.topQuantile)
 	}
 	p.settings = true
-	tt.Frame()
+	csSettle(a, tt)
 	for _, text := range []string{"Condition A label", "RNA X", "RNA Y", "Quick view measure", "Quick view normalisation", "Similarity panel"} {
 		if !tt.HasText(text) {
 			t.Fatalf("settings lack %q: %q", text, tt.Texts())

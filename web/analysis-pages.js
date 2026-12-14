@@ -58,7 +58,7 @@
         { value: "records", label: "Records" }
       ], "interaction-filter"),
       renderSelectControl("Chimera pattern", "chimeraType", filters.chimeraType, [{ value: "all", label: "All chimera patterns" }].concat(chimeraTypes.map(function (item) { return { value: item.name, label: chimeraLabel(item.name) }; })), "interaction-filter", { wide: true }),
-      renderTextControl("Search", "search", filters.search, "Search ID or RNA…", "interaction-filter", "search", { title: "Matches an RNA name, sequence ID or record sequence", full: true }),
+      renderTextControl("Search", "search", filters.search, "RNA, ID or sequence", "interaction-filter", "search", { title: "Matches an RNA name, sequence ID or record sequence", full: true }),
       "</div>",
       '<details class="advanced-filters" data-open-key="interactions-advanced"' + openAttr("interactions-advanced") + '><summary>Advanced filters</summary>',
       '<div class="control-grid advanced-grid">',
@@ -67,8 +67,8 @@
       renderTextControl("Arm 2 start", "armTwoStart", filters.armTwoStart, "Any", "interaction-filter", "number", { min: 1, step: 1 }),
       renderTextControl("Arm 2 end", "armTwoEnd", filters.armTwoEnd, "Any", "interaction-filter", "number", { min: 1, step: 1 }),
       renderTextControl("Maximum e-value", "maxEvalue", filters.maxEvalue, "Any", "interaction-filter", "number", { min: 0 }),
-      renderTextControl("Minimum dG", "minDg", filters.minDg, "Any", "interaction-filter", "number"),
-      renderTextControl("Maximum dG", "maxDg", filters.maxDg, "Any", "interaction-filter", "number"),
+      renderTextControl("Minimum ΔG", "minDg", filters.minDg, "Any", "interaction-filter", "number"),
+      renderTextControl("Maximum ΔG", "maxDg", filters.maxDg, "Any", "interaction-filter", "number"),
       renderTextControl("Minimum support", "minSupport", filters.minSupport, "1", "interaction-filter", "number"),
       "</div></details>",
       armIssue ? '<p class="notice notice-warning" data-range-issue="interactions">' + escape(armIssue) + " No record can match until this is corrected.</p>" : "",
@@ -102,7 +102,7 @@
         ? "Maximum e-value " + maxEvalue + " is below 0, and an e-value is never negative. Enter 0 or more, or clear the field."
         : "") ||
       (minDg !== null && maxDg !== null && minDg > maxDg
-        ? "Minimum dG " + minDg + " is greater than Maximum dG " + maxDg + ". Enter a Minimum dG at or below the Maximum dG (more negative is more stable)."
+        ? "Minimum ΔG (" + minDg + ") exceeds Maximum ΔG (" + maxDg + "). Enter the lower value first."
         : "");
   }
 
@@ -156,7 +156,7 @@
 
   function renderChooseRnaPanel() {
     // No card until an RNA is chosen: one hint line under the filter bar.
-    return '<p class="partner-hint">Choose an RNA in the filter bar to see its interaction partners.</p>';
+    return '<p class="partner-hint">Choose an RNA to see its partners.</p>';
   }
 
   // With several datasets merged, rows name the dataset they come from
@@ -279,7 +279,7 @@
       '<div class="drawer-section"><span class="detail-label">Sequence</span><code class="sequence-preview">' + escape(truncate(record.sequence, 180)) + "</code></div>",
       renderArmDetails("Arm 1", record.rnaOne, record.rnaOneStart, record.rnaOneEnd, record.rnaOneReadStart, record.rnaOneReadEnd, record.rnaOneEvalue),
       renderArmDetails("Arm 2", record.rnaTwo, record.rnaTwoStart, record.rnaTwoEnd, record.rnaTwoReadStart, record.rnaTwoReadEnd, record.rnaTwoEvalue),
-      '<dl class="detail-grid"><div><dt>ΔG (kcal/mol)</dt><dd>' + (record.dg === null ? "—" : format(record.dg)) + '</dd></div><div><dt>Cluster support</dt><dd>' + format(record.supportCount) + '</dd></div><div><dt>Source reads</dt><dd>' + (record.rawReadCount === null ? "—" : format(record.rawReadCount)) + '</dd></div><div><dt>Overlap score</dt><dd>' + (record.overlapScore === null ? "—" : format(record.overlapScore)) + '</dd></div><div><dt>Homodimer proxy</dt><dd>' + (record.isHomodimer ? "Yes (overlap ≥ 5)" : "No") + '</dd></div><div><dt>Chimera pattern</dt><dd>' + escape(chimeraLabel(record.chimeraType)) + '</dd></div><div><dt>Type source</dt><dd>' + escape(record.chimeraTypeSource === "column_17" ? "Column 17" : "Inferred from arms") + '</dd></div>' + recordDatasetDetail(record, state) + '<div><dt>Source line</dt><dd>' + format(record.lineNumber) + "</dd></div></dl>",
+      '<dl class="detail-grid"><div><dt>ΔG (kcal/mol)</dt><dd>' + (record.dg === null ? "—" : format(record.dg)) + '</dd></div><div><dt>Cluster support</dt><dd>' + format(record.supportCount) + '</dd></div><div><dt>Source reads</dt><dd>' + (record.rawReadCount === null ? "—" : format(record.rawReadCount)) + '</dd></div><div><dt>Overlap score</dt><dd>' + (record.overlapScore === null ? "—" : format(record.overlapScore)) + '</dd></div><div><dt>Homodimer proxy</dt><dd>' + (record.isHomodimer ? "Yes (overlap ≥ 5)" : "No") + '</dd></div><div><dt>Chimera pattern</dt><dd>' + escape(chimeraLabel(record.chimeraType)) + '</dd></div><div><dt>Type source</dt><dd>' + (record.chimeraTypeSource === "column_18" ? "Column 18" : record.chimeraTypeSource === "column_17" ? "Column 17" : "Inferred from arms") + '</dd></div>' + recordDatasetDetail(record, state) + '<div><dt>Source line</dt><dd>' + format(record.lineNumber) + "</dd></div></dl>",
       '<div class="drawer-actions">',
       '<button class="button button-secondary" type="button" data-feature-action="record-contact" data-record-index="' + record.index + '">Open in Contact map</button>',
       '<button class="button button-secondary" type="button" data-feature-action="record-region" data-record-index="' + record.index + '" data-arm="1">Explore RNA 1 region</button>',
@@ -336,7 +336,7 @@
       ], "contact-control"),
       contact.colourCap === "custom" ? renderTextControl("Custom cap", "customCap", contact.customCap, "Value", "contact-control", "number") : "",
       "</div>",
-      '<p class="card-note">Applies at once and keeps the zoom; image exports use these settings and the visible extent.</p>',
+      '<p class="card-note">Display changes preserve zoom. Exported images show the visible area.</p>',
       "</div>"
     ].join("");
   }
@@ -345,6 +345,36 @@
   function contactScopeSize(state) {
     const ids = (state.selection && state.selection.datasetIds) || [];
     return (state.datasets || []).filter(function (dataset) { return ids.indexOf(dataset.id) !== -1; }).length;
+  }
+
+  function renderExploreFilters(page, settings, chimeraTypes) {
+    const key = page + "-advanced";
+    const feature = page + "-control";
+    const active = [];
+    const filters = [];
+    if (page === "contact") {
+      filters.push(["Orientation", "orientation", [
+        { value: "normalised", label: "Normalised pairs" },
+        { value: "original", label: "Original arms (no swap)" }
+      ]]);
+    }
+    filters.push(["Chimera pattern", "chimeraType", [{ value: "all", label: "All chimera patterns" }].concat(
+      chimeraTypes.map(function (item) { return { value: item.name, label: chimeraLabel(item.name) }; })
+    )], ["Homodimer subset", "homodimer", [
+      { value: "all", label: "All records" },
+      { value: "only", label: "Overlap score ≥ 5" },
+      { value: "exclude", label: "Exclude homodimer proxy" }
+    ]]);
+    const controls = filters.map(function ([label, field, options]) {
+      const value = settings[field] || options[0].value;
+      if (value !== options[0].value) {
+        const selected = options.find(function (option) { return option.value === value; });
+        active.push(selected ? selected.label : value);
+      }
+      return renderSelectControl(label, field, value, options, feature, { wide: field === "chimeraType" });
+    });
+    return '<details class="advanced-filters" data-open-key="' + key + '"' + openAttr(key) + '><summary>Advanced filters' +
+      (active.length ? ' · ' + escape(active.join(" · ")) : '') + '</summary><div class="control-grid advanced-grid">' + controls.join("") + '</div></details>';
   }
 
   function renderContactMap(state) {
@@ -359,9 +389,6 @@
     const hasPair = !!(contact.rnaX && contact.rnaY);
     const matrix = hasPair ? contact.matrix || null : null;
     const building = hasPair && (!matrix || !!contact.matrixStale);
-    const budgetHint = matrix && matrix.resourceBudget
-      ? "Adaptive browser budget: up to " + format(matrix.resourceBudget.maximumCells) + " cells / " + format(matrix.resourceBudget.maximumBinContributions) + " bin contributions. "
-      : "";
     const selection = contact.selection;
     // A cell's records/support equal the rows whose arms cover that bin pair;
     // a dragged region's come from page-data.js (null while they load).
@@ -373,7 +400,7 @@
 
     return [
       '<div class="page-heading page-heading--menu">',
-      "<div><h1>Contact map</h1><p>Each cell counts the records whose two arms fall in that pair of bins.</p></div>",
+      "<div><h1>Contact map</h1><p>Each cell shows contacts between two RNA regions.</p></div>",
       '<div class="inline-actions">' + renderExportMenu([
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-svg">Map · SVG (vector)</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-download-png">Map · PNG</button>',
@@ -381,11 +408,10 @@
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-export-matrix">Matrix · CSV (bins × bins)</button>'
       ]) + "</div>",
       "</div>",
-      '<section class="analysis-controls data-card" aria-labelledby="contact-data-heading">',
-      '<h2 class="control-section-title" id="contact-data-heading">Data</h2>',
+      '<section class="analysis-controls data-card explore-controls" aria-label="Contact map data">',
       '<div class="contact-control-grid">',
       datasets.length > 1 ? renderSelectControl("Sample", "datasetId", chosen.id, (contactScopeSize(state) > 1 ? [{
-        value: "", label: "All " + contactScopeSize(state) + " samples in scope merged"
+        value: "", label: contactScopeSize(state) + " samples merged"
       }] : []).concat(datasets.map(function (dataset) {
         return { value: dataset.id, label: dataset.label || dataset.fileName || dataset.id };
       })), "contact-control") : "",
@@ -402,31 +428,23 @@
         { value: "records", label: "Record count" },
         { value: "support", label: "Cluster support" }
       ], "contact-control"),
-      renderSelectControl("Orientation", "orientation", contact.orientation, [
-        { value: "normalised", label: "Normalised pairs" },
-        { value: "original", label: "Original arms (no swap)" }
-      ], "contact-control"),
-      renderSelectControl("Chimera pattern", "chimeraType", contact.chimeraType, [{ value: "all", label: "All chimera patterns" }].concat(chimeraTypes.map(function (item) { return { value: item.name, label: chimeraLabel(item.name) }; })), "contact-control", { wide: true }),
-      renderSelectControl("Homodimer subset", "homodimer", contact.homodimer || "all", [
-        { value: "all", label: "All records" },
-        { value: "only", label: "Overlap score ≥ 5" },
-        { value: "exclude", label: "Exclude homodimer proxy" }
-      ], "contact-control"),
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-contact">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-contact">Reset map</button></div>',
       "</div>",
       datasets.length > 1 && chosen.label ? '<p class="card-note" data-contact-scope>Map data: ' + escape(chosen.merged
         ? chosen.label + " (" + chosen.datasets.map(function (dataset) { return dataset.label || dataset.fileName || dataset.id; }).join(", ") + ")"
         : chosen.label + " only") + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-contact">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-contact">Reset map</button><span class="control-hint">' + escape(budgetHint) + 'Double-click the map, or use Reset zoom above it, to return to the full extent.</span></div>',
+      renderExploreFilters("contact", contact, chimeraTypes),
       "</section>",
-      matrix && matrix.binSizeAdjusted ? '<p class="notice notice-warning">Requested ' + format(matrix.requestedBinSize || contact.binSize) + " nt bins; the map uses " + format(matrix.binSize) + ' nt so it stays within the cell budget.</p>' : "",
+      matrix && matrix.binSizeAdjusted ? '<p class="notice notice-warning">Requested ' + format(matrix.requestedBinSize || contact.binSize) + " nt bins; the map uses " + format(matrix.binSize) + ' nt to fit this browser’s limits.</p>' : "",
       matrix && matrix.cells.length ? [
         '<section class="contact-workbench' + (building ? " is-updating" : "") + '"' + (building ? ' aria-busy="true"' : "") + '>',
         '<div class="contact-navigator contact-workbench-main" aria-label="Interactive contact map">',
-        renderContactStage("overview", "Contact map", "Drag to zoom to a region and select it (on a touch screen, start the drag sideways: an up or down swipe scrolls the page). Select a cell to inspect it.", contact.overviewSelection, contact, matrix, renderContactDisplay(contact)),
+        renderContactStage("overview", "Contact map", "Select a cell to inspect it. Drag to zoom; double-click to reset. On touchscreens, start dragging sideways to avoid scrolling.", contact.overviewSelection, contact, matrix),
         building ? '<div class="contact-updating" role="status"><span></span>Updating map…</div>' : "",
         "</div>",
         '<aside class="contact-workbench-side">',
         renderContactSelection(contact, matrix, selectedCounts),
+        renderContactDisplay(contact),
         '<div class="heatmap-card data-card">',
         '<div class="heatmap-topline"><span class="card-kicker">' + escape(contactPaletteOption(contact.palette).kicker) + ' · ' + escape(contact.scale === "log" ? "log1p display" : "linear display") + '</span></div>',
         '<div class="heatmap-axis"><span>' + escape(contact.rnaX) + " · X axis</span><span>" + escape(contact.rnaY) + " · Y axis</span></div>",
@@ -436,7 +454,7 @@
         "</section>",
         contact.showDataTable ? '<section class="data-card contact-data-card">' + renderContactDataTable(matrix) + "</section>" : ""
       ].join("") : (building ? renderContactBuilding() : renderNoContactData(contact, matrix)),
-      "      <section class=\"method-note\"><strong>Method</strong><span>Bins are keyed floor(position / bin size) × bin size, so the first bin is 0 and holds positions 1 to bin size − 1; exports clamp the last bin's end to the RNA length.</span></section>"
+      "      <section class=\"method-note\"><strong>Bins</strong><span>Bin labels start at 0. RNA positions start at 1, so the first bin is one nucleotide shorter.</span></section>"
     ].join("");
   }
 
@@ -459,7 +477,7 @@
     });
   }
 
-  function renderContactStage(stage, title, instruction, selection, contact, matrix, toolbar) {
+  function renderContactStage(stage, title, instruction, selection, contact, matrix) {
     const unlocked = stage === "overview" || (stage === "zoom" && contact.overviewSelection) || (stage === "detail" && contact.zoomSelection);
     const rangeText = selection ? contactSelectionLabels(contact, selection, matrix).join(" × ") : "Waiting for selection";
     const stageLabel = contact.overviewView ? "Zoomed extent" : "Full extent";
@@ -467,7 +485,6 @@
     return [
       '<article class="contact-stage data-card contact-stage-' + stage + '">',
       '<div class="contact-stage-heading"><div><span class="drawer-kicker">' + title + '</span><h2>' + stageLabel + '</h2></div><div class="contact-stage-heading-actions"><span class="card-kicker">' + rangeText + "</span><button class=\"quiet-button\" type=\"button\" data-feature-action=\"reset-contact-zoom\">Reset zoom</button></div></div>",
-      toolbar || "",
       '<p class="contact-stage-note">' + instruction + "</p>",
       unlocked
         ? '<div class="canvas-wrap contact-stage-canvas-wrap"><canvas id="contact-' + stage + '-canvas" class="contact-canvas contact-stage-canvas" width="1040" height="640" tabindex="0" data-contact-stage="' + stage + '" aria-label="' + title + '. ' + instruction + '"></canvas></div><span class="heatmap-tooltip" data-contact-tooltip="' + stage + '">Hover or tap a cell for coordinates and counts.</span>'
@@ -505,7 +522,7 @@
     if (!contact.selection) {
       return [
         '<aside class="selection-card data-card"><span class="drawer-kicker">Selected region</span><h2>Select a heatmap cell</h2>',
-        "<p>Its records and cluster support then appear here, ready to explore, fold or export.</p>",
+        "<p>View records and cluster support, then explore, fold or export the region.</p>",
         '<dl class="selection-stats"><div><dt>Records in map</dt><dd>' + format(matrix.recordsUsed) + "</dd></div><div><dt>Cluster support</dt><dd>" + format(matrix.totalSupport) + "</dd></div></dl></aside>"
       ].join("");
     }
@@ -592,14 +609,14 @@
 
     return [
       '<div class="page-heading page-heading--menu">',
-      '<div><h1>Viewpoint</h1><p>How many record arms cover each position along one RNA.</p></div>',
+      '<div><h1>Viewpoint</h1><p>Explore interaction coverage along one RNA.</p></div>',
       '<div class="inline-actions">' + renderExportMenu([
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-download-svg">Plot · SVG</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-download-png">Plot · PNG</button>',
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="viewpoint-export-tsv">Coverage bins · TSV</button>'
       ]) + "</div>",
       '</div>',
-      '<section class="analysis-controls data-card">',
+      '<section class="analysis-controls data-card explore-controls" aria-label="Viewpoint data">',
       '<div class="viewpoint-control-grid">',
       renderSelectControl("Anchor RNA", "rna", viewpoint.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "viewpoint-control"),
       renderSelectControl("Partner", "partner", viewpoint.partner, partnerOptions(rnas, viewpoint.rna), "viewpoint-control"),
@@ -624,15 +641,11 @@
         { value: "records", label: "Record count" },
         { value: "support", label: "Cluster support" }
       ], "viewpoint-control"),
-      renderSelectControl("Chimera pattern", "chimeraType", viewpoint.chimeraType, [{ value: "all", label: "All chimera patterns" }].concat(chimeraTypes.map(function (item) { return { value: item.name, label: chimeraLabel(item.name) }; })), "viewpoint-control", { wide: true }),
-      renderSelectControl("Homodimer subset", "homodimer", viewpoint.homodimer || "all", [
-        { value: "all", label: "All records" },
-        { value: "only", label: "Overlap score ≥ 5" },
-        { value: "exclude", label: "Exclude homodimer proxy" }
-      ], "viewpoint-control"),
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-viewpoint">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-viewpoint-selection">Reset selection</button></div>',
       '</div>',
       rangeIssue ? '<p class="notice notice-warning" data-range-issue="viewpoint">' + escape(rangeIssue) + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="generate-viewpoint">Generate</button><button class="quiet-button" type="button" data-feature-action="reset-viewpoint-selection">Reset selection</button><span class="control-hint">' + (viewpoint.rangeMode === "reference" ? "The full mapped reference uses coordinates 1 through its FASTA length; Start and End are ignored." : "With a mapped reference FASTA, Full mapped reference plots the whole RNA, zero-coverage positions included.") + '</span></div>',
+      '<p class="card-note">' + (viewpoint.rangeMode === "reference" ? "The plot spans the full RNA and ignores Start and End." : mappedReference ? "Choose Full mapped reference to include positions with no coverage." : "Add a matching reference FASTA to plot the full RNA.") + '</p>',
+      renderExploreFilters("viewpoint", viewpoint, chimeraTypes),
       '</section>',
       results.ready ? [
         '<section class="viewpoint-layout">',
@@ -651,7 +664,7 @@
 
   function renderViewpointSelection(viewpoint, results, selected) {
     if (!selected) {
-      return '<aside class="selection-card data-card"><span class="drawer-kicker">Selected interval</span><h2>Select a viewpoint bar</h2><p>Its interval and mean coverage then appear here, ready to explore as a region.</p><dl class="selection-stats"><div><dt>Maximum coverage</dt><dd>' + format(results.max) + '</dd></div><div><dt>Resolution</dt><dd>' + format(results.binSize) + ' nt</dd></div></dl></aside>';
+      return '<aside class="selection-card data-card"><span class="drawer-kicker">Selected interval</span><h2>Select a viewpoint bar</h2><p>See the interval and its mean coverage, then explore the region.</p><dl class="selection-stats"><div><dt>Maximum coverage</dt><dd>' + format(results.max) + '</dd></div><div><dt>Resolution</dt><dd>' + format(results.binSize) + ' nt</dd></div></dl></aside>';
     }
 
     return [
@@ -695,13 +708,15 @@
       '</div>',
       // neutral information: the first sentence, the rest on request (on a
       // phone the whole note folds to its title line)
-      '<section class="comparison-note compare-note notice"><details class="compare-note-more" data-open-key="compare-note"' + openAttr("compare-note") + '><summary><strong>What this page can and cannot tell you</strong><span class="compare-note-lead">Only the <b>differential test</b> (panel A) says whether a contact differs between ' + escape(comparison.conditionALabel) + ' and ' + escape(comparison.conditionBLabel) + '.</span><span class="compare-note-toggle" aria-hidden="true"></span></summary>' +
-        '<div class="compare-note-body"><span>It uses the replicates to estimate noise and reports an adjusted p-value (padj) for every 10-nt cell; with one condition unreplicated it still runs, with a warning, and the result is exploratory. The effect map and similarity heatmap only describe the counts: they are not tests. Positions are nucleotides on each sample\'s own RNA, so different strains are compared by position, not by alignment.</span></div></details></section>',
+      '<section class="comparison-note compare-note notice"><details class="compare-note-more" data-open-key="compare-note"' + openAttr("compare-note") + '><summary><strong>Reading the maps</strong><span class="compare-note-lead">Use the <b>differential test</b> (A) to assess significance. The effect and similarity maps (B) describe counts.</span><span class="compare-note-toggle" aria-hidden="true"></span></summary>' +
+        '<div class="compare-note-body"><span>The test estimates variability from replicates and reports adjusted p-values (padj) for tested 10-nt cells. If either condition has only one sample, treat results as exploratory. Different strains are compared by position without sequence alignment.</span></div></details></section>',
       renderCompareNav(),
       '<section class="data-card comparison-datasets" id="compare-sec-datasets">',
-      '<div class="card-title-row"><div><h2>Samples and conditions</h2><span class="card-note">The primary file is the first sample. Add HYB files and assign each to Condition A or B; added files start in Condition B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ((comparison.datasets || []).length === 1 ? ' sample' : ' samples') + '</span></div>',
-      comparison.loading ? '<p class="notice">Parsing ' + escape(comparison.loading.fileName) + ' locally (' + format(comparison.loading.completed + 1) + ' of ' + format(comparison.loading.total) + ')…</p>' : '',
+      '<div class="card-title-row"><div><h2>Samples and conditions</h2><span class="card-note">Check each sample’s label and choose Condition A or B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ((comparison.datasets || []).length === 1 ? ' sample' : ' samples') + '</span></div>',
+      comparison.loading ? '<p class="notice">Parsing ' + escape(comparison.loading.fileName) + ' (' + format(comparison.loading.completed + 1) + ' of ' + format(comparison.loading.total) + ')…</p>' : '',
       comparison.error ? '<p class="notice notice-error">' + escape(comparison.error) + '</p>' : '',
+      (comparison.datasets || []).some(function (dataset) { return !dataset.condition; })
+        ? '<p class="notice notice-warning" role="status">Choose A or B for each unassigned sample before comparing conditions.</p>' : '',
       renderComparisonDatasetTable(comparison),
       renderComparisonRnaPairs(comparison),
       '<div class="inline-actions"><button class="quiet-button" type="button" data-feature-action="choose-comparison-files">Add HYB files</button><span class="card-note">Use at least two biological replicates per condition.</span></div>',
@@ -710,7 +725,7 @@
       // cells, independent of the map settings below
       window.Hyb2DeseqCard ? window.Hyb2DeseqCard.renderCard(state) : "",
       '<section class="analysis-controls data-card" id="compare-sec-maps">',
-      '<div class="card-title-row"><div><h2>Map settings</h2><span class="card-note">Bin size, Measure and Normalisation change only the maps below and their exports; the differential test above uses its own 10-nt cells.</span></div></div>',
+      '<div class="card-title-row"><div><h2>Map settings</h2><span class="card-note">Bin size, measure and normalisation affect these maps and exports only. The differential test uses 10-nt cells.</span></div></div>',
       '<div class="comparison-control-grid">',
       renderTextControl("Condition A label", "conditionALabel", comparison.conditionALabel, "Condition A", "comparison-control"),
       renderTextControl("Condition B label", "conditionBLabel", comparison.conditionBLabel, "Condition B", "comparison-control"),
@@ -726,13 +741,13 @@
         { value: "library", label: "Per million " + normalisationUnit }, { value: "none", label: "Raw mean count" }
       ], "comparison-control"),
       renderSelectControl("Similarity minimum", "similarityMinimum", comparison.similarityMinimum || "1", [
-        { value: "1", label: "Every shared bin (HYB2 default)" }, { value: "2", label: "≥ 2 per condition" }, { value: "5", label: "≥ 5 per condition" },
+        { value: "1", label: "All shared bins" }, { value: "2", label: "≥ 2 per condition" }, { value: "5", label: "≥ 5 per condition" },
         { value: "10", label: "≥ 10 per condition" }, { value: "20", label: "≥ 20 per condition" }, { value: "30", label: "≥ 30 per condition" }, { value: "50", label: "≥ 50 per condition" }
       ], "comparison-control"),
       // display only: bins at the smallest count are white, as in R, and
       // vanish on R's white panel; the grey panel (ggplot's theme_grey) shows them
       renderSelectControl("Similarity panel", "similarityPanel", comparison.similarityPanel || "white", [
-        { value: "white", label: "White (as similarity_heatmap.R)" }, { value: "grey", label: "Light grey (shows bins at the minimum)" }
+        { value: "white", label: "White" }, { value: "grey", label: "Light grey (shows bins at the minimum)" }
       ], "comparison-display"),
       '</div>',
       // the exports are in the page heading's Export menu (K2)
@@ -743,8 +758,8 @@
       result.ready ? [
         '<section class="comparison-summary data-card"><dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' samples</dt><dd>' + format(groupA.length) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' samples</dt><dd>' + format(groupB.length) + '</dd></div><div><dt>Comparable bins</dt><dd>' + format(result.cells.length) + '</dd></div><div><dt>Similarity bins</dt><dd>' + format(result.conservedCells.length) + '</dd></div></dl></section>',
         '<section class="comparison-map-grid">',
-        renderComparisonMap("effect", "Descriptive · Mean log2 effect", comparison.conditionALabel + ' enriched → vermilion · ' + comparison.conditionBLabel + ' enriched → cyan. Not a test: bins with few records can show strong colours by chance; judge a difference with the differential test (A).', result),
-        renderComparisonMap("conserved", "B · Similarity heatmap", "Bins in both conditions" + (result.similarityMinimum > 1 ? " (≥ " + format(result.similarityMinimum) + " each)" : "") + "; the smaller raw count, white at the smallest (" + format(result.similarityFloor) + ") to green at the 95% quantile cap (" + format(result.similarityCap) + ")" + (comparison.similarityPanel === "grey" ? " on a grey panel." : "; on the white panel the smallest bins do not show (choose the grey panel to see them)."), result),
+        renderComparisonMap("effect", "Log₂ ratio of mean counts", 'Vermilion: higher in ' + comparison.conditionALabel + '. Cyan: higher in ' + comparison.conditionBLabel + '. Low counts can exaggerate differences. Use the differential test (A) to assess significance.', result),
+        renderComparisonMap("conserved", "B · Similarity heatmap", "Shared bins" + (result.similarityMinimum > 1 ? " (≥ " + format(result.similarityMinimum) + " per condition)" : "") + ". The smaller raw total sets the colour, from white at the minimum (" + format(result.similarityFloor) + ") to teal at the 95th percentile (" + format(result.similarityCap) + ")." + (comparison.similarityPanel === "grey" ? "" : " Choose light grey to see white bins."), result),
         '</section>',
         renderComparisonSelection(selected, comparison, result),
         comparison.showDataTable ? renderComparisonDataTable(result, comparison, state) : ''
@@ -753,7 +768,7 @@
       window.Hyb2ArcMap ? window.Hyb2ArcMap.renderCard(state.arcMap || window.Hyb2ArcMap.defaultState(), escape) : "",
       window.Hyb2ArcMap && window.Hyb2RegionPanels ? window.Hyb2RegionPanels.renderCard(state.arcMap, state.regionPanels, escape) : "",
       window.Hyb2ArcMap && window.Hyb2FoldingEnergy ? window.Hyb2FoldingEnergy.renderCard(state.arcMap, state.regionPanels, state.foldingEnergy, escape) : "",
-      '<section class="method-note"><strong>Method</strong><span>Each sample\'s record arms are counted in fixed contact bins; each condition is the mean of its samples, optionally per million ' + normalisationUnit + ', and the effect map shows log2((A + pseudocount) / (B + pseudocount)). The similarity heatmap follows HYB2 plot_similarity_map and similarity_heatmap.R: each condition\'s samples are summed into one raw contact map (as if their .hyb files were concatenated), bins below the similarity minimum are dropped from each map, and a bin present in both maps shows the smaller count.</span></section>'
+      '<section class="method-note"><strong>Method</strong><span>For each bin, we add a pseudocount to each condition’s mean before calculating log₂(A / B). This keeps the ratio defined when a mean is zero. The pseudocount is 0.5 for raw counts or 1 for counts per million ' + normalisationUnit + '. Similarity uses the smaller raw total where both conditions meet the minimum.</span></section>'
     ].join("");
   }
 
@@ -766,7 +781,7 @@
       item + 'data-feature-action="comparison-download-png">Effect map · PNG</button>' +
       item + 'data-feature-action="comparison-export-tsv">Comparison bins · TSV</button>' +
       item + 'data-feature-action="comparison-export-deseq-counts">HYB2 count table · TSV<small>For R: raw counts per bin, one column per sample</small></button>' +
-      item + 'data-feature-action="comparison-export-hyb2-names">HYB2 names.table<small>For R: headerless (sample, condition), as HYB2\'s DESeq_run.R reads it</small></button>' +
+      item + 'data-feature-action="comparison-export-hyb2-names">HYB2 names.table<small>For R: sample and condition, no header</small></button>' +
       '</div></details>';
   }
 
@@ -793,7 +808,9 @@
       // is a badge in the same column as Remove
       '<div class="data-table-wrap comparison-dataset-table"><table class="data-table"><thead class="nowrap"><tr><th class="compare-dataset-name">File</th><th>Label</th><th>Condition</th><th class="num">Valid records</th><th class="num">Support</th><th class="compare-dataset-action" aria-label="Role"></th></tr></thead><tbody>',
       datasets.map(function (dataset) {
-        return '<tr><td class="cell-truncate" title="' + attribute(dataset.fileName) + '">' + escape(dataset.fileName) + '</td><td><input type="text" name="dataset-label" autocomplete="off" spellcheck="false" value="' + attribute(dataset.label || "") + '" data-feature="comparison-dataset" data-key="label" data-dataset-id="' + attribute(dataset.id) + '" aria-label="' + attribute("Label for " + (dataset.fileName || dataset.id)) + '"></td><td><select data-feature="comparison-dataset" data-key="condition" data-dataset-id="' + attribute(dataset.id) + '" name="dataset-condition" aria-label="' + attribute("Condition for " + (dataset.fileName || dataset.id)) + '"><option value="A"' + (dataset.condition === "A" ? " selected" : "") + '>Condition A</option><option value="B"' + (dataset.condition === "B" ? " selected" : "") + '>Condition B</option></select></td><td class="num">' + format(dataset.summary.validRecords) + '</td><td class="num">' + format(dataset.summary.supportInteractions) + '</td><td class="compare-dataset-action">' + (dataset.id === "primary" ? '<span class="compare-badge" title="The file loaded on the Data page; it cannot be removed here">Primary</span>' : '<button class="quiet-button" type="button" data-feature-action="remove-comparison-dataset" data-dataset-id="' + attribute(dataset.id) + '" aria-label="' + attribute("Remove " + (dataset.fileName || dataset.id)) + '">Remove</button>') + '</td></tr>';
+        return '<tr><td class="cell-truncate" title="' + attribute(dataset.fileName) + '">' + escape(dataset.fileName) + '</td><td><input type="text" name="dataset-label" autocomplete="off" spellcheck="false" value="' + attribute(dataset.label || "") + '" data-feature="comparison-dataset" data-key="label" data-dataset-id="' + attribute(dataset.id) + '" aria-label="' + attribute("Label for " + (dataset.fileName || dataset.id)) + '"></td><td><select data-feature="comparison-dataset" data-key="condition" data-dataset-id="' + attribute(dataset.id) + '" name="dataset-condition" aria-label="' + attribute("Condition for " + (dataset.fileName || dataset.id)) + '">' +
+          (!dataset.condition ? '<option value="" selected disabled>Unassigned</option>' : '') +
+          '<option value="A"' + (dataset.condition === "A" ? " selected" : "") + '>Condition A</option><option value="B"' + (dataset.condition === "B" ? " selected" : "") + '>Condition B</option></select></td><td class="num">' + format(dataset.summary.validRecords) + '</td><td class="num">' + format(dataset.summary.supportInteractions) + '</td><td class="compare-dataset-action">' + (dataset.id === "primary" ? '<span class="compare-badge" title="The file loaded on the Data page; it cannot be removed here">Primary</span>' : '<button class="quiet-button" type="button" data-feature-action="remove-comparison-dataset" data-dataset-id="' + attribute(dataset.id) + '" aria-label="' + attribute("Remove " + (dataset.fileName || dataset.id)) + '">Remove</button>') + '</td></tr>';
       }).join(""),
       '</tbody></table></div>',
       // empty or repeated labels: the differential test card blocks its run
@@ -841,7 +858,7 @@
     return [
       '<section class="selection-card data-card comparison-selection"><span class="drawer-kicker">Selected comparison bin</span>',
       '<h2>' + range(selected.x, selected.x + result.binSize - 1) + ' × ' + range(selected.y, selected.y + result.binSize - 1) + '</h2>',
-      '<dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' mean</dt><dd>' + format(selected.conditionA) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' mean</dt><dd>' + format(selected.conditionB) + '</dd></div><div><dt>Log2 effect</dt><dd>' + format(selected.effect) + '</dd></div><div><dt>Samples present</dt><dd>' + format(selected.presentDatasets) + '</dd></div><div><dt>Similarity</dt><dd>' + format(selected.similarity) + '</dd></div></dl>',
+      '<dl class="selection-stats"><div><dt>' + escape(comparison.conditionALabel) + ' mean</dt><dd>' + format(selected.conditionA) + '</dd></div><div><dt>' + escape(comparison.conditionBLabel) + ' mean</dt><dd>' + format(selected.conditionB) + '</dd></div><div><dt>Log₂ ratio</dt><dd>' + format(selected.effect) + '</dd></div><div><dt>Samples present</dt><dd>' + format(selected.presentDatasets) + '</dd></div><div><dt>Similarity</dt><dd>' + format(selected.similarity) + '</dd></div></dl>',
       renderComparisonDatasetValues(selected, comparison),
       '<div class="inline-actions"><button class="button" type="button" data-feature-action="comparison-explore-region">Explore RNA X region</button><button class="quiet-button" type="button" data-feature-action="comparison-export-selected">Export sample values</button><button class="quiet-button" type="button" data-feature-action="toggle-comparison-data">' + (comparison.showDataTable ? "Hide data table" : "Open data table") + '</button></div>',
       '</section>'
@@ -873,7 +890,7 @@
   }
 
   const COMPARISON_TABLE_SORTS = [
-    { value: "effect", label: "Largest |log2 effect|" },
+    { value: "effect", label: "Largest |log₂ ratio|" },
     { value: "similarity", label: "Largest similarity" },
     { value: "position", label: "Position (X, then Y)" }
   ];
@@ -958,7 +975,7 @@
       '<span class="card-note" data-comparison-table-note aria-live="polite">' + comparisonTableNote(view, total) + '</span>',
       '</div>',
       '<div class="virtual-table-frame comparison-table-frame">',
-      '<div class="comparison-table-head" role="row"><span class="num">X interval</span><span class="num">Y interval</span><span class="num">' + escape(comparison.conditionALabel) + ' mean</span><span class="num">' + escape(comparison.conditionBLabel) + ' mean</span><span class="num">Log2 effect</span><span class="num">Samples present</span><span class="num">Similarity</span></div>',
+      '<div class="comparison-table-head" role="row"><span class="num">X interval</span><span class="num">Y interval</span><span class="num">' + escape(comparison.conditionALabel) + ' mean</span><span class="num">' + escape(comparison.conditionBLabel) + ' mean</span><span class="num">Log₂ ratio</span><span class="num">Samples present</span><span class="num">Similarity</span></div>',
       '<div class="virtual-table comparison-virtual-table" data-comparison-table role="region" aria-label="Comparison bins" tabindex="0">',
       // the spacer clips the rows, so rows past its end never stretch the scroll range
       '<div class="comparison-table-spacer" data-comparison-spacer style="height:' + view.spacer + 'px">',
@@ -988,15 +1005,16 @@
   function renderRegionContactSelection(region) {
     const contact = region.contactSelection;
     if (!contact) return "";
+    const viewpoint = contact.source === "viewpoint";
     const normalisedPair = region.rna !== region.partner && contact.orientation !== "original";
     const direction = normalisedPair ? "Normalised pairs (both arm orders)" : contact.includeReverse ? "Both directions" : "RNA 1 → RNA 2 only";
-    const details = [contact.label, direction];
+    const details = viewpoint ? [] : [contact.label, direction];
     if (contact.chimeraType !== "all") details.push(chimeraLabel(contact.chimeraType));
     if (contact.homodimer !== "all") details.push(contact.homodimer === "only" ? "Homodimer proxy only" : "Exclude homodimer proxy");
     return [
-      '<div class="control-actions"><span class="control-hint"><strong>Contact map selection</strong> · ' + escape(details.join(" · ")) + '. Editing the region clears these restrictions.</span>',
-      normalisedPair ? "" : '<button class="quiet-button" type="button" data-feature-action="region-toggle-reverse">' + (contact.includeReverse ? "Use map direction only" : "Include reverse direction") + '</button>',
-      '<button class="quiet-button" type="button" data-feature-action="region-clear-contact">Clear map restrictions</button></div>'
+      '<div class="control-actions"><span class="control-hint"><strong>' + (viewpoint ? "Viewpoint filters" : "Contact map selection") + '</strong> · ' + escape(details.join(" · ")) + '. Editing the region clears these restrictions.</span>',
+      viewpoint || normalisedPair ? "" : '<button class="quiet-button" type="button" data-feature-action="region-toggle-reverse">' + (contact.includeReverse ? "Use map direction only" : "Include reverse direction") + '</button>',
+      '<button class="quiet-button" type="button" data-feature-action="region-clear-contact">' + (viewpoint ? "Clear filters" : "Clear map restrictions") + '</button></div>'
     ].join("");
   }
 
@@ -1019,10 +1037,16 @@
     // for it; a failed query shows its reason the same way.
     const rangeIssue = window.Hyb2Data.regionRangeIssue(region, window.Hyb2PageData ? window.Hyb2PageData.regionLimits(state, region) : null);
     const rangeNotice = rangeIssue || (!loading && results.reason) || "";
-    const partnerRangeReason = "Choose a Partner RNA first: Partner start and Partner end are coordinates on that RNA.";
+    const partnerRangeReason = "Choose a partner to set its coordinates.";
+    const showResults = region.rna && region.start !== "" && region.end !== "" && !rangeIssue;
 
     return [
-      '<div class="page-heading"><div><h1>Region explorer</h1><p>Find interactions that overlap a chosen RNA region.</p></div></div>',
+      '<div class="page-heading page-heading--menu"><div><h1>Region explorer</h1><p>Find interactions that overlap a chosen RNA region.</p></div>',
+      showResults && results.records.length ? '<div class="inline-actions">' + renderExportMenu([
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-csv">Records · CSV</button>',
+        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-hyb">Records · HYB</button>'
+      ]) + "</div>" : "",
+      "</div>",
       '<section class="analysis-controls data-card">',
       renderRegionContactSelection(region),
       '<div class="region-control-grid">',
@@ -1037,13 +1061,13 @@
       ], "region-control"),
       renderSelectControl("Partner", "partner", region.partner, partnerOptions, "region-control"),
       // A partner range belongs to one RNA: both fields wait for a Partner RNA.
-      renderTextControl("Partner start", "partnerStart", region.partner ? region.partnerStart : "", region.partner ? "Optional" : "Needs a Partner RNA", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
-      renderTextControl("Partner end", "partnerEnd", region.partner ? region.partnerEnd : "", region.partner ? "Optional" : "Needs a Partner RNA", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
+      renderTextControl("Partner start", "partnerStart", region.partner ? region.partnerStart : "", region.partner ? "Optional" : "Pick partner", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
+      renderTextControl("Partner end", "partnerEnd", region.partner ? region.partnerEnd : "", region.partner ? "Optional" : "Pick partner", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
       "</div>",
       rangeNotice ? '<p class="notice notice-warning" data-range-issue="region">' + escape(rangeNotice) + "</p>" : "",
-      '<div class="control-actions"><button class="button" type="button" data-feature-action="explore-region">Explore</button><span class="control-hint">Coordinates are inclusive, as in the records.</span></div>',
+      '<div class="control-actions"><button class="button" type="button" data-feature-action="explore-region">Explore</button><span class="control-hint">Positions start at 1 and include both endpoints.</span></div>',
       "</section>",
-      region.rna && region.start !== "" && region.end !== "" && !rangeIssue ? [
+      showResults ? [
         '<section class="region-results">',
         '<div class="region-summary data-card"><div class="card-title-row"><div><h2>' + escape(region.rna) + ":" + range(region.start, region.end) + '</h2><span class="card-note">' + (loading ? "Loading matching records…" : format(results.records.length) + " matching records · profile bins " + format(results.profileBinSize) + " nt") + (region.partner && region.partnerStart !== "" && region.partnerEnd !== "" ? " · " + escape(region.partner) + ":" + range(region.partnerStart, region.partnerEnd) : "") + '</span></div></div>',
         results.profileBinSizeAdjusted ? '<p class="notice notice-warning">The profile resolution was increased to ' + format(results.profileBinSize) + ' nt per bin to keep the plot responsive.</p>' : '',
@@ -1079,8 +1103,8 @@
       return [
         '<section class="reference-panel data-card"><div><span class="drawer-kicker">Reference sequence unavailable</span><h2>' + (loaded ? "The loaded FASTA has no sequence for " + escape(region && region.rna || "this RNA") + "." : "Add a reference FASTA to extract this region.") + "</h2>",
         "<p>" + (loaded
-          ? "Add the FASTA that holds it (it joins " + escape(state.fasta.fileName || "the loaded reference") + "), or match the name to a loaded sequence in the Data panel."
-          : "Records stay available without a FASTA, but the region's sequence needs one.") + "</p></div>",
+          ? "Add a FASTA containing this RNA, or match it to an existing sequence in Data."
+          : "You can still explore matching records.") + "</p></div>",
         '<button class="button" type="button" data-feature-action="' + (loaded ? "add-fasta" : "choose-fasta") + '">' + (loaded ? "Add FASTA" : "Add reference FASTA") + "</button></section>"
       ].join("");
     }
@@ -1119,10 +1143,7 @@
   function renderRegionRecords(records, showAll) {
     const limit = showAll ? 100 : 20;
     return [
-      '<section class="data-card region-records"><div class="card-title-row"><h2>Matching records</h2><div class="inline-actions">' + renderExportMenu([
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-csv">Records · CSV</button>',
-        '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="region-export-hyb">Records · HYB</button>'
-      ]) + "</div></div>",
+      '<section class="data-card region-records"><div class="card-title-row"><h2>Matching records</h2></div>',
       // K3: coordinates and counts right-aligned, long RNA names truncated
       // with their full name in title, headers on one line
       '<div class="data-table-wrap"><table class="data-table region-records-table"><thead class="nowrap"><tr><th>Sequence ID</th><th>RNA 1</th><th class="num">Region 1 <span class="unit">(nt)</span></th><th>RNA 2</th><th class="num">Region 2 <span class="unit">(nt)</span></th><th>Chimera type</th><th class="num">Support</th></tr></thead><tbody>',
@@ -1136,7 +1157,7 @@
   }
 
   function renderEmptyRegion(rangeIssue) {
-    return '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Region explorer</span><h2>' + (rangeIssue ? "Correct the coordinates above to explore a region." : "Choose an RNA region to start.") + '</h2><p>Its matching records, partners and sequence then appear here.</p></div></section>';
+    return '<section class="placeholder-card"><div class="placeholder-inner"><span class="placeholder-label">Region explorer</span><h2>' + (rangeIssue ? "Correct the coordinates above." : "Choose an RNA region to start.") + '</h2><p>Select Explore to see matching records and partners.</p></div></section>';
   }
 
   // RNA Structure, top to bottom: what this browser can fold (①), the setup
@@ -1169,7 +1190,7 @@
     const value = structure.evidenceDatasets || "all";
     const options = [
       { value: "all", label: "All loaded samples on these RNAs" },
-      { value: "scope", label: "Analysis scope (Samples analysed) only" }
+      { value: "scope", label: "Selected samples only" }
     ];
     if (datasets.length > 1) {
       datasets.forEach(function (dataset) {
@@ -1236,7 +1257,7 @@
     // Why the Predict button is disabled, said next to it.
     const unavailableReason = !unavailable ? "" :
       sequenceInfo.error ? sequenceInfo.error :
-      !sequenceInfo.sequence ? "Choose an RNA and region, a HYB record or paste a sequence first." :
+      !sequenceInfo.sequence ? "Provide a sequence using the selected source." :
       cplfold && cplfoldLengthUnavailable ? cplfoldRunReason(length, structure) :
       !cplfold && length > 3000 ? "The browser folds at most 3,000 nt with ViennaRNA; choose a shorter region." :
       !cplfold && length > 2000 && !structure.allowLarge ? "Tick the large-fold confirmation under Options to fold more than 2,000 nt." : "";
@@ -1260,21 +1281,21 @@
         { value: "two", label: "Two regions" }
       ], "structure-control"),
       // Pasting needs no HYB evidence: Sequence source offers it only with Sequence only.
-      twoStrands ? '<p class="card-note">Two regions (of one RNA, of two RNAs or the same region twice) fold as strands A and B, each 5′→3′; the sequence between them is not folded. ' + (steps.evidence === "guided" ? "To paste two sequences, set Evidence to Sequence only." : "To paste two sequences, set Sequence source to Paste sequence.") + "</p>" : "",
+      twoStrands && structure.source !== "paste" ? '<p class="card-note">Regions 1 and 2 fold as strands A and B, each 5′→3′. Any sequence between them is excluded. ' + (steps.evidence === "guided" ? "To paste sequences, choose Sequence only, then Paste sequence." : "To enter both strands manually, choose Paste sequence.") + "</p>" : "",
       renderSelectControl("Sequence source", "source", structure.source, sourceOptions, "structure-control"),
       structure.source === "reference" ? [
         renderSelectControl(twoStrands ? "Region 1 RNA (strand A)" : "RNA", "rna", structure.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
         '<div class="control-grid">' + renderTextControl(twoStrands ? "Region 1 start" : "Start", "start", structure.start, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl(twoStrands ? "Region 1 end" : "End", "end", structure.end, "End", "structure-control", "number", { min: 1, step: 1 }) + "</div>"
       ].join("") : "",
       structure.source === "record" ? renderSelectControl("HYB record", "selectedRecordIndex", String(structure.selectedRecordIndex === null ? "" : structure.selectedRecordIndex), [{ value: "", label: "Choose a loaded record" }].concat(selectableRecords.map(function (record) { return { value: String(record.index), label: record.id + " · " + record.rnaOne + "–" + record.rnaTwo }; })), "structure-control") : "",
-      structure.source === "record" ? '<div class="notice notice-warning"><strong>Hybrid-read sequence:</strong> the chimeric sequence stored in the record, not necessarily a complete reference RNA or region.</div>' : "",
+      structure.source === "record" ? '<div class="notice notice-warning">A HYB record\'s sequence is one chimeric read, both arms joined: not necessarily a whole RNA or a region of it.</div>' : "",
       structure.source === "paste" ? '<label class="control-field"><span>' + (twoStrands ? "RNA A sequence" : "Paste RNA sequence") + '</span><textarea class="sequence-textarea" rows="6" name="pastedSequence" spellcheck="false" autocomplete="off" autocapitalize="off" data-feature="structure-control" data-key="pastedSequence" placeholder="ACGU…">' + escape(structure.pastedSequence || "") + "</textarea></label>" : "",
       twoStrands && structure.source === "reference" ? [
         renderSelectControl("Region 2 RNA (strand B)", "secondRna", structure.secondRna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
         '<div class="control-grid">' + renderTextControl("Region 2 start", "secondStart", structure.secondStart, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl("Region 2 end", "secondEnd", structure.secondEnd, "End", "structure-control", "number", { min: 1, step: 1 }) + '</div>',
         cplcofoldHomodimerChoice(structure) ? renderHomodimerOnlyControl(structure) : ""
       ].join("") : "",
-      twoStrands && structure.source === "paste" ? '<label class="control-field"><span>RNA B sequence</span><textarea class="sequence-textarea" rows="4" name="cplfoldSequenceTwo" spellcheck="false" autocomplete="off" autocapitalize="off" data-feature="structure-control" data-key="cplfoldSequenceTwo" placeholder="ACGU…">' + escape(structure.cplfoldSequenceTwo || "") + '</textarea><small>The first box is RNA A. Alternatively paste A&amp;B there and leave RNA B empty.</small></label>' : "",
+      twoStrands && structure.source === "paste" ? '<label class="control-field"><span>RNA B sequence</span><textarea class="sequence-textarea" rows="4" name="cplfoldSequenceTwo" spellcheck="false" autocomplete="off" autocapitalize="off" data-feature="structure-control" data-key="cplfoldSequenceTwo" placeholder="ACGU…">' + escape(structure.cplfoldSequenceTwo || "") + '</textarea><small>Enter one strand per box, or paste A&amp;B in RNA A and leave RNA B empty.</small></label>' : "",
       sequenceInfo.error ? '<div class="notice notice-warning">' + escape(sequenceInfo.error) + "</div>" : "",
       renderStructureLengthBar(length, cplfold ? "cplfold" : "viennarna", structure, lengthNotice),
       renderStructurePreparation(sequenceInfo, structure)
@@ -1321,7 +1342,7 @@
         : '<button class="button" type="button" data-feature-action="predict-structure" data-focus-key="structure-run"' + (unavailable || capacityRunning ? " disabled" : "") + ">" + actionLabel + "</button>",
       capacityRunning ? '<p class="structure-run-reason" role="note">Wait for the capacity test above to finish.</p>' : "",
       !running && unavailableReason ? '<p class="structure-run-reason" role="note">Cannot run yet: ' + escape(unavailableReason) + "</p>" : "",
-      needsMeasure && !running ? '<button class="button button-secondary structure-run-measure" type="button" data-feature-action="probe-cplfold-capacity">Measure this browser</button>' : "",
+      needsMeasure && !running ? '<button class="button button-secondary structure-run-measure" type="button" data-feature-action="probe-cplfold-capacity">Check browser capacity</button>' : "",
       !running && !unavailableReason && lengthNotice && !result ? '<p class="structure-run-note" role="note">' + escape(lengthNotice) + "</p>" : "",
       "</div>",
       "</div>",
@@ -1399,12 +1420,12 @@
       return "wait for the capacity test to finish.";
     }
     if (cplfoldCapacityState(structure).state === "stale") {
-      return "CPLfold settings changed; measure this browser again for " + format(length) + " nt.";
+      return "CPLfold settings changed; check browser capacity again for " + format(length) + " nt.";
     }
     if (capacity.status !== "ready") {
-      return format(length) + " nt is above the " + format(capacity.baselineLength) + " nt baseline; measure this browser first.";
+      return format(length) + " nt exceeds the " + format(capacity.baselineLength) + " nt baseline. Check browser capacity first.";
     }
-    return format(length) + " nt is above the " + format(capacity.recommendedLength) + " nt measured for these settings; choose a shorter region, reduce the search settings or measure again.";
+    return format(length) + " nt exceeds the " + format(capacity.recommendedLength) + " nt limit for these settings. Shorten the region, reduce the search settings or check again.";
   }
 
   // The CPLfold capacity as the page shows it:
@@ -1449,24 +1470,24 @@
         '<section class="structure-capacity-strip is-compact" aria-label="What this browser can fold" aria-live="polite">',
         '<div class="capacity-line">',
         probing
-          ? '<strong>Measuring this browser…</strong><span class="capacity-hint">' + escape(structure.message || "Running a " + format(capacity.probeLength || 75) + " nt CPLfold fold.") + '</span><span class="progress-bar capacity-progress" role="progressbar" aria-label="CPLfold browser capacity test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span style="width:' + progress + '%"></span></span><button class="button button-secondary button-compact" type="button" data-feature-action="cancel-structure">Cancel capacity test</button>'
-          : '<strong>How long can this browser fold?</strong><span class="capacity-hint">ViennaRNA up to 2,000 nt · CPLfold baseline ' + format(capacity.baselineLength) + " nt, up to " + format(capacity.hardCeiling) + " nt after a one-time test</span>" + measureButton("Test", cplfold),
+          ? '<strong>Checking browser capacity…</strong><span class="capacity-hint">' + escape(structure.message || "Testing CPLfold with " + format(capacity.probeLength || 75) + " nt.") + '</span><span class="progress-bar capacity-progress" role="progressbar" aria-label="CPLfold browser capacity test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span style="width:' + progress + '%"></span></span><button class="button button-secondary button-compact" type="button" data-feature-action="cancel-structure">Cancel capacity test</button>'
+          : '<strong>Browser limits</strong><span class="capacity-hint">ViennaRNA: 2,000 nt (3,000 with confirmation) · CPLfold: ' + format(capacity.baselineLength) + " nt (up to " + format(capacity.hardCeiling) + " after checking)</span>" + measureButton("Check browser capacity", cplfold),
         "</div>",
         "</section>"
       ].join("");
     }
     let cplfoldText = "";
     let cplfoldNote = "";
-    let button = measureButton("Measure again", false);
+    let button = measureButton("Check again", false);
     if (view.state === "ready") {
       cplfoldText = view.stored
         ? "Last measured: " + format(capacity.recommendedLength) + " nt on this browser"
         : "✓ Up to " + format(capacity.recommendedLength) + " nt on this browser";
       cplfoldNote = "current CPLfold settings" + (view.stored && view.testedAt ? " · measured " + formatShortDate(view.testedAt) : (capacity.foldElapsedMs ? " · " + format(capacity.probeLength) + " nt in " + formatDuration(capacity.foldElapsedMs) : ""));
     } else if (view.state === "stale") {
-      cplfoldText = "Settings changed — measure again";
-      cplfoldNote = (view.previous ? "Last measured " + format(view.previous) + " nt with other settings. " : "") + "Baseline " + format(capacity.baselineLength) + " nt until then.";
-      button = measureButton("Measure again", cplfold);
+      cplfoldText = "Settings changed";
+      cplfoldNote = (view.previous ? "Last measured " + format(view.previous) + " nt with other settings. " : "") + "Limit until the next check: " + format(capacity.baselineLength) + " nt.";
+      button = measureButton("Check browser capacity", cplfold);
     } else {
       cplfoldText = view.state === "error" ? "The capacity test did not finish" : "Capacity test cancelled";
       cplfoldNote = (capacity.message ? capacity.message + " " : "") + "Baseline " + format(capacity.baselineLength) + " nt remains.";
@@ -1476,7 +1497,7 @@
     return [
       '<section class="structure-capacity-strip is-expanded" aria-label="What this browser can fold" aria-live="polite">',
       '<h2 class="capacity-title visually-hidden">What this browser can fold</h2>',
-      '<div class="capacity-row' + (!cplfold ? " is-current" : "") + '"><span class="capacity-engine">ViennaRNA</span><span class="capacity-value">up to 2,000 nt · 3,000 with confirmation · no test needed</span></div>',
+      '<div class="capacity-row' + (!cplfold ? " is-current" : "") + '"><span class="capacity-engine">ViennaRNA</span><span class="capacity-value">2,000 nt (3,000 with confirmation)</span></div>',
       '<div class="capacity-row capacity-row-cplfold is-' + view.state + (cplfold ? " is-current" : "") + '"><span class="capacity-engine">CPLfold</span><span class="capacity-value"><strong>' + escape(cplfoldText) + "</strong><small>" + escape(cplfoldNote) + "</small></span>" + button + "</div>",
       '<div class="capacity-row capacity-row-longer"><span class="capacity-engine">Longer RNA?</span><span class="capacity-value">' + (desktopCta ? desktopCta + '<small>or the command line: <a href="./local-cplfold.html" target="_blank" rel="noopener">Run longer sequences locally ↗</a></small>' : '<a href="./local-cplfold.html" target="_blank" rel="noopener">Run longer sequences locally ↗</a>') + "</span></div>",
       "</section>"
@@ -1735,7 +1756,7 @@
   // its pre-run copy and downloads.
   function renderStructurePreparation(sequenceInfo, structure) {
     if (!sequenceInfo.sequence) {
-      return '<div class="structure-placeholder"><span class="placeholder-label">Waiting for a sequence</span><p>A reference region needs a mapped FASTA; you can also fold a record’s sequence or paste A, C, G and U.</p></div>';
+      return "";
     }
 
     // An invalid sequence (unsupported characters, several records, too
@@ -2349,7 +2370,7 @@
   // single file to hash (its summary never gets a digest), so each of its
   // files is listed with its own SHA-256.
   function hybFingerprints(state) {
-    const text = function (sha256, unavailable) { return sha256 || (unavailable ? "Unavailable" : "Calculating locally…"); };
+    const text = function (sha256, unavailable) { return sha256 || (unavailable ? "Unavailable" : "Calculating…"); };
     const source = window.Hyb2UI && typeof window.Hyb2UI.sourceHyb === "function" ? window.Hyb2UI.sourceHyb(state) : null;
     if (source && Array.isArray(source.datasets) && source.datasets.length) {
       return source.datasets.map(function (dataset) {
@@ -2382,7 +2403,7 @@
         unmatched > 0, renderFastaMapping(state), unmatched > 0));
     }
     parts.push(drawerFold("data-reproducibility", "Reproducibility", "Versions and file fingerprints for your methods section", false,
-      '<div class="files-section"><span>App version: <code class="mono">0.5.0</code></span><span>Git commit: <code class="mono hash-value">' + escape(buildCommit || "Local development build") + '</code></span>' + hybFingerprints(state) + (fasta ? '<span>FASTA SHA-256: <code class="mono hash-value">' + escape(fasta.sha256 || (fasta.sha256Unavailable ? "Unavailable" : "Calculating locally…")) + "</code></span>" : "") + "</div>"));
+      '<div class="files-section"><span>App version: <code class="mono">0.5.0</code></span><span>Git commit: <code class="mono hash-value">' + escape(buildCommit || "Local development build") + '</code></span>' + hybFingerprints(state) + (fasta ? '<span>FASTA SHA-256: <code class="mono hash-value">' + escape(fasta.sha256 || (fasta.sha256Unavailable ? "Unavailable" : "Calculating…")) + "</code></span>" : "") + "</div>"));
     return parts.join("");
   }
 
@@ -2405,6 +2426,7 @@
       return "";
     }
     const conditionLabel = function (condition) {
+      if (!condition) return "Unassigned";
       const label = condition === "B" ? comparison.conditionBLabel : comparison.conditionALabel;
       return "condition " + (condition === "B" ? "B" : "A") + (label ? " (" + label + ")" : "");
     };

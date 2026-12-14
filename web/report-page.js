@@ -67,7 +67,7 @@
         target.appendChild(diagram);
       }
     } catch (error) {
-      target.textContent = "The printable structure diagram is unavailable. Use the Structure page SVG export.";
+      target.textContent = "The printable structure diagram is unavailable. Use the RNA structure page SVG export.";
     }
   }
 
@@ -217,16 +217,16 @@
     const derived = { contact: false, viewpoint: false, region: false, comparison: false };
 
     if (reportState.contact && !reportState.contact.matrix && reportState.contact.rnaX && reportState.contact.rnaY) {
-      reportState.contact.matrix = { ready: false, reason: "Contact Map is still being prepared for the report snapshot.", cells: [] };
+      reportState.contact.matrix = { ready: false, reason: "Contact map is still being prepared for the report snapshot.", cells: [] };
     }
     if (reportState.viewpoint && !reportState.viewpoint.results) {
       reportState.viewpoint.results = { ready: false, bins: [], records: [], reason: "Viewpoint is still being prepared for the report snapshot." };
     }
     if (reportState.region && !reportState.region.results) {
-      reportState.region.results = { records: [], partners: [], profile: [], support: 0, reason: "Region Explorer is still being prepared for the report snapshot." };
+      reportState.region.results = { records: [], partners: [], profile: [], support: 0, reason: "Region explorer is still being prepared for the report snapshot." };
     }
     if (reportState.comparison && !reportState.comparison.result) {
-      reportState.comparison.result = { ready: false, cells: [], conservedCells: [], reason: reportState.comparison.loading ? "Finish parsing the selected local datasets before generating or exporting a comparison." : "Comparison is still being prepared for the report snapshot." };
+      reportState.comparison.result = { ready: false, cells: [], conservedCells: [], reason: reportState.comparison.loading ? "Finish parsing the selected files before generating or exporting a comparison." : "Comparison is still being prepared for the report snapshot." };
     }
 
     const generatedAt = new Date().toISOString();
@@ -251,6 +251,10 @@
   function renderHero(context) {
     const summary = context.state.summary || {};
     const fileName = summary.fileName || "Untitled HYB file";
+    const scope = context.record && context.record.scope;
+    // Source already names the files here. Keep the standalone export description intact.
+    const scopeNote = scope && scope.kind === "session_snapshot"
+      ? scope.description.replace(" (" + fileName + ")", "") : scope && scope.description;
     return [
       '<header class="report-hero">',
       '  <div class="report-hero-top">',
@@ -264,7 +268,7 @@
       '      <details class="export-menu report-export-menu">',
       '        <summary class="button button-secondary">Export</summary>',
       '        <div class="export-menu-list" role="menu" aria-label="Export the report">',
-      '          <button class="export-menu-item" type="button" role="menuitem" data-action="report-export" data-audience="people">For people<small>' + escape(EXPORT_TEXT.people[2]) + "</small></button>",
+      '          <button class="export-menu-item" type="button" role="menuitem" data-action="report-export" data-audience="people">' + escape(EXPORT_TEXT.people[0]) + '<small>' + escape(EXPORT_TEXT.people[2]) + "</small></button>",
       '          <button class="export-menu-item" type="button" role="menuitem" data-action="report-export" data-audience="package">Result package<small>' + escape(EXPORT_TEXT.package[2]) + "</small></button>",
       "        </div>",
       "      </details>",
@@ -273,11 +277,11 @@
       '  <div class="report-hero-copy">',
       '    <span class="report-kicker">Local session snapshot</span>',
       '    <h1>Analysis report</h1>',
-      '    <p class="report-lede">The analysis at a glance: configured analyses, their results, selected intervals and the details to reproduce them.</p>',
+      '    <p class="report-lede">Review results, selected intervals and settings for this session.</p>',
       '    <div class="report-hero-meta"><span><strong>Scope</strong> ' + escape(context.record ? context.record.scope.label : "Session report") + '</span><span><strong>Source</strong> <code>' + escape(fileName) + '</code></span><span><strong>Generated</strong> ' + timeTag(context.generatedAt) + '</span><span><strong>Version</strong> <code>HYB2 Web Lite ' + escape(REPORT_VERSION) + (window.HYB2_BUILD && window.HYB2_BUILD.commit ? " · " + escape(String(window.HYB2_BUILD.commit).slice(0, 12)) : "") + '</code></span>' + (context.record ? '<span><strong>Run</strong> <code>' + escape(context.record.run.id) + "</code></span>" : "") + '<span class="report-status is-ready">Processed locally</span></div>',
-      context.record ? '    <p class="report-scope-note">' + escape(pageText(context.record.scope.description)) + "</p>" : "",
+      scopeNote ? '    <p class="report-scope-note">' + escape(pageText(scopeNote)) + "</p>" : "",
       "  </div>",
-      '  <p class="report-print-note">Use your browser\'s Print dialog and choose <strong>Save as PDF</strong>. The report is generated in this tab and no data is uploaded.</p>',
+      '  <p class="report-print-note">In the print dialog, choose <strong>Save as PDF</strong>. Nothing is uploaded.</p>',
       "</header>"
     ].join("");
   }
@@ -303,13 +307,13 @@
         metric("Unique RNAs", formatNumber(summary.uniqueRNAs), "Distinct names across both arms · R03"),
         metric("RNA pairs", formatNumber(summary.uniquePairs), "Normalised pair identities · R04"),
         metric("Cluster support", formatNumber(summary.supportInteractions), "Support units retained from HYB metadata · R05"),
-        metric("Reference FASTA", fastaValue, fastaDetail + (fasta ? " · R07, R08" : "")),
+        included(context, "reference") ? metric("Reference FASTA", fastaValue, fastaDetail + (fasta ? " · R07, R08" : "")) : "",
         "</div>",
         '<div class="report-grid report-analysis-grid report-summary-breakdown">',
         '<div class="report-subsection"><h3>Top interacting RNAs</h3>' + renderTopRnaTable(summary.rnaCounts) + dataNote(context, "tables/top_rnas.tsv") + '</div>',
         '<div class="report-subsection"><h3>Top RNA pairs</h3>' + renderTopPairTable(summary.pairCounts) + dataNote(context, "tables/top_rna_pairs.tsv") + '</div>',
         "</div>",
-        '<div class="report-callout"><strong>Report scope</strong><span>Tables and inline visuals are bounded for reliable browser printing. Existing page-level CSV, TSV, HYB, SVG, PNG, FASTA, and structure exports remain the complete data path.</span></div>'
+        '<div class="report-callout"><strong>Report scope</strong><span>Tables and visuals are shortened for printing; each page\'s exports hold the complete data.</span></div>'
       ].join("")
     );
   }
@@ -320,8 +324,8 @@
     const state = context.state;
     const summary = state.summary || {};
     const items = [];
-    items.push("These results describe " + (summary.fileName || "the loaded HYB file") + " only: " + formatNumber(summary.validRecords || 0) +
-      ((summary.validRecords || 0) === 1 ? " valid record (R01; " : " valid records (R01; ") + formatNumber(summary.invalidRecords || 0) + ((summary.invalidRecords || 0) === 1 ? " invalid row skipped, R02)." : " invalid rows skipped, R02).") + " Counts are not normalised against other experiments.");
+    items.push("Parsing results for " + (summary.fileName || "the loaded HYB file") + ": " + formatNumber(summary.validRecords || 0) +
+      ((summary.validRecords || 0) === 1 ? " valid record (R01; " : " valid records (R01; ") + formatNumber(summary.invalidRecords || 0) + ((summary.invalidRecords || 0) === 1 ? " invalid row skipped, R02)." : " invalid rows skipped, R02)."));
     const inferred = summary.inferredChimeraTypeRecords || 0;
     if (inferred) {
       items.push((inferred === 1 ? "The chimera type of 1 record (R06) was" : "Chimera types of " + formatNumber(inferred) + " records (R06) were") + " inferred by HYB2 because the file has no type column; check them before reporting type proportions.");
@@ -329,25 +333,26 @@
     if (summary.ambiguousColumn16Records) {
       items.push(formatNumber(summary.ambiguousColumn16Records) + (summary.ambiguousColumn16Records === 1 ? " row has" : " rows have") + " a legacy column 16 that may hold a raw-read count or cluster support; confirm how the file was produced.");
     }
-    const names = (summary.rnaNames || []).length;
-    const reference = state.reference || state.fasta;
-    if (!reference) {
-      items.push("No reference FASTA was loaded: RNA coordinates are not checked against a sequence.");
-    } else if (mappedFastaCount(reference, summary.rnaNames) < names) {
-      items.push("Only " + formatNumber(mappedFastaCount(reference, summary.rnaNames)) + " of " + formatNumber(names) + " HYB RNA names matched the reference FASTA (R08); coordinates of the others are not checked.");
+    if (included(context, "reference")) {
+      const names = (summary.rnaNames || []).length;
+      const reference = state.reference || state.fasta;
+      if (!reference) {
+        items.push("No reference FASTA was loaded: RNA coordinates are not checked against a sequence.");
+      } else if (mappedFastaCount(reference, summary.rnaNames) < names) {
+        items.push("Only " + formatNumber(mappedFastaCount(reference, summary.rnaNames)) + " of " + formatNumber(names) + " HYB RNA names matched the reference FASTA (R08); coordinates of the others are not checked.");
+      }
     }
-    const comparison = state.comparison || {};
-    if (comparison.result && comparison.result.ready) {
-      items.push("Compare effect and similarity maps (S07) are descriptive; only the differential test (S08, a JavaScript port of DESeq2 that estimates noise from the replicates) gives adjusted p-values. Check its result against R before claiming a difference.");
+    const test = recordStep(context, "differential_test");
+    if (test && (test.status === "ok" || test.status === "no_result")) {
+      items.push("Check the differential test (S08) against R before reporting adjusted p-values.");
     }
     const structure = state.structure || {};
-    if (structure.result && structure.result.sequence) {
+    if (included(context, "structure") && structure.result && structure.result.sequence) {
       items.push(structureGuidedByReads(structure.result)
         ? "The RNA structure (S12) is a computational prediction guided by chimeric reads; support key helices with independent evidence (for example probing or mutation) before stating them."
         : "The RNA structure (S12) is a computational prediction from the sequence alone; no HYB evidence guided it. Support key helices with independent evidence (for example probing or mutation) before stating them.");
     }
-    const cards = window.Hyb2Evidence ? safeCall(function () { return window.Hyb2Evidence.reportCards(state); }, []) : [];
-    if (cards.length) {
+    if (context.record && context.record.evidence.length) {
       items.push("External sources (S13, E ids) include AI-generated literature summaries whose citations are not verified; read the cited papers before relying on them.");
     }
     return section(
@@ -381,12 +386,12 @@
         ]) + (sourceHyb.datasets ? '<ul class="report-dataset-files">' + sourceHyb.datasets.map(function (dataset) {
           return '<li><strong>' + escape(dataset.label || dataset.fileName) + '</strong> <span class="is-mono">' + escape(dataset.fileName) + "</span> · " + escape(formatBytes(dataset.fileSize)) + " · " + escape(formatNumber(dataset.validRecords)) + ' records · SHA-256 <span class="is-mono">' + escape(dataset.sha256 || dataset.sha256Status) + "</span></li>";
         }).join("") + "</ul>" : "") + '</div>',
-        '<div class="report-subsection"><h3>Reference FASTA</h3>' + definitionList([
+        included(context, "reference") ? '<div class="report-subsection"><h3>Reference FASTA</h3>' + definitionList([
           ["File", sourceFasta ? sourceFasta.fileName : "Not loaded", !!sourceFasta],
           ["Size", sourceFasta ? formatBytes(sourceFasta.fileSize) : "Optional"],
           ["SHA-256", sourceFasta ? (sourceFasta.sha256 || sourceFasta.sha256Status) : "Not available", !!sourceFasta],
           ["Mapped names", sourceFasta ? formatNumber(fastaMapped) + " / " + formatNumber((summary.rnaNames || []).length) : "0"]
-        ]) + '</div>',
+        ]) + '</div>' : "",
         '<div class="report-subsection"><h3>Build context</h3>' + definitionList([
           ["Application", "HYB2 Web Lite"],
           ["Version", REPORT_VERSION, true],
@@ -394,7 +399,7 @@
           ["Processing", "Browser-local; no server upload"]
         ]) + '</div>',
         "</div>",
-        '<p class="report-note" data-cites="S02"><span class="report-cite">S02</span> ' + (fasta ? "The loaded FASTA is available for reference-based Viewpoint and RNA Structure workflows." : "No FASTA was loaded in this session. Interaction analysis and contact maps remain available; reference-based structure workflows will remain unavailable until a FASTA is added.") + '</p>'
+        included(context, "reference") ? '<p class="report-note" data-cites="S02"><span class="report-cite">S02</span> ' + (fasta ? "The loaded FASTA provides region sequences, reference-based RNA structure and full-reference Viewpoint." : "No FASTA was loaded, so reference-based RNA structure and full-reference Viewpoint were unavailable.") + '</p>' : ""
       ].join("")
     );
   }
@@ -403,7 +408,8 @@
     const summary = context.state.summary || {};
     const errors = Array.isArray(summary.errors) ? summary.errors.slice(0, MAX_TABLE_ROWS) : [];
     const errorRows = errors.map(function (item) {
-      return [formatNumber(item.line), escape(item.error || "Invalid row"), '<code>' + escape(truncateText(item.content || "", 120)) + '</code>'];
+      const file = item.fileName || (!item.datasetId ? summary.fileName : "");
+      return [escape(item.datasetId || "—"), escape(file || "—"), formatNumber(item.line), escape(item.error || "Invalid row"), '<code>' + escape(truncateText(item.content || "", 120)) + '</code>'];
     });
     const status = number(summary.invalidRecords) ? '<span class="report-status is-warning">Review needed</span>' : '<span class="report-status is-ready">Passed</span>';
     return section(
@@ -417,14 +423,15 @@
         metric("Invalid records", formatNumber(summary.invalidRecords), "Skipped"),
         metric("Blank lines", formatNumber(summary.skippedBlankLines), "Ignored"),
         metric("Comment lines", formatNumber(summary.skippedCommentLines), "Ignored"),
-        metric("Numeric dG", formatNumber(summary.withDg), "Valid records with dG"),
-        metric("Overlap score", formatNumber(summary.overlapScoreRecords), "Standard column 16"),
-        metric("Collapsed IDs", formatNumber(summary.rawReadCountRecords), "Raw-read metadata found"),
-        metric("Homodimer proxy", formatNumber(summary.homodimerRecords), "Overlap score >= 5"),
+        metric("With ΔG", formatNumber(summary.withDg), "Valid records with ΔG"),
+        metric("Overlap score", formatNumber(summary.overlapScoreRecords), "Column 16 (HYB2) or 17 (sam2hyb)"),
+        metric("Source reads", summary.rawReadCountRecords && summary.rawReadInteractions != null ? formatNumber(summary.rawReadInteractions) : "—",
+          "Known subtotal: " + formatNumber(summary.rawReadCountRecords || 0) + " of " + formatNumber(summary.validRecords) + " records"),
+        metric("Homodimer proxy", formatNumber(summary.homodimerRecords), "Same RNA and overlap score >= 5"),
         "</div>",
         summary.ambiguousColumn16Records ? '<div class="report-callout report-callout--warning"><strong>Legacy column 16 detected</strong><span>' + formatNumber(summary.ambiguousColumn16Records) + ' rows were interpreted as legacy cluster support because no column 17 chimera type was present.</span></div>' : "",
         summary.errorSampleTruncated ? '<p class="report-note" data-cites="S01 R02"><span class="report-cite">S01, R02</span> The browser retained the first ' + formatNumber(summary.errorSampleCount) + ' validation details and omitted ' + formatNumber(summary.omittedErrorCount) + ' additional error details from memory. The complete invalid-row count remains ' + formatNumber(summary.invalidRecords) + '.</p>' : "",
-        errors.length ? '<div class="report-table-wrap">' + table([num("Line"), "Error", "Content sample"], errorRows) + '</div>' : '<div class="report-empty is-ready">No invalid row details were retained.</div>'
+        errors.length ? '<div class="report-table-wrap">' + table(["Dataset ID", long("File"), num("Line"), "Error", "Content sample"], errorRows) + '</div>' : '<div class="report-empty is-ready">No invalid row details were retained.</div>'
       ].join("")
     );
   }
@@ -458,7 +465,7 @@
         '<code>' + escape(range(record.rnaTwoStart, record.rnaTwoEnd)) + '</code>',
         escape(window.Hyb2ChimeraTypes ? window.Hyb2ChimeraTypes.label(record.chimeraType) : record.chimeraType || "Unknown"),
         formatNumber(record.supportCount),
-        record.dg == null ? "-" : formatNumber(record.dg)
+        record.dg == null || !String(record.dg).trim() ? "-" : formatNumber(record.dg)
       ];
     });
     const filterEntries = [];
@@ -502,15 +509,16 @@
       ["11-12", "Arm 2 read start / end"],
       ["13-14", "Arm 2 RNA start / end"],
       ["15", "Arm 2 e-value"],
-      ["16", "Overlap score in standard 17-column HYB2; legacy cluster support in older layouts"],
-      ["17", "Chimera type in standard HYB2 output"]
+      ["16", "Overlap score in 17-column HYB2; empty in 18-column sam2hyb; legacy cluster support in 16-column files"],
+      ["17", "Chimera type in 17-column HYB2; overlap score in 18-column sam2hyb"],
+      ["18", "Chimera type in 18-column sam2hyb with an empty column 16"]
     ];
     return section(
       "file-format",
-      "HYB File Format",
+      "HYB file format",
       "Input layout",
       '<span class="report-status is-ready">Reference</span>',
-      '<div class="report-subsection report-subsection--table"><p class="report-note" data-cites="S01"><span class="report-cite">S01</span> The local parser accepts the HYB record layout below. Collapsed source-read counts are retained as provenance and are not reused as Contact Map or Viewpoint weights.</p>' + table(["Column", "Field"], rows.map(function (row) { return [escape(row[0]), escape(row[1])]; })) + '</div>'
+      '<div class="report-subsection report-subsection--table"><p class="report-note" data-cites="S01"><span class="report-cite">S01</span> The parser accepts the HYB record layout below. Collapsed source-read counts are retained as provenance and are not reused as contact map or Viewpoint weights.</p>' + table(["Column", "Field"], rows.map(function (row) { return [escape(row[0]), escape(row[1])]; })) + '</div>'
     );
   }
 
@@ -546,7 +554,7 @@
     const visual = ready ? visualBlock(renderHeatmap(matrix, contact), matrix.cells.length > MAX_VISUAL_CELLS ? "Inline heatmap capped at " + formatNumber(MAX_VISUAL_CELLS) + " cells for printing." : "") : "";
     return section(
       "contact-map",
-      "Contact Map",
+      "Contact map",
       "RNA pair bin accumulation",
       status,
       [
@@ -562,7 +570,7 @@
           region
             ? ["Selected region", range(region.x, region.xEnd + number(matrix.binSize, 1) - 1) + " x " + range(region.y, region.yEnd + number(matrix.binSize, 1) - 1)]
             : ["Selected cell", selectedCell ? range(selectedCell.x, selectedCell.x + number(matrix.binSize, 1) - 1) + " x " + range(selectedCell.y, selectedCell.y + number(matrix.binSize, 1) - 1) : "None"]
-        ]) : '<div class="report-empty">' + escape(matrix && matrix.reason || "Generate a Contact Map from the workspace to include its result here.") + '</div>') + '</div>',
+        ]) : '<div class="report-empty">' + escape(matrix && matrix.reason || "Generate a contact map in the workspace to include it here.") + '</div>') + '</div>',
         "</div>",
         ready ? '<div class="report-visual-wrap"><div class="report-subsection-heading"><h3>Printable heatmap</h3><span class="report-note-inline">' + escape(contact.rnaX || "RNA X") + ' x ' + escape(contact.rnaY || "RNA Y") + ' · ' + escape(contactPaletteName(contact)) + '</span></div>' + visual + dataNote(context, "tables/contact_map_cells.tsv") + '</div>' : "",
         matrix && matrix.resourceBudget ? '<p class="report-note" data-cites="S04 R12"><span class="report-cite">S04, R12</span> Adaptive browser budget: up to ' + formatNumber(matrix.maximumCells) + ' cells and ' + formatNumber(matrix.maximumBinContributions) + ' bin contributions for this device profile.</p>' : ""
@@ -629,7 +637,7 @@
     }) : [];
     return section(
       "region",
-      "Region Explorer",
+      "Region explorer",
       "Inclusive coordinate overlap",
       stepBadge(context, "region"),
       [
@@ -647,7 +655,7 @@
         '<div class="report-subsection"><h3>Top partners</h3>' + (partnerRows.length ? table([long("Partner"), num("Records"), num("Support")], partnerRows) : '<div class="report-empty">No partner records are available for this region.</div>') + dataNote(context, "tables/region_partners.tsv") + '</div>',
         '<div class="report-subsection"><h3>Matching record sample</h3>' + (recordRows.length ? table(["Sequence ID", long("RNA 1"), num("Region 1"), long("RNA 2"), num("Region 2"), num("Support")], recordRows) : '<div class="report-empty">No matching records are available for this region.</div>') + '</div>',
         "</div>",
-        results && results.records && results.records.length > MAX_TABLE_ROWS ? '<p class="report-note" data-cites="S06 R15"><span class="report-cite">S06, R15</span> Showing the first ' + formatNumber(MAX_TABLE_ROWS) + ' matching records. The Region Explorer export contains all local matches.</p>' : ""
+        results && results.records && results.records.length > MAX_TABLE_ROWS ? '<p class="report-note" data-cites="S06 R15"><span class="report-cite">S06, R15</span> Showing the first ' + formatNumber(MAX_TABLE_ROWS) + ' matching records. The Region explorer export contains all matches.</p>' : ""
       ].join("")
     );
   }
@@ -656,7 +664,9 @@
     const state = context.state;
     const comparison = state.comparison || {};
     const result = comparison.result;
-    const ready = !!(result && result.ready && Array.isArray(result.cells) && result.cells.length);
+    const showMaps = included(context, "comparison");
+    const mapStep = recordStep(context, "comparison");
+    const ready = !!(showMaps && result && result.ready && Array.isArray(result.cells) && result.cells.length);
     const datasets = Array.isArray(comparison.datasets) ? comparison.datasets : [];
     const params = parameterSnapshot("comparisonParameters", state, {
       conditionALabel: comparison.conditionALabel || "Condition A",
@@ -671,26 +681,29 @@
     });
     const datasetRows = datasets.slice(0, MAX_DATASET_ROWS).map(function (dataset) {
       const summary = dataset.summary || {};
-      return [escape(dataset.fileName || "Dataset"), escape(dataset.label || ""), escape(dataset.condition === "A" ? (comparison.conditionALabel || "Condition A") : (comparison.conditionBLabel || "Condition B")), formatNumber(summary.validRecords), formatNumber(summary.supportInteractions)];
+      const condition = dataset.condition === "A" ? (comparison.conditionALabel || "Condition A")
+        : dataset.condition === "B" ? (comparison.conditionBLabel || "Condition B") : "Unassigned";
+      return [escape(dataset.fileName || "Dataset"), escape(dataset.label || ""), escape(condition), formatNumber(summary.validRecords), formatNumber(summary.supportInteractions)];
     });
     const selected = result && comparison.selection ? findComparisonCell(result, comparison.selection) : null;
     const selectedDetail = selected ? definitionList([
       [comparison.conditionALabel || "Condition A", formatNumber(selected.conditionA)],
       [comparison.conditionBLabel || "Condition B", formatNumber(selected.conditionB)],
-      ["Log2 effect", formatNumber(selected.effect)],
-      ["Datasets present", formatNumber(selected.presentDatasets)],
+      ["Log₂ ratio of mean counts", formatNumber(selected.effect)],
+      ["Samples present", formatNumber(selected.presentDatasets)],
       ["Similarity", formatNumber(selected.similarity)],
       ["Coordinates", range(selected.x, selected.x + number(result.binSize, 1) - 1) + " x " + range(selected.y, selected.y + number(result.binSize, 1) - 1)]
     ]) : '<div class="report-empty">No comparison bin is selected.</div>';
     return section(
       "comparison",
       "Compare",
-      "Multi-dataset effect map",
-      stepBadge(context, "comparison"),
+      "Multi-sample analysis",
+      showMaps ? stepBadge(context, "comparison") : "",
       [
-        '<div class="report-subsection report-subsection--table"><div class="report-subsection-heading"><h3>Datasets and conditions</h3><span class="report-note-inline">' + formatNumber(datasets.length) + (datasets.length === 1 ? ' local file' : ' local files') + '</span></div>',
-        datasetRows.length ? table([long("File"), "Label", "Condition", num("Valid records"), num("Support")], datasetRows) : '<div class="report-empty">Add a second local HYB dataset to configure a comparison.</div>',
-        datasets.length > MAX_DATASET_ROWS ? '<p class="report-note" data-cites="S07"><span class="report-cite">S07</span> Only the first ' + formatNumber(MAX_DATASET_ROWS) + ' datasets are shown in the printable report.</p>' : "",
+        showMaps ? [
+        '<div class="report-subsection report-subsection--table"><div class="report-subsection-heading"><h3>Samples and conditions</h3><span class="report-note-inline">' + formatNumber(datasets.length) + (datasets.length === 1 ? ' sample' : ' samples') + '</span></div>',
+        datasetRows.length ? table([long("File"), "Label", "Condition", num("Valid records"), num("Support")], datasetRows) : '<div class="report-empty">Add a second sample to set up a comparison.</div>',
+        datasets.length > MAX_DATASET_ROWS ? '<p class="report-note" data-cites="S07"><span class="report-cite">S07</span> Only the first ' + formatNumber(MAX_DATASET_ROWS) + ' samples are shown in the printable report.</p>' : "",
         "</div>",
         '<div class="report-grid report-analysis-grid">',
         '<div class="report-subsection"><h3>Parameters</h3>' + parameterList(params.parameters) + '</div>',
@@ -702,6 +715,7 @@
           ["Selected bin", selected ? "Included below" : "None"]
         ]) : '<div class="report-empty">' + escape(result && result.reason || "Update the comparison from the workspace to include its result here.") + '</div>') + '</div>',
         "</div>",
+        ].join("") : "",
         // K6, in the Compare page's order: A the differential test, then the
         // maps (B and the descriptive effect map), then panels C to G
         included(context, "differential_test") ? '<div class="report-subsection-heading report-step-heading"><h3>A · Differential test</h3>' + stepBadge(context, "differential_test") + "</div>" : "",
@@ -709,10 +723,10 @@
           .split('<p class="report-note">').join('<p class="report-note" data-cites="S08"><span class="report-cite">S08</span> ') : "",
         included(context, "differential_test") ? resultRefs(context, "differential_test") : "",
         included(context, "differential_test") ? dataNote(context, "tables/differential_interactions.tsv") + dataNote(context, "tables/differential_significant_cells.tsv") : "",
-        ready ? '<div class="report-visual-pair"><div class="report-visual-wrap"><div class="report-subsection-heading"><h3>Descriptive · Mean log2 effect</h3><span class="report-note-inline">not a test · violet = ' + escape(comparison.conditionALabel || "A") + ' enriched; teal = ' + escape(comparison.conditionBLabel || "B") + ' enriched</span></div>' + visualBlock(renderComparisonMapSvg(result, comparison, "effect"), result.cells.length > MAX_VISUAL_CELLS ? "Effect map capped at " + formatNumber(MAX_VISUAL_CELLS) + " cells for printing." : "") + '</div><div class="report-visual-wrap"><div class="report-subsection-heading"><h3>B · Similarity heatmap</h3><span class="report-note-inline">smaller raw count of A and B (HYB2 plot_similarity_map)</span></div>' + visualBlock(renderComparisonMapSvg(result, comparison, "conserved"), (result.conservedCells || []).length > MAX_VISUAL_CELLS ? "Similarity map capped at " + formatNumber(MAX_VISUAL_CELLS) + " cells for printing." : "") + '</div></div>' + dataNote(context, "tables/compare_cells.tsv") : "",
-        '<div class="report-subsection"><h3>Selected comparison bin</h3>' + selectedDetail + '</div>',
-        renderFigurePanels(context),
-        '<p class="report-note" data-cites="S07 S08"><span class="report-cite">S07, S08</span> Comparison effects are descriptive library-size-normalised values; adjusted p-values come only from the differential test' + (comparison.deseq && comparison.deseq.result ? " above" : ", which was not run") + '.</p>'
+        ready ? '<div class="report-visual-pair"><div class="report-visual-wrap"><div class="report-subsection-heading"><h3>Log₂ ratio of mean counts</h3><span class="report-note-inline">Descriptive, not a test · vermilion = higher in ' + escape(comparison.conditionALabel || "A") + '; cyan = higher in ' + escape(comparison.conditionBLabel || "B") + '</span></div>' + visualBlock(renderComparisonMapSvg(result, comparison, "effect"), result.cells.length > MAX_VISUAL_CELLS ? "Effect map capped at " + formatNumber(MAX_VISUAL_CELLS) + " cells for printing." : "") + '</div><div class="report-visual-wrap"><div class="report-subsection-heading"><h3>B · Similarity heatmap</h3><span class="report-note-inline">Smaller raw total across conditions (' + (comparison.measure === "support" ? "cluster support units" : "records") + ')</span></div>' + visualBlock(renderComparisonMapSvg(result, comparison, "conserved"), (result.conservedCells || []).length > MAX_VISUAL_CELLS ? "Similarity map capped at " + formatNumber(MAX_VISUAL_CELLS) + " cells for printing." : "") + '</div></div>' + dataNote(context, "tables/compare_cells.tsv") : "",
+        ready && mapStep ? '<p class="report-note" data-cites="S07"><span class="report-cite">S07</span> ' + escape(window.Hyb2Results.comparisonText(mapStep.parameters).note) + '</p>' : "",
+        ready ? '<div class="report-subsection"><h3>Selected comparison bin</h3>' + selectedDetail + '</div>' : "",
+        renderFigurePanels(context)
       ].join("")
     );
   }
@@ -751,7 +765,7 @@
       : (structure.engine === "cplfold" ? (structure.cplfoldMode === "cofold" ? "CPLcofold" : "CPLfold") : "ViennaRNA WebAssembly");
     return section(
       "structure",
-      "RNA Structure",
+      "RNA structure",
       "Secondary-structure prediction",
       stepBadge(context, "structure"),
       [
@@ -771,7 +785,7 @@
         ]) + '</div>',
         '<div class="report-subsection"><h3>Result</h3>' + (ready ? definitionList([
           ["Prepared sequence · R37", formatNumber(result.sequence.length) + " nt"],
-          ["Energy · R38", result.energy == null ? "-" : formatEnergy(result.energy) + " " + (result.energyUnit || "kcal/mol")],
+          ["Energy · R38", formatEnergy(result.energy, result.energyUnit || "kcal/mol")],
           ["Topology", prediction.topology || result.topology || "nested"],
           ["Base pairs · R39", formatNumber((result.pairs || []).length)],
           ["Crossing pairs · R40", formatNumber(result.crossingPairs || 0)],
@@ -779,14 +793,14 @@
           ["Selected candidate", cplfold ? formatNumber(number(result.selectedCandidate, 0) + 1) : "MFE"]
         ]) : '<div class="report-empty">' + escape(sequenceInfo && sequenceInfo.error || "Run a structure prediction from the workspace to include its result here.") + '</div>') + '</div>',
         "</div>",
-        ready ? '<div class="report-structure-result"><div class="report-subsection-heading"><h3>Printable secondary-structure view</h3><span class="report-note-inline">Arc layout used for the report snapshot</span></div><div class="report-structure-diagram" data-report-structure-diagram></div><p class="report-note" data-cites="S12"><span class="report-cite">S12</span> The report uses a stable Arc layout so it prints consistently. Use the RNA Structure page SVG/PNG controls to export the folded or matrix view.</p>' + dataNote(context, "results/structure_prediction.json") + dataNote(context, "results/structure_prediction.dbn") + '</div>' : "",
+        ready ? '<div class="report-structure-result"><div class="report-subsection-heading"><h3>Printable secondary-structure view</h3><span class="report-note-inline">Arc layout used for the report snapshot</span></div><div class="report-structure-diagram" data-report-structure-diagram></div><p class="report-note" data-cites="S12"><span class="report-cite">S12</span> The report uses a stable Arc layout so it prints consistently. Use the RNA structure page SVG/PNG controls to export the folded or matrix view.</p>' + dataNote(context, "results/structure_prediction.json") + dataNote(context, "results/structure_prediction.dbn") + '</div>' : "",
         ready ? '<div class="report-grid report-analysis-grid">' : "",
-        ready ? '<div class="report-subsection"><h3>Sequence</h3><pre class="report-sequence"><code>' + escape(truncateText(result.displaySequence || result.sequence || "", 1400)) + '</code></pre>' + fullValue(result.displaySequence || result.sequence || "", 1400, "sequence") + '<p class="report-note" data-cites="S12 R37"><span class="report-cite">S12, R37</span> The complete prepared sequence remains available through the Structure page FASTA export.</p></div>' : "",
+        ready ? '<div class="report-subsection"><h3>Sequence</h3><pre class="report-sequence"><code>' + escape(truncateText(result.displaySequence || result.sequence || "", 1400)) + '</code></pre>' + fullValue(result.displaySequence || result.sequence || "", 1400, "sequence") + '<p class="report-note" data-cites="S12 R37"><span class="report-cite">S12, R37</span> The complete prepared sequence remains available through the RNA structure page FASTA export.</p></div>' : "",
         ready ? '<div class="report-subsection"><h3>Dot-bracket</h3><pre class="report-sequence"><code>' + escape(truncateText(result.dotBracketWithBreak || result.dotBracket || "", 1400)) + '</code></pre>' + fullValue(result.dotBracketWithBreak || result.dotBracket || "", 1400, "dot-bracket") + '<p class="report-note" data-cites="S12"><span class="report-cite">S12</span> Selected candidate: ' + escape(prediction.structureType || result.structureType || "MFE") + '; view the complete notation through the DBN export.</p></div>' : "",
         ready && result.cutpoint ? '<p class="report-note">Two RNA strands; &amp; marks the break after nucleotide ' + formatNumber(result.cutpoint) + '. Pair coordinates exclude this separator. ' + (result.energyMetadata && result.energyMetadata.energy_kind === "heuristic" ? 'Pseudoknot energies use an experimental ranking heuristic; they are not validated binding free energies.' : '') + '</p>' : "",
         ready ? "</div>" : "",
         cplfold && candidateRows.length ? '<div class="report-subsection report-subsection--table"><div class="report-subsection-heading"><h3>CPLfold candidates</h3><span class="report-note-inline">Showing ' + formatNumber(Math.min(result.candidates.length, MAX_TABLE_ROWS)) + ' of ' + formatNumber(result.candidates.length) + '</span></div>' + table([num("Rank"), "Type", "Topology", num("Energy", "kcal/mol"), num("Pairs"), num("Crossing"), ...(scoredCandidates ? [num("COMRADES score")] : []), "Dot-bracket"], candidateRows) + '</div>' : "",
-        ready && cplfold ? '<p class="report-note" data-cites="S12"><span class="report-cite">S12</span> CPLfold candidates preserve the selected pseudoknot setting' + (structureGuidedByReads(result) ? ' and HYB bonus-matrix provenance. The complete candidate and bonus-matrix exports remain' : '. No HYB evidence guided this fold (sequence only). The complete candidate export remains') + ' available from the RNA Structure page.</p>' : ""
+        ready && cplfold ? '<p class="report-note" data-cites="S12"><span class="report-cite">S12</span> CPLfold candidates preserve the selected pseudoknot setting' + (structureGuidedByReads(result) ? ' and HYB bonus-matrix provenance. The complete candidate and bonus-matrix exports remain' : '. No HYB evidence guided this fold (sequence only). The complete candidate export remains') + ' available from the RNA structure page.</p>' : ""
       ].join("")
     );
   }
@@ -828,7 +842,7 @@
           cite + '<strong>' + (card.content_kind === "database_metadata" ? "External database record — background only, not a validation of this structure." : "Literature index — a mention is not evidence for this structure.") + "</strong> Citations not verified.</p>",
           "</div>"
         ].join("");
-      }).join("") : '<div class="report-empty">No external sources were added. Public lookups on the RNA Structure page are optional and off by default; a researcher adds each card to the report explicitly.</div>'
+      }).join("") : '<div class="report-empty">No external sources were added. Related research on the RNA structure page is off by default, and each card is added to the report by hand.</div>'
     );
   }
 
@@ -840,9 +854,9 @@
       '<span class="report-status is-ready">Documented</span>',
       [
         '<div class="report-grid report-analysis-grid">',
-        '<div class="report-subsection"><h3>Analysis semantics</h3><p>HYB records are validated locally. Contact Map accumulates selected records into inclusive coordinate bins. Viewpoint and Region Explorer use inclusive RNA coordinates. Compare reports descriptive effect sizes rather than statistical significance.</p></div>',
+        '<div class="report-subsection"><h3>Analysis semantics</h3><p>Contact map adds the selected records into inclusive coordinate bins. Viewpoint and Region explorer use inclusive RNA coordinates. Compare\'s descriptive maps do not establish statistical significance.</p></div>',
         '<div class="report-subsection"><h3>RNA structure</h3><p>ViennaRNA runs in a dedicated WebAssembly worker. CPLfold runs as pure Python in Pyodide and can search pseudoknot candidates. HYB-guided CPLfold exports retain the bonus matrix as a separate input.</p></div>',
-        '<div class="report-subsection"><h3>Privacy</h3><p>This is a static browser-local application. Files, derived records, and analysis results stay in this tab\'s memory. Printing and JSON download happen locally through browser APIs.</p></div>',
+        '<div class="report-subsection"><h3>Privacy</h3><p>HYB2 Web Lite runs entirely in this browser tab. Nothing you load is uploaded, and results are kept in this tab\'s memory only.</p></div>',
         "</div>",
         '<div class="report-callout"><strong>Reproducibility boundary</strong><span>This consolidated document is a readable snapshot. Use the page-level parameter reports and raw exports when a complete machine-readable analysis package is required.</span></div>'
       ].join("")
@@ -955,14 +969,17 @@
     const purpose = state && typeof state.reportPurpose === "string" ? state.reportPurpose : "";
     const full = context.fullRecord || record;
     const selected = record.scope.kind === "selected_results";
-    const done = full.steps.filter(function (step) { return step.status === "ok" || step.status === "no_result"; }).length;
+    const done = record.steps.filter(function (step) { return step.status === "ok" || step.status === "no_result"; }).length;
     const stepRows = full.steps.map(function (step) {
       const kept = !selected || record.steps.some(function (item) { return item.id === step.id; });
       // the label only widens the 13 px box's tap area on a touch screen
       // (report.css .report-tick); the box keeps its own aria-label
       const box = '<label class="report-tick"><input class="report-select" type="checkbox" data-action="report-select" data-step="' + escape(step.key) + '"' + (kept ? " checked" : "") +
         (step.key === "parse" ? " disabled" : "") + ' aria-label="Include ' + escape(step.id + " " + step.title) + ' in the report"></label>';
-      return [box + ' <code>' + escape(step.id) + "</code>", escape(step.title) + (kept ? "" : ' <em class="report-left-out">left out</em>'), stepBadge({ record: full }, step.key),
+      if (!kept) {
+        return [box + ' <code>' + escape(step.id) + "</code>", escape(step.title) + ' <em class="report-left-out">left out</em>', "—", "—", "—", "—"];
+      }
+      return [box + ' <code>' + escape(step.id) + "</code>", escape(step.title), stepBadge(context, step.key),
         escape(step.scope || "—"), step.completedAt ? timeTag(step.completedAt) : escape(step.status === "ok" || step.status === "no_result" ? "from current inputs" : "—"), escape(pageText(step.detail || ""))];
     });
     return section(
@@ -971,10 +988,10 @@
       "Steps, scope and purpose",
       '<span class="report-status is-ready">' + formatNumber(done) + " of " + formatNumber(record.steps.length) + " steps completed</span>",
       [
-        '<label class="report-purpose"><span>Purpose of this analysis (optional, written by you; saved in the exports as the researcher\'s text)</span>' +
+        '<label class="report-purpose"><span>Purpose of this analysis (optional, included in exports)</span>' +
           '<textarea id="report-purpose" name="report-purpose" rows="2" maxlength="1000" autocomplete="off" placeholder="e.g. Which ZIKV genome contacts differ between the African and Asian lineages…">' + escape(purpose) + "</textarea></label>",
         purpose.trim() ? '<p class="report-purpose-print"><strong>Purpose:</strong> ' + escape(purpose.trim()) + "</p>" : "",
-        '<p class="report-note">Each step has a fixed id (S01 to S13) shared with the result package. A step that did not run shows “Not run”; its results show —, never 0. Untick a step to make a selected-results report: the page and every export then leave it out and say so.</p>',
+        '<p class="report-note">Untick a step to exclude it from the report and all exports. Step IDs match the ZIP. A dash (—) means no result, not zero.</p>',
         selected ? '<p class="notice notice-warning report-selected-note">Selected results report: ' + escape(record.scope.omittedSteps.join(", ")) + ' left out. <button class="quiet-button" type="button" data-action="report-select-all">Include every step</button></p>' : "",
         '<div class="report-subsection report-subsection--table">' + table(["Id", "Step", "Status", "Scope", "Completed", "Detail"], stepRows) + "</div>"
       ].join("")
@@ -1055,9 +1072,9 @@
 
   // [menu label, panel description, one-line menu summary]
   const EXPORT_TEXT = {
-    people: ["For people", "One offline HTML file with this page's tables, figures and open sections; it works without this site. For a PDF, use Print / Save PDF at the top of the report.",
+    people: ["Offline report", "Save tables, figures and open sections in one offline HTML file. For PDF, choose Print / Save PDF.",
       "Offline HTML to read or archive"],
-    package: ["Result package", "One ZIP for scripts and other tools: README, a report.md template, summary.json (every result id, status and unit), data dictionary, provenance, evidence, full tables, structures (dot-bracket and JSON) and figure SVGs.",
+    package: ["Result package", "The ZIP includes full tables, structures, SVG figures, evidence, provenance, a data dictionary, a JSON summary and a report template.",
       "One ZIP with the full tables, structures and figures"]
   };
 
@@ -1096,8 +1113,8 @@
           f.fields.map(escape).join("</code> <code>") + "</code></details>" : "";
         return [box, "<code>" + escape(f.path) + "</code>" + (f.excluded ? ' <em class="report-left-out">left out</em>' : ""), escape(f.description) + fields, escape(formatBytes(f.bytes))];
       })));
-      out.push(exp.list.some(function (f) { return f.excluded; }) ? '<p class="report-note">Files you leave out are listed in manifest.json and README.md as left out by the researcher; data_dictionary.json then describes only the tables that stay. README.md and manifest.json are always included.</p>' : "");
-      out.push('<p class="report-note"><strong>Not included:</strong> the input files themselves (only names and SHA-256) and local paths. Everything is built in this browser and nothing is uploaded; sharing a file is a separate step you take yourself.</p>');
+      out.push(exp.list.some(function (f) { return f.excluded; }) ? '<p class="report-note">README.md and manifest.json always list excluded files. The data dictionary covers only included tables.</p>' : "");
+      out.push('<p class="report-note">The ZIP includes file names and available SHA-256 hashes, but excludes input files and local paths. Nothing is uploaded.</p>');
     }
     out.push("</section>");
     return out.join("");
@@ -1388,7 +1405,7 @@
     }).join("");
     const plot = { left: plotLeft, top: plotTop, width: plotWidth, height: plotHeight, titleX: -12 };
     return [
-      mapSvgOpen("report-heatmap-svg", "Printable comparison map", mode === "conserved" ? "Similarity heatmap" : "Mean log2 comparison effect"),
+      mapSvgOpen("report-heatmap-svg", "Printable comparison map", mode === "conserved" ? "Similarity heatmap" : "Log₂ ratio of mean counts"),
       '<rect x="' + plotLeft + '" y="' + plotTop + '" width="' + plotWidth + '" height="' + plotHeight + '" fill="' + (mode !== "conserved" ? "#f7fafb" : comparison.similarityPanel === "grey" ? SIMILARITY_GREY_PANEL : "#ffffff") + '" stroke="' + FIGURE_LINE + '"></rect>',
       rects,
       mapFrame(plot, { xStart: xStart, xEnd: xEnd, yStart: yStart, yEnd: yEnd }, [positionTitle(comparison.rnaX), positionTitle(comparison.rnaY)],
@@ -1397,7 +1414,7 @@
     ].join("");
   }
 
-  // diverging: negative (teal) = higher in B, positive (violet) = higher in A
+  // diverging: negative (cyan) = higher in B, positive (vermilion) = higher in A
   function effectLegend(cap, comparison) {
     return {
       kind: "diverging",
@@ -1405,9 +1422,9 @@
       min: -cap,
       max: cap,
       ticks: [-cap, -cap / 2, 0, cap / 2, cap],
-      title: "Mean log2 effect (" + (comparison.conditionALabel || "A") + " / " + (comparison.conditionBLabel || "B") + ")",
-      lowLabel: (comparison.conditionBLabel || "B") + " enriched",
-      highLabel: (comparison.conditionALabel || "A") + " enriched"
+      title: "Log₂ ratio of mean counts (" + (comparison.conditionALabel || "A") + " / " + (comparison.conditionBLabel || "B") + ")",
+      lowLabel: "Higher in " + (comparison.conditionBLabel || "B"),
+      highLabel: "Higher in " + (comparison.conditionALabel || "A")
     };
   }
 
@@ -1420,7 +1437,7 @@
       // a single plotted value: one colour, the midpoint of the ramp
       return { kind: "sequential", colorAt: function () { return conservedColor(0.5); }, min: cap - 0.5, max: cap + 0.5, ticks: [cap], title: title };
     }
-    return { kind: "sequential", colorAt: conservedColor, min: floor, max: cap, title: title, highLabel: "95% quantile cap" };
+    return { kind: "sequential", colorAt: conservedColor, min: floor, max: cap, title: title, highLabel: "95th percentile" };
   }
 
   function parameterSnapshot(name, state, fallback) {
@@ -1693,8 +1710,15 @@
     return (names || Object.keys(fasta.mapping)).filter(function (key) { return fasta.mapping[key]; }).length;
   }
 
+  // a key as a sentence-case label: "conditionALabel" → "Condition A label",
+  // "rnaX" → "RNA X", "not_run" → "Not run"
   function humanize(value) {
-    return String(value || "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").replace(/\b\w/g, function (letter) { return letter.toUpperCase(); });
+    const text = String(value || "").replace(/_/g, " ")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+      .replace(/\b[A-Z](?=[a-z])/g, function (letter) { return letter.toLowerCase(); })
+      .replace(/\brna\b/gi, "RNA");
+    return text.charAt(0).toUpperCase() + text.slice(1);
   }
 
   function isMonoParameter(key) {
@@ -1712,9 +1736,10 @@
 
   // Energies as the RNA Structure page and the DBN/CT files show them:
   // two decimals, ASCII minus ("-25.50").
-  function formatEnergy(value) {
+  function formatEnergy(value, unit) {
+    if (value == null || !String(value).trim()) return "-";
     const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed.toFixed(2) : "-";
+    return Number.isFinite(parsed) ? parsed.toFixed(2) + (unit ? " " + unit : "") : "-";
   }
 
   function formatNumber(value, fallback) {

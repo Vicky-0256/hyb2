@@ -605,8 +605,8 @@
     if (!evidence.enabled) {
       return [
         '<section class="evidence-panel data-card" aria-labelledby="evidence-title">', head,
-        '<p class="evidence-lede">Find this RNA’s RNAcentral entries (through EBI Search) and the Europe PMC papers that mention it.</p>',
-        '<p class="evidence-boundary"><strong>Off by default.</strong> When you turn lookups on, only the identifier and species you confirm are sent to www.ebi.ac.uk; HYB files, sequences, structures and file names stay in this browser.</p>',
+        '<p class="evidence-lede">Find RNAcentral entries and Europe PMC papers for this RNA.</p>',
+        '<p class="evidence-boundary">Only the identifier and species you confirm go to www.ebi.ac.uk when you select Look up. Files, file names, sequences and structures stay in this browser.</p>',
         '<button class="button button-secondary" type="button" data-feature-action="evidence-enable">Turn on public lookups</button>',
         "</section>"
       ].join("");

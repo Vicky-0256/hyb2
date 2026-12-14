@@ -547,14 +547,14 @@ class EnergyBackendTest(unittest.TestCase):
         from hyb2pipe import pipeline as pipeline_module
 
         # In raw reads: 1_5 is unmapped, 2_3 has one hit, 3_7 two (a hybrid),
-        # and a read whose name carries no count counts once.
+        # and once_1 has a single hit.
         read = "ACGT" * 10
         self.sam.write_text("@SQ\tSN:toy\tLN:160\n"
                             f"1_5\t4\t*\t0\t0\t*\t*\t0\t0\t{read}\t*\n"
                             f"2_3\t0\ttoy\t1\t60\t40M\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n"
                             f"3_7\t0\ttoy\t1\t60\t20M20S\t*\t0\t0\t{read}\t*\tAS:i:20\tNM:i:0\n"
                             f"3_7\t256\ttoy\t81\t60\t20S20M\t*\t0\t0\t{read}\t*\tAS:i:20\tNM:i:0\n"
-                            f"once\t0\ttoy\t41\t60\t40M\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n")
+                            f"once_1\t0\ttoy\t41\t60\t40M\t*\t0\t0\t{read}\t*\tAS:i:40\tNM:i:0\n")
         expected = {"mapped_reads": 3 + 7 + 1, "single_reads": 3 + 1, "chimeric_reads": 7}
         with mock.patch("sys.stderr", io.StringIO()):
             fresh = run(self.sam, self.ref, self.base / "fresh")
@@ -568,6 +568,64 @@ class EnergyBackendTest(unittest.TestCase):
         self.assertEqual(fresh.counts["hybrids"], 1)
         for result in (fresh, again, raw, resumed):
             self.assertEqual({key: result.counts.get(key) for key in expected}, expected)
+
+    def test_later_invalid_sam_name_is_rejected(self):
+        original = self.sam.read_text()
+        for name in ("once", "read_0"):
+            self.sam.write_text(original.replace("read_1\t256", name + "\t256"))
+            for process in (run, sam2hyb):
+                with self.subTest(name=name, process=process), self.assertRaisesRegex(ValueError, name):
+                    process(self.sam, self.ref, self.base / "invalid")
+
+    def test_resume_checks_retained_sam_after_cleanup(self):
+        from hyb2pipe import energy_stage_pending
+
+        for mode in ("plain", "gz"):
+            out = self.base / mode
+            options = Options(keep_sam=mode, energy=True, tmp_dir=self.base / "work")
+            with self.subTest(mode=mode), mock.patch.object(energy, "engine_folder", return_value=_fake_duplex_folder()):
+                first = run(self.sam, self.ref, out, options)
+                stages = []
+                hit = run(self.sam, self.ref, out, options, progress=lambda stage, detail: stages.append(stage))
+                self.assertNotIn("blast", stages)
+                self.assertEqual(hit.sam, first.sam)
+                unpack = gzip.decompress if mode == "gz" else bytes
+                expected = unpack(first.sam.read_bytes())
+                for missing in (True, False):
+                    if missing:
+                        first.sam.unlink()
+                    else:
+                        first.sam.write_bytes(b"!" * first.sam.stat().st_size)
+                    self.assertTrue(energy_stage_pending(self.sam, self.ref, out, options))
+                    repaired = run(self.sam, self.ref, out, options)
+                    self.assertEqual(repaired.sam, first.sam)
+                    self.assertEqual(unpack(repaired.sam.read_bytes()), expected)
+
+    def test_resume_checks_content_and_requires_digests(self):
+        out = self.base / "content"
+        result = run(self.sam, self.ref, out)
+        for path in (result.hyb, result.stats):
+            expected = path.read_bytes()
+            path.write_bytes(b"!" * len(expected))
+            run(self.sam, self.ref, out)
+            self.assertEqual(path.read_bytes(), expected)
+        for path, before, after in ((self.sam, b"read_1", b"read_2"), (self.ref, b"ACGT", b"TGCA")):
+            stat = path.stat()
+            path.write_bytes(path.read_bytes().replace(before, after))
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            stages = []
+            result = run(self.sam, self.ref, out, progress=lambda stage, detail: stages.append(stage))
+            self.assertIn("blast", stages)
+            self.assertEqual(result.counts["mapped_reads"], 2)
+        checkpoint = out.with_suffix(".checkpoint.json")
+        for legacy in ("input", "output"):
+            data = json.loads(checkpoint.read_text())
+            item = data["input"] if legacy == "input" else data["stages"]["annotate"]["outputs"][0]
+            del item["sha256"]
+            checkpoint.write_text(json.dumps(data))
+            stages = []
+            run(self.sam, self.ref, out, progress=lambda stage, detail: stages.append(stage))
+            self.assertIn("annotate", stages)
 
     def test_resume_rebuilds_missing_energy_inputs(self):
         from hyb2pipe import pipeline as pipeline_module
@@ -619,7 +677,7 @@ class EnergyBackendTest(unittest.TestCase):
         three, four = "GGGAAACCCTTTGGG", "CCCAAAGGGTTTCCC"
         self.ref.write_text(">toy\n" + one + two + three + four + "\n")
         body = []
-        for name, a, b, start in (("lane_1", one, two, 1), ("lane_1_second", three, four, 25)):
+        for name, a, b, start in (("lane_1", one, two, 1), ("lane_1_second_1", three, four, 25)):
             for flag, pos, cigar in ((0, start, f"{len(a)}M{len(b)}S"),
                                      (256, start + len(a), f"{len(a)}S{len(b)}M")):
                 body.append(f"{name}\t{flag}\ttoy\t{pos}\t60\t{cigar}\t*\t0\t0\t{a+b}\t*\tAS:i:40\tNM:i:0")
@@ -631,7 +689,7 @@ class EnergyBackendTest(unittest.TestCase):
             self.assertEqual(main(args), 0)
         hyb = out.with_suffix(".hyb")
         rows = [line.split("\t") for line in hyb.read_text().splitlines()]
-        self.assertEqual({row[0]: row[2] for row in rows}, {"lane_1": "-5.40", "lane_1_second": "-28.10"})
+        self.assertEqual({row[0]: row[2] for row in rows}, {"lane_1": "-5.40", "lane_1_second_1": "-28.10"})
         checkpoint = out.with_suffix(".checkpoint.json")
         saved = json.loads(checkpoint.read_text())
         self.assertEqual(saved["stages"]["energy"]["provenance"]["engine"], "rnacofold")
@@ -655,7 +713,7 @@ class EnergyBackendTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main(default_args), 0)
         duplex_rows = [line.split("\t") for line in hyb.read_text().splitlines()]
-        self.assertEqual({row[0]: row[2] for row in duplex_rows}, {"lane_1": ".", "lane_1_second": "-28.10"})
+        self.assertEqual({row[0]: row[2] for row in duplex_rows}, {"lane_1": ".", "lane_1_second_1": "-28.10"})
         self.assertEqual([row[:2] + row[3:] for row in duplex_rows], [row[:2] + row[3:] for row in rows])
         saved = json.loads(checkpoint.read_text())
         self.assertEqual(saved["stages"]["energy"]["provenance"]["engine"], "rnaduplex")

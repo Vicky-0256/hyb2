@@ -1433,7 +1433,7 @@
         canvas.title = cell
           ? (kind === "conserved"
             ? "similarity " + format(cell.similarity) + " · raw " + format(cell.rawA) + " / " + format(cell.rawB)
-            : "log2 effect " + format(cell.effect) + " · " + format(cell.presentDatasets) + " datasets")
+            : "log₂ ratio " + format(cell.effect) + " · " + format(cell.presentDatasets) + " samples")
           : "";
       });
       canvas.addEventListener("pointerup", function (event) {
@@ -1517,7 +1517,7 @@
     }
     return where + " · " + (kind === "conserved"
       ? "similarity " + format(cell.similarity) + " · raw " + format(cell.rawA) + " / " + format(cell.rawB)
-      : "log2 effect " + format(cell.effect) + " · " + format(cell.presentDatasets) + " datasets");
+      : "log₂ ratio " + format(cell.effect) + " · " + format(cell.presentDatasets) + " samples");
   }
 
   // Compare sub-navigation: the section that has reached the top (below
@@ -1787,7 +1787,7 @@
       ticks: half === null ? [-cap, 0, cap] : [-cap, -half, 0, half, cap],
       colorAt: function (t) { return effectColor(2 * t - 1, theme); },
       format: function (value) { return value <= -cap ? "≤ " + kit.formatTick(-end) : value >= cap ? "≥ " + kit.formatTick(end) : kit.formatTick(value); },
-      title: "Mean log2 effect, log2(A / B)",
+      title: "Log₂ ratio of mean counts",
       lowLabel: (comparison.conditionBLabel || "Condition B") + " enriched",
       highLabel: (comparison.conditionALabel || "Condition A") + " enriched"
     });
@@ -1888,7 +1888,7 @@
     };
     const side = function (name, list) { return list.length ? name + " (" + list.join(", ") + ")" : name; };
     const join = kind === "conserved" ? " and " : " vs ";
-    const prefix = named ? (kind === "conserved" ? "B · Similarity heatmap · " : "Descriptive · Mean log2 effect · ") : "";
+    const prefix = named ? (kind === "conserved" ? "B · Similarity heatmap · " : "Log₂ ratio of mean counts · ") : "";
     const candidates = [prefix + side(a, labels("A")) + join + side(b, labels("B")), prefix + a + join + b];
     const chosen = candidates.find(fits);
     return chosen || middleEllipsis(candidates[candidates.length - 1], fits);
@@ -2313,9 +2313,14 @@
   }
 
   function handleChange(state, element, api) {
-    if (window.Hyb2Batch && window.Hyb2Batch.handleInput(state, element)) { api.render(); return true; }
     const feature = element.dataset.feature;
     const key = element.dataset.key;
+    // A select can trigger a synchronous render before the queued toggle event.
+    if (feature === "batch-energy-setting" || feature === "contact-control" || feature === "viewpoint-control") {
+      const section = element.closest && element.closest("details[data-open-key]");
+      if (section && window.Hyb2OpenSections) window.Hyb2OpenSections[section.dataset.openKey] = section.open;
+    }
+    if (window.Hyb2Batch && window.Hyb2Batch.handleInput(state, element)) { api.render(); return true; }
 
     // differential test (A), region structures (D, E) and folding energy (F, G) cards
     if ((window.Hyb2DeseqCard && window.Hyb2DeseqCard.handleChange(state, element, api)) ||
@@ -2912,7 +2917,17 @@
       if (!selected) {
         return true;
       }
-      state.region.contactSelection = null;
+      const chimeraType = state.viewpoint.chimeraType || "all";
+      const homodimer = state.viewpoint.homodimer || "all";
+      // Reuse Region's record filters, but Viewpoint counts either arm in the current scope.
+      state.region.contactSelection = chimeraType === "all" && homodimer === "all" ? null : {
+        datasetIds: [],
+        source: "viewpoint",
+        chimeraType: chimeraType,
+        homodimer: homodimer,
+        includeReverse: true
+      };
+      state.region.overlap = "any";
       state.region.rna = state.viewpoint.rna;
       state.region.start = selected.start;
       state.region.end = selected.end;
@@ -3116,13 +3131,14 @@
       if (!selected || !result) {
         return true;
       }
+      const lengths = window.Hyb2Data.comparisonRnaLengths(state.comparison, state.fasta, state.summary && state.summary.rnaExtents);
       state.region.contactSelection = null;
       state.region.rna = state.comparison.rnaX;
       state.region.start = Math.max(1, selected.x);
-      state.region.end = selected.x + result.binSize - 1;
+      state.region.end = window.Hyb2Data.binEnd(selected.x, result.binSize, lengths.x);
       state.region.partner = state.comparison.rnaY;
       state.region.partnerStart = Math.max(1, selected.y);
-      state.region.partnerEnd = selected.y + result.binSize - 1;
+      state.region.partnerEnd = window.Hyb2Data.binEnd(selected.y, result.binSize, lengths.y);
       state.region.results = null;
       api.navigate("region");
       return true;
@@ -3189,7 +3205,7 @@
       invalidateFastaConsumers(state);
       if (typeof api.dataChanged === "function") api.dataChanged();
       api.render();
-      api.showToast(reference ? "Reference mapping updated locally." : "RNA marked as not matched.");
+      api.showToast(reference ? "Reference mapping updated." : "RNA marked as not matched.");
       return true;
     }
 
@@ -3233,7 +3249,7 @@
         sourceFasta: sourceFasta(state, null),
         mapping: state.fasta.mapping
       }, null, 2), "application/json");
-      api.showToast("FASTA mapping downloaded locally.");
+      api.showToast("FASTA mapping downloaded.");
       return true;
     }
 
@@ -3484,7 +3500,7 @@
           return;
         }
         api.downloadBlob(fileName, blob);
-        api.showToast(confirmation || "PNG downloaded locally.");
+        api.showToast(confirmation || "PNG downloaded.");
       }, "image/png");
     } catch (error) {
       api.showToast("This browser could not create the PNG. Try the SVG export instead.");
@@ -3705,9 +3721,9 @@
         normalisation: normalise,
         pseudocount: normalise === "per-million-library-size" ? 1 : 0.5,
         similarityMinimum: Number(comparison.similarityMinimum) > 1 ? Number(comparison.similarityMinimum) : 1,
-        similarityPanel: comparison.similarityPanel === "grey" ? "grey (#EBEBEB, display only)" : "white (as similarity_heatmap.R)",
-        similarityMethod: "HYB2 plot_similarity_map on one merged raw map per condition (as Desktop differential.py; not hyb2_compare's consecutive replicate pairing): min(A, B) of bins present in both; similarityMinimum = awk $3 >= MIN on each merged map",
-        similarityColourScale: "similarity_heatmap.R: counts capped at the 95% quantile, white at the smallest plotted count to teal (#00A087) at the cap"
+        similarityPanel: comparison.similarityPanel === "grey" ? "grey (#EBEBEB, display only)" : "white",
+        similarityMethod: "Sum raw counts by condition, without pairing replicates. Show the smaller total for bins where both totals meet similarityMinimum.",
+        similarityColourScale: "Counts capped at the 95th percentile, white at the smallest plotted count to teal (#00A087) at the cap"
       },
       result: {
         ready: result.ready === true,

@@ -51,7 +51,6 @@
   let sceneStartedAt = 0;
   let sceneSettled = false;
   let lastGliderTop = null;
-  let lastGliderPage = null;
   let gliderFrom = null;
   // Pages often render twice: once immediately, then again a few ms later
   // when async provider data arrives. A same-scene render inside this window
@@ -289,35 +288,42 @@
   // ------------------------------------------------------------------
 
   if (typeof window !== "undefined" && window.addEventListener) {
-    window.addEventListener("resize", function () { lastGliderPage = null; });
+    window.addEventListener("resize", function () {
+      // A breakpoint can move the active row without a render. Never replay
+      // an entrance from coordinates measured in the previous layout.
+      gliderFrom = null;
+      if (app) placeGlider(null);
+    });
   }
 
   function placeGlider(fromTop, elapsed) {
     const sidebar = app.querySelector(".sidebar");
     const active = sidebar && sidebar.querySelector(".nav-button.is-active");
-    if (!sidebar || !active) {
+    let glider = sidebar && sidebar.querySelector(":scope > .nav-glider");
+    const rect = active && active.getBoundingClientRect();
+    if (!rect || !rect.height) {
+      if (glider) glider.remove();
+      if (sidebar) sidebar.classList.remove("has-glider");
       lastGliderTop = null;
-      lastGliderPage = null;
       return;
     }
-    const page = active.getAttribute("data-page");
-    if (page === lastGliderPage && sidebar.querySelector(":scope > .nav-glider")) {
-      return;
-    }
-    const glider = document.createElement("span");
-    glider.className = "nav-glider";
-    glider.setAttribute("aria-hidden", "true");
     // Measure every time: the sidebar above the active button (the data
     // card) can change height between renders of the same page.
     const sidebarRect = sidebar.getBoundingClientRect();
-    const rect = active.getBoundingClientRect();
     const top = rect.top - sidebarRect.top + sidebar.scrollTop;
-    const height = rect.height;
+    if (!glider) {
+      glider = document.createElement("span");
+      glider.className = "nav-glider";
+      glider.setAttribute("aria-hidden", "true");
+      sidebar.insertBefore(glider, sidebar.firstChild);
+      sidebar.classList.add("has-glider");
+    } else if (glider.getAnimations) {
+      glider.getAnimations().forEach(function (animation) { animation.cancel(); });
+    }
     glider.style.top = top + "px";
-    glider.style.height = height + "px";
-    sidebar.insertBefore(glider, sidebar.firstChild);
-    sidebar.classList.add("has-glider");
-    lastGliderPage = page;
+    glider.style.height = rect.height + "px";
+    glider.style.left = rect.left - sidebarRect.left + "px";
+    glider.style.width = rect.width + "px";
     if (fromTop !== null && fromTop !== top && !motionReduced() && glider.animate) {
       const distance = fromTop - top;
       const gliderMs = parseFloat(cssVar("--dur-move", "400")) || 400;

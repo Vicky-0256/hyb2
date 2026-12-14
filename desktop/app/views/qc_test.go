@@ -71,8 +71,8 @@ func TestQCPageCounts(t *testing.T) {
 	tt.Frame()
 	dataExpect(t, tt,
 		// The web's per-dataset table: its columns first, then the desktop's.
-		"Per-sample summary", "2 of 6 samples analysed", "Sample", "Condition", "HYB records", "Source reads", "RNAs", "RNA pairs",
-		"Analysed", "Chimeric / mapped", "757", "224,154", "239,156", "349,387", "411,891", "Yes", "No", "rep 2",
+		"Per-sample summary", "2 of 6 samples selected", "Sample", "Condition", "HYB records", "Source reads", "RNAs", "RNA pairs",
+		"Selected", "Chimeric / mapped", "757", "224,154", "239,156", "349,387", "411,891", "Yes", "No", "rep 2",
 		// Shares as the web's Intl percent: all intra-molecular, no ΔG; the four largest types as columns.
 		"100%", "0%", "Type 2", "Type 1", "Type 7", "Type 13", "55.5%", "56%",
 		// Conditions with more than one dataset, added up: AFR = 224,154 + 349,387; BRA = 266,248 + 286,509.
@@ -81,8 +81,8 @@ func TestQCPageCounts(t *testing.T) {
 		t.Fatalf("still loading or old labels: %q", tt.Texts())
 	}
 	// The web's Overview for the top bar's selection.
-	dataExpect(t, tt, "Overview", "2 samples · loaded locally · 44,832 valid records", "include a numeric dG value", "HYB records", "44,832", "One valid tab-delimited record per row", "Source reads", "46,005",
-		"Recovered from 43,118 sequence IDs", "Unique RNAs", "RNA pairs", "RNA arm order is normalised for summary",
+	dataExpect(t, tt, "Overview", "2 samples · 44,832 valid records", "of records include ΔG", "HYB records", "44,832", "One valid tab-delimited record per row", "Source reads", "46,005",
+		"Recovered from 43,118 sequence IDs", "Unique RNAs", "RNA pairs", "A–B and B–A count as one pair",
 		"Top interacting RNAs", "Cluster support, per arm", "87,440", "4,204", "Chimera patterns", "24,528 records · 54.7%",
 		"Top RNA pairs", "Normalised pairs", "41,618", "Data quality", "Local validation", "2.9%", "613",
 		"homodimer-proxy records (overlap ≥ 5)", "Summary JSON…", "RNA counts CSV…", "RNA pairs CSV…",
@@ -91,12 +91,7 @@ func TestQCPageCounts(t *testing.T) {
 	if tt.HasText("Legacy column 16 detected.") {
 		t.Fatal("no legacy column 16 rows in this selection")
 	}
-	snapshot(t, tt, "qc")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "qc-dark")
-	tt.SetDark(false)
-	tt.Frame()
+	snapshotThemes(t, a, tt, "qc")
 
 	// The Data page shows the same counts, compactly.
 	q := qcFor(a)
@@ -281,7 +276,7 @@ func TestQCChimericFraction(t *testing.T) {
 	tip("SUB_REP1", "125 chimeric of 1,000 mapped reads (875 single)")
 	tip("SUB_REP2", "Not counted: run this sample again to count its mapped reads")
 	snapshot(t, tt, "qc-chimeric-tooltip")
-	tip("AFR_REP1", "Not known: an imported .hyb lists the records, not the single reads")
+	tip("AFR_REP1", "HYB files omit single reads. In Data, select the sample name and enter both read counts.")
 
 	// Once SUB_REP2 is counted too, the SUB row adds both up: 755 of 4,000.
 	counted(1, 3000, 2370, 630)
@@ -339,10 +334,10 @@ func TestQCReadsWithoutCounts(t *testing.T) {
 		t.Fatalf("%q", qcCell(s, qcColReads, nil))
 	}
 	s.Reads, s.ReadRecords = 20, 8
-	if qcCell(s, qcColReads, nil) != "20" {
+	if qcCell(s, qcColReads, nil) != "20\n8 known" {
 		t.Fatal(qcCell(s, qcColReads, nil))
 	}
-	if merged := qcMerge([]qcStats{s, {Records: 1}}); merged.ReadRecords != 8 || merged.UniqueRNAs != nil {
+	if merged := qcMerge([]qcStats{s, {Records: 1, Reads: 99}}); merged.ReadRecords != 8 || merged.Reads != 20 || merged.UniqueRNAs != nil {
 		t.Fatalf("%+v", merged)
 	}
 	if v, note := ovSourceReads(&ovData{Reads: 0}); v != "—" || note != "No HYB2 collapsed-read counts found in sequence IDs" {
@@ -423,7 +418,7 @@ func TestQCImportCheck(t *testing.T) {
 	waitFlush(a)
 	tt.Frame()
 	dataExpect(t, tt, "Import check", "2 samples are ready (counts added up)", "Valid records", "Skipped comment lines", "Skipped blank lines", "Invalid records",
-		"Standard 17-column records", "44,830", "Records with overlap score", "43,805", "IDs with collapsed-read count",
+		"17- or 18-column records", "44,830", "Records with overlap score", "43,805", "IDs with collapsed-read count",
 		"Homodimer-proxy records",
 		// each file's own counts
 		"File", "Valid records", "Invalid rows", "Homodimer-proxy", "20,000", "24,832", "313",
@@ -450,13 +445,13 @@ func TestQCImportCheck(t *testing.T) {
 	legacy := int64(3)
 	d.LegacyColumn16 = &legacy
 	tt.Frame()
-	dataExpect(t, tt, "The download lists the first 2 invalid rows; the details of 5 more were omitted",
+	dataExpect(t, tt, "The download lists the first 2 invalid rows. The total includes 5 more.",
 		"Download first invalid rows…", "Skipped comment and blank lines",
 		"3 rows use a positive-integer legacy column 16. They are interpreted as legacy cluster counts; the input has no column 17 type for those rows.",
 		"Legacy column 16 detected. 3 16-column rows contain a positive integer in column 16 without a chimera-type column. "+
 			"They are treated as legacy cluster support, following the bundled HYB2 merge format. If these rows are instead truncated "+
 			"standard 17-column records, add column 17 before analysis.")
-	if tt.HasText("Skipped blank lines") || tt.HasText("Standard 17-column records") {
+	if tt.HasText("Skipped blank lines") || tt.HasText("17- or 18-column records") {
 		t.Fatalf("split counts of an old index: %q", tt.Texts())
 	}
 	// rows of one sample: exactly the web's three columns
@@ -480,11 +475,11 @@ func TestQCSingleFileWording(t *testing.T) {
 		waitFlush(a)
 		tt.Frame()
 	}
-	dataExpect(t, tt, "Overview", "ZAFR_REP1_sub.fastq · loaded locally · 44,832 valid records", "ZAFR_REP1_sub.fastq is ready")
+	dataExpect(t, tt, "Overview", "ZAFR_REP1_sub.fastq · 44,832 valid records", "ZAFR_REP1_sub.fastq is ready")
 	qcFor(a).ov.data.WithDG = 0
 	tt.Frame()
-	dataExpect(t, tt, "Not provided", "numeric dG values in this file")
-	if got := ovHeading(a, []string{"SUB_REP1", "SUB_REP2"}, nil); got != "2 samples · loaded locally" {
+	dataExpect(t, tt, "Not provided", "ΔG values in this file")
+	if got := ovHeading(a, []string{"SUB_REP1", "SUB_REP2"}, nil); got != "2 samples" {
 		t.Fatal(got)
 	}
 	if got := ovReadyHeading(a, []string{"SUB_REP1", "SUB_REP2"}); got != "2 samples are ready (counts added up)" {

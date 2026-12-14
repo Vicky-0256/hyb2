@@ -149,11 +149,19 @@ func (a *App) topBar(c *ui.Context) {
 		label := "Tasks idle"
 		if active > 0 {
 			label = fmt.Sprintf("%d task%s running", active, plural(active))
+		} else if a.taskListErr != nil {
+			label = "Tasks unavailable"
+		} else if a.loadingTasks {
+			label = "Loading tasks…"
 		}
 		if ui.Button(c, label).Clicked() {
 			a.drawerOpen = !a.drawerOpen
 		}
-		if ui.Button(c, "⌘K").Label("Search pages and actions").Tooltip("Search pages and actions (⌘K or Ctrl+K)").Clicked() {
+		shortcut := "Ctrl+K"
+		if goos == "darwin" {
+			shortcut = "⌘K"
+		}
+		if ui.Button(c, shortcut).Label("Search pages and actions").Tooltip("Search pages and actions (" + shortcut + ")").Clicked() {
 			a.openPalette()
 		}
 		if ui.Button(c, "Help").Tooltip("What this page shows and how to read it").Clicked() {
@@ -262,7 +270,7 @@ func (a *App) selectionPicker(c *ui.Context) {
 	if showLabel {
 		barLabel(c, "Samples")
 	}
-	barPicker(ui.Select(c.Key("selection"), &current, labels).Label("Samples"), width, 360).Tooltip("The samples QC, Explore and Structure show: all merged, a condition with its replicates merged or one sample").OnChange(func() {
+	barPicker(ui.Select(c.Key("selection"), &current, labels).Label("Samples"), width, 360).Tooltip("Samples for QC, Explore and RNA structure: all merged, one condition merged or one sample").OnChange(func() {
 		a.selectKey(keys[current])
 	})
 }
@@ -288,7 +296,15 @@ func (a *App) tasksDrawer(c *ui.Context) {
 					}
 				})
 				tasks := a.TaskList()
-				if len(tasks) == 0 {
+				switch {
+				case a.loadingTasks:
+					ui.Text(c, "Loading tasks…").TextColor(t.TextMuted)
+				case a.taskListErr != nil:
+					ui.Text(c, "Could not load tasks: "+a.taskListErr.Error()).Wrap()
+					if ui.Button(c, "Retry").Clicked() {
+						a.RefreshTasks()
+					}
+				case len(tasks) == 0:
 					ui.Text(c, "No tasks in this project yet.").TextColor(t.TextMuted)
 				}
 				ui.Scroll(c).Grow(1).Gap(Space2).Children(func() {

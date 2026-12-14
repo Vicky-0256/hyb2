@@ -6,6 +6,9 @@ const context=vm.createContext({window:{},self:{},console});
 context.self=context.window;
 for(const file of ['comrades-analysis.js','region-panels.js','structure-editor.js'])vm.runInContext(fs.readFileSync(path.join(root,'web',file),'utf8'),context,{filename:file});
 const E=context.window.Hyb2StructureEditor;
+const editorSource=fs.readFileSync(path.join(root,'web','structure-editor.js'),'utf8');
+assert.match(editorSource,/data-editor-canvas tabindex="0"[^>]*aria-describedby="editor-help"/);
+assert.match(editorSource,/<details class="editor-section editor-help"><summary>Controls<\/summary>[\s\S]*?id="editor-help"[^\n]*Enter or Space[^\n]*Alt\/Option/);
 const plain=value=>JSON.parse(JSON.stringify(value));
 const dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
 

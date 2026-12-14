@@ -913,7 +913,7 @@ func (p *comparePage) controls(c *ui.Context) {
 					if p.quick.busy {
 						label = "Binning…"
 					}
-					if ui.Button(c, label).Tooltip("Library-size normalised difference, no statistics").Disabled(p.quick.busy).Clicked() {
+					if ui.Button(c, label).Tooltip("Compare counts without a significance test").Disabled(p.quick.busy).Clicked() {
 						p.runQuick()
 					}
 				})
@@ -971,9 +971,7 @@ func (p *comparePage) controls(c *ui.Context) {
 						ui.Select(c.Key("cmp-sim-panel"), &p.simPanel, cmpSimPanels).FillWidth().Label("Similarity panel")
 					})
 				}).AlignItems(ui.End)
-				ui.Text(c, "Labels and RNAs apply to the next test and quick view; with RNA Y set to another RNA the test compares the inter-RNA map (x on RNA X, y on RNA Y; records written Y × X count with their arms swapped). Measure and normalisation change the quick view only: the test always uses raw record counts. The similarity panel changes the display only: on white, cells at the smallest count barely show; the grey panel shows them.").
-					FontSize(FontSmall).TextColor(t.TextMuted)
-				ui.Text(c, "Only the differential test says whether a contact differs: it uses the replicates to estimate noise and reports a padj for every 10-nt cell, so use at least two biological replicates per condition; the quick view and the similarity heatmap only describe the counts. The test compares condition A with B (independent filtering at alpha 0.01), with size factors from each sample's target-RNA library size, its .hyb records with either arm on RNA X (median-of-ratios for a sample without a .hyb); cells with padj below the cutoff are significant, and each merges into a stronger one within the merge range. The similarity heatmap follows plot_similarity_map: each condition's replicates are summed into one map (as if their .hyb files were concatenated), cells below the similarity minimum are dropped from each map, and a cell in both maps shows the smaller count (1 keeps every cell).").
+				ui.Text(c, "Use at least two biological replicates per condition. DESeq2 tests raw counts in 10-nt cells. Quick view and similarity maps are descriptive. Labels and RNAs apply to the next test and Quick view; bin size, measure and normalisation affect Quick view only.").
 					FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 		})
@@ -1047,9 +1045,10 @@ func (p *comparePage) list(c *ui.Context) {
 					p.selectComparison(e.ID)
 				}
 				s := e.Summary
-				meta := fmt.Sprintf("%s significant cells (%s higher in A, %s in B) · %s interactions · %s",
+				meta := fmt.Sprintf("%s merged interactions (%s higher in A, %s in B) · %s significant cells (%s in A, %s in B) · %s",
+					FormatNumber(s.Interactions), FormatNumber(s.InteractionsUp), FormatNumber(s.InteractionsDown),
 					FormatNumber(s.Significant), FormatNumber(s.SignificantUp), FormatNumber(s.SignificantDown),
-					FormatNumber(s.Interactions), FormatTime(e.CreatedAt))
+					FormatTime(e.CreatedAt))
 				if e.Available != nil && !*e.Available {
 					meta += " · files missing"
 				}
@@ -1151,15 +1150,22 @@ func (p *comparePage) results(c *ui.Context) {
 			if ctx.Partner != "" {
 				genes += " × " + ctx.Partner
 			}
-			ui.Text(c, fmt.Sprintf("%s · DESeq2 on %s cells (10 nt) · padj < %g · log2FC = A / B",
+			ui.Text(c, fmt.Sprintf("%s · DESeq2 on %s cells (10 nt) · padj < %g · log₂ fold change (A/B)",
 				genes, FormatNumber(s.CellsTested), cutoff)).FontSize(FontSmall).TextColor(t.TextMuted)
 		})
-		// the web card's statistics (deseq-card.js renderResult)
+		// Keep each merged count with its underlying significant cells.
 		TileGrid(c, 3, func() {
+			count := func(label string, interactions, cells int64, color ui.Color) {
+				ui.Column(c).Gap(2).Padding(Space2, Space3).Radius(RadiusSmall).Background(t.Surface).MinWidth(0).Children(func() {
+					ui.Text(c, label).FontSize(FontSmall).TextColor(t.TextMuted)
+					ui.Text(c, FormatNumber(interactions)+" interactions").FontSize(FontTitle).Bold().TextColor(color)
+					ui.Text(c, FormatNumber(cells)+" cells").FontSize(FontSmall).TextColor(t.TextMuted)
+				})
+			}
+			count("Significant (padj < "+jsNumber(cutoff)+")", s.Interactions, s.Significant, t.Text)
+			count("Higher in "+ctx.LabelA, s.InteractionsUp, s.SignificantUp, cmpRed)
+			count("Higher in "+ctx.LabelB, s.InteractionsDown, s.SignificantDown, cmpBlue)
 			cmpFact(c, "Cells tested", cmpCellsTested(s, e.Parameters.MinCount), t.Text)
-			cmpFact(c, "Significant (padj < "+jsNumber(cutoff)+")", FormatNumber(s.Significant)+" cells", t.Text)
-			cmpFact(c, "Higher in "+ctx.LabelA, FormatNumber(s.SignificantUp)+" cells · "+FormatNumber(s.InteractionsUp)+" interactions", cmpRed)
-			cmpFact(c, "Higher in "+ctx.LabelB, FormatNumber(s.SignificantDown)+" cells · "+FormatNumber(s.InteractionsDown)+" interactions", cmpBlue)
 			for _, f := range cmpNormalization(s, " · ") {
 				cmpFact(c, f[0], f[1], t.Text)
 			}
@@ -1169,7 +1175,7 @@ func (p *comparePage) results(c *ui.Context) {
 				cmpFact(c, "Run time", cmpSeconds(*s.Timings.TotalS), t.Text)
 			}
 		})
-		ui.Text(c, "padj is corrected over every tested cell. Before reporting an interaction, check that every replicate supports it (open the region in Explore for each sample): a small padj with a low mean count can still come from one replicate.").
+		ui.Text(c, "padj is the p-value adjusted across tested cells. Check each sample in Explore: one replicate can drive a significant result, especially at low counts.").
 			FontSize(FontSmall).TextColor(t.TextMuted)
 		if result.Truncated {
 			ui.Text(c, fmt.Sprintf("The map shows the %s strongest of %s significant cells.",
@@ -1203,7 +1209,7 @@ func (p *comparePage) results(c *ui.Context) {
 				}
 				cmpPadjLegend(c, ctx.LabelA, ctx.LabelB)
 				ui.Row(c).Gap(Space2).Wrap().Children(func() {
-					if ui.PrimaryButton(c, "Use in arc map").Tooltip("Draw these merged interactions as the Structure page's differential arcs").Clicked() {
+					if ui.PrimaryButton(c, "Use in arc map").Tooltip("Show merged interactions as differential arcs in RNA structure").Clicked() {
 						p.useInArcMap(e)
 					}
 				})
@@ -1352,7 +1358,10 @@ func cmpStat(c *ui.Context, label, value string, color ui.Color) ui.Element {
 // cmpFact is one of the test's statistics: a label over its value, in a
 // TileGrid cell; a long value wraps in its tile.
 func cmpFact(c *ui.Context, label, value string, color ui.Color) ui.Element {
-	return StatTile(c, label, value, color)
+	return ui.Column(c).Gap(2).Padding(Space2, Space3).MinWidth(0).Children(func() {
+		ui.Text(c, label).FontSize(FontSmall).TextColor(c.Theme().TextMuted)
+		ui.Text(c, value).TextColor(color)
+	})
 }
 
 // cmpZoom zooms a map around its centre (the web's Zoom in / Zoom out).
@@ -1529,7 +1538,7 @@ func (p *comparePage) actionRow(c *ui.Context, target *cmpTarget, ctx cmpContext
 		if ui.Button(c, "Locate").Disabled(none).Tooltip("Show this cell on the contact map of the group where it is stronger").Clicked() && !none {
 			p.locate(*target, ctx, "contact-map")
 		}
-		if ui.Button(c, "Region").Disabled(none).Tooltip("Open both arms in Region").Clicked() && !none {
+		if ui.Button(c, "Region explorer").Disabled(none).Tooltip("Open both arms in Region explorer").Clicked() && !none {
 			p.locate(*target, ctx, "region")
 		}
 		// a window fold is on one RNA: not for an inter-RNA cell
@@ -1558,7 +1567,7 @@ func (p *comparePage) foldDialog(c *ui.Context) {
 	ui.Modal(c.Key("cmp-fold"), &p.foldOpen, func() {
 		ui.Column(c).Gap(Space3).Width(420).Children(func() {
 			ui.Text(c, fmt.Sprintf("Fold %s:%d–%d", plan.ctx.GeneA, plan.start, plan.end)).FontSize(FontTitle).Bold()
-			ui.Text(c, fmt.Sprintf("Two window folds (pseudoknots allowed) of %d nt: one guided by %s chimeric reads, one by %s chimeric reads. They appear on the Structure page.",
+			ui.Text(c, fmt.Sprintf("Fold %d nt twice, guided by chimeric reads from %s and %s separately. Pseudoknots are allowed. See results in RNA structure.",
 				plan.end-plan.start+1, plan.ctx.LabelA, plan.ctx.LabelB)).TextColor(t.TextMuted)
 			ui.Row(c).Gap(Space2).Justify(ui.End).Children(func() {
 				if ui.Button(c, "Cancel").Clicked() {
@@ -1679,7 +1688,7 @@ func (p *comparePage) quickView(c *ui.Context) {
 				if d.LibraryA != nil && d.LibraryB != nil {
 					meta += " · libraries " + FormatNumber(int64(*d.LibraryA)) + " / " + FormatNumber(int64(*d.LibraryB))
 				}
-				ui.Text(c, meta+" · "+quickValueNote(d)+" · no statistics; use the differential test for padj").
+				ui.Text(c, meta+" · "+quickValueNote(d)+" Use the differential test for padj.").
 					FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 			if ui.Button(c, "Export TSV…").Tooltip("Save every bin as a tab-separated file").Disabled(len(rows) == 0).Clicked() && len(rows) > 0 {
@@ -1722,7 +1731,7 @@ func (p *comparePage) quickView(c *ui.Context) {
 		}
 		p.mapGrid(c, 480).Children(func() {
 			ui.Column(c).Gap(Space2).MinWidth(0).Children(func() {
-				ev := q.heat.Show(c.Key("quick-heat"), p.mapSide(), "Normalised contact difference, violet: higher in A, teal: higher in B")
+				ev := q.heat.Show(c.Key("quick-heat"), p.mapSide(), "Log₂ ratio of mean counts, violet: higher in A, teal: higher in B")
 				if ev.Clicked >= 0 {
 					cell := q.heat.Cells()[ev.Clicked]
 					for i, r := range rows {
@@ -1744,7 +1753,7 @@ func (p *comparePage) quickView(c *ui.Context) {
 						unit = "mean"
 					}
 					cols := []ui.TableColumn{{Title: "Arm 1 (nt)", Width: 112}, {Title: "Arm 2 (nt)", Width: 112},
-						{Title: "A " + unit, Width: 76, Align: ui.End}, {Title: "B " + unit, Width: 76, Align: ui.End}, {Title: "log2 A/B", Align: ui.End}}
+						{Title: "A " + unit, Width: 76, Align: ui.End}, {Title: "B " + unit, Width: 76, Align: ui.End}, {Title: "Log₂ A/B", Align: ui.End}}
 					q.table.Selected = &q.row
 					q.table.Key = func(i int) any { return [2]int{rows[i].X, rows[i].Y} }
 					ui.Table(c.Key("quick-table-"+q.rowsKey), &q.table, cols, len(rows), func(i, col int) {
@@ -1787,11 +1796,12 @@ func quickValueNote(d *cmpQuickResult) string {
 	if d.Measure == "support" {
 		unit = "cluster-support units"
 	}
-	pseudo := trimFloat(d.Pseudocount)
 	if d.Normalisation == "none" {
-		return fmt.Sprintf("raw mean %s of each group's samples, log2((A + %s) / (B + %s))", unit, pseudo, pseudo)
+		unit = "raw " + unit
+	} else {
+		unit += " per million"
 	}
-	return fmt.Sprintf("mean per million %s of each group's samples, log2((A + %s) / (B + %s))", unit, pseudo, pseudo)
+	return fmt.Sprintf("%s. Log₂ ratio of mean counts (A/B) adds a pseudocount of %s to each mean to handle zeros.", unit, trimFloat(d.Pseudocount))
 }
 
 // cmpQuickCells colours bins by the effect over its cap, as the web's

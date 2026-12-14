@@ -119,7 +119,7 @@ func (a *App) mfoldPrefs(c *ui.Context) {
 	p := &a.prefs
 	stored, _ := p.stored["mfold"].(string)
 	ui.Text(c, "mfold (COMRADES folding program)").Bold()
-	ui.Text(c, "Structure › COMRADES can fit the chimera stems with mfold 3.6 instead of ViennaRNA. mfold applies them as forced "+
+	ui.Text(c, "RNA structure › COMRADES can fit chimera stems with mfold 3.6 instead of ViennaRNA. mfold applies them as forced "+
 		"base pairs (the hybrid-ss-min of OligoArrayAux ignores them). It is free for academic use but not bundled with HYB2. "+
 		"Leave the path empty to search PATH and the usual conda and Homebrew locations.").FontSize(FontSmall).TextColor(t.TextMuted)
 	ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {

@@ -464,7 +464,7 @@ function createSummary(file) {
     skippedBlankLines: 0,
     skippedCommentLines: 0,
     supportInteractions: 0,
-    rawReadInteractions: 0,
+    rawReadInteractions: null,
     rawReadCountRecords: 0,
     withDg: 0,
     supportMetadataRecords: 0,
@@ -482,7 +482,8 @@ function createSummary(file) {
     interRecords: 0,
     interSupport: 0,
     homodimerRecords: 0,
-    homodimerRawReads: 0,
+    homodimerRawReads: null,
+    homodimerRawReadCountRecords: 0,
     errorSampleLimit: ERROR_SAMPLE_LIMIT,
     errorSampleCount: 0,
     omittedErrorCount: 0,
@@ -556,7 +557,7 @@ function parseRecord(line, lineNumber) {
       overlapScore: annotations.overlapScore,
       isHomodimer: isHomodimer,
       chimeraType: annotations.chimeraType || inferChimeraType(rnaOne, armOneStart, armOneEnd, rnaTwo, armTwoStart, armTwoEnd),
-      chimeraTypeSource: annotations.chimeraType ? "column_17" : "inferred",
+      chimeraTypeSource: annotations.chimeraType ? annotations.chimeraTypeSource : "inferred",
       inputLayout: annotations.inputLayout,
       ambiguousColumn16: annotations.ambiguousColumn16,
       hasDg: dg !== null,
@@ -632,6 +633,7 @@ function parseAnnotations(columns) {
       supportSource: "row",
       overlapScore: parseOptionalNumber(tail[1] || ""),
       chimeraType: normaliseChimeraType(tail[2] || ""),
+      chimeraTypeSource: "column_18",
       inputLayout: "hyb2_sam2hyb_18_column",
       ambiguousColumn16: false
     };
@@ -642,6 +644,7 @@ function parseAnnotations(columns) {
       supportSource: "row",
       overlapScore: parseOptionalNumber(column16),
       chimeraType: normaliseChimeraType(column17),
+      chimeraTypeSource: "column_17",
       inputLayout: "hyb2_17_column",
       ambiguousColumn16: false
     };
@@ -750,7 +753,7 @@ function addRecord(summary, record) {
   summary.supportInteractions += record.supportCount;
 
   if (record.rawReadCount !== null) {
-    summary.rawReadInteractions += record.rawReadCount;
+    summary.rawReadInteractions = (summary.rawReadInteractions || 0) + record.rawReadCount;
     summary.rawReadCountRecords += 1;
   }
 
@@ -788,7 +791,7 @@ function addRecord(summary, record) {
     rnaTwo: pair.rnaTwo,
     records: 0,
     support: 0,
-    rawReads: 0,
+    rawReads: null,
     rawReadCountRecords: 0,
     overlapTotal: 0,
     overlapRecords: 0
@@ -797,7 +800,7 @@ function addRecord(summary, record) {
   existingPair.records += 1;
   existingPair.support += record.supportCount;
   if (record.rawReadCount !== null) {
-    existingPair.rawReads += record.rawReadCount;
+    existingPair.rawReads = (existingPair.rawReads || 0) + record.rawReadCount;
     existingPair.rawReadCountRecords += 1;
   }
   if (record.overlapScore !== null) {
@@ -819,17 +822,18 @@ function addRecord(summary, record) {
   if (record.isHomodimer) {
     summary.homodimerRecords += 1;
     if (record.rawReadCount !== null) {
-      summary.homodimerRawReads += record.rawReadCount;
+      summary.homodimerRawReads = (summary.homodimerRawReads || 0) + record.rawReadCount;
+      summary.homodimerRawReadCountRecords += 1;
     }
   }
 }
 
 function addRna(map, name, support, overlapScore, rawReadCount) {
-  const existing = map[name] || { name: name, records: 0, support: 0, rawReads: 0, rawReadCountRecords: 0, overlapTotal: 0, overlapRecords: 0 };
+  const existing = map[name] || { name: name, records: 0, support: 0, rawReads: null, rawReadCountRecords: 0, overlapTotal: 0, overlapRecords: 0 };
   existing.records += 1;
   existing.support += support;
   if (rawReadCount !== null) {
-    existing.rawReads += rawReadCount;
+    existing.rawReads = (existing.rawReads || 0) + rawReadCount;
     existing.rawReadCountRecords += 1;
   }
   if (overlapScore !== null) {

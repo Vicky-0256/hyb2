@@ -46,9 +46,8 @@ Every loaded HYB file is analysed: after comparison datasets load, Overview,
 Interactions, Viewpoint, Region Explorer, RNA Structure and the Report read
 all loaded datasets merged (counts summed, rows concatenated), unless another
 scope was chosen in the header (all merged, one condition merged, or one
-dataset). The Contact Map follows the same scope: by default it merges the
-datasets in scope ("All N datasets in scope merged", counts summed); its
-Dataset control can instead pick one dataset. The page ("Map data: ..."), the
+dataset). The Contact map sums counts across the selected samples by default
+("N samples merged"). Use Sample to show just one. The page ("Map data: ..."), the
 report's Contact Map section, the S04 scope and the parameter export name the
 datasets the map read, and RNA X/Y list their RNAs. Overview's Per-dataset summary shows each file's
 records, source reads, RNAs and pairs, whether it is in the current scope, and

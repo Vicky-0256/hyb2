@@ -557,7 +557,7 @@ for (const [wrongRuntime, reply] of [[cplState(), {...result, engine: "CPLfold",
 }
 const overCeiling = cplState({a: 251, b: 250});
 assert.equal(controller.predict(overCeiling, api), false);
-assert.match(api.toasts.at(-1), /hard safety ceiling of 500/);
+assert.match(api.toasts.at(-1), /CPLfold browser maximum: 500 nt/);
 // The local CLI can use larger inputs and search budgets than the browser.
 const localBeam = context.Hyb2EngineParameters.cplcofold.ranges.beamSize[1] + 1;
 Object.assign(overCeiling.structure, {cplfoldBeam: String(localBeam), cplfoldEnergyDelta: "51", cplfoldMaxPhase1: "21", cplfoldBeta: "1.5"});
@@ -716,7 +716,7 @@ assert.deepEqual(plain(localInfo.assembly.evidenceArms.map(a => [a.oneStart, a.o
 assert.doesNotMatch(pages.renderStructure(sameRna), /data-key="workflow"|Folding workflow/);
 assert.match(pages.renderStructure(sameRna), /Region 1 start/);
 assert.match(pages.renderStructure(sameRna), /Region 2 start/);
-assert.match(pages.renderStructure(sameRna), /fold as strands A and B, each 5′→3′; the sequence between them is not folded\./);
+assert.match(pages.renderStructure(sameRna), /fold as strands A and B, each 5′→3′\. Any sequence between them is excluded\./);
 assert.equal(controller.predict(sameRna, api), true);
 assert.deepEqual(plain([workers.at(-1).message.sequence, workers.at(-1).message.cutpoint]), ["GGGCCCCCCGGG", 6]);
 controller.cancel(sameRna);

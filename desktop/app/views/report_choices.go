@@ -81,25 +81,27 @@ func (s *reportChoiceState) includeBox(path string) *bool {
 func reportStepRows(d *reportData) []reportStepRow {
 	r := buildResultRecord(d, time.Now())
 	rows := make([]reportStepRow, len(r.Steps))
+	labels := map[string]string{"ok": "Completed", "no_result": "No result", "not_run": "Not run", "running": "Running", "failed": "Failed or stopped", "stale": "Out of date", "pending": "Pending"}
 	for i, st := range r.Steps {
-		rows[i] = reportStepRow{ID: st.ID, Key: st.Key, Title: st.Title, Status: st.Status, Detail: deref(st.Detail, st.StatusText)}
+		rows[i] = reportStepRow{ID: st.ID, Key: st.Key, Title: st.Title, Status: nameOr(labels[st.Status], st.StatusText), Detail: deref(st.Detail, "")}
 	}
 	return rows
 }
+
+const reportDifferentialTitle = "Compare: differential test"
 
 // choicesView is the "Steps, scope and purpose" card.
 func (p *reportPage) choicesView(c *ui.Context) {
 	t := c.Theme()
 	s := &p.choice
-	Field(c, "Purpose of this analysis (optional, written by you; saved in the exports as the researcher's text)", func() {
+	Field(c, "Purpose of this analysis (optional, included in exports)", func() {
 		ui.TextArea(c.Key("report-purpose"), &s.purpose).Label("Purpose of this analysis").
 			Placeholder("e.g. Which ZIKV genome contacts differ between the African and Asian lineages?").Height(64)
 	})
 	if n := len([]rune(s.purpose)); n > rpPurposeMax {
 		ui.Text(c, fmt.Sprintf("%d characters: the exports keep the first %d.", n, rpPurposeMax)).FontSize(FontSmall).TextColor(t.Warning)
 	}
-	ui.Text(c, "Each step has a fixed id (S01 to S13) shared with the result package. A step that did not run shows “not_run”; its results show —, never 0. "+
-		"Untick a step to make a selected-results report: the page, the HTML and PDF report and the package then leave it out and say so.").
+	ui.Text(c, "Untick a step to exclude it from the report and all exports. A dash (—) means no result, not zero.").
 		FontSize(12).TextColor(t.TextMuted)
 	ch := s.choices()
 	if len(ch.Omit) > 0 {
@@ -120,14 +122,21 @@ func (p *reportPage) choicesView(c *ui.Context) {
 	}
 	ui.Column(c).Gap(2).Children(func() {
 		for _, row := range p.steps {
-			ui.Row(c.Key("step-"+row.Key)).Gap(Space3).AlignItems(ui.Center).Padding(3, 0).Children(func() {
-				ui.Checkbox(c.Key("keep"), s.keepBox(row.Key), row.ID+" "+row.Title).Disabled(row.Key == "parse").
-					Label("Include " + row.ID + " " + row.Title + " in the report")
-				if !*s.keepBox(row.Key) {
-					ui.Text(c, "left out").FontSize(FontSmall).Italic().TextColor(t.Warning)
+			if row.Key == "differential_test" && ch.omitted(row.Key) {
+				row.Title = reportDifferentialTitle
+			}
+			ui.Column(c.Key("step-"+row.Key)).Gap(2).Padding(Space2, 0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+					ui.Checkbox(c.Key("keep"), s.keepBox(row.Key), row.ID+" "+row.Title).Disabled(row.Key == "parse").
+						Label("Include " + row.ID + " " + row.Title + " in the report").Grow(1).Shrink(1).MinWidth(0)
+					if !*s.keepBox(row.Key) {
+						ui.Text(c, "left out").FontSize(FontSmall).Italic().TextColor(t.Warning)
+					}
+					ui.Text(c, row.Status).FontSize(FontSmall).Bold().Shrink(0)
+				})
+				if row.Detail != "" && !ch.omitted(row.Key) {
+					ui.Text(c, row.Detail).Padding(0, 0, 0, Space6).FontSize(FontSmall).TextColor(t.TextMuted)
 				}
-				ui.Text(c, row.Status).FontSize(FontSmall).TextColor(t.TextMuted)
-				ui.Text(c, row.Detail).FontSize(FontSmall).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0).SingleLine()
 			})
 		}
 	})
@@ -154,7 +163,7 @@ func (p *reportPage) packageView(c *ui.Context, d *reportData) {
 		})
 	}
 	ui.Row(c).Gap(Space3).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Text(c, "One ZIP for scripts and other tools: README, a report.md template, summary.json (every result id, status and unit), data dictionary, provenance, evidence, full tables, structures (dot-bracket and JSON) and figure SVGs.").
+		ui.Text(c, "Choose files for the ZIP. Tables include all rows, not just the preview.").
 			FontSize(FontSmall).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 		if ui.PrimaryButton(c, "Save ZIP…").Clicked() {
 			p.exportPackage()
@@ -180,10 +189,10 @@ func (p *reportPage) packageView(c *ui.Context, d *reportData) {
 		}
 	})
 	if left > 0 {
-		ui.Text(c, "Files you leave out are listed in manifest.json and README.md as left out by the researcher; data_dictionary.json then describes only the tables that stay. README.md and manifest.json are always included.").
+		ui.Text(c, "README.md and manifest.json always list excluded files. The data dictionary covers only included tables.").
 			FontSize(12).TextColor(t.TextMuted)
 	}
-	ui.Text(c, "Not included: the input files themselves (only names, and SHA-256 when recorded) and local paths. Everything is built on this computer; sharing a file is a separate step you take yourself.").
+	ui.Text(c, "The ZIP lists file names and available SHA-256 hashes, not input files or local paths. Nothing is uploaded.").
 		FontSize(12).TextColor(t.TextMuted)
 }
 

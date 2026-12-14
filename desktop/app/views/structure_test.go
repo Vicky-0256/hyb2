@@ -111,6 +111,13 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, "Hide setup")
 	snapshot(t, tt, "structure")
+	tt.SetSize(900, 900)
+	tt.Frame()
+	tt.Frame()
+	snapshot(t, tt, "structure-narrow")
+	tt.SetSize(1100, 2400)
+	tt.Frame()
+	tt.Frame()
 	// A's output heads it with the window and the energy, two decimals
 	if !strings.HasPrefix(p.dbnText, ">ZIKV_African_KX377335-1_virusRNA:3170-6229  dG -452.02 kcal/mol\n") {
 		t.Fatalf("dbn text %.80q", p.dbnText)
@@ -136,11 +143,7 @@ func TestStructureViewerAndCompare(t *testing.T) {
 	if p.arcs.Shared() != 1055-removed {
 		t.Fatalf("arcs shared %d", p.arcs.Shared())
 	}
-	snapshot(t, tt, "structure-ab")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "structure-ab-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "structure-ab")
 	if err := tt.Click("Clear B"); err != nil {
 		t.Fatal(err)
 	}

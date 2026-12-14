@@ -19,7 +19,7 @@ func TestContactMapDatasets(t *testing.T) {
 	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP1 SUB_REP2]" || !p.contactMerged() {
 		t.Fatalf("default datasets %s", got)
 	}
-	for _, text := range []string{"Sample", "All 2 samples in scope merged", "Map data: All 2 samples in scope merged (SUB_REP1, SUB_REP2)"} {
+	for _, text := range []string{"Sample", "2 samples merged", "Map data: 2 samples merged (SUB_REP1, SUB_REP2)"} {
 		if !tt.HasText(text) {
 			t.Fatalf("no %q: %q", text, tt.Texts())
 		}
@@ -58,7 +58,7 @@ func TestContactMapDatasets(t *testing.T) {
 	p.tab = tabContact
 	a.selectKey("s:SUB_REP2")
 	settle(a, tt)
-	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP2]" || tt.HasText("All 2 samples in scope merged") || !tt.HasText("Map data: SUB_REP2 only") {
+	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP2]" || tt.HasText("2 samples merged") || !tt.HasText("Map data: SUB_REP2 only") {
 		t.Fatalf("one-sample selection: %s %q", got, tt.Texts())
 	}
 }
@@ -266,7 +266,7 @@ func TestBindingEnergiesWithoutAnRNA(t *testing.T) {
 	}
 	p.tab = tabContact
 	tt.Frame()
-	if !tt.HasText("Choose an RNA in the top bar to explore it.") || tt.HasText("No analysed sample yet. Run a sample on the Data page; it appears here when its analysis index is built.") {
+	if !tt.HasText("Choose an RNA in the top bar to explore it.") || tt.HasText("No analysed samples yet. Run a sample on the Data page.") {
 		t.Fatalf("empty state %q", tt.Texts())
 	}
 }

@@ -242,6 +242,49 @@ func waitFlush(a *App) {
 	}
 }
 
+// snapshotThemes overrides the app preference: Tester.SetDark only changes
+// the system appearance, which the default light preference ignores.
+func snapshotThemes(t testing.TB, a *App, tt *ui.Tester, name string) {
+	t.Helper()
+	previous := a.theme
+	defer func() {
+		a.theme = previous
+		tt.Frame()
+	}()
+
+	// Check rendered pixels even without PNG output. Sample the top bar and
+	// navigation, not the page: scientific plots can keep white paper in dark mode.
+	render := func(theme, file string) int {
+		a.theme = theme
+		tt.Frame()
+		snapshot(t, tt, file)
+		img := tt.Image()
+		bounds := img.Bounds()
+		var sum, count int
+		for y := bounds.Min.Y; y < bounds.Max.Y; y += 16 {
+			for x := bounds.Min.X; x < bounds.Max.X; x += 16 {
+				if float32(x) >= a.content.X && float32(y) >= a.content.Y {
+					break
+				}
+				p := img.RGBAAt(x, y)
+				sum += (299*int(p.R) + 587*int(p.G) + 114*int(p.B)) / 1000
+				count++
+			}
+		}
+		if count == 0 {
+			t.Fatalf("%s: no visible app shell", file)
+		}
+		return sum / count
+	}
+	light := render("light", name)
+	dark := render("dark", name+"-dark")
+	// Modal backdrops dim both shells. Require a large change as well as
+	// opposite sides of mid-grey, rather than expecting a near-white shell.
+	if light < 128 || dark > 100 || light-dark < 100 {
+		t.Fatalf("%s: mean shell luma light=%d dark=%d, want light >= 128, dark <= 100 and gap >= 100", name, light, dark)
+	}
+}
+
 // snapshot writes the tester's last frame to $HYB2_SNAPSHOT_DIR/<name>.png.
 func snapshot(t testing.TB, tt *ui.Tester, name string) {
 	dir := os.Getenv("HYB2_SNAPSHOT_DIR")

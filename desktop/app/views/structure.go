@@ -1033,7 +1033,7 @@ func (p *structurePage) View(c *ui.Context) {
 		p.followTopBar(false) // the top bar changed while this page is shown
 	}
 	PageRoot(c).Children(func() {
-		PageHeader(c, "Structure", "Fold one region or two, guided by chimeric reads or from the sequence alone.")
+		PageHeader(c, "RNA structure", "Fold one or two regions with or without chimeric reads.")
 		// As the web's RNA Structure page: the setup across the page, in
 		// two columns, folded to one line once a result is shown; below
 		// it the viewer, beside the project's Results in a wide window and
@@ -1043,13 +1043,14 @@ func (p *structurePage) View(c *ui.Context) {
 		ui.Scroll(c.Key("st-page")).Grow(1).Padding(0, stScrollGutter, 0, 0).Gap(Space4).Children(func() {
 			p.setupCard(c)
 			if w < stWideMin {
-				p.list(c, h)
+				// Leave the viewer in reach below one scrollable result.
+				p.list(c, clampF(h*0.24, 160, 210))
 				p.viewer(c)
 				p.research.View(c, p.researchTarget())
 				return
 			}
 			ui.Row(c).Gap(Space4).AlignItems(ui.Start).Children(func() {
-				ui.Column(c).Width(stListWidth(w)).Shrink(0).Children(func() { p.list(c, h) })
+				ui.Column(c).Width(stListWidth(w)).Shrink(0).Children(func() { p.list(c, clampF(h*0.6, 280, 720)) })
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(Space4).Children(func() {
 					p.viewer(c)
 					p.research.View(c, p.researchTarget())
@@ -1071,9 +1072,8 @@ const stScrollGutter float32 = 14
 // keeps the 50-nt sequence rows and the candidate table on one line.
 const stWideMin float32 = 860
 
-// stListWidth is the width of the Results column beside the viewer: at
-// least 320, which holds a viral genome's name on one line.
-func stListWidth(w float32) float32 { return clampF(w*0.3, 320, 360) }
+// Keep Show and Compare as B together; longer RNA names can wrap.
+func stListWidth(w float32) float32 { return clampF(w*0.27, 272, 340) }
 
 // stSetupColumn is the width of a column of the setup: half the card in a
 // wide window (stSetupGap between them), all of it in a narrow one.

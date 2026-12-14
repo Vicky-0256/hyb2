@@ -352,7 +352,7 @@ func (p *structurePage) irisAdvanced(c *ui.Context) {
 			r, d := settings.Ranges, settings.Defaults
 			kr, cr, q := r["K"], r["C"], r["fraction"]
 			foldNumberRow(c, "st-iris-k", "Ensemble size K", &s.k, kr, 1, fmt.Sprintf("Representative structures in the ensemble, %s. Default %g.", kr, d.K))
-			foldNumberRow(c, "st-iris-c", "Candidate count C", &s.c, cr, 1, fmt.Sprintf("Clustered candidates the ensemble is chosen from, K to %g. Default %g.", cr[1], d.C))
+			foldNumberRow(c, "st-iris-c", "Candidate count C", &s.c, cr, 1, fmt.Sprintf("Choose %s candidates, at least as many as K. Default %g.", cr, d.C))
 			q[1] -= 0.01 // the control uses hundredths; the plan accepts any value below the exclusive maximum
 			foldNumberRow(c, "st-iris-q", "Support quantile", &s.fraction, q, 0.05,
 				fmt.Sprintf("A stem is kept when its mean support exceeds this quantile of the positive support. Default %g.", d.Fraction))

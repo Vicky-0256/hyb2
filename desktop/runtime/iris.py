@@ -19,6 +19,8 @@ def diagnose_indexes(index_paths: Sequence[Path], gene: str, start: int, end: in
     if isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, int) or not isinstance(end, int) \
             or not 1 <= start <= end:
         raise ValueError("start and end must be integers with 1 <= start <= end")
+    if reference_length is not None and type(reference_length) is not int:
+        raise ValueError("reference length must be an integer")
     total = 0
     rows: List[Tuple[str, int, int, str, int, int]] = []
     extent = 0
@@ -27,10 +29,14 @@ def diagnose_indexes(index_paths: Sequence[Path], gene: str, start: int, end: in
         gid = index.gene(gene)
         if gid is None:
             continue
-        extent = max(extent, int(index.genes[gene][1] or 0))
+        gene_extent = index.genes[gene][1]
+        if gene_extent is not None:
+            if type(gene_extent) is not int:
+                raise ValueError("indexed gene extent must be an integer")
+            extent = max(extent, gene_extent)
         for s1, e1, s2, e2 in index.con.execute("SELECT s1, e1, s2, e2 FROM hybrids WHERE g1 = ? AND g2 = ? ORDER BY id",
                                                 (gid, gid)):
-            rows.append((gene, int(s1), int(e1), gene, int(s2), int(e2)))
+            rows.append((gene, s1, e1, gene, s2, e2))
     length = reference_length if reference_length else max(extent, end)
     found = diagnose(rows, total, gene, start, min(end, length), length)
     found["region"] = {"rna": gene, "start": start, "end": end}

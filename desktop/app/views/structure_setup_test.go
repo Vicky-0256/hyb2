@@ -316,7 +316,7 @@ func TestStructureMultiReferenceLayouts(t *testing.T) {
 				p.region2 = "1-10"
 				tt.Frame()
 				pl := p.plan()
-				if pl.referenceID2 != "R1" || !slices.Contains(pl.problems, "Both regions must be on RNAs of one reference, the reference of the samples.") {
+				if pl.referenceID2 != "R1" || !slices.Contains(pl.problems, "Choose both regions from the same reference as the samples.") {
 					t.Fatalf("explicit arm B reference was ignored: %+v", pl)
 				}
 				mustClick(t, tt, "Run fold")

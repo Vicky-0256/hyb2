@@ -203,7 +203,7 @@ func (a *App) motionPref(c *ui.Context) {
 			a.chooseMotion([]string{motionFull, motionReduced}[selected])
 		}
 	})
-	ui.Text(c, "Reduced keeps every change instant; it follows your system setting until you choose here.").FontSize(FontSmall).TextColor(t.TextMuted)
+	ui.Text(c, "Motion follows your system by default. Choose Reduced to skip animations.").FontSize(FontSmall).TextColor(t.TextMuted)
 }
 
 // ---- command palette
@@ -493,10 +493,10 @@ var pageOrder = []pageDest{
 	{"explore", "interactions", "Interactions", "i", ui.KeyI},
 	{"explore", "contact", "Contact map", "c", ui.KeyC},
 	{"explore", "viewpoint", "Viewpoint", "v", ui.KeyV},
-	{"explore", "region", "Region", "r", ui.KeyR},
+	{"explore", "region", "Region explorer", "r", ui.KeyR},
 	{"explore", "energies", "Binding energies", "b", ui.KeyB},
 	{"compare", "", "Compare", "p", ui.KeyP},
-	{"structure", "", "Structure", "s", ui.KeyS},
+	{"structure", "", "RNA structure", "s", ui.KeyS},
 	{"report", "", "Report", "e", ui.KeyE},
 }
 
@@ -631,28 +631,28 @@ var pageHelp = map[string][]string{
 	"start": {"Open a project, or make a new one in a folder of your choice.",
 		"Add a reference FASTA and samples (raw reads or .hyb files) on the Data page, then run them."},
 	"data": {"References and samples of this project. Raw files stay in place unless copied.",
-		"Each sample runs mapping → .hyb → analysis index as one task; tasks wait while the CPU or memory budget (Preferences) is used up.",
-		"Next: QC for each sample's counts, or Explore once a sample is analysed."},
+		"Raw reads are mapped and converted to HYB before indexing. Imported HYB files go straight to indexing.",
+		"Open QC to check counts or Explore to inspect records."},
 	"qc": {"Counts and data quality of the samples analysed.",
-		"The Overview shows the samples chosen in the top bar; below it, every analysed sample and each condition with its replicates added up.",
+		"Overview uses the top bar selection. The summary lists all analysed samples and condition totals.",
 		"Next: Explore to filter the records or map where on the RNA they fall."},
 	"explore": {"Interactions: filter, inspect and export records; click a row for its sequence.",
-		"Contact map: each cell counts the records whose two arms fall in that pair of bins; a diagonal band is local folding, off-diagonal spots are long-range.",
-		"Viewpoint shows how many record arms cover each position along one RNA; Region finds interactions that overlap a chosen RNA region and folds it.",
-		"Binding energies recalculates the ΔG of each record of an imported .hyb from its two arms (RNAduplex by default, or RNAcofold) as a task; the file itself is not changed."},
+		"Contact map: each cell shows contacts between two RNA regions. Use Measure to choose what to count.",
+		"Viewpoint: select a bar for mean coverage. Open the interval in Region explorer to inspect records or fold the sequence.",
+		"Binding energies: recalculate ΔG with RNAduplex (default) or RNAcofold. The original .hyb stays unchanged."},
 	"compare": {"Find contacts that differ between two conditions, using replicates.",
-		"Only the differential test (DESeq2) says whether a contact differs; the quick view describes normalised counts.",
+		"Use the differential test (DESeq2) to assess significance. Quick view shows differences in counts.",
 		"Pick a merged interaction to locate it, open its region or fold both conditions."},
 	"structure": {"Fold one region or two, guided by chimeric reads or from the sequence alone.",
-		"It folds with CPLfold, CPLcofold, ViennaRNA MFE, COMRADES or IRIS; all but ViennaRNA MFE can be guided by the selected samples' chimeric reads.",
-		"Long RNAs fold in windows; the page says how long a fold should take before it starts."},
-	"report": {"The analysis at a glance, to save as HTML, as a PDF or as a ZIP of tables and figures.",
-		"It covers the data, counts, differential tests and structures; untick a step to leave it out."},
+		"Evidence and Regions determine which methods are available: CPLfold, CPLcofold, ViennaRNA MFE, RNAcofold, COMRADES or IRIS.",
+		"Check the time estimate before running. Each window folds independently."},
+	"report": {"Save the report as HTML or PDF, or export a ZIP of results.",
+		"Untick a step to exclude it from the report and all exports."},
 	"methods": {"How each result is computed.",
 		"Sections follow the order of the pages; use them to describe the analysis in a paper or to check a result."},
 	"file-format": {"The tab-separated .hyb layouts HYB2 reads.",
 		"Check this when a file is rejected or a column looks wrong."},
-	"privacy": {"Where your data goes (nowhere outside this computer) and the one optional public lookup."},
+	"privacy": {"See what stays on this computer and what an optional RNAcentral lookup sends."},
 }
 
 // helpKeys are the Keyboard section's keys and what they do; the page keys
@@ -722,17 +722,21 @@ func (a *App) helpDialog(c *ui.Context) {
 
 type textSection struct{ title, body string }
 
+const collapsedReadCount = "For collapsed IDs, HYB2 reads the final underscore-separated field if it contains only digits, otherwise the second field. Only positive integer counts contribute to source reads."
+
 // methodsText states the desktop's rules; they are the web app's (the
 // alignment rounds made them so) unless a section says otherwise.
 var methodsText = []textSection{
-	{"HYB file parsing", "Lines beginning with # and blank lines are skipped. A valid record has at least 15 tab-separated columns, a name for each RNA arm and positive one-based RNA start/end coordinates in columns 7–8 and 13–14."},
-	{"Counts", "Records are valid rows. The second underscore-delimited field of a collapsed HYB2 ID is the source read count (Reads); it never weights a map unless Reads is chosen as the measure. Cluster support is 1 per record, except legacy 15/16-column files, where a count_total=… annotation or a positive integer in column 16 gives it. In the 17- and 18-column layouts, the overlap score is not a count."},
+	{"HYB file parsing", "HYB2 Desktop writes 18 columns. Column 3 holds ΔG (kcal/mol) or a dot for a missing value. Imports skip blank lines and lines starting with #. Valid rows need at least 15 tab-separated columns, both RNA names and positive, one-based arm coordinates in columns 7–8 and 13–14."},
+	{"Counts", "Records are valid rows. " + collapsedReadCount + " Only the Read count measure weights the contact map by reads. Cluster support is 1 per record unless a legacy 15/16-column file supplies count_total=… or a positive integer in column 16. In 17- and 18-column files, the overlap score is not a count."},
 	{"Chimera type", "The chimera type column is kept as given. Records without one get the legacy Type_1–Type_13 or Intermolecular label from their two arms, following the original HYB2 hyb_chim_types.awk."},
 	{"Homodimer proxy", "A record is a homodimer proxy when both arms are on the same RNA and its overlap score is at least 5. It is independent of the chimera type, and Interactions, the contact map and Viewpoint can keep only these records or leave them out."},
 	{"Overview", "Top RNAs count each record once per arm, so a record with both arms on one RNA counts twice. RNA pairs are counted in name order, so A–B and B–A are one pair. RNAs and pairs are ranked by cluster support, then name."},
-	{"Contact map", "Every bin covered by arm 1 is paired with every bin covered by arm 2, and the record's weight (1, its support or its reads) is added to each pair. The bin starts at 10 nt and doubles until the map has at most 250,000 non-empty cells. Colours saturate at a quantile of the displayed values (95th by default) or a custom value; the Log scale shows log(1 + value)."},
-	{"Viewpoint and Region", "Viewpoint adds each arm on the RNA to the nucleotides it covers and reports the mean per nucleotide of each bin. Region keeps the records with an arm in the range (any overlap, or fully inside), profiles them by cluster support and lists the partners by support, then name."},
-	{"Compare", "The differential test is a port of the DESeq2 1.46 Wald test on the 10-nt contact maps of the replicates, followed by hyb2_compare's merge of significant cells into interactions. The quick view is descriptive: each sample is scaled to counts per million of its library, each condition is the mean of its samples and the effect is log2((A + 1) / (B + 1)); it has no statistics."},
+	{"Contact map", "Each record adds its weight (1, cluster support or read count) to every pair of bins its two arms cover. The selected bin size (default 10 nt) doubles as needed to keep the map at or below 250,000 non-empty cells. Unless you set the colour cap, Linear uses the 95th percentile and Log1p uses the maximum. Log1p displays log(1 + value)."},
+	{"Viewpoint and Region explorer", "Viewpoint reports mean coverage per nucleotide in each bin. Region explorer keeps records with an arm overlapping or fully inside the interval, profiles them by cluster support and lists partners by support, then name."},
+	{"Compare", "The differential test is a port of the DESeq2 1.46 Wald test on the 10-nt contact maps of the replicates, with independent filtering at alpha 0.01. Size factors come from each sample's target-RNA library size, its records with either arm on RNA X (median-of-ratios for a sample without a .hyb). Cells with padj below the cutoff are significant, and hyb2_compare's merge joins each into a stronger one within the merge range to give interactions. With RNA Y set, the map is RNA X × RNA Y and records written Y × X count with their arms swapped. " +
+		"Quick view compares condition means using log₂((A + p) / (B + p)). The pseudocount p is 0.5 for raw counts and 1 for counts per million. This is not a significance test. " +
+		"The similarity heatmap sums each condition's replicates into one map (as if their .hyb files were concatenated), drops cells below the similarity minimum from each map and shows the smaller count where both maps have the cell."},
 	{"RNA structure", fmt.Sprintf("CPLfold predicts the structure with beam 200, one phase-1 candidate, an energy window of 5 kcal/mol, evidence weight α 0.5, pseudoknot penalty β 0 and pseudoknots off by default (candidates ranked with Turner 2004; the %s model ranks them when pseudoknots are on); Advanced changes them. Evidence comes from the selected samples' chimeric reads on the folded region. Long RNAs fold in windows. "+
 		"ViennaRNA MFE (2.7.2, Turner 2004 parameters) folds the sequence alone at a chosen temperature and minimum hairpin loop, with optional hard base pairs enforced in every loop; RNAcofold folds two regions as two strands from their sequences alone. "+
 		"HYB2's COMRADES variant uses RNAduplex to predict cross-arm pairs for each record in the region (the original method uses RNAcofold), merges the strongest 1,001 intermolecular pairs into stems (weak stem ends trimmed), fits up to %g stems as hard pairs in ranked and seeded random orders and keeps the structure whose pairs carry the most evidence (at most 3,000 nt, or with ViennaRNA up to 30,000 nt once you confirm the estimated time). Its final folding program is ViennaRNA (bundled) or mfold 3.6 (installed separately on macOS or Linux; Preferences › mfold), which applies the stems as forced pairs at %g °C.",
@@ -833,9 +837,9 @@ func (p *textPage) View(c *ui.Context) {
 
 // fileFormatRows are the .hyb columns (1-indexed).
 var fileFormatRows = [][2]string{
-	{"1", "Sequence / read ID; collapsed HYB2 IDs keep the source read count in the second underscore-delimited field"},
+	{"1", "Read ID. " + collapsedReadCount},
 	{"2", "Hybrid sequence"},
-	{"3", "ΔG, or \".\""},
+	{"3", "ΔG (kcal/mol), or \".\" if missing"},
 	{"4", "Arm 1 RNA"},
 	{"5–6", "Arm 1 read start / end"},
 	{"7–8", "Arm 1 RNA start / end"},
@@ -861,7 +865,7 @@ func (fileFormatPage) View(c *ui.Context) {
 			Card(c, "From raw reads to .hyb", func() {
 				ui.Text(c, "Samples added as reads are mapped and called into .hyb files with 18 columns; .hyb files from the hyb pipeline (17 columns) or older ones (15 or 16) are read as they are.")
 			})
-			Card(c, "Columns (1-indexed)", func() {
+			Card(c, "Tab-separated fields", func() {
 				for _, row := range fileFormatRows {
 					ui.Row(c).Gap(Space3).Children(func() {
 						ui.Text(c, row[0]).Bold().Width(56)

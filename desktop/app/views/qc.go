@@ -54,6 +54,23 @@ type qcCount struct {
 	Records int64  `json:"records"`
 }
 
+// The response is positional. Never merge an incomplete or partially decoded summary.
+func queryQCStats(b core.Backend, path string, ids []string) ([]*qcStats, error) {
+	result, err := b.Query(path, "analysis_summary", core.Obj{"sample_ids": ids, "pairs": false})
+	if err != nil {
+		return nil, err
+	}
+	object, _ := result.(map[string]any)
+	var parts []*qcStats
+	if err := model.Decode(object["indexes"], &parts); err != nil {
+		return nil, err
+	}
+	if len(parts) != len(ids) || slices.Contains(parts, nil) {
+		return nil, fmt.Errorf("incomplete analysis_summary for %d samples", len(ids))
+	}
+	return parts, nil
+}
+
 func (s qcStats) typeRecords(name string) int64 {
 	for _, t := range s.Types {
 		if t.Name == name {
@@ -70,7 +87,9 @@ func qcMerge(parts []qcStats) qcStats {
 	index := map[string]int{}
 	for _, p := range parts {
 		out.Records += p.Records
-		out.Reads += p.Reads
+		if p.ReadRecords > 0 {
+			out.Reads += p.Reads
+		}
 		out.ReadRecords += p.ReadRecords
 		out.WithDG += p.WithDG
 		out.Intra += p.Intra
@@ -159,12 +178,7 @@ func (p *qcPage) ensureStats() {
 	p.loading, p.err = true, ""
 	path, gen := a.Project.Path, p.gen
 	a.Go(func() func() {
-		result, err := a.B.Query(path, "analysis_summary", core.Obj{"sample_ids": ids, "pairs": false})
-		var parts []qcStats
-		if err == nil {
-			object, _ := result.(map[string]any)
-			err = model.Decode(object["indexes"], &parts)
-		}
+		parts, err := queryQCStats(a.B, path, ids)
 		return func() {
 			p.loading = false
 			// another project, or counts from before a run finished: the
@@ -178,9 +192,7 @@ func (p *qcPage) ensureStats() {
 				return
 			}
 			for i, part := range parts {
-				if i < len(ids) {
-					p.stats[ids[i]] = part
-				}
+				p.stats[ids[i]] = *part
 			}
 		}
 	})
@@ -263,14 +275,13 @@ func (p *qcPage) page(c *ui.Context, ready []string) {
 					analysed++
 				}
 			}
-			qcCardTitle(c, "Per-sample summary", FormatNumber(int64(analysed))+" of "+FormatNumber(int64(len(ready)))+" samples analysed")
-			ui.Text(c, "This page, Explore and Structure's evidence merge the samples marked Yes; choose others in the top bar (Compare and the Report choose their own). "+
-				"Condition rows add up their samples (RNAs and pairs are not additive).").FontSize(FontSmall).TextColor(t.TextMuted)
+			qcCardTitle(c, "Per-sample summary", FormatNumber(int64(analysed))+" of "+FormatNumber(int64(len(ready)))+" samples selected")
+			ui.Text(c, "The top bar selects samples for Overview, Explore and structure evidence. Compare and Report have separate settings. "+
+				"Condition totals include all analysed replicates. Unique RNAs and pairs are not summed. Source reads sum only records with known counts.").FontSize(FontSmall).TextColor(t.TextMuted)
 			p.summaryTable(c, ready)
 			ui.Row(c).Gap(Space3).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Chimeric / mapped: chimeric out of mapped reads (single + chimeric) in the sample's last run. "+
-					"It shows — for an imported .hyb until you enter its single reads under Data, and for a sample run before reads were counted (run it again). "+
-					"The other percentages are of HYB records.").
+				ui.Text(c, "Chimeric / mapped = chimeric reads ÷ (single + chimeric reads). Other percentages use HYB records. "+
+					"If counts are missing (—), enter both counts in Data for imported HYB files or rerun the raw reads.").
 					FontSize(12).TextColor(t.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 				if ui.Button(c, "Export TSV…").Tooltip("Save the table, every chimera type as a column").Disabled(len(p.stats) == 0).Clicked() && len(p.stats) > 0 {
 					p.exportTable(ready)
@@ -324,7 +335,7 @@ func (p *qcPage) members(r qcRow) []string {
 	return p.a.SelectionIDs("c:" + r.cond)
 }
 
-// qcAnalysed is the web's Analysed column: whether the top bar's
+// qcAnalysed is the web's Selected column: whether the top bar's
 // selection merges a row's samples.
 func qcAnalysed(selection, members []string) string {
 	in := 0
@@ -407,7 +418,7 @@ func (p *qcPage) summaryTable(c *ui.Context, ready []string) {
 		{Title: "Source reads", Width: 112, Align: ui.End},
 		{Title: "RNAs", Width: 64, Align: ui.End},
 		{Title: "RNA pairs", Width: 92, Align: ui.End},
-		{Title: "Analysed", Width: 92},
+		{Title: "Selected", Width: 92},
 		{Title: "Chimeric / mapped", Width: 144, Align: ui.End},
 		{Title: "With ΔG", Width: 76, Align: ui.End},
 		{Title: "Intra", Width: 72, Align: ui.End},
@@ -512,7 +523,12 @@ func (p *qcPage) summaryRows(c *ui.Context, cols []ui.TableColumn, rows []qcRow,
 				ui.Text(c, "—").TextColor(t.TextMuted)
 				return
 			}
-			ui.Text(c, qcCell(s, col, types)).SingleLine()
+			value := qcCell(s, col, types)
+			if col == qcColReads {
+				ui.Text(c, value).TextAlign(ui.End)
+			} else {
+				ui.Text(c, value).SingleLine()
+			}
 		}
 	}).Width(max(dataColumnsWidth(cols), p.tableRoom)).Grow(1)
 }
@@ -547,7 +563,17 @@ func qcReads(s qcStats) string {
 	if s.ReadRecords == 0 {
 		return "—"
 	}
+	if s.ReadRecords < s.Records {
+		return FormatNumber(s.Reads) + "\n" + FormatNumber(s.ReadRecords) + " known"
+	}
 	return FormatNumber(s.Reads)
+}
+
+func qcExportReads(s qcStats, missing string) string {
+	if s.ReadRecords == 0 {
+		return missing
+	}
+	return itoa64(s.Reads)
 }
 
 func qcOptional(v *int64) string {
@@ -623,7 +649,7 @@ func (p *qcPage) chimeric(r qcRow) (string, string) {
 		return "—", "Some of its samples have no read counts"
 	}
 	if s := p.a.Project.Sample(r.sample); s != nil && s.Reads.Format == "hyb" {
-		return "—", "Not known: an imported .hyb lists the records, not the single reads. Enter them under Data (click the sample's name)."
+		return "—", "HYB files omit single reads. In Data, select the sample name and enter both read counts."
 	}
 	return "—", "Not counted: run this sample again to count its mapped reads"
 }
@@ -652,7 +678,7 @@ func (p *qcPage) exportTable(ready []string) {
 	}
 	selection := a.SelectionIDs(a.Selected.Key)
 	header := []string{"row", "sample", "condition", "replicates", "hybrids", "reads", "rnas", "rna_pairs", "analysed",
-		"mapped_reads", "single_reads", "chimeric_reads", "chimeric_fraction", "with_dg", "intra", "inter"}
+		"mapped_reads", "single_reads", "chimeric_reads", "chimeric_fraction", "with_dg", "intra", "inter", "records_with_reads"}
 	header = append(header, types...)
 	var rows [][]string
 	for _, r := range p.rows(ready) {
@@ -668,10 +694,7 @@ func (p *qcPage) exportTable(ready []string) {
 		} else {
 			kind, n = "condition", len(p.members(r))
 		}
-		reads := ""
-		if s.ReadRecords > 0 {
-			reads = itoa64(s.Reads)
-		}
+		reads := qcExportReads(s, "")
 		mapped, single, chimeric, fraction := "", "", "", ""
 		if counts, ok := p.readCounts(r); ok {
 			mapped, single, chimeric = itoa64(counts.Mapped), itoa64(counts.Single), itoa64(counts.Chimeric)
@@ -681,7 +704,7 @@ func (p *qcPage) exportTable(ready []string) {
 			}
 		}
 		row := []string{kind, sample, cond, strconv.Itoa(n), itoa64(s.Records), reads, optional(s.UniqueRNAs), optional(s.UniquePairs),
-			qcAnalysed(selection, p.members(r)), mapped, single, chimeric, fraction, itoa64(s.WithDG), itoa64(s.Intra), itoa64(s.Inter)}
+			qcAnalysed(selection, p.members(r)), mapped, single, chimeric, fraction, itoa64(s.WithDG), itoa64(s.Intra), itoa64(s.Inter), itoa64(s.ReadRecords)}
 		for _, name := range types {
 			row = append(row, itoa64(s.typeRecords(name)))
 		}
@@ -689,6 +712,7 @@ func (p *qcPage) exportTable(ready []string) {
 	}
 	comments := []string{"HYB2 quality control · " + a.Project.Name,
 		"Counts of hybrids (records); condition rows add up their analysed replicates; one column per chimera type",
+		"reads sums only records_with_reads and is empty when none have counts",
 		"Mapped, single and chimeric reads from the pipeline runs, or entered by hand for an imported .hyb (empty when not known); chimeric_fraction = chimeric_reads / (single_reads + chimeric_reads)"}
 	saveExport(a, "Export the QC table", exportName(".tsv", a.Project.Name, "qc"), func() ([]byte, error) {
 		return tsvTable{Comments: comments, Header: header, Rows: rows}.Bytes()

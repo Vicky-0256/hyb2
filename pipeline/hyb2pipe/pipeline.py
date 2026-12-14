@@ -123,9 +123,17 @@ def _threads(options: Options) -> int:
     return options.threads or default_threads()
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _fingerprint(path: Path) -> dict:
-    stat = Path(path).stat()
-    return {"path": str(Path(path).resolve()), "size": stat.st_size, "mtime": stat.st_mtime}
+    stat = path.stat()
+    return {"path": str(path.resolve()), "size": stat.st_size, "mtime": stat.st_mtime, "sha256": _sha256(path)}
 
 
 def _write_lines(path: Path, lines: Iterable[str]) -> Path:
@@ -212,12 +220,35 @@ class _Checkpoint:
                     previous = old["energy_key"] if "energy_key" in old else _old_energy_key(old)
                     if previous != energy_key:
                         self._drop(_ENERGY_STAGES)
+        # Verify durable files once on load, independently of the work directory
+        # removed after annotate. A missing retained SAM also rules out a final hit.
+        records = self.data["stages"]
+        mapping = records.get("map") or {}
+        if not mapping.get("done") or not self._verified(mapping):
+            self._drop(("map", "annotate"))
+        elif "annotate" in records and not self._verified(records["annotate"]):
+            self._drop(("annotate",))
         # Released intermediates are valid only while their consumers' outputs
         # survive. Rebuild missing inputs before deciding whether energy is needed.
         if not self.done("annotate"):
             self._drop(stage for stage in _STAGES if not self.done(stage))
         if save:
             self._save()
+
+    @staticmethod
+    def _verified(record: dict) -> bool:
+        outputs = record.get("outputs", [])
+        if "sam" in record:
+            if record["sam"] is None:
+                return True
+            outputs = [item for item in outputs if item["path"] == record["sam"]]
+        try:
+            for item in outputs:
+                if item.get("released") or not item.get("sha256") or _sha256(Path(item["path"])) != item["sha256"]:
+                    return False
+            return bool(outputs)
+        except OSError:
+            return False
 
     def _intact(self, stage: str, name: str) -> bool:
         record = self.data["stages"].get(stage) or {}
@@ -268,8 +299,13 @@ class _Checkpoint:
         return record
 
     def finish(self, stage: str, outputs: List[Path], **extra) -> None:
-        self.data["stages"][stage] = {"done": True, "outputs": [{"path": str(p), "size": p.stat().st_size} for p in outputs],
-                                      **extra}
+        files = []
+        for path in outputs:
+            item = {"path": str(path), "size": path.stat().st_size}
+            if self.path is not None and (stage == "annotate" or str(path) == extra.get("sam")):
+                item["sha256"] = _sha256(path)
+            files.append(item)
+        self.data["stages"][stage] = {"done": True, "outputs": files, **extra}
         self._save()
 
     def release(self, path: Path) -> None:
@@ -327,7 +363,6 @@ def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: b
     genes: set = set()
     decided = blast_table is not None
     number = 0
-    named = False
 
     def emit(name: Optional[str], lines_out: List[str], seq: str) -> None:
         nonlocal count_called, chimeric_reads
@@ -353,10 +388,8 @@ def _scan(lines: Iterable[str], work: Path, options: Options, *, unique_reads: b
                     run_key = key
                 run_seq = seq10
             if not li.startswith("@"):
-                if arr and not named:
-                    # all read names come from one source, so the first one tells
+                if arr:
                     sam.check_read_name(key)
-                    named = True
                 row = sam.blast_row(arr, dblen)
                 if row is not None:
                     alignments += 1
@@ -463,7 +496,7 @@ def _process(source: str, input_path: Path, reference: Path, out_prefix: Path, o
     if options.keep_sam not in ("none", "gz", "plain"):
         raise ValueError("keep_sam must be none, gz or plain: %r" % options.keep_sam)
     work = _work_dir(out_prefix, options)
-    identity = _identity(source, input_path, original_reference, work, options)
+    identity = _identity(source, input_path, original_reference, work, options) if checkpointed else {}
     ck_path = Path(str(out_prefix) + ".checkpoint.json") if checkpointed else None
     ck = _Checkpoint(ck_path, identity, options.resume and checkpointed, _energy_key(options))
     # the dG folder is resolved only when the energy stage runs in this
@@ -484,7 +517,7 @@ def _process(source: str, input_path: Path, reference: Path, out_prefix: Path, o
     finished = ck.done("annotate")
     if finished:
         counts = dict(finished.get("counts", {}))
-        sam_info = (ck.done("map") or {}).get("sam")
+        sam_info = ck.data["stages"]["map"].get("sam")
         progress("done", "%d hybrids (from checkpoint)" % counts.get("hybrids", 0))
         shutil.rmtree(work, ignore_errors=True)
         return Result(hyb=Path(str(out_prefix) + ".hyb"), homodimers=Path(str(out_prefix) + "_homodimers.hyb"),
@@ -694,7 +727,7 @@ def energy_stage_pending(input_path: Path, reference: Path, out_prefix: Path, op
     """Whether ``run(input_path, reference, out_prefix, options)`` would run
     the energy stage now, i.e. needs its energy engine (ViennaRNA).  False
     when energy is off or ``<out_prefix>.checkpoint.json`` already finished
-    the stage with the same energy settings.  Reads the checkpoint only."""
+    the stage with the same energy settings.  Checks files without writing."""
     if not options.energy:
         return False
     input_path, out_prefix = Path(input_path), Path(out_prefix)

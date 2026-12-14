@@ -133,6 +133,70 @@ func TestExploreInteractionsExportTSV(t *testing.T) {
 	}
 }
 
+func TestExploreContactDrillDownExports(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	tt.SetSize(1500, 1400)
+	p.cm.dataset = "AFR_REP1" // outside the SUB selection
+	settle(a, tt)
+	check := func(item string, labelled bool) {
+		t.Helper()
+		name, text := exportMenuClick(t, a, tt, item)
+		if !strings.HasPrefix(name, "AFR_REP1_") || labelled && (!strings.Contains(text, "AFR_REP1") || strings.Contains(text, "SUB ·")) {
+			t.Fatalf("%s: %s, %.250q", item, name, text)
+		}
+	}
+	check("Map · SVG (vector)…", true)
+	check("Contact cells · TSV…", false)
+	if got := fmt.Sprint(f.last("analysis_contact_bins")["sample_ids"]); got != "[AFR_REP1]" {
+		t.Fatalf("map export queried %s", got)
+	}
+	f.setAnswer(syntheticHybrids(1))
+	d := p.cm.data
+	p.cm.cmap.Selection = &[2]int{d.x[0], d.y[0]}
+	settle(a, tt)
+	name, _ := exportClick(t, a, tt, "Export records")
+	if !strings.HasPrefix(name, "AFR_REP1_cell_") || fmt.Sprint(f.last("analysis_hybrids")["sample_ids"]) != "[AFR_REP1]" {
+		t.Fatalf("cell export %s: %v", name, f.last("analysis_hybrids"))
+	}
+	mustClick(t, tt, "Explore region")
+	settle(a, tt)
+	check("Profile · SVG…", true)
+	check("Profile · TSV…", true)
+	check("Strongest interactions · TSV…", true)
+	check("Records · CSV…", false)
+	mustClick(t, tt, "Viewpoint")
+	settle(a, tt)
+	check("Plot · SVG…", true)
+	check("Coverage bins · TSV…", false)
+	mustClick(t, tt, "Interactions")
+	settle(a, tt)
+	check("Loaded rows · TSV…", true)
+	for _, op := range []string{"analysis_region", "analysis_viewpoint", "analysis_hybrids"} {
+		if got := fmt.Sprint(f.last(op)["sample_ids"]); got != "[AFR_REP1]" {
+			t.Fatalf("%s queried %s", op, got)
+		}
+	}
+}
+
+func TestExploreContactMergedNameCollision(t *testing.T) {
+	a, f, p, tt := openExplore(t)
+	a.Project.Sample("AFR_REP1").Name = "2 samples merged"
+	a.Project.Sample("AFR_REP2").Name = "2 samples merged (2)"
+	settle(a, tt)
+	mustClick(t, tt, "2 samples merged")
+	mustClick(t, tt, "2 samples merged (3)")
+	settle(a, tt)
+	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[AFR_REP1]" {
+		t.Fatalf("sample selected %s", got)
+	}
+	mustClick(t, tt, "2 samples merged (3)")
+	mustClick(t, tt, "2 samples merged")
+	settle(a, tt)
+	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP1 SUB_REP2]" || !p.contactMerged() {
+		t.Fatalf("merged selected %s", got)
+	}
+}
+
 func TestExploreContactExportSVGAndTSV(t *testing.T) {
 	a, f, p, tt := openExplore(t)
 	d := p.cm.data

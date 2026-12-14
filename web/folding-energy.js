@@ -629,7 +629,7 @@
         (empty ? '<span class="card-fold-reason" title="' + esc(empty) + '">' + esc(empty) + "</span>" : "") + actions + "</div></section>";
     }
     const out = ['<section class="data-card folding-energy-card" id="folding-energy-card">',
-      '<div class="card-title-row card-fold-row"><div><h2>F, G · Folding energy</h2><span class="card-note">' + model + ' energy of the two arms of each interaction with padj below the cutoff, once with each lineage\'s sequence at aligned positions, as violin plots with a paired t-test per direction. ViennaRNA runs in this browser.</span></div>' + actions + "</div>",
+      '<div class="card-title-row card-fold-row"><div><h2>F, G · Folding energy</h2><span class="card-note">Compare ' + model + ' energies at aligned positions in both sequences. Each plot uses a paired t-test for interactions below the padj cutoff, grouped by enrichment direction.</span></div>' + actions + "</div>",
       '<div class="comparison-control-grid">', control("padj <", "padj", e.padj, "e.g. 0.01…", "decimal"), control("Fragment length per arm (nt)", "length", e.length, "e.g. 40…", "numeric"),
       // fixed, so said as text rather than shown in a disabled field
       '<div class="control-field"><span>Temperature</span><span class="card-note">' + TEMPERATURE + '&nbsp;°C, default parameters</span></div></div>'];

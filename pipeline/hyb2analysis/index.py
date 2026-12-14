@@ -209,6 +209,8 @@ def _build(con: sqlite3.Connection, hyb: Path, total_bytes: int, progress) -> Di
                     progress(offset, total_bytes)
     if batch:
         con.executemany(insert, batch)
+    if max(counters["support"], counters["reads"]) >= 2**63 or any(entry[3] >= 2**63 for entry in genes.values()):
+        raise ValueError("index support or read total exceeds the signed 64-bit range")
     con.executemany("INSERT INTO genes VALUES (?,?,?,?,?,?)",
                     [(v[0], k.decode("utf-8", "replace"), v[1], v[2], v[3], v[4]) for k, v in genes.items()])
     con.executemany("INSERT INTO types VALUES (?,?,?,?)",

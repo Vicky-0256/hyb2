@@ -283,6 +283,34 @@
     });
   }
 
+  // Scroll only the list, not the page (which would move the trigger).
+  function revealMenuItem(list, item) {
+    const bounds = list.getBoundingClientRect();
+    const row = item.getBoundingClientRect();
+    if (row.top < bounds.top + 1) list.scrollTop += row.top - bounds.top - 1;
+    else if (row.bottom > bounds.bottom - 1) list.scrollTop += row.bottom - bounds.bottom + 1;
+  }
+
+  function fitMenu(menu) {
+    const list = menu.querySelector(".export-menu-list");
+    if (!list) return;
+    menu.classList.remove("export-menu--start");
+    if (list.getBoundingClientRect().left < 8) menu.classList.add("export-menu--start");
+
+    const anchor = menu.getBoundingClientRect();
+    const header = document.querySelector(".workspace-header");
+    const nav = document.querySelector(".mobile-nav");
+    const top = header ? header.getBoundingClientRect().bottom : 0;
+    const bottom = nav && nav.offsetHeight ? nav.getBoundingClientRect().top : root.innerHeight;
+    // Allow for the 6px trigger gap and 4px clearance from fixed chrome.
+    const above = anchor.top - top - 10;
+    const below = bottom - anchor.bottom - 10;
+    const upwards = below < list.scrollHeight + 2 && above > below;
+    menu.classList.toggle("export-menu--above", upwards);
+    list.style.maxHeight = Math.max(0, Math.floor(upwards ? above : below)) + "px";
+    if (list.contains(document.activeElement)) revealMenuItem(list, document.activeElement);
+  }
+
   // After an item is chosen the page usually re-renders, which replaces the
   // menu: focus goes back to the summary of the menu at the same place.
   function refocusMenuSummary(menu) {
@@ -317,23 +345,24 @@
         refocusMenuSummary(menu);
       }
     }, true);
-    // an opened list that would leave the viewport on the left opens to the
-    // right instead (toggle does not bubble; a capture listener still sees it)
+    if (root.addEventListener) {
+      root.addEventListener("resize", function () {
+        document.querySelectorAll("details.export-menu[open]").forEach(fitMenu);
+      });
+    }
+    // Toggle does not bubble; a capture listener still sees it.
     document.addEventListener("toggle", function (event) {
       const menu = event.target;
       if (!menu || !menu.matches || !menu.matches("details.export-menu") || !menu.open) {
         return;
       }
-      menu.classList.remove("export-menu--start");
-      const list = menu.querySelector(".export-menu-list");
-      if (list && list.getBoundingClientRect().left < 8) {
-        menu.classList.add("export-menu--start");
-      }
+      fitMenu(menu);
       // a menu: arrow keys move between the items (roving focus), Tab leaves
       const items = menuItems(menu);
       items.forEach(function (item) { item.setAttribute("tabindex", "-1"); });
       if (items[0]) {
-        items[0].focus();
+        items[0].focus({ preventScroll: true });
+        menu.querySelector(".export-menu-list").scrollTop = 0;
       }
     }, true);
     document.addEventListener("keydown", function (event) {
@@ -359,7 +388,8 @@
       if (event.key === "End") next = items.length - 1;
       else if (event.key === "ArrowDown") next = current < 0 ? 0 : (current + 1) % items.length;
       else if (event.key === "ArrowUp") next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-      items[next].focus();
+      items[next].focus({ preventScroll: true });
+      revealMenuItem(menu.querySelector(".export-menu-list"), items[next]);
     }, true);
     document.addEventListener("keydown", function (event) {
       if (event.key !== "Escape") {

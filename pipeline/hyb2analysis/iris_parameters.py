@@ -3,8 +3,8 @@
 import re
 
 IRIS_DEFAULTS = {"K": 2, "C": 20, "fraction": 0.75, "kRange": "4 5 6 7"}
-# fraction excludes its upper bound, and C must be at least K.
-IRIS_RANGES = dict(K=(1, 3), C=(1, 50), fraction=(0, 1), stemLength=(2, 12))
+# fraction excludes its upper bound. C must cover K and allow nonzero score ranges.
+IRIS_RANGES = dict(K=(1, 3), C=(2, 50), fraction=(0, 1), stemLength=(2, 12))
 _DEFAULT_TYPES = {"K": (int,), "C": (int,), "fraction": (int, float), "kRange": (str,)}
 
 # Exported to both UIs: validate the whole field before extracting decimals.
@@ -41,9 +41,12 @@ def _integer(value, lo, hi, name):
     return int(value)
 
 
-def parameters(raw):
+def parameters(raw=None):
     """Normalize request arguments, including numeric form strings and lists of stem lengths."""
-    raw = raw if isinstance(raw, dict) else {}
+    if raw is None:
+        raw = {}
+    elif not isinstance(raw, dict):
+        raise ValueError("IRIS parameters must be an object.")
     unknown = raw.keys() - _DEFAULT_TYPES.keys()
     if unknown:
         raise ValueError("unknown IRIS parameter: " + ", ".join(sorted(unknown)))

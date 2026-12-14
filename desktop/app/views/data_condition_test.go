@@ -56,11 +56,7 @@ func TestDataFolderChooseCondition(t *testing.T) {
 			t.Fatalf("the picker does not offer %s: %q", name, tt.Texts())
 		}
 	}
-	snapshot(t, tt, "data-folder-condition-picker")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "data-folder-condition-picker-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "data-folder-condition-picker")
 	dataClick(t, tt, a, "ZSIN")
 	d := &a.pages["data"].(*dataPage).folder
 	if d.rows[0].condition != "ZSIN" || conditionTextCount(tt, "⚠ "+dataNoConditionNote) != 3 {

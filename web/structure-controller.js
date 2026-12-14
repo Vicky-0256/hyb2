@@ -86,7 +86,7 @@
   function cplfoldLengthIssue(length, structure) {
     const capacity = ensureCplfoldCapacity(structure || {});
     if (length > CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) {
-      return "Browser CPLfold has a hard safety ceiling of " + nt(CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) + ". Select a shorter region or run bin/cplfold locally.";
+      return "CPLfold browser maximum: " + nt(CPLFOLD_HARD_MAX_SEQUENCE_LENGTH) + ". Select a shorter region or run CPLfold locally.";
     }
     if (length <= capacity.baselineLength) {
       return "";
@@ -95,13 +95,13 @@
       return "The browser CPLfold capacity test is still running. Wait for it to finish or cancel it before predicting.";
     }
     if (capacity.status !== "ready") {
-      return "This " + nt(length) + " CPLfold request is above the " + nt(capacity.baselineLength) + " browser baseline; measure this browser first.";
+      return nt(length) + " exceeds the " + nt(capacity.baselineLength) + " browser baseline. Check browser capacity first.";
     }
     if (!cplfoldCapacityMatches(structure)) {
-      return "CPLfold settings changed after the last browser capacity test. Run the capacity test again before using a sequence longer than " + nt(capacity.baselineLength) + ".";
+      return "CPLfold settings changed. Check browser capacity again for sequences over " + nt(capacity.baselineLength) + ".";
     }
     if (length > capacity.recommendedLength) {
-      return "This browser capacity test recommends up to " + nt(capacity.recommendedLength) + " for the current CPLfold settings. Select a shorter region, reduce the search settings, or retest this browser.";
+      return "CPLfold limit for these settings: " + nt(capacity.recommendedLength) + ". Shorten the region, reduce the search settings or check again.";
     }
     return "";
   }
@@ -377,7 +377,7 @@
   function probeCplfoldCapacity(state, api) {
     const structure = state.structure;
     if (!structure || structure.engine !== "cplfold") {
-      api.showToast("Choose CPLfold or CPLcofold as the Algorithm before measuring browser capacity.");
+      api.showToast("Choose CPLfold or CPLcofold before checking browser capacity.");
       return false;
     }
 

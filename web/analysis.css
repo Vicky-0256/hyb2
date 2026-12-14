@@ -924,24 +924,6 @@
   font-size: var(--text-base);
 }
 
-.structure-placeholder {
-  display: grid;
-  min-height: 285px;
-  place-items: center;
-  padding: 32px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  text-align: center;
-}
-
-.structure-placeholder p {
-  max-width: 390px;
-  margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: var(--text-base);
-}
-
 .sequence-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1236,10 +1218,6 @@
   .comparison-control-grid,
   .advanced-grid {
     grid-template-columns: 1fr;
-  }
-
-  .page-heading .inline-actions {
-    margin-top: var(--space-4);
   }
 
   .detail-grid {

@@ -452,15 +452,6 @@ def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Pa
     def stopped_early() -> None:
         mark(first_stage, "failed")
 
-    if reference is None and fmt != "hyb":
-        stopped_early()
-        raise ValueError("sample %s has no reference" % sample_id)
-    settings = dict(sample.get("settings") or {})
-    settings.update(parameters or {})
-    # The desktop scheduler grants this task a CPU budget; use it unless threads were set explicitly.
-    cpus = os.environ.get("HYB2_TASK_CPUS", "")
-    if settings.get("threads") is None and cpus.isdigit() and int(cpus) >= 1:
-        settings["threads"] = min(int(cpus), 256)
     base = {"task_id": task_id, "run_dir": str(run_dir), "sample_id": sample_id}
 
     def finish(result: Dict[str, Any]) -> Dict[str, Any]:
@@ -468,35 +459,13 @@ def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Pa
         _atomic_write_json(Path(run_dir) / "result.json", result)
         return result
 
+    if reference is None and fmt != "hyb":
+        stopped_early()
+        message = "sample %s has no reference" % sample_id
+        finish({"ok": False, "status": "failed", "error": message, "stage": first_stage})
+        raise ValueError(message)
+
     progress = ProgressFile(run_dir)
-    progress.work = {"format": fmt, "input_bytes": reads_record.get("size_bytes"), "cpu": settings.get("threads")}
-    progress.write("check", "checking input files")
-    for kind, record in (("reads", reads_record), ("reference", reference)):
-        if record is None:
-            continue
-        status, detail = check_record(project, record)
-        if status != "ok" and not settings.get("allow_changed_inputs"):
-            stopped_early()
-            return finish({"ok": False, "status": "failed", "error": "%s file is %s: %s (%s)" % (kind, status, record.get("path"), detail)})
-    reads_path = resolve_record_path(project, reads_record)
-    reference_path = resolve_record_path(project, reference) if reference is not None else None
-
-    if not settings.get("skip_disk_check"):
-        estimate = disk_estimate(project, [sample_id], include_completed=True)
-        if not estimate["fits"]:
-            volume = next(v for v in estimate["volumes"] if not v["ok"])
-            stopped_early()
-            return finish({"ok": False, "status": "failed", "disk_estimate": estimate,
-                           "error": "not enough disk space on %s: need ~%d MB, %d MB free" % (
-                               volume["path"], volume["required_bytes"] // 1_000_000, volume["free_bytes"] // 1_000_000)})
-
-    sample_dir = _sample_dir(project, sample_id)
-    stem = _safe_component(sample.get("name") or read_stem(reads_path))
-    out_prefix = sample_dir / stem
-
-    package = Path(repo_root).resolve() / "pipeline"
-    if str(package) not in sys.path:
-        sys.path.insert(0, str(package))
     state = _State(stage=first_stage)
     outputs: Dict[str, Optional[str]] = {}
     counts: Dict[str, Any] = {}
@@ -507,6 +476,41 @@ def run_sample_pipeline(project: Path, sample_id: str, task_id: str, run_dir: Pa
     previous_handler = _install_term_handler()
     slot = MapSlot(os.environ.get("HYB2_MAP_SLOT"))
     try:
+        settings = dict(sample.get("settings") or {})
+        settings.update(parameters or {})
+        # Use the scheduler's CPU budget unless threads were set explicitly.
+        cpus = os.environ.get("HYB2_TASK_CPUS", "")
+        if settings.get("threads") is None and cpus.isdigit() and int(cpus) >= 1:
+            settings["threads"] = min(int(cpus), 256)
+        progress.work = {"format": fmt, "input_bytes": reads_record.get("size_bytes"), "cpu": settings.get("threads")}
+        progress.write("check", "checking input files")
+        for kind, record in (("reads", reads_record), ("reference", reference)):
+            if record is None:
+                continue
+            status, detail = check_record(project, record)
+            if status != "ok" and not settings.get("allow_changed_inputs"):
+                stopped_early()
+                return finish({"ok": False, "status": "failed", "stage": first_stage,
+                               "error": "%s file is %s: %s (%s)" % (kind, status, record.get("path"), detail)})
+        reads_path = resolve_record_path(project, reads_record)
+        reference_path = resolve_record_path(project, reference) if reference is not None else None
+
+        if not settings.get("skip_disk_check"):
+            estimate = disk_estimate(project, [sample_id], include_completed=True)
+            if not estimate["fits"]:
+                volume = next(v for v in estimate["volumes"] if not v["ok"])
+                stopped_early()
+                return finish({"ok": False, "status": "failed", "stage": first_stage, "disk_estimate": estimate,
+                               "error": "not enough disk space on %s: need ~%d MB, %d MB free" % (
+                                   volume["path"], volume["required_bytes"] // 1_000_000, volume["free_bytes"] // 1_000_000)})
+
+        sample_dir = _sample_dir(project, sample_id)
+        stem = _safe_component(sample.get("name") or read_stem(reads_path))
+        out_prefix = sample_dir / stem
+        package = Path(repo_root).resolve() / "pipeline"
+        if str(package) not in sys.path:
+            sys.path.insert(0, str(package))
+
         # ---- map + hyb (hyb2pipe) -------------------------------------------
         if fmt == "hyb":
             hyb_path = reads_path

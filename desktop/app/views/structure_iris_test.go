@@ -109,6 +109,10 @@ func TestStructureIrisForm(t *testing.T) {
 	if pl := p.plan(); !slices.Contains(pl.problems, "IRIS uses one reference region: enter one window.") {
 		t.Fatalf("one window %q", pl.problems)
 	}
+	p.windows, p.iris.k, p.iris.c = "3001-4000", 1, 1
+	if pl := p.plan(); !slices.Contains(pl.problems, "IRIS candidate count C must be an integer from 2 to 50.") {
+		t.Fatalf("single candidate %q", pl.problems)
+	}
 	p.windows, p.iris.k, p.iris.c, p.iris.stems = "3001-4000", 3, 2, "4 20"
 	pl = p.plan()
 	if !slices.Contains(pl.problems, "IRIS candidate count C must be an integer from 3 to 50.") ||

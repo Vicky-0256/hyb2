@@ -216,10 +216,7 @@ func TestStructureFoldedViewInteraction(t *testing.T) {
 	if p.sv.zoom.Scale <= 1 {
 		t.Fatalf("wheel: %+v", p.sv.zoom)
 	}
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "structure-folded-zoomed-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "structure-folded-zoomed")
 	// Full screen: the expanded view, which Escape leaves
 	if err := tt.Click("Full screen"); err != nil {
 		t.Fatal(err)

@@ -205,8 +205,7 @@ state.view.structureSelectedRecord = { index: 500, record: state.records[500] };
 const distantRecordHtml = context.window.Hyb2Pages.renderStructure(state);
 assert.match(distantRecordHtml, /value="500" selected>record_500/,
   "a record opened from beyond the first 500 rows must remain visible in the selector");
-assert.match(distantRecordHtml, /Hybrid-read sequence/);
-assert.match(distantRecordHtml, /not necessarily a complete reference RNA/);
+assert.match(distantRecordHtml, /A HYB record's sequence is one chimeric read, both arms joined: not necessarily a whole RNA or a region of it\./);
 state.records = [];
 state.view = null;
 state.structure.source = "paste";
@@ -540,8 +539,9 @@ assert.match(cplfoldSetup, /Secondary structure only/);
 assert.match(cplfoldSetup, /value="true"[^>]*data-key="cplfoldAllowPseudoknot"[^>]* checked/);
 assert.match(cplfoldSetup, /1 eligible record/);
 assert.match(cplfoldSetup, /Predict CPLfold candidates/);
-assert.match(cplfoldSetup, /CPLfold baseline 75 nt/);
-assert.match(cplfoldSetup, /data-feature-action="probe-cplfold-capacity"/);
+assert.match(cplfoldSetup, /ViennaRNA: 2,000 nt \(3,000 with confirmation\)/);
+assert.match(cplfoldSetup, /CPLfold: 75 nt \(up to 500 after checking\)/);
+assert.match(cplfoldSetup, /data-feature-action="probe-cplfold-capacity"[^>]*>Check browser capacity/);
 assert.match(cplfoldSetup, /data-feature-action="download-local-cplfold-input"[^>]*>Download local inputs/);
 assert.match(cplfoldSetup, /title="Download the prepared FASTA and the HYB bonus matrix for local folding"/);
 assert.match(cplfoldSetup, /Run longer sequences locally/);
@@ -874,7 +874,7 @@ assert.equal(context.window.Hyb2Structure.predict(oversizedCplfoldState, control
 assert.equal(workerInstances.length, workersBeforeOversizedCplfold);
 
 function controllerApiForCplfold() {
-  return { render: function () {}, showToast: function (message) { assert.match(message, /measure this browser first/); } };
+  return { render: function () {}, showToast: function (message) { assert.match(message, /Check browser capacity first/); } };
 }
 
 const pngEvents = { downloads: [], toasts: [], revoked: [] };

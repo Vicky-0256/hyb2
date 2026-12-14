@@ -256,12 +256,15 @@
   }
 
   .page-heading {
-    display: block;
-    margin-bottom: var(--space-6);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
   }
 
-  .page-heading .button {
-    margin-top: var(--space-4);
+  .page-heading > :first-child {
+    overflow-wrap: anywhere;
   }
 
   .overview-callout {

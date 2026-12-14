@@ -227,21 +227,29 @@ func (p *qcPage) overview(c *ui.Context) {
 		return
 	}
 	d := o.data
-	ui.Grid(c).Columns(pageColumns(a, 4, 180)).Gap(Space3).Children(func() {
+	metrics := pageColumns(a, 4, 180)
+	if metrics == 3 {
+		metrics = 2 // Keep counts and diversity in pairs, without an orphan tile.
+	}
+	ui.Grid(c).Columns(metrics).Gap(Space3).Children(func() {
 		reads, readsNote := ovSourceReads(d)
 		ovMetric(c, "HYB records", FormatNumber(d.Records), "One valid tab-delimited record per row")
 		ovMetric(c, "Source reads", reads, readsNote)
 		ovMetric(c, "Unique RNAs", FormatNumber(d.UniqueRNAs), "Distinct RNA names across both arms")
-		ovMetric(c, "RNA pairs", FormatNumber(d.UniquePairs), "RNA arm order is normalised for summary")
+		ovMetric(c, "RNA pairs", FormatNumber(d.UniquePairs), "A–B and B–A count as one pair")
 	})
 	if n := ovInt(d.LegacyColumn16); n > 0 {
 		ui.Text(c, "Legacy column 16 detected. "+FormatNumber(n)+" 16-column rows contain a positive integer in column 16 without a chimera-type column. "+
 			"They are treated as legacy cluster support, following the bundled HYB2 merge format. If these rows are instead truncated standard "+
 			"17-column records, add column 17 before analysis.").FontSize(FontSmall).Padding(Space2, Space3).Radius(RadiusSmall).Background(t.Warning.Alpha(0.12))
 	}
-	// cards side by side share their row's height; the pairs table takes
-	// two thirds of its row, for its five columns
-	ui.Grid(c).Columns(pageColumns(a, 2, 300)).Gap(Space3).Children(func() {
+	// Give the paired arm diagrams room for two columns before putting
+	// the ranking alongside them.
+	charts := ui.Grid(c).Columns(1).Gap(Space3)
+	if pageColumns(a, 2, 410) == 2 {
+		charts.ColumnTracks(ui.Fr(2), ui.Fr(3))
+	}
+	charts.Children(func() {
 		qcCard(c, "Top interacting RNAs", "Cluster support, per arm", func() { ovTopRNAs(c, d) }).MinWidth(0)
 		qcCard(c, "Chimera patterns", "HYB arm relationships", func() { p.ovTypes(c, d) }).MinWidth(0)
 	})
@@ -266,7 +274,7 @@ func pageColumns(a *App, n int, minWidth float32) int {
 }
 
 // ovFilesName names samples as the web's headings do: its file for one
-// sample, "N datasets" for several.
+// sample, "N samples" for several.
 func ovFilesName(a *App, ids []string) string {
 	if len(ids) == 1 {
 		name, _, _ := webHybFile(a, ids[0])
@@ -275,10 +283,10 @@ func ovFilesName(a *App, ids []string) string {
 	return FormatNumber(int64(len(ids))) + " samples"
 }
 
-// ovHeading is the web Overview's "<file> · loaded locally · N valid
-// records" (the records once loaded).
+// ovHeading is the web Overview's "<file> · N valid records" (the records
+// once loaded).
 func ovHeading(a *App, ids []string, records *int64) string {
-	text := ovFilesName(a, ids) + " · loaded locally"
+	text := ovFilesName(a, ids)
 	if records != nil {
 		text += " · " + FormatNumber(*records) + " valid records"
 	}
@@ -378,15 +386,15 @@ func ovReadyHeading(a *App, ids []string) string {
 func ovMetric(c *ui.Context, label, value, note string) {
 	t := c.Theme()
 	ui.Column(c).Gap(Space1).Padding(Space3, Space4).Radius(RadiusSmall).Border(1, t.Border).Background(t.Surface).MinWidth(0).Children(func() {
-		ui.Text(c, label).FontSize(FontSmall).TextColor(t.TextMuted)
-		ui.Text(c, value).FontSize(22).Bold().SingleLine()
-		ui.Text(c, note).FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, label).FontSize(FontSmall).Bold()
+		ui.Text(c, value).FontSize(FontPage).Bold().TextColor(t.Accent).SingleLine().Tooltip(value)
+		ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
 	})
 }
 
 func ovTopRNAs(c *ui.Context, d *ovData) {
 	t := c.Theme()
-	ui.Text(c, "Each record counts once per arm on the RNA, so a record with both arms on one RNA counts twice.").FontSize(FontSmall).TextColor(t.TextMuted)
+	ui.Text(c, "Both arms contribute, so a record on one RNA counts twice.").FontSize(FontSmall).TextColor(t.TextMuted)
 	rows := d.RNAs
 	if len(rows) > 5 {
 		rows = rows[:5]
@@ -396,14 +404,16 @@ func ovTopRNAs(c *ui.Context, d *ovData) {
 		maximum = rows[0].Support
 	}
 	for _, r := range rows {
-		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-			// a third of the card, so a wide window shows long names whole
-			ui.Text(c, r.Name).SingleLine().Tooltip(r.Name).WidthPercent(34).MinWidth(120).MaxWidth(380).Shrink(1)
-			ui.Row(c).Grow(1).Height(8).Radius(4).Background(t.Border).Children(func() {
+		// Keep the scale identical across rows regardless of label and count length.
+		ui.Column(c).Gap(Space1).Children(func() {
+			ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, r.Name).SingleLine().Tooltip(r.Name).Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(c, FormatNumber(r.Support)).Bold().SingleLine()
+			})
+			ui.Row(c).FillWidth().Height(Space3).Radius(4).Background(t.Border).Children(func() {
 				ui.Row(c).FillHeight().Radius(4).Background(t.Accent).
 					WidthPercent(float32(max(3, 100*float64(r.Support)/float64(maximum))))
 			})
-			ui.Text(c, FormatNumber(r.Support)).SingleLine()
 		})
 	}
 	if len(rows) == 0 {
@@ -458,15 +468,12 @@ func ovTopPairs(c *ui.Context, d *ovData) {
 		}
 	})
 	for _, r := range rows {
-		reads := "—"
-		if r.ReadRecords > 0 {
-			reads = FormatNumber(r.Reads)
-		}
+		reads := qcReads(qcStats{Records: r.Records, Reads: r.Reads, ReadRecords: r.ReadRecords})
 		ui.Row(c).Gap(Space2).Children(func() {
 			ui.Text(c, r.Gene1).SingleLine().Tooltip(r.Gene1).Grow(1).Basis(0).MinWidth(0)
 			ui.Text(c, r.Gene2).SingleLine().Tooltip(r.Gene2).Grow(1).Basis(0).MinWidth(0)
 			for _, v := range []string{FormatNumber(r.Records), reads, FormatNumber(r.Support)} {
-				ui.Text(c, v).Width(96).TextAlign(ui.End).SingleLine()
+				ui.Text(c, v).Width(96).TextAlign(ui.End)
 			}
 		})
 	}
@@ -488,11 +495,11 @@ func ovQuality(c *ui.Context, d *ovData, files int) {
 	}
 	item(valid, "valid data rows")
 	if d.WithDG > 0 {
-		item(qcShare(d.WithDG, d.Records), "include a numeric dG value")
+		item(qcShare(d.WithDG, d.Records), "of records include ΔG")
 	} else if files > 1 {
-		item("Not provided", "numeric dG values in these files")
+		item("Not provided", "ΔG values in these files")
 	} else {
-		item("Not provided", "numeric dG values in this file")
+		item("Not provided", "ΔG values in this file")
 	}
 	item(FormatNumber(d.HomodimerRecords), "homodimer-proxy records (overlap ≥ 5)")
 	item(FormatNumber(d.Invalid), "invalid rows skipped")
@@ -515,7 +522,7 @@ func ovImportItems(d *ovData) []ovImportItem {
 	}
 	items = append(items, ovImportItem{d.Invalid, "Invalid records"})
 	if d.CanonicalRecords != nil {
-		items = append(items, ovImportItem{*d.CanonicalRecords, "Standard 17-column records"})
+		items = append(items, ovImportItem{*d.CanonicalRecords, "17- or 18-column records"})
 	}
 	return append(items, ovImportItem{d.OverlapRecords, "Records with overlap score"},
 		ovImportItem{d.ReadRecords, "IDs with collapsed-read count"}, ovImportItem{d.HomodimerRecords, "Homodimer-proxy records"})
@@ -526,8 +533,7 @@ func ovImportItems(d *ovData) []ovImportItem {
 // validation CSV.
 func (p *qcPage) ovImportCheck(c *ui.Context, d *ovData) {
 	t := c.Theme()
-	ui.Text(c, "The parser expects at least 15 tab-separated fields, RNA names in both arms and positive one-based RNA start/end coordinates; "+
-		"standard HYB2 17-column annotations are kept.").FontSize(FontSmall).TextColor(t.TextMuted)
+	ui.Text(c, "Rows need at least 15 tab-separated fields, both RNA names and 1-based coordinates. Desktop writes 18 columns and reads both 17- and 18-column annotations.").FontSize(FontSmall).TextColor(t.TextMuted)
 	ui.Row(c).Gap(Space6).Wrap().Children(func() {
 		for _, item := range ovImportItems(d) {
 			ui.Column(c).Gap(2).Children(func() {
@@ -550,8 +556,7 @@ func (p *qcPage) ovImportCheck(c *ui.Context, d *ovData) {
 		return
 	}
 	if d.OmittedErrors > 0 {
-		ui.Text(c, fmt.Sprintf("The download lists the first %s invalid rows; the details of %s more were omitted to keep the analysis index small. "+
-			"The invalid count above is complete.", FormatNumber(int64(len(d.Errors))), FormatNumber(d.OmittedErrors))).FontSize(FontSmall).TextColor(t.Warning)
+		ui.Text(c, fmt.Sprintf("The download lists the first %s invalid rows. The total includes %s more.", FormatNumber(int64(len(d.Errors))), FormatNumber(d.OmittedErrors))).FontSize(FontSmall).TextColor(t.Warning)
 	}
 	rows := d.Errors
 	if len(rows) > ovShownErrors {

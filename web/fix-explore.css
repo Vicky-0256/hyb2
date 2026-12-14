@@ -1,21 +1,59 @@
 /* Owned by Agent B (Contact Map, Viewpoint, Region Explorer). WEB_UI_FIX_PLAN.md: new rules for this agent go here, not at the end of other agents' files. */
 
-/* B13: Contact Map and Viewpoint headings keep their Export menu beside the
-   title at every width (responsive.css stacks .page-heading on phones) */
-.page-heading.page-heading--menu {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
+.batch-energy.data-card,
+.explore-controls.analysis-controls {
+  padding-block: var(--space-3);
+}
+
+.batch-energy summary {
+  cursor: pointer;
+  color: var(--primary-ink);
+  font-weight: 700;
+}
+
+.batch-energy .control-grid,
+.batch-energy [data-batch-cij],
+.explore-controls .advanced-filters {
+  margin-top: var(--space-3);
+}
+
+.batch-energy [data-batch-energy-status]:empty {
+  margin: 0;
+}
+
+.explore-controls .advanced-filters summary {
+  padding-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.explore-controls .control-actions {
+  margin-top: 0;
+}
+
+.explore-controls .card-note {
+  margin: var(--space-2) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.contact-workbench-side .contact-display-bar {
+  background: var(--surface);
+  min-width: 0;
+  margin: 0;
+}
+
+.contact-display-bar .contact-display-grid {
+  --field-min: 120px;
+  gap: var(--space-3);
+}
+
+@media (min-width: 768px) {
+  .page-heading--menu {
+    gap: var(--space-4);
+  }
 }
 
 .page-heading--menu > .inline-actions {
   flex: none;
-  margin-top: 0;
-}
-
-.page-heading--menu .export-menu > .button {
-  margin-top: 0;
 }
 
 /* B9: layout.css stacks the side card's footer as a grid */
@@ -177,10 +215,6 @@
   line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.region-records .card-title-row .export-menu-list {
-  right: 0;
 }
 
 /* B13: at 1024 the 960px table overflowed an 832px card with no visible

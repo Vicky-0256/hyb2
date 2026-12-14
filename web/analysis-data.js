@@ -256,7 +256,7 @@
     }
     const ids = drawn.length ? drawn.map(function (item) { return item.id; }) : scope.slice(0, 1);
     const label = merged
-      ? "All " + drawn.length + " samples in scope merged"
+      ? drawn.length + " samples merged"
       : (dataset ? dataset.label || dataset.fileName || dataset.id : "");
     return { id: merged ? "" : (dataset ? dataset.id : (scope[0] || "")), dataset: dataset, datasets: drawn, ids: ids, merged: merged, label: label, rnas: rnas };
   }
@@ -300,6 +300,20 @@
   function datasetLabel(fileName, fallback) {
     const label = String(fileName || "").replace(/\.gz$/i, "").replace(/\.(hyb|txt)$/i, "");
     return label || fallback || "Dataset";
+  }
+
+  // Only ignore an explicit replicate number. Other numbers may identify
+  // treatments, time points or strains, even when the prefix matches.
+  function inferComparisonCondition(fileName, datasets) {
+    const replicate = /([._-]rep(?:licate)?[._-]?)\d+(?=[._-]|$)/i;
+    const name = datasetLabel(fileName);
+    if (!replicate.test(name)) return null;
+    const family = name.replace(replicate, "$1#");
+    const matches = datasets.filter(function (sample) {
+      return sample.condition && datasetLabel(sample.fileName).replace(replicate, "$1#") === family;
+    });
+    return matches.length && matches.every(function (sample) { return sample.condition === matches[0].condition; })
+      ? matches[0].condition : null;
   }
 
   function defaultComparisonState(summary, records) {
@@ -1901,6 +1915,9 @@
   // comparisonContactQuery()) or in-memory records.
   function prepareComparison(comparison, hasSource) {
     const config = comparison || {};
+    if ((config.datasets || []).some(function (dataset) { return dataset && !dataset.condition; })) {
+      return { ready: false, result: { ready: false, reason: "Assign every sample to Condition A or B.", groupA: [], groupB: [], cells: [], conservedCells: [] } };
+    }
     const usable = typeof hasSource === "function" ? hasSource : function (dataset) {
       return Array.isArray(dataset.records) || !!dataset.contactBins;
     };
@@ -1909,6 +1926,20 @@
     });
     const groupA = datasets.filter(function (dataset) { return dataset.condition === "A"; });
     const groupB = datasets.filter(function (dataset) { return dataset.condition === "B"; });
+
+    const seen = new Map();
+    for (const dataset of groupA.concat(groupB)) {
+      const hash = String(dataset.sha256 || "").trim().toLowerCase() || String(dataset.summary.sha256 || "").trim().toLowerCase();
+      if (!hash) continue;
+      if (seen.has(hash)) {
+        const reason = seen.get(hash) + " and " + (dataset.label || dataset.fileName || dataset.id) +
+          " have identical file contents (same SHA-256). Remove one sample from Compare.";
+        // page-data's worker path consumes allDatasets directly and surfaces thrown errors.
+        if (typeof hasSource === "function") throw new Error(reason);
+        return { ready: false, result: { ready: false, reason: reason, groupA: [], groupB: [], cells: [], conservedCells: [] } };
+      }
+      seen.set(hash, dataset.label || dataset.fileName || dataset.id);
+    }
 
     if (!config.rnaX || !config.rnaY || !groupA.length || !groupB.length) {
       return {
@@ -2686,6 +2717,7 @@
 
   function comparisonLegacyNamesToTsv(comparison) {
     return textLines((comparison && comparison.datasets || []).map(function (dataset) {
+      if (!dataset.condition) throw new Error("Assign every sample to Condition A or B before exporting.");
       return [
         dataset.id,
         dataset.condition === "A" ? "condition_one" : "condition_two"
@@ -3292,6 +3324,7 @@
     normaliseFoldSequence: normaliseFoldSequence,
     recordsToCsv: recordsToCsv,
     datasetLabel: datasetLabel,
+    inferComparisonCondition: inferComparisonCondition,
     scopeDatasets: scopeDatasets,
     recordsToHyb: recordsToHyb,
     rnaCountsToCsv: rnaCountsToCsv,

@@ -146,15 +146,11 @@ def main() -> None:
             environment=default_cache_environment,
         )
         default_cache = default_cache_root / "hyb2" / "cplfold-numba"
-        if not default_cache.is_dir():
-            raise SystemExit("The wrapper did not create its user-scoped Numba cache")
-        verify_cache_permissions(default_cache)
+        if default_cache_root.exists():
+            raise SystemExit("Showing help unexpectedly created a cache")
 
-        no_pseudoknot_environment = environment.copy()
+        no_pseudoknot_environment = default_cache_environment.copy()
         no_pseudoknot_environment["NUMBA_DISABLE_JIT"] = "1"
-        no_pseudoknot_environment["NUMBA_CACHE_DIR"] = str(
-            Path(cache) / "no-pseudoknot-cache"
-        )
         no_pseudoknot = subprocess.run(
             [str(runner), str(wrapper), "--sequence", "AAAAA", "--quiet"],
             cwd=repository,
@@ -171,6 +167,9 @@ def main() -> None:
             raise SystemExit(
                 "A valid Phase-1-only fold incorrectly returned command failure"
             )
+        if not default_cache.is_dir():
+            raise SystemExit("The wrapper did not create its user-scoped Numba cache")
+        verify_cache_permissions(default_cache)
 
         sequence_file = Path(cache) / "cplfold-input.fasta"
         sequence_file.write_text(

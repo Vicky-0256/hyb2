@@ -134,6 +134,12 @@ def main(cofold_entry: bool = False) -> None:
     if not entrypoint.is_file():
         raise SystemExit(f"Vendored CPLfold entry point is missing: {entrypoint}")
 
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        from cplfold import cli
+        print(f"Hyb2's wrapper passes --alpha {HYB2_ALPHA} when --alpha is omitted; the alpha default "
+              "below is the package command's (python -m cplfold.cli).\n", flush=True)
+        return (cli.cofold_main if cofold_entry else cli.main)(["--help"])
+
     sequence, forwarded_arguments = _sequence_arguments(sys.argv[1:], cofold=cofold_entry)
     maximum = _maximum_sequence_length()
     length = len(_clean(sequence).replace("&", "")) if sequence is not None else 0
@@ -145,9 +151,6 @@ def main(cofold_entry: bool = False) -> None:
 
     if "NUMBA_CACHE_DIR" not in os.environ:
         os.environ["NUMBA_CACHE_DIR"] = str(_default_numba_cache_directory())
-    if {"-h", "--help"} & set(sys.argv[1:]):
-        print(f"Hyb2's wrapper passes --alpha {HYB2_ALPHA} when --alpha is omitted; the alpha default "
-              "below is the package command's (python -m cplfold.cli).\n", flush=True)
 
     # Equivalent to ``python -m cplfold.cli``, but with the package's import root
     # instead of the working directory as sys.path[0], as a script path would give.

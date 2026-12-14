@@ -176,19 +176,12 @@ func gatherReport(b core.Backend, in reportInput) *reportData {
 				d.Overview = &ov
 			}
 		}
-		result, err := b.Query(pr.Path, "analysis_summary", core.Obj{"sample_ids": ready, "pairs": false})
-		var parts []qcStats
-		if err == nil {
-			object, _ := result.(map[string]any)
-			err = model.Decode(object["indexes"], &parts)
-		}
+		parts, err := queryQCStats(b, pr.Path, ready)
 		if err != nil {
 			d.Notes = append(d.Notes, "Could not read the samples' counts: "+err.Error())
 		}
-		for i := range parts {
-			if i < len(ready) {
-				counts[ready[i]] = &parts[i]
-			}
+		for i, part := range parts {
+			counts[ready[i]] = part
 		}
 	}
 	for _, s := range pr.Samples {
@@ -280,7 +273,7 @@ func reportProvenance(pr *model.Project) ([]reportFile, []reportSettings) {
 		}
 		text, note := reportRunSettings(pr.Path, s)
 		dg := hybDGSource(s)
-		settings = append(settings, reportSettings{Sample: s.Label(), Settings: text + "\n.hyb dG: " + dg.Text, Note: note, DG: dg.Source})
+		settings = append(settings, reportSettings{Sample: s.Label(), Settings: text + "\n.hyb ΔG: " + dg.Text, Note: note, DG: dg.Source})
 	}
 	return inputs, settings
 }
@@ -318,7 +311,7 @@ func reportRunSettings(project string, s model.Sample) (string, string) {
 				return "no hybrids: the last run " + status + " at " + stage, ""
 			}
 		}
-		return "not run yet", ""
+		return "Not run", ""
 	}
 	base := strings.TrimSuffix(filepath.FromSlash(s.Outputs.Hyb), ".hyb")
 	if !filepath.IsAbs(base) {
@@ -519,7 +512,7 @@ func (p *reportPage) View(c *ui.Context) {
 	d := p.data
 	ui.Scroll(c.Key("report-scroll")).Fill().Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Padding(Space6).Gap(Space4).Children(func() {
-			PageHeaderActions(c, "Report", "The analysis at a glance, to save as HTML, as a PDF or as a ZIP of tables and figures.", func() {
+			PageHeaderActions(c, "Report", "Save the report as HTML or PDF, or export a ZIP of results.", func() {
 				if p.loading {
 					ui.Spinner(c).Label("Loading")
 				}
@@ -565,7 +558,7 @@ func (p *reportPage) View(c *ui.Context) {
 			Card(c, "References", left("references", func() { reportTable(c, "references", d.referenceTable(), "No reference in this project.") }))
 			Card(c, "Samples", func() {
 				reportTable(c, "samples", d.sampleTable(), "No sample in this project.")
-				ui.Text(c, "Hybrids and reads from each analysed sample's index; intra / inter are shares of hybrids. "+reportChimericNote).FontSize(FontSmall).TextColor(t.TextMuted)
+				ui.Text(c, reportChimericNote).FontSize(FontSmall).TextColor(t.TextMuted)
 			})
 			Card(c, "Conditions", func() {
 				reportTable(c, "conditions", d.conditionTable(), "No condition: samples have no condition set.")
@@ -580,7 +573,7 @@ func (p *reportPage) View(c *ui.Context) {
 					ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
 				}
 			})
-			Card(c, "Differential tests", left("tests", func() { p.testsView(c, d) }))
+			Card(c, d.TestsTitle(), left("tests", func() { p.testsView(c, d) }))
 			Card(c, "Structures", left("structures", func() {
 				reportTable(c, "structures", d.structureTable(), "No structure has been folded.")
 				for _, s := range d.Structures {
@@ -598,18 +591,37 @@ func (p *reportPage) View(c *ui.Context) {
 
 func (p *reportPage) testsView(c *ui.Context, d *reportData) {
 	t := c.Theme()
+	diff := !d.Left["differential"]
 	if len(d.Tests) == 0 {
-		ui.Text(c, "No differential test has been run.").TextColor(t.TextMuted)
+		message := "No selected comparison results."
+		if diff {
+			message = "No differential test has been run."
+		}
+		ui.Text(c, message).TextColor(t.TextMuted)
 		return
 	}
-	reportTable(c, "tests", d.testTable(), "")
+	if diff {
+		reportTable(c, "tests", d.testTable(), "")
+	}
 	for i := range d.Tests {
 		x := &d.Tests[i]
 		ui.Column(c.Key("test-"+x.ID)).Gap(Space2).Padding(Space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				ui.Text(c, x.LabelA+" vs "+x.LabelB).FontSize(FontTitle).Bold()
-				ui.Text(c, strings.Join(x.Genes, ", ")+" · "+x.Params+" · log2 fold change = A / B · "+FormatTime(x.Created)).FontSize(FontSmall).TextColor(t.TextMuted)
+				if diff {
+					ui.Text(c, strings.Join(x.Genes, ", ")+" · "+x.Params+" · log₂ fold change (A/B) · "+FormatTime(x.Created)).FontSize(FontSmall).TextColor(t.TextMuted)
+				}
 			})
+			if len(x.SimCells) > 0 {
+				n := max(x.Summary.SimilarityCells, int64(len(x.SimCells)))
+				ui.Text(c, "Similarity heatmap cells: "+FormatNumber(n))
+			}
+			if en := x.Energy; en != nil && en.Summary != nil {
+				ui.Text(c, fmt.Sprintf("Folding energy of enriched interactions (2 × %d nt)", en.Summary.Parameters.Length))
+			}
+			if !diff {
+				return
+			}
 			ui.Text(c, "Differential test (DESeq2 Wald test)").Bold()
 			reportFacts(c, x.Facts())
 			if x.Err != "" {
@@ -624,13 +636,15 @@ func (p *reportPage) testsView(c *ui.Context, d *reportData) {
 			reportTable(c, "top-"+x.ID, x.topTable(), "")
 		})
 	}
-	ui.Text(c, reportMethodNote).FontSize(FontSmall).TextColor(t.TextMuted)
+	if diff {
+		ui.Text(c, reportMethodNote).FontSize(FontSmall).TextColor(t.TextMuted)
+	}
 }
 
 func reportEvidenceView(c *ui.Context, d *reportData) {
 	t := c.Theme()
 	if len(d.Evidence) == 0 {
-		ui.Text(c, "No external source is included. Save a card from Structure › Related research and switch on “Include in report”.").TextColor(t.TextMuted)
+		ui.Text(c, "In RNA structure › Related research, save a card and select “Include in report”.").TextColor(t.TextMuted)
 		return
 	}
 	for i := range d.Evidence {

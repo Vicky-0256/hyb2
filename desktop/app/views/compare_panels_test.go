@@ -69,7 +69,7 @@ func TestComparePanelsRegionsAndEnergy(t *testing.T) {
 		t.Fatalf("default folds %q %q", s.foldA, s.foldB)
 	}
 	for _, text := range []string{"Enriched regions", "Folding energy", "Show regions",
-		"mean dG AFR (2 merged) -24.53 · BRA (2 merged) -20.68 kcal/mol · t = -14.22",
+		"mean ΔG AFR (2 merged) -24.53 · BRA (2 merged) -20.68 kcal/mol · t = -14.22",
 		"ZAFR · ZAFR_REP1 + ZAFR_REP2 · " + FormatTime("2026-10-16T10:00:00Z"),
 		"1,616 of 1,621 interactions with padj < 0.01 folded (5 ran off an end) · 40 nt fragments · ViennaRNA 2.7.2"} {
 		if !tt.HasText(text) {
@@ -98,11 +98,7 @@ func TestComparePanelsRegionsAndEnergy(t *testing.T) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
 	}
-	snapshot(t, tt, "compare-panels")
-	tt.SetDark(true)
-	tt.Frame()
-	snapshot(t, tt, "compare-panels-dark")
-	tt.SetDark(false)
+	snapshotThemes(t, a, tt, "compare-panels")
 
 	// another candidate asks again with the choice
 	s.choice["up"] = 5
@@ -189,8 +185,8 @@ func TestComparePanelsWithoutFolds(t *testing.T) {
 	tt := ui.NewTester(a.View, 1100, 3600)
 	a.Navigate("compare", nil)
 	csSettle(a, tt)
-	regions := "Fold the whole RNA of each lineage on the Structure page (Setup → The whole RNA) to draw the regions."
-	if !tt.HasText("Needs a whole-RNA fold of each lineage (Structure page).") || !tt.HasText("Not computed for this test yet.") ||
+	regions := "For each lineage, choose RNA structure → Setup → The whole RNA and run the fold."
+	if !tt.HasText("Needs a whole-RNA fold of each lineage.") || !tt.HasText("Not computed for this test yet.") ||
 		tt.HasText(regions) || tt.HasText("Compute") {
 		t.Fatalf("empty panels not folded: %q", tt.Texts())
 	}
@@ -279,7 +275,7 @@ func TestReportIncludesFoldingEnergy(t *testing.T) {
 	waitFlush(a)
 	text := readExport(t, asked)
 	for _, want := range []string{"Folding energy of enriched interactions (2 × 40 nt)",
-		"enriched in AFR (2 merged): n = 375, mean dG AFR (2 merged) -24.53 vs BRA (2 merged) -20.68 kcal/mol, paired t-test p = 5.7e-37",
+		"enriched in AFR (2 merged): n = 375, mean ΔG AFR (2 merged) -24.53 vs BRA (2 merged) -20.68 kcal/mol, paired t-test p = 5.7e-37",
 		"enriched in BRA (2 merged): n = 1,241"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("report lacks %q", want)

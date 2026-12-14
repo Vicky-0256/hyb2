@@ -134,8 +134,7 @@ func (p *structurePage) foldSettingsChanged() bool {
 type foldPlan struct {
 	gene   string
 	length int
-	// Resolved identities used by validation and preview. The task contract
-	// obtains this same reference from the checked SampleIDs, not gene_id.
+	// Resolved identities used by validation, preview and sequence-only tasks.
 	referenceID, referenceID2 string
 	evidence                  string // its label
 	ids                       []string
@@ -165,7 +164,7 @@ func (p *structurePage) plan() foldPlan {
 		return p.sequencePlan()
 	}
 	ref, length := p.rnaReference(false)
-	pl := foldPlan{gene: p.gene, length: length, ids: p.evidenceIDs(),
+	pl := foldPlan{gene: strings.TrimPrefix(p.gene, stFASTAPrefix), length: length, ids: p.evidenceIDs(),
 		evidence: p.evidenceLabel(), what: "whole RNA"}
 	if ref != nil {
 		pl.referenceID = ref.ID
@@ -175,15 +174,18 @@ func (p *structurePage) plan() foldPlan {
 		pl.problems = append(pl.problems, "Choose the RNA to fold.")
 	case pl.referenceID == "" || pl.length == 0:
 		pl.problems = append(pl.problems, "Choose the RNA and its reference to fold.")
+	case !stGuidedEngine(p.engine) && (len(pl.ids) == 0 || p.evidenceMismatch() != "" || p.rnaChoices().referenceOnly(p.gene, pl.referenceID)):
+		pl.ids, pl.evidence = nil, ""
+		pl.gene = p.fastaID(p.gene, pl.referenceID)
 	case len(a.SelectionOptions()) == 0:
-		pl.problems = append(pl.problems, "No sample has been analysed yet: run the pipeline on the Data page first, then come back.")
+		pl.problems = append(pl.problems, "No analysed samples. Choose Sequence only to fold the reference without HYB evidence.")
 	case len(pl.ids) == 0 && stGuidedEngine(p.engine):
 		pl.problems = append(pl.problems, "Choose the samples whose chimeric reads guide the fold.")
-	case len(pl.ids) == 0:
-		pl.problems = append(pl.problems, "Choose the samples whose reference to fold.")
 	default:
 		if msg := p.evidenceMismatch(); msg != "" {
 			pl.problems = append(pl.problems, msg)
+		} else if stGuidedEngine(p.engine) && p.rnaChoices().referenceOnly(p.gene, pl.referenceID) {
+			pl.problems = append(pl.problems, "No HYB evidence for this RNA in the selected samples. Choose Sequence only or change samples.")
 		}
 	}
 	if p.engine == engineCPLcofold || p.engine == engineRNAcofold {
@@ -322,8 +324,18 @@ func (p *structurePage) twoRegions(pl *foldPlan) (r1, r2 core.Region, ok bool) {
 		pl.problems = append(pl.problems, "Choose a mapped RNA and its reference for Region 2.")
 	} else if pl.referenceID != "" && pl.referenceID != pl.referenceID2 {
 		pl.problems = append(pl.problems, "Choose both regions from the same reference as the samples.")
+	} else if pl.referenceID2 != "" && p.rnaChoices().referenceOnly(gene2, pl.referenceID2) {
+		if stGuidedEngine(p.engine) {
+			pl.problems = append(pl.problems, "No HYB evidence for Region 2's RNA in the selected samples. Choose Sequence only or change samples.")
+		} else {
+			pl.ids, pl.evidence = nil, ""
+		}
 	}
-	r1.GeneID, r2.GeneID = p.gene, gene2
+	if !stGuidedEngine(p.engine) && len(pl.ids) == 0 {
+		pl.gene = p.fastaID(p.gene, pl.referenceID)
+		gene2 = p.fastaID(gene2, pl.referenceID2)
+	}
+	r1.GeneID, r2.GeneID = pl.gene, strings.TrimPrefix(gene2, stFASTAPrefix)
 	return r1, r2, err1 == "" && err2 == "" && pl.length > 0 && length2 > 0 && pl.referenceID != "" && pl.referenceID == pl.referenceID2
 }
 
@@ -895,37 +907,6 @@ func (p *structurePage) setupLine(pl foldPlan) string {
 func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 	a := p.a
 	t := c.Theme()
-	var geneLabels []string
-	type rnaChoice struct{ name, reference string }
-	names := map[string]rnaChoice{}
-	counts := map[string]int{}
-	for _, r := range a.Project.References {
-		for _, s := range r.RNAs() {
-			counts[s.Name]++
-		}
-	}
-	firstRef, _ := p.rnaReference(false)
-	secondRef, _ := p.rnaReference(true)
-	current, second := "", ""
-	for _, r := range a.Project.References {
-		for _, s := range r.RNAs() {
-			label := s.Name + " · " + FormatNumber(int64(s.Length)) + " nt"
-			if counts[s.Name] > 1 {
-				label += " · " + stReferenceName(&r)
-				if r.Label != "" && r.Label != r.ID {
-					label += " (" + r.ID + ")"
-				}
-			}
-			geneLabels = append(geneLabels, label)
-			names[label] = rnaChoice{s.Name, r.ID}
-			if s.Name == p.gene && firstRef != nil && r.ID == firstRef.ID {
-				current = label
-			}
-			if s.Name == nameOr(p.gene2, p.gene) && secondRef != nil && r.ID == secondRef.ID {
-				second = label
-			}
-		}
-	}
 	guided, twoRegions := stGuidedEngine(p.engine), p.twoRegionsForm()
 	first := "RNA" // as the web
 	if twoRegions {
@@ -937,12 +918,22 @@ func (p *structurePage) inputs(c *ui.Context, pl foldPlan) {
 	if p.src.kind != stSourceReference {
 		return // a pasted or record sequence is folded whole
 	}
+	if q := qcFor(a); q != nil {
+		q.ensureMatching(p.selectedSampleIDs())
+	}
+	choices := p.rnaChoices()
+	geneLabels, names := choices.labels, choices.byLabel
+	current := choices.byRNA[stRNAKey{p.gene, pl.referenceID}]
+	second := choices.byRNA[stRNAKey{nameOr(p.gene2, p.gene), pl.referenceID2}]
 	width, _ := a.ContentSize()
 	column := stSetupColumn(width)
 	Field(c, first, func() {
 		rnaPicker(c.Key("st-gene"), &current, geneLabels, "RNA to fold",
 			func() { p.gene, p.referenceID = names[current].name, names[current].reference }).FillWidth().Tooltip(current)
 		stFullName(c, current, column)
+		if choices.matches != nil && choices.matches != &stNoSamples {
+			ui.Text(c, "HYB marks RNAs found in the selected samples. Use Sequence only for other RNAs.").FontSize(FontSmall).TextColor(t.TextMuted)
+		}
 		if twoRegions {
 			ui.TextInput(c.Key("st-region1"), &p.region1).Placeholder("start-end, e.g. 1-45").Label("Region 1")
 		}
@@ -991,6 +982,10 @@ func stFullName(c *ui.Context, label string, w float32) {
 // reference a sequence-only fold reads.
 func (p *structurePage) samplesField(c *ui.Context, pl foldPlan) {
 	t := c.Theme()
+	if !stGuidedEngine(p.engine) && p.src.kind == stSourceReference && len(pl.ids) == 0 {
+		ui.Text(c, "The reference sequence is folded without sample evidence.").FontSize(FontSmall).TextColor(t.TextMuted)
+		return
+	}
 	options := p.a.SelectionOptions()
 	// unique labels: two samples of one label and condition stay apart
 	evLabels := SelectionLabels(options)

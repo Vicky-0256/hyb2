@@ -7,6 +7,10 @@ Request::
      "parameters": {"min_count": 2, "range": 100, "padj_cutoff": 0.05, "similarity_min": 1,
                     "label_one": "...", "label_two": "...", "gene_id": null, "gene2": null}}
 
+For different references, ``rna_by_sample`` replaces the global gene fields
+with a complete mapping from sample ID to ``{"gene_id": X, "gene2": Y}``.
+The names are the sample's HYB IDs, including manual FASTA matches.
+
 Each sample contributes its contact.txt (10-nt cells of its own target gene,
 as in ``hyb2_compare``; ``gene_id`` forces one gene for every sample).  A
 sample whose contact.txt is missing, or was made for another gene, gets one
@@ -79,7 +83,8 @@ def _parameters(raw: Any) -> Dict[str, Any]:
         raw = {}
     if not isinstance(raw, dict):
         raise ValueError("parameters must be an object")
-    known = {"min_count", "range", "padj_cutoff", "similarity_min", "label_one", "label_two", "gene_id", "gene2"}
+    known = {"min_count", "range", "padj_cutoff", "similarity_min", "label_one", "label_two", "gene_id", "gene2",
+             "rna_by_sample"}
     unknown = sorted(set(raw) - known)
     if unknown:
         raise ValueError("unknown compare parameters: " + ", ".join(unknown))
@@ -101,7 +106,40 @@ def _parameters(raw: Any) -> Dict[str, Any]:
         if value is not None and (not isinstance(value, str) or not value.strip() or len(value) > 256):
             raise ValueError(f"{key} must be a non-empty string of at most 256 characters")
         params[key] = value.strip() if isinstance(value, str) else None
+    if "rna_by_sample" in raw:
+        if params["gene_id"] or params["gene2"]:
+            raise ValueError("rna_by_sample cannot be combined with global gene_id or gene2")
+        params["rna_by_sample"] = raw["rna_by_sample"]
     return params
+
+
+def mapped_rnas(manifest: Dict[str, Any], sample_ids: List[str], mapping: Any) -> List[Tuple[str, str, int, int]]:
+    """Validate a complete plan and return ordered HYB IDs and reference-scoped axis lengths."""
+    from .name_matching import reference_lengths
+
+    if not isinstance(mapping, dict) or set(mapping) != set(sample_ids) or len(mapping) != len(sample_ids):
+        raise ValueError("rna_by_sample must map exactly the selected sample IDs, once each")
+    samples = {s["id"]: s for s in manifest["samples"]}
+    references = {r["id"]: r for r in manifest["references"]}
+    lengths = {}
+    ordered = []
+    for sample_id in sample_ids:
+        pair = mapping[sample_id]
+        if not isinstance(pair, dict) or set(pair) != {"gene_id", "gene2"}:
+            raise ValueError(f"rna_by_sample needs gene_id and gene2 for sample {sample_id}")
+        if sample_id not in samples:
+            raise ValueError(f"unknown sample: {sample_id}")
+        ref = samples[sample_id].get("reference_id")
+        if ref not in lengths:
+            lengths[ref] = reference_lengths(references.get(ref, {}))
+        x, y = pair["gene_id"], pair["gene2"]
+        for name in (x, y):
+            if not isinstance(name, str) or not name.strip() or len(name) > 256 or not name.isprintable():
+                raise ValueError(f"invalid RNA name in rna_by_sample for sample {sample_id}")
+            if name not in lengths[ref]:
+                raise ValueError(f"rna_by_sample: {name} is not mapped to the reference of sample {sample_id}")
+        ordered.append((x, y, lengths[ref][x], lengths[ref][y]))
+    return ordered
 
 
 def _sample_list(value: Any, label: str) -> List[str]:
@@ -126,10 +164,10 @@ def _sample_hyb(sample: Dict[str, Any]) -> Optional[str]:
 
 
 def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_override: Optional[str],
-                    gene2: Optional[str], progress: ProgressWriter) -> List[Dict[str, Any]]:
+                    gene2: Optional[str], progress: ProgressWriter, *, manifest: Dict[str, Any],
+                    mapping: Optional[Dict[str, Dict[str, str]]]) -> List[Dict[str, Any]]:
     from hyb2analysis.compare_cli import _build_contact_file
 
-    manifest = load_manifest(project)
     samples = {sample.get("id"): sample for sample in manifest.get("samples") or [] if isinstance(sample, dict)}
     inputs = []
     sources = {}
@@ -137,10 +175,10 @@ def _contact_inputs(project: Path, out_dir: Path, sample_ids: List[str], gene_ov
         sample = samples.get(sample_id)
         if sample is None:
             raise ValueError(f"unknown sample: {sample_id}")
-        gene = gene_override or sample.get("gene_id")
+        gene = mapping[sample_id]["gene_id"] if mapping else gene_override or sample.get("gene_id")
         if not gene:
             raise ValueError(f"sample {sample_id} has no target gene (gene_id); set it on the Data page")
-        partner = gene2 or gene
+        partner = mapping[sample_id]["gene2"] if mapping else gene2 or gene
         outputs = sample.get("outputs") or {}
         hyb = _sample_hyb(sample)
         hyb_path: Optional[Path] = None
@@ -338,6 +376,9 @@ def _compare_run(request: Dict[str, Any], repo_root: Optional[Path], state: Dict
     if len(one) + len(two) > MAX_SAMPLES:
         raise ValueError(f"at most {MAX_SAMPLES} samples per comparison")
     params = _parameters(request.get("parameters"))
+    manifest = load_manifest(project)
+    if "rna_by_sample" in params:
+        mapped_rnas(manifest, one + two, params["rna_by_sample"])
 
     run_dir = resolve_run_dir(project, task_id, request.get("run_dir"))
     state.update(run_dir=run_dir, task_id=task_id)
@@ -355,7 +396,8 @@ def _compare_run(request: Dict[str, Any], repo_root: Optional[Path], state: Dict
     from hyb2analysis import differential
 
     progress("contacts", "collecting contact maps", None, None, units="none", force=True)
-    inputs = _contact_inputs(project, out_dir, one + two, params["gene_id"], params["gene2"], progress)
+    inputs = _contact_inputs(project, out_dir, one + two, params["gene_id"], params["gene2"], progress,
+                             manifest=manifest, mapping=params.get("rna_by_sample"))
 
     def say(stage: str, detail: str) -> None:
         progress(stage, detail, None, None, units="none", force=True)
@@ -389,8 +431,7 @@ def _compare_run(request: Dict[str, Any], repo_root: Optional[Path], state: Dict
     comparison = {
         "id": task_id, "task_id": task_id, "samples_one": one, "samples_two": two,
         "label_one": label_one, "label_two": label_two, "genes": genes,
-        "parameters": {key: params[key] for key in ("min_count", "range", "padj_cutoff", "similarity_min", "gene_id",
-                                                    "gene2")},
+        "parameters": {key: value for key, value in params.items() if key not in ("label_one", "label_two")},
         "created_at": created, "path": relative_dir,
         "paths": {key: f"{relative_dir}/{name}" for key, name in _FILES.items()},
         "summary": compact,

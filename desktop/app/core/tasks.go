@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1466,7 +1467,19 @@ func validateGeneID(gene string) error {
 
 func structurePayload(request TaskStartRequest, project, id, runDir string, claim Budget) (Obj, error) {
 	samples := request.SampleIDs
-	if len(samples) == 0 {
+	params, _ := request.Parameters.(Obj)
+	ref, explicit := params["reference_id"]
+	if explicit {
+		refID, ok := ref.(string)
+		if !ok || ValidateID(refID) != nil {
+			return nil, errors.New("invalid structure reference_id")
+		}
+		if len(samples) != 0 || request.Engine == nil || *request.Engine != "viennarna" ||
+			(request.Source != nil && *request.Source != "reference") {
+			return nil, errors.New("structure reference_id requires a ViennaRNA reference fold without samples")
+		}
+		samples = []string{}
+	} else if len(samples) == 0 {
 		return nil, errors.New("structure sample_ids must list at least one sample")
 	}
 	if len(samples) > maxSamples {
@@ -1558,6 +1571,12 @@ func structurePayload(request TaskStartRequest, project, id, runDir string, clai
 		"operation": "structure_run", "project_path": project, "sample_ids": samples,
 		"gene_id": gene, "mode": mode, "windows": windows, "parameters": parameters,
 		"workers": max(workers, 1), "task_id": id, "run_dir": runDir,
+	}
+	if explicit {
+		// Keep project identity out of the engine settings and preserve the caller's map.
+		params = maps.Clone(params)
+		delete(params, "reference_id")
+		payload["reference_id"], payload["parameters"] = ref, params
 	}
 	if request.Engine != nil {
 		switch *request.Engine {

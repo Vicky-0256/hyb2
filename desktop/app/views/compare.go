@@ -85,7 +85,8 @@ type comparisonParams struct {
 	GeneID     *string  `json:"gene_id"`
 	// Gene2 is RNA Y of an inter-RNA test (x on GeneID or each sample's
 	// gene, y on Gene2); nil or the same gene for a homodimer map.
-	Gene2 *string `json:"gene2"`
+	Gene2       *string           `json:"gene2"`
+	RNABySample map[string]cmpRNA `json:"rna_by_sample"`
 }
 
 type comparisonSummary struct {
@@ -205,7 +206,6 @@ const (
 	cmpNormaliseNone    = "Raw mean count"
 	cmpPanelWhite       = "White (as similarity_heatmap.R)"
 	cmpPanelGrey        = "Light grey (shows bins at the minimum)"
-	cmpEachGene         = "Each sample's gene"
 	cmpSameAsX          = "Same as RNA X"
 )
 
@@ -225,7 +225,7 @@ type cmpContext struct {
 	LabelA, LabelB string
 	Bin, Pad       int
 	// Partner is RNA Y of an inter-RNA result ("" for a homodimer map).
-	Partner string
+	Partner, PartnerB string
 }
 
 // cmpTarget is one row the actions act on.
@@ -261,6 +261,7 @@ type comparePage struct {
 	// geneX, geneY are RNA X and RNA Y ("" = each sample's gene, RNA X).
 	labelA, labelB string
 	geneX, geneY   string
+	geneBX, geneBY string
 	measure        string  // quick view: cmpMeasures
 	normalise      string  // quick view: cmpNormalisations
 	simPanel       string  // cmpSimPanels
@@ -296,6 +297,7 @@ type comparePage struct {
 		keyB    string
 		gene    string
 		gene2   string
+		pairB   cmpRNA
 		labelA  string
 		labelB  string
 		idsA    []string
@@ -330,6 +332,7 @@ func (p *comparePage) reset() {
 	p.minCount, p.mergeRange, p.padj, p.simMin = 2, 100, 0.05, 1
 	p.keyA, p.keyB = "", ""
 	p.labelA, p.labelB, p.geneX, p.geneY = "", "", "", ""
+	p.geneBX, p.geneBY = "", ""
 	p.measure, p.normalise, p.simPanel, p.topQuantile = cmpMeasureRecords, cmpNormaliseLibrary, cmpPanelWhite, 0.95
 	p.comparisons, p.listErr, p.loading = nil, "", false
 	p.mode, p.selectedID = cmpModeTest, ""
@@ -386,6 +389,12 @@ func (p *comparePage) Show() {
 
 // defaultGroups picks the first two conditions (or selections) for A and B.
 func (p *comparePage) defaultGroups() {
+	// During indexing keep the two declared conditions in project order,
+	// even if one has no ready replicate yet.
+	if groups := p.a.Project.Conditions; len(groups) == 2 && p.keyA == "" && p.keyB == "" {
+		p.keyA, p.keyB = "c:"+groups[0].Name, "c:"+groups[1].Name
+		return
+	}
 	options := p.a.GroupOptions()
 	var conditions []SelectionOption
 	keys := map[string]bool{}
@@ -581,11 +590,18 @@ func (p *comparePage) runTest() {
 	labelA, labelB := p.conditionLabels()
 	params := map[string]any{"min_count": int(p.minCount), "range": int(p.mergeRange), "padj_cutoff": p.padj,
 		"similarity_min": int(math.Max(1, p.simMin)), "label_one": labelA, "label_two": labelB}
-	if p.geneX != "" {
-		params["gene_id"] = p.geneX
+	plan, problem := p.rnaPlan(idsA, idsB)
+	if problem != "" {
+		p.runMsg = problem
+		return
 	}
-	if p.geneY != "" {
-		params["gene2"] = p.geneY
+	if first := plan[idsA[0]]; first == plan[idsB[0]] {
+		params["gene_id"] = first.X
+		if first.Y != first.X {
+			params["gene2"] = first.Y
+		}
+	} else {
+		params["rna_by_sample"] = plan
 	}
 	req := core.TaskStartRequest{Kind: "compare", SamplesOne: idsA, SamplesTwo: idsB, Parameters: params}
 	a.StartTask(req, "Differential test · "+labelA+" vs "+labelB, func(t model.Task, err error) {
@@ -603,21 +619,6 @@ func (p *comparePage) runTest() {
 // selections' names where they are empty.
 func (p *comparePage) conditionLabels() (string, string) {
 	return nameOr(strings.TrimSpace(p.labelA), p.a.SelectionLabel(p.keyA)), nameOr(strings.TrimSpace(p.labelB), p.a.SelectionLabel(p.keyB))
-}
-
-// geneOptions are the genes of every reference, once each, for RNA X and Y.
-func (p *comparePage) geneOptions() []string {
-	var out []string
-	seen := map[string]bool{} // references of tens of thousands of RNAs
-	for _, r := range p.a.Project.References {
-		for _, s := range r.Sequences {
-			if !seen[s.Name] {
-				seen[s.Name] = true
-				out = append(out, s.Name)
-			}
-		}
-	}
-	return out
 }
 
 func (p *comparePage) sampleName(id string) string {
@@ -684,7 +685,10 @@ func (p *comparePage) context(e *comparisonEntry) cmpContext {
 		LabelA: nameOr(e.LabelOne, p.sampleNames(e.SamplesOne)), LabelB: nameOr(e.LabelTwo, p.sampleNames(e.SamplesTwo)),
 		Bin: 10, Pad: pad}
 	if g := e.Parameters.Gene2; g != nil && *g != "" && (*g != ctx.GeneA || *g != ctx.GeneB) {
-		ctx.Partner = *g
+		ctx.Partner, ctx.PartnerB = *g, *g
+	}
+	if pairs := e.Parameters.RNABySample; len(pairs) > 0 && len(ctx.IDsA) > 0 && len(ctx.IDsB) > 0 {
+		ctx.mappedRNA(pairs[ctx.IDsA[0]], pairs[ctx.IDsB[0]])
 	}
 	return ctx
 }
@@ -702,27 +706,17 @@ func cmpSameSet(a, b []string) bool {
 	return true
 }
 
-// referenceOf returns the reference holding a gene.
-func (p *comparePage) referenceOf(gene string) string {
-	for _, r := range p.a.Project.References {
-		for _, s := range r.Sequences {
-			if s.Name == gene {
-				return r.ID
-			}
-		}
-	}
-	return ""
-}
-
 // locate opens Explore on the group where the cell is stronger.
 func (p *comparePage) locate(row cmpTarget, ctx cmpContext, view string) {
 	a := p.a
-	key, ids, gene := ctx.KeyA, ctx.IDsA, ctx.GeneA
+	key, ids, gene, partner := ctx.KeyA, ctx.IDsA, ctx.GeneA, ctx.Partner
 	if row.HigherInB {
-		key, ids, gene = ctx.KeyB, ctx.IDsB, ctx.GeneB
+		key, ids, gene, partner = ctx.KeyB, ctx.IDsB, ctx.GeneB, ctx.PartnerB
 	}
-	if ref := p.referenceOf(gene); ref != "" {
-		a.Selected.ReferenceID = ref
+	if len(ids) > 0 {
+		if s := a.Project.Sample(ids[0]); s != nil {
+			a.Selected.ReferenceID = s.ReferenceID
+		}
 	}
 	a.Selected.Gene = gene
 	if key != "" {
@@ -733,8 +727,8 @@ func (p *comparePage) locate(row cmpTarget, ctx cmpContext, view string) {
 		"view": view, "selectionKey": key, "sampleIds": append([]string(nil), ids...), "gene": gene,
 		"binSize": ctx.Bin, "x": row.X, "y": row.Y, "xEnd": row.X + ctx.Bin - 1, "yEnd": row.Y + ctx.Bin - 1,
 	}
-	if ctx.Partner != "" {
-		options["gene2"] = ctx.Partner // y is a position on RNA Y
+	if partner != "" {
+		options["gene2"] = partner // y is a position on RNA Y
 	}
 	a.Navigate("explore", options)
 }
@@ -813,12 +807,13 @@ func (p *comparePage) runQuick() {
 		p.runMsg = "A and B are the same selection."
 		return
 	}
-	gene := nameOr(p.geneX, a.Selected.Gene)
-	if gene == "" {
-		p.runMsg = "Choose a gene in the top bar or RNA X in the settings."
+	plan, problem := p.rnaPlan(idsA, idsB)
+	if problem != "" {
+		p.runMsg = problem
 		return
 	}
-	gene2 := nameOr(p.geneY, gene)
+	pairA, pairB := plan[idsA[0]], plan[idsB[0]]
+	gene, gene2 := pairA.X, pairA.Y
 	labelA, labelB := p.conditionLabels()
 	measure, normalisation := "records", "library"
 	if p.measure == cmpMeasureSupport {
@@ -836,13 +831,15 @@ func (p *comparePage) runQuick() {
 	q.seq++
 	seq := q.seq
 	q.keyA, q.keyB, q.gene, q.gene2, q.idsA, q.idsB = p.keyA, p.keyB, gene, gene2, idsA, idsB
+	q.pairB = pairB
 	q.labelA, q.labelB = labelA, labelB
 	p.mode = cmpModeQuick
 	path := a.Project.Path
 	a.Go(func() func() {
-		raw, err := a.B.Query(path, "compare_bins", core.Obj{"sample_ids_a": idsA, "sample_ids_b": idsB, "gene": gene,
+		query := core.Obj{"sample_ids_a": idsA, "sample_ids_b": idsB, "gene": gene,
 			"gene2": gene2, "bin_size": bin, "max_cells": quickMaxCells, "orientation": "both",
-			"measure": measure, "normalisation": normalisation})
+			"measure": measure, "normalisation": normalisation, "rna_by_sample": plan}
+		raw, err := a.B.Query(path, "compare_bins", query)
 		var result cmpQuickResult
 		if err == nil {
 			err = model.Decode(raw, &result)
@@ -925,6 +922,10 @@ func (p *comparePage) controls(c *ui.Context) {
 		if notice := p.referenceNotice(); notice != "" {
 			ui.Text(c, notice).FontSize(FontSmall).TextColor(t.Warning)
 		}
+		FieldGrid(c, p.cardWidth(), func() {
+			p.rnaFields(c.Key("cmp-a-rnas"), "A", p.keyA, &p.geneX, &p.geneY)
+			p.rnaFields(c.Key("cmp-b-rnas"), "B", p.keyB, &p.geneBX, &p.geneBY)
+		})
 		ui.Collapsible(c.Key("cmp-settings"), "Settings", &p.settings, func() {
 			ui.Column(c).Gap(Space3).Padding(Space2, 0, 0, 0).Children(func() {
 				FieldGrid(c, p.cardWidth(), func() {
@@ -949,18 +950,6 @@ func (p *comparePage) controls(c *ui.Context) {
 					Field(c, "Condition B label", func() {
 						ui.TextInput(c.Key("cmp-label-b"), &p.labelB).Placeholder(a.SelectionLabel(p.keyB)).FillWidth().Label("Condition B label")
 					})
-					genes := p.geneOptions()
-					rnaX, rnaY := nameOr(p.geneX, cmpEachGene), nameOr(p.geneY, cmpSameAsX)
-					Field(c, "RNA X", func() {
-						rnaPicker(c.Key("cmp-rna-x"), &rnaX, append([]string{cmpEachGene}, genes...), "RNA X", func() {
-							p.geneX = map[bool]string{true: "", false: rnaX}[rnaX == cmpEachGene]
-						}).FillWidth()
-					})
-					Field(c, "RNA Y", func() {
-						rnaPicker(c.Key("cmp-rna-y"), &rnaY, append([]string{cmpSameAsX}, genes...), "RNA Y", func() {
-							p.geneY = map[bool]string{true: "", false: rnaY}[rnaY == cmpSameAsX]
-						}).FillWidth()
-					})
 					Field(c, "Quick view measure", func() {
 						ui.Select(c.Key("cmp-measure"), &p.measure, cmpMeasures).FillWidth().Label("Quick view measure")
 					})
@@ -979,20 +968,24 @@ func (p *comparePage) controls(c *ui.Context) {
 }
 
 func (p *comparePage) groupPicker(c *ui.Context, label string, key *string, color ui.Color, options []SelectionOption) {
-	var labels []string
+	labels := SelectionLabels(options)
 	keys := map[string]string{}
 	current := ""
-	for _, o := range options {
-		labels = append(labels, o.Label)
-		keys[o.Label] = o.Key
+	for i, o := range options {
+		keys[labels[i]] = o.Key
 		if o.Key == *key {
-			current = o.Label
+			current = labels[i]
 		}
 	}
 	ui.Column(c).Gap(Space1).Children(func() {
 		ui.Text(c, label).FontSize(FontSmall).Bold().TextColor(color)
 		ui.Select(c.Key("select"), &current, labels).FillWidth().Label(label).OnChange(func() {
 			*key = keys[current]
+			if key == &p.keyA {
+				p.geneX, p.geneY = "", ""
+			} else {
+				p.geneBX, p.geneBY = "", ""
+			}
 			p.runMsg = ""
 		})
 	})
@@ -1146,10 +1139,7 @@ func (p *comparePage) results(c *ui.Context) {
 		}
 		ui.Column(c).Gap(2).Children(func() {
 			ui.Text(c, ctx.LabelA+" vs "+ctx.LabelB).FontSize(FontTitle + 2).Bold()
-			genes := strings.Join(e.Genes, ", ")
-			if ctx.Partner != "" {
-				genes += " × " + ctx.Partner
-			}
+			genes := ctx.rnaLabel()
 			ui.Text(c, fmt.Sprintf("%s · DESeq2 on %s cells (10 nt) · padj < %g · log₂ fold change (A/B)",
 				genes, FormatNumber(s.CellsTested), cutoff)).FontSize(FontSmall).TextColor(t.TextMuted)
 		})
@@ -1542,7 +1532,7 @@ func (p *comparePage) actionRow(c *ui.Context, target *cmpTarget, ctx cmpContext
 			p.locate(*target, ctx, "region")
 		}
 		// a window fold is on one RNA: not for an inter-RNA cell
-		pair := ctx.Partner != ""
+		pair := ctx.Partner != "" || ctx.PartnerB != ""
 		tip := "Fold the window spanning both arms, guided by A's and by B's chimeric reads"
 		if pair {
 			tip = "The arms are on two RNAs; a window fold needs both on one"
@@ -1650,9 +1640,7 @@ func (p *comparePage) quickContext() cmpContext {
 	}
 	ctx := cmpContext{KeyA: q.keyA, KeyB: q.keyB, IDsA: q.idsA, IDsB: q.idsB, GeneA: q.gene, GeneB: q.gene,
 		LabelA: nameOr(q.labelA, p.a.SelectionLabel(q.keyA)), LabelB: nameOr(q.labelB, p.a.SelectionLabel(q.keyB)), Bin: bin}
-	if q.gene2 != "" && q.gene2 != q.gene {
-		ctx.Partner = q.gene2
-	}
+	ctx.mappedRNA(cmpRNA{q.gene, q.gene2}, q.pairB)
 	return ctx
 }
 
@@ -1680,10 +1668,7 @@ func (p *comparePage) quickView(c *ui.Context) {
 		ui.Row(c).Gap(Space2).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, "Quick view · "+ctx.LabelA+" vs "+ctx.LabelB).FontSize(FontTitle + 2).Bold()
-				genes := q.gene
-				if ctx.Partner != "" {
-					genes += " × " + ctx.Partner
-				}
+				genes := ctx.rnaLabel()
 				meta := fmt.Sprintf("%s · %d-nt bins · %s cells", genes, d.BinSize, FormatNumber(int64(len(d.X))))
 				if d.LibraryA != nil && d.LibraryB != nil {
 					meta += " · libraries " + FormatNumber(int64(*d.LibraryA)) + " / " + FormatNumber(int64(*d.LibraryB))
@@ -1708,7 +1693,7 @@ func (p *comparePage) quickView(c *ui.Context) {
 				length += d.BinSize
 			}
 			length2 := length // y is on RNA Y for an inter-RNA map
-			if ctx.Partner != "" && d.Length2 > 0 {
+			if (ctx.Partner != "" || ctx.PartnerB != "") && d.Length2 > 0 {
 				length2 = d.Length2
 			}
 			// The cells come in the background; until then the map is empty.

@@ -480,7 +480,9 @@ func (p *qcPage) summaryRows(c *ui.Context, cols []ui.TableColumn, rows []qcRow,
 					}
 				} else {
 					label := r.cond + " · " + FormatNumber(int64(len(p.members(r)))) + " merged"
-					ui.Text(c, label).Bold().SingleLine().Tooltip(label)
+					if ui.Link(c, label, "").Bold().SingleLine().Tooltip("Select " + r.cond).Clicked() {
+						a.selectKey("c:" + r.cond)
+					}
 				}
 			})
 		case 1:

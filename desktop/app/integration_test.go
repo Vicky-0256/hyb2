@@ -94,9 +94,13 @@ func TestRealStackHeadless(t *testing.T) {
 	}
 	app.RefreshProject()
 	waitFor(t, app, tt, func() bool { s := app.Project.Sample(sample); return s != nil && s.IsReady() })
-	// a condition of one sample is left to that sample, as the web's scopes
-	if keys := app.SelectionOptions(); len(keys) == 0 || keys[0].Key != "s:"+sample || app.Selected.Key != keys[0].Key {
-		t.Fatalf("selection options %+v", keys)
+	// Keep both scopes available, with the single sample selected by default.
+	keys := app.SelectionOptions()
+	if len(keys) != 2 || keys[0].Key != "c:test" || keys[1].Key != "s:"+sample || app.Selected.Key != keys[1].Key {
+		t.Fatalf("selection options %+v, selected %q", keys, app.Selected.Key)
+	}
+	if ids := app.SelectionIDs(keys[0].Key); len(ids) != 1 || ids[0] != sample {
+		t.Fatalf("condition resolved to %v, want [%s]", ids, sample)
 	}
 	app.Navigate("explore", map[string]any{"tab": "contact"})
 	waitFor(t, app, tt, func() bool { return tt.HasText("Records in map") && tt.HasText("22,416") })

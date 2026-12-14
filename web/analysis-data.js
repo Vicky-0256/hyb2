@@ -201,7 +201,7 @@
   }
 
   function defaultContactState(summary) {
-    const pair = summary && summary.pairCounts && summary.pairCounts[0];
+    const pair = summary && (summary.topRecordPair || (summary.pairCounts && summary.pairCounts[0]));
     return {
       rnaX: pair ? pair.rnaOne : "",
       rnaY: pair ? pair.rnaTwo : "",
@@ -245,11 +245,11 @@
     const dataset = merged ? null : (picked || (inScope.length === 1 && inScope[0]) ||
       datasets.find(function (item) { return item.primary; }) || inScope[0] || null);
     const drawn = merged ? inScope : (dataset ? [dataset] : []);
-    const names = [];
+    const names = new Set();
     drawn.forEach(function (item) {
-      (item.rnaNames || []).forEach(function (name) { if (names.indexOf(name) === -1) names.push(name); });
+      (item.rnaNames || []).forEach(function (name) { names.add(name); });
     });
-    const rnas = names.length ? names : ((state.summary && state.summary.rnaNames) || []);
+    const rnas = names.size ? Array.from(names) : ((state.summary && state.summary.rnaNames) || []);
     if (state.contact) {
       if (rnas.indexOf(contact.rnaX) === -1) state.contact.rnaX = rnas[0] || "";
       if (rnas.indexOf(contact.rnaY) === -1) state.contact.rnaY = rnas[0] || "";
@@ -317,7 +317,7 @@
   }
 
   function defaultComparisonState(summary, records) {
-    const pair = summary && summary.pairCounts && summary.pairCounts[0];
+    const pair = summary && (summary.topRecordPair || (summary.pairCounts && summary.pairCounts[0]));
     return {
       datasets: summary ? [{
         id: "primary",
@@ -1959,7 +1959,16 @@
       };
     }
 
+    const plan = comparisonRnaPlan(config);
+    const unresolved = plan.find(function (item) { return item.missing; });
+    if (unresolved) {
+      const sample = unresolved.dataset;
+      const reason = "Choose the missing or ambiguous RNA mapping for " + (sample.label || sample.fileName || sample.id) + ".";
+      if (typeof hasSource === "function") throw new Error(reason);
+      return { ready: false, result: { ready: false, reason: reason, groupA, groupB, cells: [], conservedCells: [] } };
+    }
     const template = comparisonContactQuery(config);
+    const pairs = new Map(plan.map(function (item) { return [item.dataset, item]; }));
     const allDatasets = groupA.concat(groupB);
     return {
       ready: true,
@@ -1972,12 +1981,13 @@
         normalise: config.normalise,
         similarityMinimum: similarityMinimumOf(config),
         datasets: allDatasets.map(function (dataset) {
+          const pair = pairs.get(dataset);
           return {
             condition: dataset.condition,
             librarySize: template.measure === "support"
               ? Number(dataset.summary.supportInteractions || 0)
               : Number(dataset.summary.validRecords || 0),
-            query: comparisonContactQuery(config, dataset)
+            query: Object.assign({}, template, { rnaX: pair.rnaX, rnaY: pair.rnaY })
           };
         })
       }
@@ -2549,33 +2559,43 @@
     return list;
   }
 
-  // Which RNA pair each assigned dataset contributes.  A dataset that has the
-  // chosen RNA X and RNA Y uses them.  For a homodimer map (RNA X = RNA Y) a
-  // dataset without that RNA uses its own RNA with the closest name instead
-  // (another strain's genome, as ZAFR vs ZILM): its map is compared bin by
-  // bin on its own coordinates, as bin/hyb2_compare compares each dataset's
-  // contact map by position.  The choice can be changed in the differential
-  // test card (comparison.deseq.rnaByDataset), which uses the same rule.
+  // Both maps and the test compare positions on each sample's own RNA pair.
+  // B follows A until explicitly mapped. A homodimer needs just one choice.
   function comparisonRnaPlan(comparison) {
     const config = comparison || {};
-    const homodimer = !!config.rnaX && config.rnaX === config.rnaY;
-    const chosen = config.deseq && config.deseq.rnaByDataset || {};
+    const deseq = config.deseq || {};
     return (config.datasets || []).filter(function (dataset) {
       return dataset && (dataset.condition === "A" || dataset.condition === "B");
     }).map(function (dataset) {
       const names = dataset.summary && dataset.summary.rnaNames || [];
-      const has = names.indexOf(config.rnaX) >= 0 && names.indexOf(config.rnaY) >= 0;
-      if (!homodimer || has || !names.length) {
-        return { dataset: dataset, rnaX: config.rnaX, rnaY: config.rnaY, substituted: false };
+      const b = dataset.condition === "B";
+      const targetX = b && config.rnaBX || config.rnaX;
+      const targetY = b && config.rnaBY || (config.rnaY === config.rnaX ? targetX : config.rnaY);
+      const mapX = !!names.length && !names.includes(targetX);
+      const mapY = !!names.length && targetY !== targetX && !names.includes(targetY);
+      function resolve(target, choices, partner) {
+        const choice = choices && choices[dataset.id];
+        if (choice && names.includes(choice) && choice !== partner) return choice;
+        // Preserve the closest-name genome suggestion, but never break a tie
+        // alphabetically or turn an absent partner into a self interaction.
+        let best = "", score = 0;
+        for (const name of names) {
+          if (name === partner) continue;
+          if (names.length === 1 && !partner) return name;
+          const match = nameSimilarity(name, target || "");
+          if (match > score) { best = name; score = match; }
+          else if (match === score) best = "";
+        }
+        return best;
       }
-      const rna = chosen[dataset.id] && names.indexOf(chosen[dataset.id]) >= 0 ? chosen[dataset.id] : names.slice().sort(function (left, right) {
-        return nameSimilarity(right, config.rnaX) - nameSimilarity(left, config.rnaX) || left.localeCompare(right);
-      })[0];
-      return { dataset: dataset, rnaX: rna, rnaY: rna, substituted: true };
+      const rnaX = mapX ? resolve(targetX, deseq.rnaByDataset, targetX === targetY ? "" : targetY) : targetX;
+      const rnaY = targetY === targetX ? rnaX : mapY ? resolve(targetY, deseq.rnaYByDataset, rnaX) : targetY;
+      return { dataset, rnaX, rnaY, mapX, mapY, options: names, missing: !rnaX || !rnaY,
+        substituted: rnaX !== config.rnaX || rnaY !== config.rnaY };
     });
   }
 
-  // shared prefix + suffix length (deseq-card.js uses the same measure)
+  // Shared prefix + suffix length.
   function nameSimilarity(left, right) {
     let prefix = 0;
     while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) {

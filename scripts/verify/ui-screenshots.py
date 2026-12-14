@@ -69,6 +69,44 @@ def wait_ready(page, timeout=90000):
     page.wait_for_timeout(600)
 
 
+def check_example_scopes(page):
+    buttons = page.locator('.condition-groups button')
+    selected = page.locator('.condition-groups [aria-pressed=true]')
+    assert '57,355' in selected.filter(has_text='ZAFR').inner_text()
+    assert '76,102' in buttons.filter(has_text='ZASI').inner_text()
+    original = page.viewport_size
+    page.set_viewport_size(MODES['mob']['viewport'])
+    wait_ready(page)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.set_viewport_size(original)
+    page.evaluate("location.hash = '#/workspace/contact-map'")
+    scope = page.locator('[data-contact-scope]')
+    picker = page.locator('#analysis-scope-map')
+    picker.wait_for()
+    choices = picker.locator('option').all_text_contents()
+    assert len(choices) == 7 and choices == page.locator('#analysis-scope option').all_text_contents()
+    picker.select_option(label='ZASI_REP3')
+    scope.filter(has_text='ZASI_REP3 only').wait_for()
+    assert page.locator('#analysis-scope option:checked').text_content() == 'ZASI_REP3'
+    picker.select_option(label='All 4 samples merged')
+    scope.filter(has_text='4 samples merged').wait_for()
+    for label, samples, genome in [('ZASI', 'ZASI_REP2, ZASI_REP3', 'FrenchPolynesian'),
+                                   ('ZAFR', 'ZAFR_REP1, ZAFR_REP2', 'African')]:
+        scope.wait_for()
+        buttons.filter(has_text=label).click()
+        selected.filter(has_text=label).wait_for()
+        wait_ready(page)
+        assert samples in scope.inner_text()
+        for axis in ('rnaX', 'rnaY'):
+            assert genome in page.locator(f'[data-key={axis}]').first.input_value()
+    page.evaluate("location.hash = '#/workspace/compare'")
+    conditions = page.locator('[name=dataset-condition]')
+    conditions.first.wait_for(state='attached')
+    assert conditions.evaluate_all('els => els.map(e => e.value)') == list('AABB')
+    page.evaluate("location.hash = '#/workspace/overview'")
+    selected.filter(has_text='ZAFR').wait_for()
+
+
 def run_tests(page):
     # differential test (panel A) and folding energies (F, G); the arc map and the
     # region structures (C-E) fill from the test's result.  The download buttons
@@ -195,6 +233,8 @@ def main():
                 shoot(page, args.out, mode, "prepared")
             page.get_by_role("button", name="Enter analysis").click()
             page.wait_for_timeout(1500)
+            if mode == "desk" and "contact-map" in wanted:
+                check_example_scopes(page)
             if not args.no_tests and set(wanted) & {"compare", "report"}:
                 run_tests(page)
             for name in wanted:

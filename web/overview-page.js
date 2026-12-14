@@ -7,7 +7,7 @@
   // "55.5%", "0.9%"), never "1%" beside "55.5%".
   const shareFormatter = new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-  function render(state) {
+  function render(state, conditions, samples) {
     const summary = state.summary;
     const validPercentage = summary.validRecords + summary.invalidRecords
       ? summary.validRecords / (summary.validRecords + summary.invalidRecords)
@@ -26,6 +26,7 @@
       "        </div>",
       '        <div class="inline-actions heading-export"><details class="export-menu"><summary class="button button-secondary">Export</summary><div class="export-menu-list" role="menu"><button class="export-menu-item" type="button" role="menuitem" data-action="download-summary">Summary · JSON</button><button class="export-menu-item" type="button" role="menuitem" data-action="download-rna-counts">RNA counts · CSV</button><button class="export-menu-item" type="button" role="menuitem" data-action="download-rna-pairs">RNA pairs · CSV</button></div></details></div>',
       "      </div>",
+      conditions || "",
       renderReferenceStatus(state),
       '      <section class="metric-grid" aria-label="Sample summary">',
       renderMetric("HYB records", format(summary.validRecords), "One valid tab-delimited record per row"),
@@ -33,10 +34,10 @@
       renderMetric("Unique RNAs", format(summary.uniqueRNAs), "Distinct RNA names across both arms"),
       renderMetric("RNA pairs", format(summary.uniquePairs), "A–B and B–A count as one pair"),
       "      </section>",
-      renderPerDataset(state),
+      renderPerDataset(state, samples),
       summary.ambiguousColumn16Records ? '<section class="notice notice-warning"><strong>Legacy column 16 detected.</strong> ' + format(summary.ambiguousColumn16Records) + ' 16-column rows contain a positive integer in column 16 without a chimera-type column. They are treated as legacy cluster support, following the bundled HYB2 merge format. If these rows are instead truncated standard 17-column records, add column 17 before analysis.</section>' : "",
       '      <section class="overview-grid">',
-      renderTopRnas(summary.rnaCounts),
+      renderTopRnas(summary.rnaCounts, summary.rnaRecordCounts),
       renderInteractionTypes(summary),
       renderTopPairs(summary.pairCounts),
       "      </section>",
@@ -65,14 +66,15 @@
 
   // Every loaded dataset with its own counts, which of them this page merges,
   // and each condition's datasets added up (as the desktop's per-sample table).
-  function renderPerDataset(state) {
-    const datasets = state.datasets || [];
+  function renderPerDataset(state, samples) {
+    const datasets = samples || state.datasets || [];
     if (datasets.length < 2) {
       return "";
     }
     const analysed = (state.selection && state.selection.datasetIds) || [];
     const comparison = state.comparison || {};
     const conditionName = function (condition) {
+      if (samples) return samples.find(d => d.condition === condition).conditionLabel || "Unassigned";
       return condition === "A" ? (comparison.conditionALabel || "Condition A") : condition === "B" ? (comparison.conditionBLabel || "Condition B") : "Unassigned";
     };
     const cell = function (value) { return value == null ? "—" : format(value); };
@@ -86,7 +88,7 @@
     const rows = datasets.map(function (dataset) {
       return row(dataset.label || dataset.fileName || dataset.id, conditionName(dataset.condition), dataset, analysed.indexOf(dataset.id) !== -1 ? "Yes" : "No", false);
     });
-    ["A", "B"].forEach(function (condition) {
+    new Set(datasets.map(d => d.condition).filter(Boolean)).forEach(function (condition) {
       const members = datasets.filter(function (dataset) { return dataset.condition === condition; });
       if (members.length > 1) {
         const known = members.filter(function (item) { return item.rawReadInteractions != null && item.rawReadCountRecords !== 0; });
@@ -143,17 +145,18 @@
     ].join("");
   }
 
-  function renderTopRnas(rnaCounts) {
-    const items = rnaCounts || [];
+  function renderTopRnas(rnaCounts, counts) {
+    const items = counts ? Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b))
+      .slice(0, 5).map(name => ({ name, support: counts[name] })) : rnaCounts || [];
     const maximum = items.length ? items[0].support || 1 : 1;
     return [
       '        <section class="data-card overview-top-rnas">',
-      '          <div class="card-title-row"><h2>Top interacting RNAs</h2><span class="card-kicker">Cluster support, per arm</span></div>',
-      '          <p class="card-note">Both arms contribute, so a record on one RNA counts twice.</p>',
+      '          <div class="card-title-row"><h2>Top interacting RNAs</h2><span class="card-kicker">' + (counts ? 'HYB records' : 'Cluster support, per arm') + '</span></div>',
+      counts ? '<p class="card-note">Select an RNA to view its interactions. Each record counts once per RNA.</p>' : '          <p class="card-note">Both arms contribute, so a record on one RNA counts twice.</p>',
       items.length ? '          <div class="bar-list">' + items.slice(0, 5).map(function (item) {
         return [
           '            <div class="bar-row">',
-          '              <span class="bar-name" title="' + attribute(item.name) + '">' + escape(item.name) + "</span>",
+          '              <button class="bar-name" type="button" data-action="explore-rna" data-rna="' + attribute(item.name) + '" title="' + attribute(item.name) + '">' + escape(item.name) + "</button>",
           '              <span class="bar-track"><span class="bar-fill" style="width:' + Math.max(3, (item.support / maximum) * 100) + '%"></span></span>',
           '              <span class="bar-value num">' + format(item.support) + "</span>",
           "            </div>"

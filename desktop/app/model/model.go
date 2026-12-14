@@ -23,15 +23,16 @@ type Sequence struct {
 }
 
 type Reference struct {
-	ID           string     `json:"id"`
-	Label        string     `json:"label"`
-	Path         string     `json:"path"`
-	Mode         string     `json:"mode"`
-	SizeBytes    int64      `json:"size_bytes"`
-	QuickHash    string     `json:"quick_hash"`
-	SHA256       string     `json:"sha256"`
-	Sequences    []Sequence `json:"sequences"`
-	RNASequences []Sequence `json:"rna_sequences,omitempty"`
+	ID           string            `json:"id"`
+	Label        string            `json:"label"`
+	Path         string            `json:"path"`
+	Mode         string            `json:"mode"`
+	SizeBytes    int64             `json:"size_bytes"`
+	QuickHash    string            `json:"quick_hash"`
+	SHA256       string            `json:"sha256"`
+	Sequences    []Sequence        `json:"sequences"`
+	RNASequences []Sequence        `json:"rna_sequences,omitempty"`
+	Matches      map[string]string `json:"matches,omitempty"`
 }
 
 // RNAs lists selectable HYB names with their mapped FASTA lengths. An explicit
@@ -96,6 +97,7 @@ type Sample struct {
 	Name        string           `json:"name"`
 	Condition   string           `json:"condition"`
 	Replicate   any              `json:"replicate"`
+	Metadata    map[string]any   `json:"metadata,omitempty"`
 	ReferenceID string           `json:"reference_id"`
 	GeneID      string           `json:"gene_id"`
 	Reads       Reads            `json:"reads"`

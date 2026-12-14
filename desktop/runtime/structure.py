@@ -873,6 +873,11 @@ def _structure_run(request: Dict[str, Any], repo_root: Optional[Path], state: Di
         raise ValueError("mode 'paired' goes with engine 'comrades'")
     if mode not in {"genome", "windows", "cofold", "paired"}:
         raise ValueError("mode must be 'genome', 'windows', 'cofold' or 'paired'")
+    if "reference_id" in request:
+        if engine != "viennarna" or request.get("source", "reference") != "reference":
+            raise ValueError("reference_id is only for sequence-only ViennaRNA reference folds")
+        if request.get("sample_ids", []) != [] or request.get("hyb_paths", []) != [] or "reference" in request:
+            raise ValueError("reference_id cannot be combined with samples or input paths")
     request, state["source"] = _sequence_source(request, project, engine, mode)
     mode = request.get("mode", "genome")
     if engine == "cplcofold":
@@ -1079,6 +1084,22 @@ def _comrades_progress(progress: ProgressWriter, what: str, index: int, count: i
     return report
 
 
+def _vienna_inputs(project: Path, request: Dict[str, Any]) -> Dict[str, Any]:
+    """An explicit project reference uses physical FASTA IDs on both strands."""
+    if "reference_id" not in request:
+        return _evidence_inputs(project, request)
+    ref_id, gene = request["reference_id"], request.get("gene_id")
+    if not isinstance(ref_id, str) or not ref_id.strip():
+        raise ValueError("reference_id must be a non-empty string")
+    if not isinstance(gene, str) or not gene.strip():
+        raise ValueError("gene_id must be a non-empty string")
+    ref = next((r for r in load_manifest(project)["references"] if r["id"] == ref_id), None)
+    if ref is None:
+        raise ValueError(f"unknown reference: {ref_id}")
+    return {"reference": _input_file(project, ref.get("path"), "reference"), "gene_id": gene,
+            "matches": {}, "samples": [], "hyb_paths": []}
+
+
 def _vienna_run(request: Dict[str, Any], project: Path, task_id: str, mode: str, state: Dict[str, Any],
                 started: float, engine: str) -> Dict[str, Any]:
     """ViennaRNA MFE (engine "viennarna", vienna.py: the samples only give the
@@ -1092,7 +1113,7 @@ def _vienna_run(request: Dict[str, Any], project: Path, task_id: str, mode: str,
         return _rnacofold_run(request, project, task_id, state, started)
     comrades = engine == "comrades"
     params = (_comrades if comrades else _vienna).parameters(request.get("parameters"))
-    inputs = _evidence_inputs(project, request)
+    inputs = _vienna_inputs(project, request)
     gene_id, sequence = _fold_sequence(request, inputs)
     windows = _windows(request.get("windows"), len(sequence), source=state["source"]) if mode == "windows" else [(1, len(sequence))]
     longest = max(end - start + 1 for start, end in windows)
@@ -1152,6 +1173,8 @@ def _vienna_run(request: Dict[str, Any], project: Path, task_id: str, mode: str,
         stored["seed"] = _comrades.seed_label(stored["seed"])  # stored as UTF-8 text
     else:
         stored = {"engine": name, "temperature": params["temperature"], "min_loop": params["min_loop"]}
+        if "reference_id" in request:
+            stored["reference_id"] = request["reference_id"]
     stored["hard_pairs"] = [list(p) for p in hard]
     outputs = _write_outputs(out_dir, records, stored)
     summaries = [_summary(record) for record in records]
@@ -1603,7 +1626,7 @@ def _rnacofold_run(request: Dict[str, Any], project: Path, task_id: str, state: 
     params = _vienna.parameters(request.get("parameters"))
     if params["hard_pairs"]:
         raise ValueError("hard pairs apply to ViennaRNA MFE of one region, not to RNAcofold")
-    inputs = _evidence_inputs(project, request)
+    inputs = _vienna_inputs(project, request)
     regions = _two_regions(request, inputs, cofold=True)
     one, two = regions[0]["sequence"], regions[1]["sequence"]
     if len(one) + len(two) > _vienna.MAX_VIENNA_NT:
@@ -1620,10 +1643,13 @@ def _rnacofold_run(request: Dict[str, Any], project: Path, task_id: str, state: 
     folded = _vienna.cofold(one, two, params)
     fold_seconds = time.monotonic() - t0
     record = dict(folded, sequence=one + two, start=1, end=len(one) + len(two))
+    stored = {"engine": "RNAcofold", "temperature": params["temperature"], "min_loop": params["min_loop"]}
+    if "reference_id" in request:
+        stored["reference_id"] = request["reference_id"]
     return _finish_two_strand(
         task_id=task_id, mode="cofold", engine="RNAcofold", engine_version=_vienna.version(),
         run_dir=run_dir, out_dir=out_dir, progress=progress, regions=regions, record=record,
-        stored={"engine": "RNAcofold", "temperature": params["temperature"], "min_loop": params["min_loop"]},
+        stored=stored,
         inputs=inputs, hyb_used=False, rows="none: RNAcofold uses the two sequences only",
         extra_record={}, extra_meta={},
         timings={"evidence_s": 0.0, "fold_s": round(fold_seconds, 2), "total_s": round(time.monotonic() - started, 2)},

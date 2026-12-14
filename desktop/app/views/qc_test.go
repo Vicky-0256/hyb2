@@ -83,11 +83,15 @@ func TestQCPageCounts(t *testing.T) {
 	// The web's Overview for the top bar's selection.
 	dataExpect(t, tt, "Overview", "2 samples · 44,832 valid records", "of records include ΔG", "HYB records", "44,832", "One valid tab-delimited record per row", "Source reads", "46,005",
 		"Recovered from 43,118 sequence IDs", "Unique RNAs", "RNA pairs", "A–B and B–A count as one pair",
-		"Top interacting RNAs", "Cluster support, per arm", "87,440", "4,204", "Chimera patterns", "24,528 records · 54.7%",
+		"Top interacting RNAs", "Select an RNA to view its interactions. Each record counts once per RNA.", "4,024", "Chimera patterns", "24,528 records · 54.7%",
 		"Top RNA pairs", "Normalised pairs", "41,618", "Data quality", "Local validation", "2.9%", "613",
 		"homodimer-proxy records (overlap ≥ 5)", "Summary JSON…", "RNA counts CSV…", "RNA pairs CSV…",
 		// the reference callout (analysis_reference_matching)
 		"Reference sequences loaded", "2 FASTA sequences · 1 of 2 HYB RNA names matched.", "Review mapping")
+	// 40,808 same-RNA rows and 4,024 mixed rows count once each for the virus.
+	if conditionTextCount(tt, "44,832") < 2 || tt.HasText("87,440") || tt.HasText("Cluster support, per arm") {
+		t.Fatalf("expected distinct records in the RNA ranking: %q", tt.Texts())
+	}
 	if tt.HasText("Legacy column 16 detected.") {
 		t.Fatal("no legacy column 16 rows in this selection")
 	}

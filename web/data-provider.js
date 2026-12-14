@@ -345,6 +345,7 @@
     merged.errorSampleTruncated = merged.omittedErrorCount > 0;
 
     const rnaMap = Object.create(null);
+    const counts = merged.rnaRecordCounts = Object.create(null);
     const pairMap = Object.create(null);
     const chimeraTypeMap = Object.create(null);
     function addRna(name, record) {
@@ -371,6 +372,9 @@
         const key = ordered[0] + "\u0000" + ordered[1];
         const pair = pairMap[key] || { rnaOne: ordered[0], rnaTwo: ordered[1], records: 0, support: 0, rawReads: 0, rawReadCountRecords: 0, overlapTotal: 0, overlapRecords: 0 };
         pair.records += 1;
+        counts[record.rnaOne] = (counts[record.rnaOne] || 0) + 1;
+        if (record.rnaTwo !== record.rnaOne) counts[record.rnaTwo] = (counts[record.rnaTwo] || 0) + 1;
+        if (!merged.topRecordPair || pair.records > merged.topRecordPair.records) merged.topRecordPair = pair;
         pair.support += record.supportCount;
         if (record.rawReadCount !== null && record.rawReadCount !== undefined) {
           pair.rawReads += record.rawReadCount;
@@ -698,6 +702,7 @@
         validRecords: dataset.summary.validRecords || 0,
         supportInteractions: dataset.summary.supportInteractions || 0,
         rnaNames: (dataset.summary.rnaNames || []).slice(),
+        rnaRecordCounts: dataset.summary.rnaRecordCounts,
         rawReadInteractions: dataset.summary.rawReadCountRecords ? dataset.summary.rawReadInteractions : null,
         rawReadCountRecords: dataset.summary.rawReadCountRecords || 0,
         uniqueRNAs: dataset.summary.uniqueRNAs || 0,

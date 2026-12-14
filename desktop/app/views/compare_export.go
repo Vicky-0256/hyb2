@@ -26,6 +26,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -199,6 +200,21 @@ func cmpAxisGenes(pr *model.Project, e *comparisonEntry) (string, string) {
 	if e == nil {
 		return "", ""
 	}
+	if len(e.Parameters.RNABySample) > 0 {
+		var xs, ys []string
+		for _, group := range [][]string{e.SamplesOne, e.SamplesTwo} {
+			for _, id := range group {
+				pair := e.Parameters.RNABySample[id]
+				if !slices.Contains(xs, pair.X) {
+					xs = append(xs, pair.X)
+				}
+				if !slices.Contains(ys, pair.Y) {
+					ys = append(ys, pair.Y)
+				}
+			}
+		}
+		return strings.Join(xs, " / "), strings.Join(ys, " / ")
+	}
 	x := ""
 	if g := e.Parameters.GeneID; g != nil && *g != "" {
 		x = *g
@@ -257,6 +273,13 @@ func cmpMapPNG(cells []widgets.Cell, view widgets.Window, length float64, title,
 
 // cmpAxisLabel names the map's axes: "X" or "X × Y".
 func cmpAxisLabel(e *comparisonEntry) string {
+	if len(e.Parameters.RNABySample) > 0 {
+		x, y := cmpAxisGenes(nil, e)
+		if x == y {
+			return "x, y: " + x
+		}
+		return "x: " + x + " · y: " + y
+	}
 	genes := strings.Join(e.Genes, ", ")
 	if e.Parameters.Gene2 != nil && *e.Parameters.Gene2 != "" && !(len(e.Genes) == 1 && e.Genes[0] == *e.Parameters.Gene2) {
 		return "x: " + genes + " · y: " + *e.Parameters.Gene2

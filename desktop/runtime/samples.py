@@ -1375,7 +1375,12 @@ def read_reference_sequence(root: Path, reference_id: str, name: str) -> Dict[st
         raise ValueError("reference file is missing: %s" % detail)
     path = resolve_record_path(root, reference)
     from .name_matching import fasta_id_for_rna, manual_matches
-    target = fasta_id_for_rna(name, manual_matches(reference))
+    # The preview bridge carries one name. A NUL tag distinguishes a literal
+    # FASTA ID from a HYB alias even when both have the same spelling.
+    if name.startswith("\0fasta:"):
+        name = target = name[len("\0fasta:"):]
+    else:
+        target = fasta_id_for_rna(name, manual_matches(reference))
     records = list(fasta_records(path, {target}, open_text=_open_text, max_length=MAX_REFERENCE_SEQUENCE))
     if not records:
         raise ValueError("sequence %s is not in reference %s" % (target, reference_id))

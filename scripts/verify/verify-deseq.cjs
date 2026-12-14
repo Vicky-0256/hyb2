@@ -27,7 +27,7 @@ const repository = path.resolve(__dirname, "..", "..");
 // Loaded with vm into this context (a separate vm context makes every global
 // lookup go through the context's interceptors, ~10x slower on a genome).
 const win = {};
-["deseq.js", "arc-map.js"].forEach(function (file) {
+["analysis-data.js", "deseq.js", "arc-map.js"].forEach(function (file) {
   const source = fs.readFileSync(path.join(repository, "web", file), "utf8");
   vm.runInThisContext("(function (window, module) {" + source + "\n})", { filename: file })(win, undefined);
 });
@@ -539,7 +539,7 @@ async function workerAndCard() {
 
   // ---- the Compare card (deseq-card.js): plan, render, exports, arc map hand-off, report
   const documentStub = { querySelector: function () { return null; }, getElementById: function () { return null; } };
-  const cardWindow = { Hyb2Deseq: D, Hyb2ArcMap: arc };
+  const cardWindow = { Hyb2Data: win.Hyb2Data, Hyb2Deseq: D, Hyb2ArcMap: arc };
   const cardSource = fs.readFileSync(path.join(repository, "web", "deseq-card.js"), "utf8");
   vm.runInThisContext("(function (window, document) {" + cardSource + "\n})", { filename: "deseq-card.js" })(cardWindow, documentStub);
   const card = cardWindow.Hyb2DeseqCard;
@@ -549,6 +549,20 @@ async function workerAndCard() {
   const ds = function (id, condition, rnas) {
     return { id: id, label: id, fileName: id + ".hyb", condition: condition, summary: { validRecords: 10, rnaNames: rnas } };
   };
+  {
+    const comparison = { rnaX: "one", rnaY: "two", datasets: [ds("first", "A", ["one", "two"]),
+      ds("second", "A", ["one", "two"]), ds("third", "B", ["x", "y", "one"])] };
+    assert.match(card.eligibility(comparison).reason, /ambiguous/);
+    assert.match(card.renderCard({ comparison }), /data-axis="Y"/);
+    card.handleChange({ comparison }, { dataset: { feature: "deseq-rna", datasetId: "third", axis: "Y" }, value: "y" }, { render() {} });
+    assert.equal(card.eligibility(comparison).ok, true);
+    const previous = card.inputKey(comparison);
+    comparison.rnaBX = "x";
+    assert.notEqual(card.inputKey(comparison), previous);
+    const mapped = card.rnaPlan(comparison)[2];
+    assert.deepEqual([mapped.rnaX, mapped.rnaY], ["x", "y"]);
+    assert.equal(win.Hyb2Data.comparisonContactQuery(comparison, mapped.dataset).rnaX, "x");
+  }
   const afr = "ZIKV_African_KX377335-1_virusRNA";
   const ilm = "ZIKV_FrenchPolynesian_KJ776791-2_virusRNA";
   const state = { comparison: { rnaX: afr, rnaY: afr, conditionALabel: "ZAFR", conditionBLabel: "ZILM",

@@ -95,6 +95,10 @@ func (p *structurePage) viennaPlan(pl *foldPlan) {
 	pl.req.Parameters = map[string]any{"temperature": p.temperature, "min_loop": int(p.minLoop), "hard_pairs": list}
 	pl.limits = []string{"ViennaRNA MFE folds the sequence alone: the chimeric reads are not used, the samples only give the reference.",
 		"No pseudoknots: ViennaRNA returns a nested structure."}
+	if len(pl.ids) == 0 && pl.referenceID != "" {
+		pl.req.Parameters.(map[string]any)["reference_id"] = pl.referenceID
+		pl.limits[0] = "ViennaRNA MFE folds the reference sequence without chimeric reads."
+	}
 	if p.mode == "windows" {
 		pl.limits = append(pl.limits, "Each window is folded on its own; a hard pair applies to the windows holding both its ends.")
 	}
@@ -119,6 +123,9 @@ func (p *structurePage) rnacofoldPlan(pl *foldPlan) {
 	r["temperature"].check(pl, "Temperature", p.temperature, false)
 	r["minLoopSize"].check(pl, "Minimum hairpin loop", p.minLoop, true)
 	pl.req.Parameters = map[string]any{"temperature": p.temperature, "min_loop": int(p.minLoop)}
+	if len(pl.ids) == 0 && pl.referenceID != "" {
+		pl.req.Parameters.(map[string]any)["reference_id"] = pl.referenceID
+	}
 	pl.limits = append(pl.limits, "RNAcofold folds the two strands from their sequences alone: the chimeric reads are not used.",
 		"No pseudoknots: RNAcofold returns a nested structure.")
 	if len(pl.lengths) != 2 {

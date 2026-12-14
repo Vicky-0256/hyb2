@@ -1035,6 +1035,27 @@ assert.ok(Date.now() - disjointComparisonStartedAt < 5000,
   assert.equal(data.comparisonRnaPlan(strains)[1].rnaX, "other_RNA");
 }
 
+// Both groups have multiple targets. A tie requires a manual choice, and
+// both axes of the chosen pair must reach the worker and the in-thread map.
+{
+  const dataset = function (id, condition, x, y) {
+    return { id, condition, summary: { validRecords: 1, rnaNames: [x, y, "shared"] },
+      records: [record({ rnaOne: x, rnaTwo: y, rnaOneStart: 101, rnaOneEnd: 120, rnaTwoStart: 301, rnaTwoEnd: 310 })] };
+  };
+  const comparison = { rnaX: "alpha", rnaY: "beta", normalise: "none", binSize: "10",
+    datasets: [dataset("left", "A", "alpha", "beta"), dataset("right", "B", "gamma", "delta")] };
+  assert.match(data.buildComparisonResults(comparison).reason, /ambiguous/);
+  assert.throws(() => data.prepareComparison(comparison, () => true), /ambiguous/);
+  comparison.rnaBX = "gamma";
+  comparison.rnaBY = "delta";
+  const query = data.prepareComparison(comparison, () => true).input.datasets[1].query;
+  assert.deepEqual([query.rnaX, query.rnaY], ["gamma", "delta"]);
+  const result = data.buildComparisonResults(comparison);
+  assert.equal(data.comparisonCellAt(result, 100, 300).presentDatasets, 2);
+  comparison.rnaBX = "shared";
+  assert.equal(data.comparisonCellAt(data.buildComparisonResults(comparison), 100, 300).presentDatasets, 1);
+}
+
 // ---- fast paths give the slow paths' answers
 {
   // |effect| order: descending, ties in position order (radix on the float bits)

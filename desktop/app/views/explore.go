@@ -83,6 +83,7 @@ type explorePage struct {
 	pinnedFrom string
 
 	summary exploreSummary
+	scope   string // samples and indexes, independent of the current X axis
 	sumLoad loader
 
 	ix interactionsState
@@ -94,7 +95,8 @@ type explorePage struct {
 
 // exploreSummary is what the pickers need from analysis_summary.
 type exploreSummary struct {
-	genes []string
+	genes      []string
+	topX, topY string
 	// geneRecords: the hybrids of each gene in the samples queried
 	geneRecords map[string]int64
 	types       []string
@@ -201,7 +203,7 @@ func (p *explorePage) Show() {
 				}
 			}
 		}
-		p.cm.gene2 = gene2
+		p.cm.gene2, p.cm.explicitY = gene2, true
 		p.cm.focus = &[2]int{x, y}
 		p.cm.load.reset()
 	case tabRegion:
@@ -293,7 +295,7 @@ func (p *explorePage) track() {
 			p.pinned = nil // the selection changed in the top bar
 		}
 	}
-	stamp := []string{a.Project.Path, a.Selected.Gene}
+	stamp := []string{a.Project.Path}
 	for _, id := range ids {
 		updated := ""
 		if s := a.Project.Sample(id); s != nil {
@@ -301,11 +303,22 @@ func (p *explorePage) track() {
 		}
 		stamp = append(stamp, id+"@"+updated)
 	}
-	sel := strings.Join(stamp, "|")
+	scope := strings.Join(stamp, "|")
+	sel := scope + "\x00" + a.Selected.Gene
 	if sel == p.sel {
 		return
 	}
 	geneChanged := a.Selected.Gene != p.gene
+	if scope != p.scope {
+		p.scope, p.summary = scope, exploreSummary{}
+		p.sumLoad.reset()
+		if !p.cm.explicitY && a.Selected.Gene == a.autoGene {
+			p.cm.gene2 = a.Selected.Gene
+		}
+	}
+	if geneChanged && a.Selected.Gene == a.autoGene {
+		p.cm.choosePair = true
+	}
 	p.sel, p.ids, p.gene = sel, ids, a.Selected.Gene
 	// a change of samples the contact map does not draw keeps it
 	if stamp := p.contactStamp(); geneChanged || stamp != p.cm.stamp {
@@ -381,14 +394,17 @@ func (p *explorePage) samplesLabel() string {
 }
 
 func (p *explorePage) loadSummary() {
-	path, ids, key := p.a.Project.Path, p.ids, p.sel
+	path, ids, key := p.a.Project.Path, p.ids, p.scope
 	p.ensure(&p.sumLoad, key, func() (func(), error) {
-		got, err := p.query(path, "analysis_summary", ids, core.Obj{"pairs": false})
+		got, err := p.query(path, "analysis_summary", ids, core.Obj{"pairs": false, "explore": true})
 		if err != nil {
 			return nil, err
 		}
 		merged, _ := got["merged"].(map[string]any)
 		var s exploreSummary
+		if pair, ok := merged["top_pair"].(map[string]any); ok {
+			s.topX, s.topY = str(pair["gene1"]), str(pair["gene2"])
+		}
 		var genes []struct {
 			Name    string  `json:"name"`
 			Records float64 `json:"records"`
@@ -418,7 +434,10 @@ func (p *explorePage) loadSummary() {
 		return func() {
 			p.summary = s
 			p.dropAbsentRNAs()
-			p.preferPopulatedGene()
+			p.cm.choosePair = true
+			if p.tab != tabContact {
+				p.preferPopulatedGene()
+			}
 		}, nil
 	})
 }
@@ -470,10 +489,22 @@ func (p *explorePage) preferPopulatedGene() {
 // that a reference of the project holds, or "".
 func (p *explorePage) populatedGene() string {
 	best, most := "", int64(0)
-	for _, g := range p.summary.genes {
-		ref, _ := p.referenceFor(g)
-		if n := p.summary.geneRecords[g]; n > most && ref != "" {
-			best, most = g, n
+	// Scan each selected reference once, even if none of its RNA names
+	// match a large imported HYB file.
+	selected := map[string]bool{}
+	for _, id := range p.ids {
+		if sample := p.a.Project.Sample(id); sample != nil {
+			selected[sample.ReferenceID] = true
+		}
+	}
+	for _, ref := range p.a.Project.References {
+		if !selected[ref.ID] {
+			continue
+		}
+		for _, gene := range ref.RNAs() {
+			if n := p.summary.geneRecords[gene.Name]; n > most || n == most && gene.Name < best {
+				best, most = gene.Name, n
+			}
 		}
 	}
 	return best
@@ -484,7 +515,7 @@ func (p *explorePage) populatedGene() string {
 // reads were mapped, and offers the RNA with the most hybrids.
 func (p *explorePage) missingGeneNote(c *ui.Context) {
 	a := p.a
-	if p.sumLoad.shown != p.sel || p.sumLoad.err != "" || p.summary.records == 0 || p.summary.geneRecords[p.gene] > 0 {
+	if p.sumLoad.shown != p.scope || p.sumLoad.err != "" || p.summary.records == 0 || p.summary.geneRecords[p.gene] > 0 {
 		return
 	}
 	note := p.samplesLabel() + " has no records on " + p.gene
@@ -574,6 +605,16 @@ func (p *explorePage) View(c *ui.Context) {
 	a := p.a
 	t := c.Theme()
 	p.track()
+	if p.tab == tabContact && p.cm.choosePair {
+		p.cm.choosePair = false
+		if !p.cm.explicitY && p.gene == a.autoGene {
+			if p.summary.topX == "" {
+				p.preferPopulatedGene()
+			} else {
+				p.useTopPair()
+			}
+		}
+	}
 	PageRoot(c).Children(func() {
 		ui.Column(c).Gap(2).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Children(func() {
@@ -725,9 +766,9 @@ func picker(c *ui.Context, key, label string, value *string, options []string, w
 
 // rnaField is picker for a list of RNAs, which may be long: a labelled
 // rnaPicker filling its cell; onChange, unless nil, follows a choice.
-func rnaField(c *ui.Context, key, label string, value *string, names []string, onChange func()) {
+func (p *explorePage) rnaField(c *ui.Context, key, label string, value *string, names []string, onChange func()) {
 	Field(c, label, func() {
-		rnaPicker(c.Key(key), value, names, label, onChange).FillWidth()
+		rnaPickerWithCounts(c.Key(key), value, names, p.summary.geneRecords, label, onChange).FillWidth().Tooltip(*value)
 	})
 }
 

@@ -891,7 +891,7 @@ assert.match(appSource, /rebuildFastaMapping\(summary\)/,
 assert.match(appSource, /state\.parseSession === parseSession && state\.file === file/,
   "primary-file parsing must guard delayed callbacks with a session identity");
 
-const fastaLoaderMatch = appSource.match(/async function loadFasta\(file\)\s*{([\s\S]*?)\n  async function loadComparisonFiles/);
+const fastaLoaderMatch = appSource.match(/async function loadFasta\(file, standalone\)\s*{([\s\S]*?)\n  async function loadComparisonFiles/);
 assert.ok(fastaLoaderMatch, "The FASTA loader should remain available for session-safety checks");
 const fastaLoaderSource = fastaLoaderMatch[1];
 assert.match(fastaLoaderSource, /const primaryFile = state\.file;/);
@@ -906,8 +906,8 @@ assert.match(
 );
 assert.match(fastaLoaderSource, /const text = await file\.text\(\);\s*if \(!fastaLoadSessionIsCurrent\(\)\)/,
   "FASTA text reads must re-check their captured analysis session");
-assert.match(fastaLoaderSource, /const mapping = window\.Hyb2Data\.buildFastaMapping\(primarySummary\.rnaNames \|\| \[\], sequences, manualMapping\)/,
-  "FASTA mapping must use the captured summary rather than a replacement analysis");
+assert.match(fastaLoaderSource, /const names = standalone \? \[\] : primarySummary\.rnaNames \|\| \[\];\s*const mapping = window\.Hyb2Data\.buildFastaMapping\(names, sequences, manualMapping\)/,
+  "FASTA mapping must use the captured summary for HYB sessions and start empty in standalone mode");
 assert.match(fastaLoaderSource, /const hash = await digestFile\(file\);\s*if \(state\.fasta !== loadedFasta\)/,
   "FASTA digest completion must use file identity so a retained reference can finish hashing across a primary-HYB replacement");
 assert.match(fastaLoaderSource, /if \(state\.fastaLoadSession === fastaLoadSession\) \{\s*invalidateFastaLoad\(\);\s*}/,
@@ -1253,8 +1253,8 @@ assert.match(localCplfoldSource, /HYB2_CPLFOLD_MAX_NT=2000 bin\/cplfold/,
   "the local-run guide must document deliberate local sequence-limit override");
 assert.match(appSource, /removeFasta: removeFasta/,
   "the feature UI must delegate FASTA removal to the app session owner");
-assert.match(appSource, /function startParsing\(file(?:,\s*options)?\)\s*{\s*terminateWorker\(\);\s*cancelComparisonLoads\(\);\s*invalidateFastaLoad\(\);/,
-  "starting a replacement primary HYB must cancel pending parser and FASTA work");
+assert.match(appSource, /function startParsing\(file(?:,\s*options)?\)\s*{\s*state\.referenceOnly = false;\s*terminateWorker\(\);\s*cancelComparisonLoads\(\);\s*invalidateFastaLoad\(\);/,
+  "starting a replacement primary HYB must exit standalone mode and cancel pending parser and FASTA work");
 assert.match(appSource, /function removeFasta\(\)\s*{\s*invalidateFastaLoad\(\);/,
   "removing the reference must cancel pending FASTA work");
 assert.match(appSource, /function clearSession\(\)\s*{\s*terminateWorker\(\);\s*cancelComparisonLoads\(\);\s*invalidateFastaLoad\(\);/,

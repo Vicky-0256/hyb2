@@ -182,6 +182,45 @@ state.view = {
 
 const report = context.window.Hyb2Report;
 const html = report.render(state);
+{
+  const scoped = JSON.parse(JSON.stringify(state));
+  scoped.datasets = scoped.comparison.datasets;
+  scoped.selection = { datasetIds: ["primary"] };
+  scoped.reference.mapping = { RNA_A: "seq<1>", RNA_B: "seq2" };
+  scoped.contact.datasetId = "secondary";
+  scoped.structure.result.evidenceDatasetIds = ["secondary"];
+  context.window.Hyb2Data.contactDataset = s => ({ ids: [s.contact.datasetId] });
+  const rendered = report.render(scoped);
+  delete context.window.Hyb2Data.contactDataset;
+  assert.ok(rendered.includes("Summary samples</strong><span>Primary [primary] (Control). Counts cover all RNAs"));
+  assert.ok(rendered.includes("Map data</dt><dd>Secondary [secondary] (Treatment)"));
+  assert.ok(rendered.includes("RNA_A → seq&lt;1&gt;, RNA_B → seq2"));
+  assert.ok(rendered.includes("Compare B samples</dt><dd>Secondary [secondary] (Treatment)"));
+  assert.doesNotMatch(rendered, /Structure evidence samples/);
+  scoped.structure.result.evidence = { source: "hyb-block-intervals" };
+  assert.ok(report.render(scoped).includes("Structure evidence samples</dt><dd>Secondary [secondary] (Treatment)"));
+  delete scoped.structure.result.evidenceDatasetIds;
+  assert.ok(report.render(scoped).includes("Structure evidence samples</dt><dd>Not recorded"));
+
+  scoped.datasets = [...scoped.comparison.datasets, { id: "third", label: "R3", condition: "A", fileName: "third.hyb" }];
+  scoped.sampleGroups = { primary: "Control", secondary: "Treatment", third: "Wash <out>" };
+  scoped.selection.datasetIds = ["third"];
+  scoped.contact.datasetId = "third";
+  scoped.structure.result.evidenceDatasetIds = ["third"];
+  scoped.structure.result.evidenceDatasets = ["Stored R3"];
+  scoped.comparison.result.rnaPairs = [{ id: "secondary", rnaX: "RNA_C", rnaY: "RNA_D" }];
+  scoped.reference.mapping.RNA_C = "target_C";
+  const thirdReport = report.render(scoped);
+  assert.ok(thirdReport.includes("Summary samples</strong><span>R3 [third] (Wash &lt;out&gt;)"));
+  assert.ok(thirdReport.includes("Map data</dt><dd>R3 [third] (Wash &lt;out&gt;)"));
+  assert.ok(thirdReport.includes("Structure evidence samples</dt><dd>Stored R3 [third] (Wash &lt;out&gt;)"));
+  assert.ok(thirdReport.includes("Compare A samples</dt><dd>Primary [primary] (Control)"));
+  assert.match(thirdReport, />Treatment<\/td><td[^>]*>RNA_C<\/td><td[^>]*>RNA_D<\/td>/);
+  assert.ok(thirdReport.includes("RNA_C → target_C, RNA_D → unmatched"));
+  assert.doesNotMatch(thirdReport, /R3 \[third\] \(Control\)/);
+  scoped.sampleGroups.third = "";
+  assert.ok(report.render(scoped).includes("R3 [third] (Unassigned)"));
+}
 assert.match(html, /Known subtotal: 1 of 2 records/);
 assert.match(html, /Same RNA and overlap score &gt;= 5/);
 assert.match(html, /Chimera type in 17-column HYB2; overlap score in 18-column sam2hyb/);

@@ -169,7 +169,7 @@ func TestCompareSettings(t *testing.T) {
 	}
 	p.settings = true
 	csSettle(a, tt)
-	for _, text := range []string{"Condition A label", "RNA X", "RNA Y", "Quick view measure", "Quick view normalisation", "Similarity panel"} {
+	for _, text := range []string{"Condition A label", "Condition A · RNA X", "Condition A · RNA Y", "Condition B · RNA X", "Condition B · RNA Y", "Quick view measure", "Quick view normalisation", "Similarity panel"} {
 		if !tt.HasText(text) {
 			t.Fatalf("settings lack %q: %q", text, tt.Texts())
 		}
@@ -180,6 +180,11 @@ func TestCompareSettings(t *testing.T) {
 	p.keyA, p.keyB = "c:AFR", "c:BRA"
 	p.labelA, p.labelB = "African", " "
 	p.geneX, p.geneY = "ZIKV_African_KX377335-1_virusRNA", "ZIKV_Brazilian_MF073357-1_virusRNA"
+	// Both condition references contain the pair for this shared-target test.
+	left, right := a.Project.Reference("ZAFR"), a.Project.Reference("ZBRA")
+	left.Sequences = append(left.Sequences, right.Sequences[0])
+	right.Sequences = append(right.Sequences, left.Sequences[0])
+	p.geneBX, p.geneBY = p.geneX, p.geneY
 	p.runTest()
 	csSettle(a, tt)
 	started := f.startedKinds()

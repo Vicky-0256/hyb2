@@ -18,6 +18,7 @@ import (
 // stSetup is the state of the setup parts in this file: the "Preview
 // sequence" fold and the reference sequences it read.
 type stSetup struct {
+	choices     stRNAChoices
 	previewOpen bool
 	seqs        map[string]stFoldReference
 	seqErr      map[string]string
@@ -95,7 +96,11 @@ func (p *structurePage) prepared(pl foldPlan, read bool) (parts []stPrepared, la
 		return nil, label, false, ""
 	}
 	cut := func(ref, gene string, from, to int) (string, bool) {
-		seq, ok, e := p.referenceSequence(ref, gene)
+		name := gene
+		if !stGuidedEngine(p.engine) && len(pl.ids) == 0 {
+			name = stFASTAPrefix + gene
+		}
+		seq, ok, e := p.referenceSequence(ref, name)
 		switch {
 		case e != "":
 			err = e

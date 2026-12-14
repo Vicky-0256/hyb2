@@ -319,6 +319,7 @@ func (a *App) startCommands() []command {
 // selectKey chooses the top bar's samples, as its picker does.
 func (a *App) selectKey(key string) {
 	a.Selected.Key, a.autoKey = key, ""
+	a.followSelection()
 	a.saveUIState()
 }
 

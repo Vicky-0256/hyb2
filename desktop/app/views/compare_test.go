@@ -400,6 +400,74 @@ func TestCompareSimilarityHeatmap(t *testing.T) {
 	snapshot(t, tt, "compare-similarity")
 }
 
+func TestCompareMappedRNA(t *testing.T) {
+	_, cs := openCS(t)
+	f := &ceFake{csFake: cs}
+	a := New(f, nil, "")
+	t.Cleanup(a.Stop)
+	a.Open("/projects/multi.hyb2proj")
+	waitFlush(a)
+	for i, names := range [][]string{{"shared", "left", "leftPartner"}, {"shared", "right", "rightPartner"}} {
+		ref := &a.Project.References[i]
+		for _, name := range names {
+			ref.RNASequences = append(ref.RNASequences, model.Sequence{Name: name})
+		}
+	}
+	tt := ui.NewTester(a.View, 1240, 920)
+	a.Navigate("compare", nil)
+	p := a.PageFor("compare").(*comparePage)
+	p.keyA, p.keyB = "c:AFR", "c:BRA"
+	p.runTest()
+	if !strings.Contains(p.runMsg, "ambiguous") || len(f.startedKinds()) != 0 {
+		t.Fatalf("unresolved targets started a test or gave no reason: %q", p.runMsg)
+	}
+	p.geneX, p.geneY, p.geneBX, p.geneBY = "left", "leftPartner", "right", "rightPartner"
+	p.runTest()
+	csSettle(a, tt)
+	started := f.startedKinds()
+	if len(started) != 1 {
+		t.Fatalf("started %d tests: %s", len(started), p.runMsg)
+	}
+	p.runQuick()
+	csSettle(a, tt)
+	f.qmu.Lock()
+	payload := f.payloads[len(f.payloads)-1]
+	f.qmu.Unlock()
+	task, err := core.TaskPayload(started[0], a.Project.Path, "compare-test", "runs/compare-test", core.Budget{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []any{task["parameters"].(map[string]any)["rna_by_sample"], payload["rna_by_sample"]} {
+		var pairs map[string]cmpRNA
+		if err := model.Decode(raw, &pairs); err != nil || len(pairs) != 4 {
+			t.Fatalf("bad plan %v: %v", raw, err)
+		}
+		for _, id := range started[0].SamplesOne {
+			if pairs[id] != (cmpRNA{"left", "leftPartner"}) {
+				t.Fatalf("wrong A target %v", pairs)
+			}
+		}
+		for _, id := range started[0].SamplesTwo {
+			if pairs[id] != (cmpRNA{"right", "rightPartner"}) {
+				t.Fatalf("wrong B target %v", pairs)
+			}
+		}
+		saved := comparisonEntry{SamplesOne: started[0].SamplesOne, SamplesTwo: started[0].SamplesTwo,
+			Parameters: comparisonParams{RNABySample: pairs}}
+		if got := cmpAxisLabel(&saved); got != "x: left / right · y: leftPartner / rightPartner" {
+			t.Fatalf("wrong exported axes %q", got)
+		}
+		if ctx := p.context(&saved); ctx.GeneA != "left" || ctx.PartnerB != "rightPartner" {
+			t.Fatalf("wrong saved targets %+v", ctx)
+		}
+	}
+	snapshot(t, tt, "compare-mapped-rnas")
+	p.geneBX = "shared"
+	if ctx := p.quickContext(); ctx.GeneB != "right" || ctx.PartnerB != "rightPartner" {
+		t.Fatalf("quick view lost its mapped target: %+v", ctx)
+	}
+}
+
 func TestCompareQuickView(t *testing.T) {
 	a, _ := openCS(t)
 	tt := ui.NewTester(a.View, 1100, 1400)

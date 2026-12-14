@@ -2,7 +2,7 @@ package views
 
 // ② QC, Overview: the web's Overview page for the top bar's selection
 // (analysis_overview): the reference status, four metric cards, the top
-// RNAs and RNA pairs by cluster support, chimera types and data quality,
+// RNAs by record count and pairs by cluster support, chimera types and data quality,
 // with the web's exports (hyb2-overview-summary.json, rna_counts.csv,
 // rna_pairs.csv; the CSVs quote every cell, as the web writes them), and
 // the web's Validation page as the Import check: the parse counts, each
@@ -10,8 +10,10 @@ package views
 // reason, and its validation CSV.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -87,6 +89,7 @@ type ovData struct {
 	UniquePairs      int64     `json:"unique_pairs"`
 	RNAs             []ovCount `json:"rnas"`
 	Pairs            []ovCount `json:"pairs"`
+	topRNAs          []qcCount // distinct HYB rows per RNA, independent of arm counts in exports
 	Types            []ovType  `json:"types"`
 	Indexes          []ovPart  `json:"indexes"`
 	// Errors: the invalid rows with a reason (a bounded sample per index);
@@ -162,6 +165,44 @@ func ovQuery(a *App, path string, ids []string, limit int) (*ovData, error) {
 	if err := model.Decode(result, &data); err != nil {
 		return nil, err
 	}
+	if limit > 0 {
+		// Each pair contributes one record per distinct RNA. When the overview
+		// truncates the pair list, Explore's summary has the complete ranking.
+		if int64(len(data.Pairs)) < data.UniquePairs {
+			result, err := a.B.Query(path, "analysis_summary", core.Obj{"sample_ids": ids, "pairs": false, "explore": true})
+			if err != nil {
+				return nil, err
+			}
+			var summary struct {
+				Merged struct {
+					Genes []qcCount `json:"genes"`
+				} `json:"merged"`
+			}
+			if err := model.Decode(result, &summary); err != nil {
+				return nil, err
+			}
+			genes := summary.Merged.Genes
+			data.topRNAs = slices.Clone(genes[:min(5, len(genes))])
+		} else {
+			counts := make(map[string]int64)
+			for _, pair := range data.Pairs {
+				counts[pair.Gene1] += pair.Records
+				if pair.Gene2 != pair.Gene1 {
+					counts[pair.Gene2] += pair.Records
+				}
+			}
+			for name, count := range counts {
+				data.topRNAs = append(data.topRNAs, qcCount{Name: name, Records: count})
+			}
+			slices.SortFunc(data.topRNAs, func(x, y qcCount) int {
+				if x.Records != y.Records {
+					return cmp.Compare(y.Records, x.Records)
+				}
+				return strings.Compare(x.Name, y.Name)
+			})
+			data.topRNAs = data.topRNAs[:min(5, len(data.topRNAs))]
+		}
+	}
 	return &data, nil
 }
 
@@ -209,6 +250,57 @@ func (p *qcPage) overview(c *ui.Context) {
 			p.exportOverviewCSV(true)
 		}
 	})
+	if samples := a.sampleOptions(); len(samples) > 1 {
+		ui.Row(c).Gap(Space3).AlignItems(ui.Center).Wrap().Children(func() {
+			button := ui.Button
+			if a.Selected.Key == AllSelection {
+				button = ui.PrimaryButton
+			}
+			if button(c, a.SelectionLabel(AllSelection)).Clicked() {
+				a.selectKey(AllSelection)
+			}
+			labels := SelectionLabels(samples)
+			chosen := "Choose a sample"
+			for i, sample := range samples {
+				if sample.Key == a.Selected.Key {
+					chosen = labels[i]
+				}
+			}
+			ui.Select(c.Key("qc-sample"), &chosen, labels).Label("Single sample").Width(250).OnChange(func() {
+				if i := slicesIndex(labels, chosen); i >= 0 {
+					a.selectKey(samples[i].Key)
+				}
+			})
+		})
+	}
+	if n := len(a.Project.Conditions); n > 0 {
+		ui.Grid(c).Columns(pageColumns(a, min(n, 3), 350)).Gap(Space3).Children(func() {
+			for _, cond := range a.Project.Conditions {
+				key := "c:" + cond.Name
+				label := cond.Name + " · no analysed samples"
+				count := len(a.SelectionIDs(key))
+				if count > 0 {
+					label = a.SelectionLabel(key)
+					if count < len(cond.SampleIDs) {
+						label = fmt.Sprintf("%s · %d of %d analysed", cond.Name, count, len(cond.SampleIDs))
+					}
+					if stats, ok := p.statsFor(qcRow{cond: cond.Name}); ok && !p.loading && p.err == "" {
+						label += " · " + FormatNumber(stats.Records) + " records"
+					}
+				}
+				button := ui.Button
+				if key == a.Selected.Key {
+					button = ui.PrimaryButton
+				}
+				if button(c.Key(key), label).Tooltip(label).Disabled(count == 0).Clicked() {
+					a.selectKey(key)
+				}
+			}
+		})
+	}
+	if current && o.key != p.overviewKey() {
+		return // a click changed the selection while building this frame
+	}
 	p.referenceStatus(c)
 	switch {
 	case o.err != "" && current:
@@ -250,7 +342,7 @@ func (p *qcPage) overview(c *ui.Context) {
 		charts.ColumnTracks(ui.Fr(2), ui.Fr(3))
 	}
 	charts.Children(func() {
-		qcCard(c, "Top interacting RNAs", "Cluster support, per arm", func() { ovTopRNAs(c, d) }).MinWidth(0)
+		qcCard(c, "Top interacting RNAs", "HYB records", func() { p.ovTopRNAs(c, d) }).MinWidth(0)
 		qcCard(c, "Chimera patterns", "HYB arm relationships", func() { p.ovTypes(c, d) }).MinWidth(0)
 	})
 	pairs := ui.Grid(c).Columns(1).Gap(Space3)
@@ -392,27 +484,35 @@ func ovMetric(c *ui.Context, label, value, note string) {
 	})
 }
 
-func ovTopRNAs(c *ui.Context, d *ovData) {
+func (p *qcPage) ovTopRNAs(c *ui.Context, d *ovData) {
 	t := c.Theme()
-	ui.Text(c, "Both arms contribute, so a record on one RNA counts twice.").FontSize(FontSmall).TextColor(t.TextMuted)
-	rows := d.RNAs
-	if len(rows) > 5 {
-		rows = rows[:5]
-	}
+	ui.Text(c, "Select an RNA to view its interactions. Each record counts once per RNA.").FontSize(FontSmall).TextColor(t.TextMuted)
+	rows := d.topRNAs
 	maximum := int64(1)
-	if len(rows) > 0 && rows[0].Support > 0 {
-		maximum = rows[0].Support
+	if len(rows) > 0 && rows[0].Records > 0 {
+		maximum = rows[0].Records
 	}
 	for _, r := range rows {
 		// Keep the scale identical across rows regardless of label and count length.
 		ui.Column(c).Gap(Space1).Children(func() {
 			ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, r.Name).SingleLine().Tooltip(r.Name).Grow(1).Shrink(1).MinWidth(0)
-				ui.Text(c, FormatNumber(r.Support)).Bold().SingleLine()
+				if ui.Link(c, r.Name, "").SingleLine().Tooltip("Explore " + r.Name).Grow(1).Shrink(1).MinWidth(0).Clicked() {
+					a := p.a
+					ids := a.SelectionIDs(a.Selected.Key)
+					for _, id := range ids {
+						if ref, _ := a.Project.GeneReference(r.Name, a.Project.Sample(id).ReferenceID); ref != nil {
+							a.Selected.ReferenceID = ref.ID
+							break
+						}
+					}
+					a.Selected.Gene, a.autoGene = r.Name, ""
+					a.Navigate("explore", map[string]any{"tab": "contact", "sampleIds": ids})
+				}
+				ui.Text(c, FormatNumber(r.Records)).Bold().SingleLine()
 			})
 			ui.Row(c).FillWidth().Height(Space3).Radius(4).Background(t.Border).Children(func() {
 				ui.Row(c).FillHeight().Radius(4).Background(t.Accent).
-					WidthPercent(float32(max(3, 100*float64(r.Support)/float64(maximum))))
+					WidthPercent(float32(max(3, 100*float64(r.Records)/float64(maximum))))
 			})
 		})
 	}

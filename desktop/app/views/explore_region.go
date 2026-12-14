@@ -405,7 +405,7 @@ func (p *explorePage) regionView(c *ui.Context) {
 				coordInput(c, "rg-start", "Start", &s.start, "Start").OnSubmit(submit)
 				coordInput(c, "rg-end", "End", &s.end, "End").OnSubmit(submit)
 				picker(c, "rg-overlap", "Overlap rule", &s.overlap, overlapRules, 0)
-				rnaField(c, "rg-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), nil)
+				p.rnaField(c, "rg-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), nil)
 				coordInput(c, "rg-pstart", "Partner start", &s.partnerStart, "Optional").OnSubmit(submit)
 				coordInput(c, "rg-pend", "Partner end", &s.partnerEnd, "Optional").OnSubmit(submit)
 				p.patternPicker(c, "rg-type", &s.typ, 0, nil)

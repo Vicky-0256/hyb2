@@ -45,8 +45,8 @@
       "</div>",
       '<section class="analysis-controls data-card">',
       '<div class="control-grid control-grid-wide">',
-      renderSelectControl("RNA", "rna", filters.rna, [{ value: "", label: "All RNAs" }].concat(rnas.map(function (rna) { return { value: rna, label: rna }; })), "interaction-filter"),
-      renderSelectControl("Partner", "partner", filters.partner, partnerOptions(rnas, filters.rna), "interaction-filter"),
+      renderSelectControl("RNA", "rna", filters.rna, [{ value: "", label: "All RNAs" }].concat(rnaOptions(state, rnas)), "interaction-filter"),
+      renderSelectControl("Partner", "partner", filters.partner, partnerOptions(state, rnas), "interaction-filter"),
       renderSelectControl("Interaction type", "type", filters.type, [
         { value: "all", label: "All" },
         { value: "intra", label: "Intra-RNA" },
@@ -377,7 +377,36 @@
       (active.length ? ' · ' + escape(active.join(" · ")) : '') + '</summary><div class="control-grid advanced-grid">' + controls.join("") + '</div></details>';
   }
 
-  function renderContactMap(state) {
+  function sampleCounts(state, include) {
+    const datasets = (state.datasets || []).filter(include);
+    if (!datasets.length || !datasets.every(d => d.rnaRecordCounts)) return state.summary.rnaRecordCounts;
+    if (datasets.length === 1) return datasets[0].rnaRecordCounts;
+    const counts = Object.create(null);
+    datasets.forEach(function (d) {
+      for (const rna of d.rnaNames) counts[rna] = (counts[rna] || 0) + (d.rnaRecordCounts[rna] || 0);
+    });
+    return counts;
+  }
+
+  function structureCounts(state) {
+    const choice = state.structure.evidenceDatasets || "all";
+    if (choice === "scope") return state.summary.rnaRecordCounts;
+    return sampleCounts(state, d => choice === "all" || d.id === choice);
+  }
+
+  function rnaOptions(state, rnas, counts = state.summary.rnaRecordCounts) {
+    const aliases = state.exampleSetup && window.Hyb2Example && window.Hyb2Example.rnaLabels;
+    const options = rnas.map(function (rna) {
+      const alias = aliases && Object.prototype.hasOwnProperty.call(aliases, rna) && aliases[rna];
+      const count = counts && Object.hasOwn(counts, rna) ? counts[rna] : 0;
+      const name = alias ? alias + " · " + rna : rna;
+      const label = counts ? name + " · " + format(count) + (count === 1 ? " record" : " records") : name;
+      return { value: rna, label, name, alias, count };
+    });
+    return counts ? options.sort((left, right) => right.count - left.count) : options;
+  }
+
+  function renderContactMap(state, conditions, scopeOptions) {
     const contact = state.contact;
     const chosen = window.Hyb2Data.contactDataset(state);
     const rnas = chosen.rnas;
@@ -408,15 +437,18 @@
         '<button class="export-menu-item" type="button" role="menuitem" data-feature-action="contact-export-matrix">Matrix · CSV (bins × bins)</button>'
       ]) + "</div>",
       "</div>",
+      conditions || "",
+      contact.missingRna ? '<p class="notice notice-warning" role="status">' + escape(contact.missingRna) + '</p>' : "",
       '<section class="analysis-controls data-card explore-controls" aria-label="Contact map data">',
       '<div class="contact-control-grid">',
+      scopeOptions ? '<label class="control-field"><span>Sample</span><select id="analysis-scope-map">' + scopeOptions + '</select></label>' :
       datasets.length > 1 ? renderSelectControl("Sample", "datasetId", chosen.id, (contactScopeSize(state) > 1 ? [{
         value: "", label: contactScopeSize(state) + " samples merged"
       }] : []).concat(datasets.map(function (dataset) {
         return { value: dataset.id, label: dataset.label || dataset.fileName || dataset.id };
       })), "contact-control") : "",
-      renderSelectControl("RNA X", "rnaX", contact.rnaX, rnas.map(function (rna) { return { value: rna, label: rna }; }), "contact-control"),
-      renderSelectControl("RNA Y", "rnaY", contact.rnaY, rnas.map(function (rna) { return { value: rna, label: rna }; }), "contact-control"),
+      renderSelectControl("RNA X", "rnaX", contact.rnaX, rnaOptions(state, rnas), "contact-control"),
+      renderSelectControl("RNA Y", "rnaY", contact.rnaY, rnaOptions(state, rnas), "contact-control"),
       renderSelectControl("Bin size", "binSize", String(contact.binSize), effectiveOptions([
         { value: "5", label: "5 nt" },
         { value: "10", label: "10 nt" },
@@ -618,8 +650,8 @@
       '</div>',
       '<section class="analysis-controls data-card explore-controls" aria-label="Viewpoint data">',
       '<div class="viewpoint-control-grid">',
-      renderSelectControl("Anchor RNA", "rna", viewpoint.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "viewpoint-control"),
-      renderSelectControl("Partner", "partner", viewpoint.partner, partnerOptions(rnas, viewpoint.rna), "viewpoint-control"),
+      renderSelectControl("Anchor RNA", "rna", viewpoint.rna, rnaOptions(state, rnas), "viewpoint-control"),
+      renderSelectControl("Partner", "partner", viewpoint.partner, partnerOptions(state, rnas), "viewpoint-control"),
       // B10: the range mode and its Start and End stay together on one row
       '<div class="viewpoint-range-group" role="group" aria-label="Coordinate range">',
       renderSelectControl("Coordinate range", "rangeMode", viewpoint.rangeMode || "coordinates", mappedReference ? [
@@ -686,9 +718,21 @@
     ].join("");
   }
 
-  function renderComparison(state) {
+  function renderComparison(state, groupPicker) {
     const comparison = state.comparison;
-    const rnas = comparisonRnaNames(comparison);
+    const counts = {};
+    const targets = function (condition, axis, key, fallback) {
+      const names = comparisonRnaNames(comparison, condition);
+      const value = comparison[key] || "";
+      if (!counts[condition]) {
+        const ids = new Set((comparison.datasets || []).filter(d => d.condition === condition).map(d => d.id));
+        counts[condition] = sampleCounts(state, d => ids.has(d.id));
+      }
+      const options = rnaOptions(state, names, counts[condition]);
+      if (value && !names.includes(value)) options.unshift({ value, label: value + " (absent)" });
+      if (fallback || !value) options.unshift({ value: "", label: fallback || "Choose RNA" });
+      return renderSelectControl("Condition " + condition + " · RNA " + axis, key, value, options, "comparison-control", { wide: true });
+    };
     const normalisationUnit = comparison.measure === "support" ? "support units" : "records";
     const comparisonValueDescription = (comparison.normalise === "library" ? "per-million-normalised " : "raw ") +
       (comparison.measure === "support" ? "cluster-support units" : "record counts");
@@ -712,12 +756,18 @@
         '<div class="compare-note-body"><span>The test estimates variability from replicates and reports adjusted p-values (padj) for tested 10-nt cells. If either condition has only one sample, treat results as exploratory. Different strains are compared by position without sequence alignment.</span></div></details></section>',
       renderCompareNav(),
       '<section class="data-card comparison-datasets" id="compare-sec-datasets">',
+      groupPicker || "",
       '<div class="card-title-row"><div><h2>Samples and conditions</h2><span class="card-note">Check each sample’s label and choose Condition A or B.</span></div><span class="card-kicker">' + format((comparison.datasets || []).length) + ((comparison.datasets || []).length === 1 ? ' sample' : ' samples') + '</span></div>',
       comparison.loading ? '<p class="notice">Parsing ' + escape(comparison.loading.fileName) + ' (' + format(comparison.loading.completed + 1) + ' of ' + format(comparison.loading.total) + ')…</p>' : '',
       comparison.error ? '<p class="notice notice-error">' + escape(comparison.error) + '</p>' : '',
       (comparison.datasets || []).some(function (dataset) { return !dataset.condition; })
         ? '<p class="notice notice-warning" role="status">Choose A or B for each unassigned sample before comparing conditions.</p>' : '',
       renderComparisonDatasetTable(comparison),
+      '<div class="comparison-control-grid">',
+      targets("A", "X", "rnaX"), targets("A", "Y", "rnaY"),
+      targets("B", "X", "rnaBX", "Match A · RNA X"),
+      targets("B", "Y", "rnaBY", comparison.rnaX === comparison.rnaY ? "Same as B · RNA X" : "Match A · RNA Y"),
+      '</div>',
       renderComparisonRnaPairs(comparison),
       '<div class="inline-actions"><button class="quiet-button" type="button" data-feature-action="choose-comparison-files">Add HYB files</button><span class="card-note">Use at least two biological replicates per condition.</span></div>',
       '</section>',
@@ -729,8 +779,6 @@
       '<div class="comparison-control-grid">',
       renderTextControl("Condition A label", "conditionALabel", comparison.conditionALabel, "Condition A", "comparison-control"),
       renderTextControl("Condition B label", "conditionBLabel", comparison.conditionBLabel, "Condition B", "comparison-control"),
-      renderSelectControl("RNA X", "rnaX", comparison.rnaX, rnas.map(function (rna) { return { value: rna, label: rna }; }), "comparison-control", { wide: true }),
-      renderSelectControl("RNA Y", "rnaY", comparison.rnaY, rnas.map(function (rna) { return { value: rna, label: rna }; }), "comparison-control", { wide: true }),
       renderSelectControl("Bin size", "binSize", comparison.binSize, [
         { value: "5", label: "5 nt" }, { value: "10", label: "10 nt" }, { value: "25", label: "25 nt" }, { value: "50", label: "50 nt" }, { value: "100", label: "100 nt" }
       ], "comparison-control"),
@@ -820,8 +868,6 @@
     ].join("");
   }
 
-  // datasets that use their own genome for a homodimer comparison (another
-  // strain); the same rule as the differential test card
   function renderComparisonRnaPairs(comparison) {
     const substituted = window.Hyb2Data.comparisonRnaPlan(comparison).filter(function (item) { return item.substituted; });
     if (!substituted.length) {
@@ -831,12 +877,14 @@
     const groups = [];
     substituted.forEach(function (item) {
       const name = item.dataset.label || item.dataset.fileName || item.dataset.id;
-      const group = groups.find(function (entry) { return entry.rna === item.rnaX; });
-      if (group) { group.names.push(name); } else { groups.push({ rna: item.rnaX, names: [name] }); }
+      const pair = item.missing ? "ambiguous or missing RNA · choose a mapping below" :
+        item.rnaX === item.rnaY ? item.rnaX : item.rnaX + " × " + item.rnaY;
+      const group = groups.find(function (entry) { return entry.rna === pair; });
+      if (group) { group.names.push(name); } else { groups.push({ rna: pair, names: [name] }); }
     });
     return '<p class="notice comparison-rna-note"><strong>Compared by position.</strong> ' + groups.map(function (group) {
-      return escape(group.names.join(" and ")) + (group.names.length === 1 ? " has" : " have") + " no " + escape(comparison.rnaX) + " records and " + (group.names.length === 1 ? "uses its" : "use their") + " own " + escape(group.rna) + ".";
-    }).join(" ") + ' Bins are matched by position, not by sequence alignment; choose another RNA for each sample in the differential test below.</p>';
+      return escape(group.names.join(" and ")) + " → " + escape(group.rna) + ".";
+    }).join(" ") + ' Check that the coordinates correspond. No sequence alignment is performed.</p>';
   }
 
   function renderComparisonMap(kind, title, note, result) {
@@ -994,9 +1042,10 @@
     }).join("");
   }
 
-  function comparisonRnaNames(comparison) {
+  function comparisonRnaNames(comparison, condition) {
     const names = Object.create(null);
     (comparison.datasets || []).forEach(function (dataset) {
+      if (condition && dataset.condition !== condition) return;
       (dataset.summary.rnaNames || []).forEach(function (name) { names[name] = true; });
     });
     return Object.keys(names).sort(function (left, right) { return left.localeCompare(right); });
@@ -1032,7 +1081,6 @@
     const loading = !region.results;
     const results = region.results || { records: [], support: 0, partners: [], profile: [], profileBinSize: 1 };
     const fastaRegion = regionReference(state);
-    const partnerOptions = [{ value: "", label: "All partners" }].concat(rnas.map(function (rna) { return { value: rna, label: rna }; }));
     // An unusable typed range is said beside the fields and nothing is drawn
     // for it; a failed query shows its reason the same way.
     const rangeIssue = window.Hyb2Data.regionRangeIssue(region, window.Hyb2PageData ? window.Hyb2PageData.regionLimits(state, region) : null);
@@ -1052,14 +1100,14 @@
       '<div class="region-control-grid">',
       // B11: anchor, its coordinates and the overlap rule on the first row,
       // the optional partner and its coordinates on the second
-      renderSelectControl("Anchor RNA", "rna", region.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "region-control"),
+      renderSelectControl("Anchor RNA", "rna", region.rna, rnaOptions(state, rnas), "region-control"),
       renderTextControl("Start", "start", region.start, "Start", "region-control", "number", { min: 1, step: 1 }),
       renderTextControl("End", "end", region.end, "End", "region-control", "number", { min: 1, step: 1 }),
       renderSelectControl("Overlap rule", "overlap", region.overlap, [
         { value: "any", label: "Any overlap" },
         { value: "contained", label: "Fully contained" }
       ], "region-control"),
-      renderSelectControl("Partner", "partner", region.partner, partnerOptions, "region-control"),
+      renderSelectControl("Partner", "partner", region.partner, partnerOptions(state, rnas), "region-control"),
       // A partner range belongs to one RNA: both fields wait for a Partner RNA.
       renderTextControl("Partner start", "partnerStart", region.partner ? region.partnerStart : "", region.partner ? "Optional" : "Pick partner", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
       renderTextControl("Partner end", "partnerEnd", region.partner ? region.partnerEnd : "", region.partner ? "Optional" : "Pick partner", "region-control", "number", region.partner ? { min: 1, step: 1 } : { min: 1, step: 1, disabled: true, title: partnerRangeReason }),
@@ -1162,18 +1210,41 @@
 
   // RNA Structure, top to bottom: what this browser can fold (①), the setup
   // (②, folded to one summary line once a result arrives) and the result (③).
-  // The RNAs RNA Structure can fold: the primary dataset's, then those of
-  // every other loaded dataset with a mapped reference (the other lineage of
-  // a comparison).
-  function structureRnaNames(state) {
-    const names = (state.summary.rnaNames || []).slice();
+  // Keep the HYB name as the key for guided folds. A mapped FASTA ID is
+  // searchable on that same choice, and unassigned entries stand alone.
+  function structureRnaOptions(state) {
+    const names = new Set(state.summary.rnaNames || []);
     (state.datasets || []).forEach(function (dataset) {
       const mapped = (dataset.reference && dataset.reference.mapped) || {};
       (dataset.rnaNames || []).forEach(function (rna) {
-        if (mapped[rna] && names.indexOf(rna) === -1) names.push(rna);
+        if (Object.hasOwn(mapped, rna) && mapped[rna]) names.add(rna);
       });
     });
-    return names;
+    const fasta = state.fasta;
+    if (!fasta || !fasta.sequences) return rnaOptions(state, Array.from(names));
+    const mapping = fasta.mapping || {};
+    const assigned = new Set();
+    names.forEach(function (rna) {
+      if (Object.hasOwn(mapping, rna) && mapping[rna]) assigned.add(mapping[rna]);
+    });
+    fasta.sequences.forEach(function (entry) {
+      if (assigned.has(entry.id)) return;
+      // A manual match can redirect A to B even when FASTA also contains A.
+      // A space cannot occur in a physical FASTA ID. Qualify only that clash.
+      const redirected = Object.hasOwn(mapping, entry.id) && mapping[entry.id] !== entry.id;
+      names.add(redirected ? "FASTA · " + entry.id : entry.id);
+    });
+    const options = rnaOptions(state, Array.from(names), structureCounts(state) || {});
+    options.forEach(function (option) {
+      const id = Object.hasOwn(mapping, option.value) && mapping[option.value];
+      if (id && id !== option.value) {
+        option.referenceId = id;
+        option.name += " · " + id;
+        option.label += " · " + id;
+      }
+      option.label += option.count ? " · HYB evidence" : " · Sequence only";
+    });
+    return options;
   }
 
   // Which datasets supplied the HYB evidence, and the choice between all
@@ -1204,10 +1275,11 @@
   function renderStructure(state) {
     const structure = state.structure;
     structureDatasets = state.datasets || [];
-    const rnas = structureRnaNames(state);
+    if (state.referenceOnly) window.Hyb2Data.setStructureSteps(structure, { evidence: "sequence" });
     // A form saved or set before the three setup steps opens as its steps
     // read (analysis-data.js structureSteps): never in a state they cannot show.
     window.Hyb2Data.normaliseStructureSetup(structure);
+    const choices = structure.source === "reference" ? structureRnaOptions(state) : [];
     // The default region is capped before anything is derived from it: this
     // draw may be the only one (the page's data can already be loaded, as
     // after the Report), so the sequence must be the capped region's.
@@ -1222,7 +1294,7 @@
     const twoStrands = cofold || rnacofold;
     // A guided fold reads a reference region; a HYB record is one strand.
     const sourceOptions = [{ value: "reference", label: "Reference region" }].concat(steps.evidence === "guided" ? [] : [
-      steps.regions === "one" ? { value: "record", label: "HYB record sequence" } : null,
+      steps.regions === "one" && !state.referenceOnly ? { value: "record", label: "HYB record sequence" } : null,
       { value: "paste", label: "Paste sequence" }
     ].filter(Boolean));
     const algorithmLabels = {
@@ -1284,14 +1356,14 @@
       twoStrands && structure.source !== "paste" ? '<p class="card-note">Regions 1 and 2 fold as strands A and B, each 5′→3′. Any sequence between them is excluded. ' + (steps.evidence === "guided" ? "To paste sequences, choose Sequence only, then Paste sequence." : "To enter both strands manually, choose Paste sequence.") + "</p>" : "",
       renderSelectControl("Sequence source", "source", structure.source, sourceOptions, "structure-control"),
       structure.source === "reference" ? [
-        renderSelectControl(twoStrands ? "Region 1 RNA (strand A)" : "RNA", "rna", structure.rna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
+        renderSelectControl(twoStrands ? "Region 1 RNA (strand A)" : "RNA", "rna", structure.rna, choices, "structure-control"),
         '<div class="control-grid">' + renderTextControl(twoStrands ? "Region 1 start" : "Start", "start", structure.start, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl(twoStrands ? "Region 1 end" : "End", "end", structure.end, "End", "structure-control", "number", { min: 1, step: 1 }) + "</div>"
       ].join("") : "",
       structure.source === "record" ? renderSelectControl("HYB record", "selectedRecordIndex", String(structure.selectedRecordIndex === null ? "" : structure.selectedRecordIndex), [{ value: "", label: "Choose a loaded record" }].concat(selectableRecords.map(function (record) { return { value: String(record.index), label: record.id + " · " + record.rnaOne + "–" + record.rnaTwo }; })), "structure-control") : "",
       structure.source === "record" ? '<div class="notice notice-warning">A HYB record joins both arms of one chimeric read. It may not match a continuous RNA sequence.</div>' : "",
       structure.source === "paste" ? '<label class="control-field"><span>' + (twoStrands ? "RNA A sequence" : "Paste RNA sequence") + '</span><textarea class="sequence-textarea" rows="6" name="pastedSequence" spellcheck="false" autocomplete="off" autocapitalize="off" data-feature="structure-control" data-key="pastedSequence" placeholder="ACGU…">' + escape(structure.pastedSequence || "") + "</textarea></label>" : "",
       twoStrands && structure.source === "reference" ? [
-        renderSelectControl("Region 2 RNA (strand B)", "secondRna", structure.secondRna, rnas.map(function (rna) { return { value: rna, label: rna }; }), "structure-control"),
+        renderSelectControl("Region 2 RNA (strand B)", "secondRna", structure.secondRna, choices, "structure-control"),
         '<div class="control-grid">' + renderTextControl("Region 2 start", "secondStart", structure.secondStart, "Start", "structure-control", "number", { min: 1, step: 1 }) + renderTextControl("Region 2 end", "secondEnd", structure.secondEnd, "End", "structure-control", "number", { min: 1, step: 1 }) + '</div>',
         cplcofoldHomodimerChoice(structure) ? renderHomodimerOnlyControl(structure) : ""
       ].join("") : "",
@@ -1305,7 +1377,7 @@
     // then the Algorithm that it and the Regions step offer.
     const methodColumn = [
       renderSelectControl("Evidence", "stepEvidence", steps.evidence, [
-        { value: "guided", label: "Guided by chimeric reads" },
+        { value: "guided", label: "Guided by chimeric reads", disabled: state.referenceOnly },
         { value: "sequence", label: "Sequence only" }
       ], "structure-control"),
       // syncDefaultStructureEvidence chose sequence only: say so, with the way back
@@ -2127,6 +2199,23 @@
       structure.source === "reference" && !!structure.rna && structure.rna === structure.secondRna;
   }
 
+  function structureReferenceId(fasta, rna) {
+    const mapping = fasta.mapping || {};
+    if (Object.hasOwn(mapping, rna)) return mapping[rna];
+    return rna && rna.startsWith("FASTA · ") ? rna.slice("FASTA · ".length) : rna;
+  }
+
+  // A standalone or unmapped FASTA entry has no provider evidence. Build a
+  // local mapping for the requested strands without modifying HYB mappings.
+  function structureEvidence(state, guided, rnas) {
+    if (guided || !state.fasta || !state.fasta.sequences) return state.view && state.view.structureEvidence;
+    const mapping = Object.create(null);
+    rnas.forEach(function (rna) {
+      mapping[rna] = structureReferenceId(state.fasta, rna);
+    });
+    return { guided: false, rnas, fasta: { sequences: state.fasta.sequences, mapping } };
+  }
+
   // Two regions as strands A and B: CPLcofold (guided by the HYB rows) or
   // RNAcofold (the sequence only).
   function getCofoldSequence(state) {
@@ -2137,8 +2226,8 @@
     try {
       let first, second, assembly = null, label = "Pasted RNA A + RNA B";
       if (structure.source === "reference") {
-        if (!state.reference) throw new Error("Reference FASTA required for two RNA regions.");
-        const evidence = state.view && state.view.structureEvidence;
+        if (!state.reference && !state.fasta) throw new Error("Reference FASTA required for two RNA regions.");
+        const evidence = structureEvidence(state, guided, [structure.rna, structure.secondRna]);
         if (!evidence || evidence.guided !== guided || [structure.rna, structure.secondRna].some(function (rna) { return rna && (evidence.rnas || []).indexOf(rna) === -1; })) {
           return { sequence: "", label: "", error: "Loading both reference RNA sequences and chimeric reads…", loading: true };
         }
@@ -2255,13 +2344,13 @@
       return getCofoldSequence(state);
     }
     if (structure.source === "reference") {
-      if (!state.reference) {
+      if (!state.reference && !state.fasta) {
         return { sequence: "", label: "", error: "No reference FASTA is loaded: add one in the Data panel" + (steps.evidence === "guided" ? ", or set Evidence to Sequence only to fold a HYB record or a pasted sequence." : ", or set Sequence source to a HYB record or a pasted sequence.") };
       }
       // Reference sequences (DataProvider.getSequence) and, for CPLfold,
       // every row's arms (DataProvider.getArms) are prefetched by
       // page-data.js into state.view.structureEvidence.
-      const evidence = state.view && state.view.structureEvidence;
+      const evidence = structureEvidence(state, cplfoldGuided, [structure.rna]);
       if (!evidence || evidence.guided !== cplfoldGuided || (structure.rna && (evidence.rnas || []).indexOf(structure.rna) === -1)) {
         return { sequence: "", label: "", error: "Loading the reference sequence and chimeric reads…", loading: true };
       }
@@ -2493,13 +2582,13 @@
   // K8: extra is optional, e.g. { wide: true } to span two grid columns.
   // The select (or search field) carries the current choice's full text
   // as its title, so a label cut off by the field width can still be read.
-  // A long list, such as a reference's RNAs, is a search field: typing part
+  // RNA choices and other long lists use a search field: typing part
   // of a name lists the options matching it (searchFieldInput), and a
   // change chooses the one it names (searchFieldChange).
   function renderSelectControl(label, key, value, options, feature, extra) {
     const available = options || [];
     const fieldClass = "control-field" + (extra && extra.wide ? " control-field--wide" : "");
-    if (available.length > 750) {
+    if (["rna", "partner", "rnaX", "rnaY", "rnaBX", "rnaBY", "secondRna"].includes(key) || available.length > 750) {
       const selected = available.find(function (option) {
         return String(option.value) === String(value);
       });
@@ -2508,7 +2597,7 @@
       const listId = "options-" + String(feature + "-" + key).replace(/[^a-z0-9_-]/gi, "-");
       const before = searchFields.get(listId);
       const field = {
-        listId: listId, options: available, chosen: selected || null, none: none, value: String(value),
+        listId: listId, options: available, none: none, value: String(value),
         text: selected && selected !== none ? String(selected.label) : String(value),
         // text typed but not chosen yet is kept through a redraw
         typed: before && before.value === String(value) ? before.typed : null,
@@ -2523,7 +2612,7 @@
       const found = searchMatches(field, field.typed);
       return [
         '<label class="' + fieldClass + '"><span>' + escape(label) + "</span>",
-        '<input type="search" list="' + attribute(listId) + '" value="' + attribute(field.text) + '"' + (selected ? ' title="' + attribute(selected.label) + '"' : "") + ' placeholder="' + attribute(none ? none.label : "Type part of a name") + '" aria-describedby="' + attribute(listId + "-hint") + '" data-feature="' + attribute(feature) + '" data-key="' + attribute(key) + '" autocomplete="off">',
+        '<input type="search" list="' + attribute(listId) + '" value="' + attribute(field.typed ?? field.text) + '"' + (selected ? ' title="' + attribute(selected.label) + '"' : "") + ' placeholder="' + attribute(none ? none.label : "Type part of a name") + '" aria-describedby="' + attribute(listId + "-hint") + '" data-feature="' + attribute(feature) + '" data-key="' + attribute(key) + '" autocomplete="off">',
         '<datalist id="' + attribute(listId) + '">' + searchOptions(found.shown) + "</datalist>",
         '<small id="' + attribute(listId + "-hint") + '" aria-live="polite">' + escape(searchHint(field, found)) + "</small></label>"
       ].join("");
@@ -2544,27 +2633,33 @@
   // The options of a long list whose label holds text, ignoring case: those
   // equal to it first, then those starting with it, then the others. Returns
   // at most SEARCH_SHOWN of them, those equal to it and how many match. With
-  // no text typed (null) the list holds the choice and the first options.
+  // no text typed, keep the record ranking even for a low-ranked selection.
   function searchMatches(field, text) {
-    if (text === null) {
-      const first = field.options.slice(0, SEARCH_SHOWN).filter(function (option) { return option !== field.chosen; });
-      return { shown: (field.chosen && field.chosen !== field.none ? [field.chosen] : []).concat(first), exact: [], total: 0 };
+    if (text === null || !String(text).trim()) {
+      return { shown: field.options.slice(0, SEARCH_SHOWN), exact: [], total: field.options.length };
     }
     const query = String(text).trim().toLowerCase();
     if (!field.lower) {
-      field.lower = field.options.map(function (option) { return String(option.label).toLowerCase(); });
+      field.lower = field.options.map(function (option) { return String(option.name || option.label).toLowerCase(); });
     }
     const exact = [], starts = [], contains = [];
     let total = 0;
     for (let index = 0; index < field.lower.length; index += 1) {
+      const option = field.options[index];
       const at = field.lower[index].indexOf(query);
+      if (option.label === text || field.lower[index] === query ||
+          (option.referenceId && option.referenceId.toLowerCase() === query) ||
+          (option.alias && option.alias.toLowerCase() === query) ||
+          ((option.alias || option.referenceId) && option.value.toLowerCase() === query)) {
+        exact.push(option);
+        total += 1;
+        continue;
+      }
       if (at === -1) {
         continue;
       }
       total += 1;
-      if (field.lower[index] === query) {
-        exact.push(field.options[index]);
-      } else if (at === 0) {
+      if (at === 0) {
         if (starts.length < SEARCH_SHOWN) starts.push(field.options[index]);
       } else if (contains.length < SEARCH_SHOWN) {
         contains.push(field.options[index]);
@@ -2584,7 +2679,8 @@
   function searchHint(field, found) {
     const query = field.typed === null ? "" : field.typed.trim();
     if (!query) {
-      return "Type to search " + format(field.options.length - (field.none ? 1 : 0)) + " RNAs.";
+      const size = field.options.length - (field.none ? 1 : 0);
+      return "Type to search " + format(size) + (size === 1 ? " RNA." : " RNAs.");
     }
     if (found.total === 0) {
       return "No RNA matches.";
@@ -2649,12 +2745,12 @@
     }
     const text = String(element.value).trim();
     const found = searchMatches(field, text);
-    const named = found.exact.find(function (option) { return String(option.label) === text; }) ||
+    const named = found.exact.find(function (option) { return option.value === text; }) ||
+      found.exact.find(function (option) { return option.label === text; }) ||
       (found.exact.length === 1 ? found.exact[0] : null);
     const option = text === "" ? field.none : named || (found.total === 1 ? found.shown[0] : null);
     field.typed = null;
     if (option && String(option.value) !== field.value) {
-      field.chosen = option;
       field.value = String(option.value);
       field.text = option === field.none ? "" : String(option.label);
       element.value = field.value;
@@ -2685,14 +2781,8 @@
     ].join("");
   }
 
-  function partnerOptions(rnas, selectedRna) {
-    const list = [{ value: "", label: "All partners" }];
-    rnas.forEach(function (rna) {
-      if (!selectedRna || rna !== selectedRna || true) {
-        list.push({ value: rna, label: rna });
-      }
-    });
-    return list;
+  function partnerOptions(state, rnas) {
+    return [{ value: "", label: "All partners" }].concat(rnaOptions(state, rnas));
   }
 
   // Looks a row up among the rows the page-data layer has already fetched
@@ -3092,6 +3182,8 @@
     structureOutputHeader: structureOutputHeader,
     renderVirtualRows: renderVirtualRows,
     getStructureSequence: getStructureSequence,
+    structureReferenceId: structureReferenceId,
+    structureCounts: structureCounts,
     cplfoldLocalCommand: cplfoldLocalCommand,
     cplfoldBonusKind: cplfoldBonusKind,
     getFilesDialogBody: getFilesDialogBody,

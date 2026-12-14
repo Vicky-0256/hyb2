@@ -308,6 +308,68 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ReferenceOnlyTests(unittest.TestCase):
+    def setUp(self):
+        from desktop.runtime.samples import add_reference
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Path(tmp.name) / "p.hyb2proj"
+        new_project(self.project, "Reference only")
+        self.one, self.two = _sequence(240, seed=3), _sequence(120, seed=8)
+        fasta = Path(tmp.name) / "ref.fa"
+        fasta.write_text(f">A\n{self.one}\n>B\n{self.two}\n")
+        self.ref = add_reference(self.project, fasta)["reference"]["id"]
+        for name, target in [("A", "B"), ("B", "")]:
+            self.call("set_reference_match", rna=name, sequence=target)
+
+    def call(self, operation, **fields):
+        request = dict(operation=operation, project_path=str(self.project), reference_id=self.ref)
+        return handle({**request, **fields}, repo_root=ROOT)
+
+    def test_preview(self):
+        self.assertEqual(self.call("read_reference_sequence", name="A")["sequence"], self.two)
+        with self.assertRaisesRegex(ValueError, "not matched"):
+            self.call("read_reference_sequence", name="B")
+        for name, expected in [("A", self.one), ("B", self.two)]:
+            self.assertEqual(self.call("read_reference_sequence", name="\0fasta:" + name)["sequence"], expected)
+
+    def test_folds(self):
+        for mode, kwargs, bases in [
+            ("genome", {}, self.two),
+            ("windows", {"windows": [{"start": 2, "end": 60}]}, self.two[1:60]),
+            ("cofold", {"regions": [{"gene_id": "A", "start": 1, "end": 60},
+                                   {"gene_id": "B", "start": 50, "end": 110}]}, self.one[:60] + "&" + self.two[49:110]),
+        ]:
+            with self.subTest(mode=mode):
+                result = self.call("structure_run", sample_ids=[], task_id=mode, engine="viennarna", mode=mode,
+                                   gene_id="A" if mode == "cofold" else "B", **kwargs)
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(result["structure"]["parameters"]["reference_id"], self.ref)
+                self.assertEqual(result["structure"]["sample_ids"], [])
+                out = self.project / "structures" / mode
+                meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+                self.assertEqual(meta["evidence_inputs"]["samples"], [])
+                self.assertEqual(meta["evidence_inputs"]["hyb"], [])
+                self.assertFalse((out / "arms.json").exists())
+                _, sequence, structure = (out / "structure.dbn").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(sequence, bases)
+                if mode == "cofold":
+                    self.assertEqual((structure, meta["records"][0]["energy"]), RNACOFOLD_CLI[:2])
+                else:
+                    import RNA
+                    self.assertEqual(structure, RNA.fold(bases)[0])
+
+    def test_ambiguous_or_guided_requests_fail(self):
+        for fields in [{"engine": engine} for engine in ("cplfold", "comrades", "iris")] + [
+            {"engine": "cplcofold", "mode": "cofold", "regions": [{"gene_id": "A", "start": 1, "end": 40}] * 2},
+            {"sample_ids": ["missing"]}, {"hyb_paths": ["missing"]}, {"reference": "other.fa"},
+            {"reference_id": "missing"}, {"reference_id": ""}, {"source": "paste", "sequence": self.one},
+            {"gene_id": "missing"}, {"gene_id": ""}, {"sample_ids": ""},
+        ]:
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                self.call("structure_run", **{"engine": "viennarna", "gene_id": "A", **fields})
+
+
 class ViennaRunTests(unittest.TestCase):
     """engine "viennarna": the web's ViennaRNA MFE mode with hard pairs."""
     length = 180

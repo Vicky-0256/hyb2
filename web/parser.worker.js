@@ -476,6 +476,7 @@ function createSummary(file) {
     records: [],
     rnaMap: Object.create(null),
     pairMap: Object.create(null),
+    rnaRecordCounts: Object.create(null),
     chimeraTypeMap: Object.create(null),
     intraRecords: 0,
     intraSupport: 0,
@@ -798,6 +799,10 @@ function addRecord(summary, record) {
   };
 
   existingPair.records += 1;
+  const counts = summary.rnaRecordCounts;
+  counts[record.rnaOne] = (counts[record.rnaOne] || 0) + 1;
+  if (record.rnaTwo !== record.rnaOne) counts[record.rnaTwo] = (counts[record.rnaTwo] || 0) + 1;
+  if (!summary.topRecordPair || existingPair.records > summary.topRecordPair.records) summary.topRecordPair = existingPair;
   existingPair.support += record.supportCount;
   if (record.rawReadCount !== null) {
     existingPair.rawReads = (existingPair.rawReads || 0) + record.rawReadCount;

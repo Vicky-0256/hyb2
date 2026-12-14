@@ -157,6 +157,16 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		"description": "Every saved result of the HYB2 Desktop project " + d.Name + ": its analysed samples, differential tests and structures. " +
 			"Steps that are interactive views on the desktop, or were not run, are listed as not_run.",
 		"primaryDataset": nil, "purpose": nil}
+	// The live selection describes the workspace, independently of the
+	// project-wide counts and the inputs of each saved analysis.
+	if s := d.scope; s.selection != "" {
+		selection := map[string]string{"label": s.selection, "samples": s.samples, "rna": s.gene,
+			"reference": s.reference, "sampleReferences": s.sampleRefs}
+		if s.contact != "" {
+			selection["rnaX"], selection["rnaY"], selection["contactSamples"] = s.gene, s.contactY, s.contactSamples
+		}
+		r.Scope["selection"] = selection
+	}
 	steps := map[string]*rpStep{}
 	for _, spec := range cat.Steps {
 		title := spec[2]
@@ -279,8 +289,8 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 			in["sha256"], in["sha256Status"] = ref.SHA256, "computed"
 		}
 		input("reference", in)
-		for _, s := range ref.Sequences {
-			sequences++
+		sequences += len(ref.Sequences)
+		for _, s := range ref.RNAs() {
 			names[s.Name] = true
 		}
 	}
@@ -331,12 +341,18 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		}
 		status("comparison", "ok", "Tests save the similarity heatmap, not the Quick view map.")
 		// as the web's scopes: "Datasets AFR_REP1 (AFR), …"
-		steps["comparison"].Scope = strPtr("Datasets " + x.Datasets)
-		steps["differential_test"].Scope = strPtr("Datasets " + x.Datasets + "; 10-nt cells")
+		comparisonScope := "Datasets " + x.Datasets + " · " + x.axes()
+		steps["comparison"].Scope = strPtr(comparisonScope)
+		steps["differential_test"].Scope = strPtr(comparisonScope + "; 10-nt cells")
 		p := e.Parameters
 		steps["differential_test"].Parameters = map[string]any{"minCount": p.MinCount, "mergeRange": p.Range, "padjCutoff": p.PadjCutoff,
 			"independentFilteringAlpha": 0.01, "binSize": 10, "method": "DESeq2 1.46 Wald test (HYB2 Desktop numpy port); hyb2_compare interaction merge",
 			"normalization": nameOr(x.Summary.Normalization, "median-of-ratios"), "librarySizes": x.Summary.LibrarySizes}
+		for _, key := range []string{"comparison", "differential_test"} {
+			params := steps[key].Parameters
+			params["rnaX"], params["rnaY"] = x.RNAX, x.RNAY
+			params["samplesA"], params["samplesB"] = e.SamplesOne, e.SamplesTwo
+		}
 		cutoff := 0.05
 		if p.PadjCutoff != nil {
 			cutoff = *p.PadjCutoff
@@ -453,6 +469,12 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 			res := s.Result
 			steps["structure"].Parameters = map[string]any{"engine": nameOr(res.Meta.Engine, "CPLfold"), "rna": s.Gene, "mode": nameOr(res.Meta.Mode, res.Structure.Mode),
 				"structure": s.ID, "settings": res.Meta.Parameters}
+			if path := res.Meta.Reference.Path; path != "" {
+				steps["structure"].Parameters["referenceFile"] = filepath.Base(path)
+			}
+			if stUsesHYB(res) && s.Evidence != "" {
+				steps["structure"].Parameters["evidenceSamples"] = s.Evidence
+			}
 			steps["structure"].Scope = strPtr(fmt.Sprintf("%s, %s, %s nt (structure %s)", s.Gene, nameOr(s.Windows, s.Mode), FormatNumber(int64(s.Length)), s.ID))
 			values["structure_length"], values["structure_pairs"], values["structure_crossing_pairs"] = int64(s.Length), int64(s.Pairs), int64(s.Pseudoknots)
 			if s.Energy != nil {
@@ -488,7 +510,7 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 
 	// scopes of the counting steps
 	if len(d.Ready) > 0 {
-		steps["parse"].Scope = strPtr(fmt.Sprintf("The %d analysed samples of project %s", len(d.Ready), d.Name))
+		steps["parse"].Scope = strPtr(fmt.Sprintf("All RNAs in the %d analysed samples of project %s", len(d.Ready), d.Name))
 	}
 	if len(d.References) > 0 {
 		steps["reference"].Scope = strPtr("The project's references against the RNA names of the analysed records")
@@ -1059,6 +1081,13 @@ func (r *rpRecord) reportMarkdown() string {
 	w("# HYB2 analysis report")
 	w("")
 	w("- Scope: **%s**. %s", r.Scope["label"], r.Scope["description"])
+	if s, ok := r.Scope["selection"].(map[string]string); ok {
+		w("- Current selection · %s · %s", mdCell(s["label"]), mdCell(s["sampleReferences"]))
+		w("- Selected RNA · %s · Reference · %s", mdCell(nameOr(s["rna"], "None")), mdCell(s["reference"]))
+		if s["rnaX"] != "" {
+			w("- Contact map setup · X “%s” · Y “%s” · %s", mdCell(s["rnaX"]), mdCell(s["rnaY"]), mdCell(s["contactSamples"]))
+		}
+	}
 	w("- Purpose: %s", r.purposeLine())
 	w("- Generated: %s by %s %s, locally on this computer.", r.GeneratedAt, r.Application["name"], r.Application["version"])
 	w("- Run: `%s` (changes when %s change).", r.Run["id"], r.Run["basis"])

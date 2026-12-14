@@ -23,18 +23,42 @@ func paletteTitles(a *App, group string) []string {
 	return out
 }
 
-// The top bar's samples are the web's scopes: all merged by default, the
-// conditions merging some of the samples, then the samples; Compare keeps
-// every condition.
+// The first condition is the default. The top bar offers All, conditions
+// and individual samples, while Compare leaves out All.
 func TestSelectionScopes(t *testing.T) {
 	a, _ := openFixture(t)
 	a.Selected.Key, a.autoKey = "", ""
 	a.normalizeSelection()
-	if a.Selected.Key != AllSelection {
+	if a.Selected.Key != "c:SUB" || !slices.Equal(a.SelectionIDs(a.Selected.Key), []string{"SUB_REP1", "SUB_REP2"}) {
 		t.Fatalf("default %q", a.Selected.Key)
 	}
 	if got := a.SelectionLabel("c:SUB"); got != "SUB · 2 samples merged" {
 		t.Fatalf("condition label %q", got)
+	}
+	tt := ui.NewTester(a.View, 1300, 720)
+	tt.Frame()
+	for _, choice := range []struct{ key, label string }{
+		{AllSelection, "All 6 samples merged"},
+		{"c:AFR", "AFR · 2 samples merged"},
+		{"s:SUB_REP1", "SUB_REP1 · SUB"},
+	} {
+		mustClick(t, tt, a.SelectionLabel(a.Selected.Key))
+		tt.Frame()
+		if err := tt.ChooseMenuItem(choice.label); err != nil {
+			mustClick(t, tt, choice.label)
+		}
+		tt.Frame()
+		a.normalizeSelection()
+		if a.Selected.Key != choice.key || a.autoKey != "" {
+			t.Fatalf("picked %q, got %+v", choice.label, a.Selected)
+		}
+		a.Selected = Selection{}
+		a.restoreUIState()
+		a.normalizeSelection()
+		if a.Selected.Key != choice.key || a.autoKey != "" {
+			t.Fatalf("restored %q as %+v", choice.key, a.Selected)
+		}
+		tt.Frame()
 	}
 	// a condition of one sample, and one of every sample
 	a.Project.Conditions = append(a.Project.Conditions,
@@ -44,7 +68,7 @@ func TestSelectionScopes(t *testing.T) {
 	for _, o := range a.SelectionOptions() {
 		keys, labels = append(keys, o.Key), append(labels, o.Label)
 	}
-	if slices.Contains(keys, "c:ONE") || slices.Contains(keys, "c:EVERY") || !slices.Contains(labels, "AFR · 2 samples merged") {
+	if !slices.Contains(keys, "c:ONE") || !slices.Contains(keys, "c:EVERY") || !slices.Contains(labels, "AFR · 2 samples merged") {
 		t.Fatalf("options %q %q", keys, labels)
 	}
 	var groups []string
@@ -57,15 +81,10 @@ func TestSelectionScopes(t *testing.T) {
 	if got := a.SelectionLabel("c:ONE"); got != "ONE · 1 dataset" {
 		t.Fatalf("one-sample label %q", got)
 	}
-	// a choice stays; a key chosen by default gives way to All
-	a.selectKey("s:SUB_REP1")
-	a.normalizeSelection()
-	if a.Selected.Key != "s:SUB_REP1" {
-		t.Fatalf("chosen %q", a.Selected.Key)
-	}
+	// An automatic choice follows the first available condition.
 	a.Selected.Key, a.autoKey = "s:AFR_REP1", "s:AFR_REP1"
 	a.normalizeSelection()
-	if a.Selected.Key != AllSelection {
+	if a.Selected.Key != "c:SUB" || a.autoKey != "c:SUB" {
 		t.Fatalf("default kept %q", a.Selected.Key)
 	}
 }

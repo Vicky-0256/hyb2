@@ -106,6 +106,86 @@ func TestCompareRequestsAreValidated(t *testing.T) {
 	}
 }
 
+func TestStructureReferenceOnlyValidation(t *testing.T) {
+	good := TaskStartRequest{Kind: "structure", Engine: ptr("viennarna"), GeneID: ptr("A"), Mode: ptr("genome"),
+		Parameters: Obj{"reference_id": "ref", "temperature": 30}}
+	payload, err := TaskPayload(good, "/p", "a", "/p/runs/a", big())
+	if err != nil || payload["reference_id"] != "ref" || good.Parameters.(Obj)["reference_id"] != "ref" {
+		t.Fatalf("reference-only payload: %v %v", payload, err)
+	}
+	assertJSON(t, payload["parameters"], `{"temperature":30}`)
+	assertJSON(t, payload["sample_ids"], `[]`)
+	for i, edit := range []func(*TaskStartRequest){
+		func(r *TaskStartRequest) { r.Engine = nil },
+		func(r *TaskStartRequest) { r.Engine = ptr("cplfold") },
+		func(r *TaskStartRequest) { r.Engine = ptr("comrades") },
+		func(r *TaskStartRequest) { r.Engine = ptr("iris") },
+		func(r *TaskStartRequest) { r.SampleIDs = []string{"one"} },
+		func(r *TaskStartRequest) { r.Source, r.Sequence = ptr("paste"), ptr("ACGUACGUACGU") },
+		func(r *TaskStartRequest) { r.Parameters = Obj{"reference_id": "../ref"} },
+		func(r *TaskStartRequest) { r.Parameters = nil },
+	} {
+		request := good
+		edit(&request)
+		if _, err := TaskPayload(request, "/p", "a", "/p/runs/a", big()); err == nil {
+			t.Fatalf("invalid reference request %d accepted", i)
+		}
+	}
+}
+
+func TestStructureReferenceOnlyRuntime(t *testing.T) {
+	s := newTestService(t)
+	project := createProject(t, s)
+	file := filepath.Join(t.TempDir(), "ref.fa")
+	a, b := strings.Repeat("ACGU", 15), strings.Repeat("GCAA", 15)
+	if err := os.WriteFile(file, []byte(">A\n"+a+"\n>B\n"+b+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	added, err := s.ProjectOp(project, "add_reference", Obj{"source": file, "mode": "copied"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := added["reference"].(Obj)["id"]
+	for name, target := range map[string]string{"A": "B", "B": ""} {
+		if _, err := s.ProjectOp(project, "set_reference_match", Obj{"reference_id": ref, "rna": name, "sequence": target}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{"A": b, "\x00fasta:A": a, "\x00fasta:B": b} {
+		preview, err := s.ProjectOp(project, "read_reference_sequence", Obj{"reference_id": ref, "name": name})
+		if err != nil || preview["sequence"] != want {
+			t.Fatalf("preview %q: %v %v", name, preview, err)
+		}
+	}
+	for _, mode := range []string{"genome", "cofold"} {
+		want := a
+		req := TaskStartRequest{ProjectPath: project, Kind: "structure", Engine: ptr("viennarna"), GeneID: ptr("A"), Mode: &mode,
+			Parameters: Obj{"reference_id": ref}, MemMB: ptr(uint64(512))}
+		if mode == "cofold" {
+			req.Regions = []Region{{GeneID: "A", Start: 1, End: 60}, {GeneID: "B", Start: 1, End: 60}}
+			want += "&" + b
+		}
+		snap, err := s.StartTask(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := snap["task_id"].(string)
+		if snap = waitTask(t, s, project, id, time.Minute); snap["status"] != "succeeded" {
+			t.Fatal(snap)
+		}
+		waitRegistration(t, s, project, id, "registered")
+		out := filepath.Join(project, "structures", id)
+		dbn, err := os.ReadFile(filepath.Join(out, "structure.dbn"))
+		if err != nil || !slices.Contains(strings.Fields(string(dbn)), want) {
+			t.Fatalf("%s: %s %v", mode, dbn, err)
+		}
+		meta := readJSON(t, filepath.Join(out, "meta.json"))
+		t.Log(mode, meta["engine"], meta["engine_version"], meta["evidence_inputs"], strings.Split(string(dbn), "\n")[0])
+		assertJSON(t, meta["evidence_inputs"].(Obj)["samples"], `[]`)
+		assertJSON(t, meta["evidence_inputs"].(Obj)["hyb"], `[]`)
+	}
+}
+
 func TestStructureRequestsAreValidated(t *testing.T) {
 	run := "/p/runs/a"
 	good := TaskStartRequest{

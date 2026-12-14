@@ -27,7 +27,13 @@ const reportMaxCells = 20_000
 // (the web report's MAX_TABLE_ROWS).
 const reportTopInteractions = 12
 
+type reportScope struct {
+	selection, samples, sampleRefs, reference, gene, contact string
+	contactY, contactSamples                                 string
+}
+
 type reportData struct {
+	scope                         reportScope
 	Name, Path, Description       string
 	Created, Updated, CreatedWith string
 	AppVersion, Runtime           string
@@ -113,6 +119,7 @@ func (d *reportData) withChoices(ch reportChoices) *reportData {
 				continue
 			}
 			x = reportTest{ID: x.ID, LabelA: x.LabelA, LabelB: x.LabelB, Length: x.Length,
+				RNAX: x.RNAX, RNAY: x.RNAY, Datasets: x.Datasets,
 				SimCells: x.SimCells, Energy: x.Energy, Summary: comparisonSummary{
 					SimilarityCells: x.Summary.SimilarityCells, SimilarityCap: x.Summary.SimilarityCap}}
 		}
@@ -445,6 +452,17 @@ func (x *reportTest) topTable() reportTableData {
 	return t
 }
 
+func (x *reportTest) axes() string {
+	return "X “" + nameOr(x.RNAX, "unknown") + "” · Y “" + nameOr(x.RNAY, "unknown") + "”"
+}
+
+func (x *reportTest) Scope() [][2]string {
+	return [][2]string{
+		{"Compare axes", x.axes()},
+		{"Datasets", nameOr(x.Datasets, "—")},
+	}
+}
+
 // Facts is the web report's definition list of a test.
 func (x *reportTest) Facts() [][2]string {
 	s, p := x.Summary, x.Entry.Parameters
@@ -459,7 +477,6 @@ func (x *reportTest) Facts() [][2]string {
 		tested += " of " + FormatNumber(s.CellsTotal)
 	}
 	facts := [][2]string{
-		{"Datasets", nameOr(x.Datasets, "—")},
 		{"Min count · merge range · padj", num(p.MinCount) + " · " + num(p.Range) + " nt · " + num(p.PadjCutoff)},
 		{"Cells tested", tested},
 		{"Significant cells", fmt.Sprintf("%s (%s higher in %s, %s higher in %s)", FormatNumber(s.Significant), FormatNumber(s.SignificantUp), x.LabelA,
@@ -492,10 +509,20 @@ func reportEnergy(e *float64) string {
 }
 
 func (d *reportData) structureTable() reportTableData {
-	t := reportTableData{Cols: []reportCol{{Title: "RNA · mode", Width: 0}, {Title: "Evidence · created", Width: 180},
+	t := reportTableData{Cols: []reportCol{{Title: "RNA · mode"}, {Title: "Samples · created"},
 		{Title: "Pairs", Width: 64, Num: true}, {Title: "Pseudoknotted", Width: 104, Num: true}, {Title: "Energy", Width: 116, Num: true}}}
 	for _, s := range d.Structures {
-		t.Rows = append(t.Rows, []string{s.Gene + "\n" + s.Mode + prefix(" · ", s.Windows), nameOr(s.Evidence, "—") + "\n" + nameOr(FormatTime(s.Created), "—"),
+		rna := s.Gene + "\n" + s.Mode + prefix(" · ", s.Windows)
+		samples := nameOr(s.Evidence, "Not recorded")
+		if result := s.Result; result != nil {
+			if !d.Left["references"] && result.Meta.Reference.Path != "" {
+				rna += "\nFold reference · " + filepath.Base(result.Meta.Reference.Path)
+			}
+			if !stUsesHYB(result) {
+				samples = "Sequence only"
+			}
+		}
+		t.Rows = append(t.Rows, []string{rna, samples + "\n" + nameOr(FormatTime(s.Created), "—"),
 			reportCount(int64(s.Pairs)), reportCount(int64(s.Pseudoknots)), reportEnergy(s.Energy)})
 	}
 	return t
@@ -548,7 +575,7 @@ const reportChimericNote = "Intra and Inter show the share of HYB records within
 func (s *reportStructure) Line() string {
 	parts := []string{s.Mode + prefix(" ", s.Windows)}
 	if s.Evidence != "" {
-		parts = append(parts, "evidence "+s.Evidence)
+		parts = append(parts, "samples "+s.Evidence)
 	}
 	parts = append(parts, fmt.Sprintf("%s base pairs (%s pseudoknotted)", FormatNumber(int64(s.Pairs)), FormatNumber(int64(s.Pseudoknots))))
 	if s.Energy != nil {
@@ -591,6 +618,18 @@ func (d *reportData) projectFacts() [][2]string {
 		[2]string{d.TestsTitle(), fmt.Sprint(len(d.Tests))},
 		[2]string{"Structures", fmt.Sprint(len(d.Structures))},
 	)
+	facts = append(facts, [2]string{"Summary scope", "All analysed project samples across all RNAs. Each saved comparison and structure has its own inputs."})
+	if s := d.scope; s.selection != "" {
+		facts = append(facts, [2]string{"Current selection", s.selection}, [2]string{"Selected RNA", nameOr(s.gene, "None")})
+		if d.Left["references"] {
+			facts = append(facts, [2]string{"Selected samples", s.samples})
+		} else {
+			facts = append(facts, [2]string{"Selected reference", s.reference}, [2]string{"Samples and references", s.sampleRefs})
+		}
+		if s.contact != "" {
+			facts = append(facts, [2]string{"Contact map setup", s.contact})
+		}
+	}
 	return facts
 }
 
@@ -614,14 +653,10 @@ func (d *reportData) reviewChecks() []string {
 			analysed++
 		}
 	}
-	checks := []string{fmt.Sprintf("These results cover the %d analysed sample%s of this project; hybrid counts depend on pipeline settings.",
+	checks := []string{fmt.Sprintf("Project counts cover the %d analysed sample%s of this project. Hybrid counts depend on pipeline settings.",
 		analysed, plural(analysed))}
 	if missing := len(d.Samples) - analysed; missing > 0 {
-		where := "the condition counts"
-		if !d.Left["differential"] {
-			where += " and the differential tests"
-		}
-		checks = append(checks, fmt.Sprintf("%d of %d samples are not analysed: they are missing from %s.", missing, len(d.Samples), where))
+		checks = append(checks, fmt.Sprintf("%d of %d samples are not analysed and are missing from the condition counts.", missing, len(d.Samples)))
 	}
 	var single []string
 	for _, c := range d.Conditions {
@@ -913,6 +948,8 @@ footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line);
 {{if .Left.tests}}<p class="muted">{{.LeftNote}}</p>{{else if .TestDetails}}{{if not .Left.differential}}{{template "table" .TestTable}}{{end}}
 {{range .TestDetails}}<div class="test">
 <h3>{{.LabelA}} vs {{.LabelB}}</h3>
+<dl class="facts">{{range .Scope}}
+<dt>{{index . 0}}</dt><dd>{{index . 1}}</dd>{{end}}</dl>
 {{if not $.Left.differential}}
 <p class="meta">{{join .Genes ", "}} · {{.Params}} · log₂ fold change (A/B) · {{time .Created}} · {{.ID}}</p>
 <h4>Differential test (DESeq2 Wald test)</h4>

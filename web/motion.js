@@ -261,8 +261,8 @@
       };
       const duration = 1100 + Math.min(index, 4) * 90;
       const delay = 160 + index * 70;
-      // Keep the final width from the start so the layout never jitters.
-      node.style.minWidth = widths[index] + "px";
+      // Reserve the final width without overflowing if the card shrinks.
+      node.style.minWidth = "min(100%, " + widths[index] + "px)";
       node.style.display = node.style.display || "inline-block";
       node.textContent = match[1] + format(0) + match[3];
       const start = performance.now() + delay;

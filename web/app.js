@@ -169,6 +169,7 @@
   }
 
   function resetDataState() {
+    state.referenceOnly = false;
     state.file = null;
     state.summary = null;
     state.records = [];
@@ -298,6 +299,12 @@
       return;
     }
 
+    if (state.referenceOnly && !["workspace/structure", "methods", "privacy", "file-format"].includes(route)) {
+      state.activePage = "structure";
+      lastRouteHash = "#/workspace/structure";
+      restoreRouteHash(lastRouteHash);
+      return;
+    }
     if (!route || route === "workspace/overview") {
       state.activePage = "overview";
       return;
@@ -1092,12 +1099,12 @@
       '    <div class="reference-upload-copy">',
       '      <span class="reference-upload-kicker">Optional reference</span>',
       '      <h3 id="reference-upload-title">Add a FASTA for RNA structure</h3>',
-      '      <p>Choose it now, after parsing or later in the Data panel.</p>',
+      '      <p>Fold a sequence on its own, or add a reference to your HYB data.</p>',
       "    </div>",
       '    <div class="reference-upload-actions">',
       '      <span class="reference-file-name' + (landingFastaFile ? "" : " is-empty") + '" title="' + escapeAttribute(landingFastaFile ? landingFastaFile.name : "No FASTA selected") + '">' + escapeHtml(landingFastaFile ? landingFastaFile.name : "No FASTA selected") + "</span>",
       '      <button class="button button-secondary button-compact" type="button" data-action="choose-fasta">' + (landingFastaFile ? "Replace FASTA" : "Choose FASTA") + "</button>",
-      landingFastaFile ? '      <button class="quiet-button" type="button" data-action="remove-landing-fasta">Remove</button>' : "",
+      landingFastaFile ? '      <button class="button button-compact" type="button" data-action="fold-fasta">Open RNA structure</button><button class="quiet-button" type="button" data-action="remove-landing-fasta">Remove</button>' : "",
       "    </div>",
       "  </section>",
       '  <p class="privacy-note">Files are read and processed in this browser tab; nothing you load is uploaded.</p>',
@@ -1140,7 +1147,7 @@
     const text = setup.error
       ? "Example comparison setup stopped: " + setup.error
       : (setup.ready
-        ? "Compare page ready: " + example.labels.A + " (ZAFR_REP1, ZAFR_REP2) vs " + example.labels.B + " (ZILM_REP2, ZILM_REP3), 10\u2011nt bins, similarity minimum 10; the arc map has both CPLfold structures and the gene track. Run the differential test there to find which contacts differ and fill the figure panels that depend on it."
+        ? "Compare page ready: " + example.labels.A + " vs " + example.labels.B + ", two replicates each. Overview and Contact map start with " + example.labels.A + ". The original ZILM files are labelled ZASI."
         : setup.stage + (setup.total ? " (" + formatNumber(setup.done) + " of " + formatNumber(setup.total) + ")" : "") + "…");
     return '  <p class="prepared-file-note example-setup' + (setup.error ? " is-error" : "") + '" aria-live="polite"><strong>Example.</strong> ' + escapeHtml(text) + "</p>" +
       (setup.error
@@ -1368,7 +1375,7 @@
       '      <button class="local-chip" type="button" data-action="open-privacy" title="What stays on this device">Local only</button>',
       '      <span class="toolbar-divider" aria-hidden="true"></span>',
       '      <button class="text-button" type="button" data-action="open-files">Data</button>',
-      '      <button class="text-button report-button" type="button" data-action="navigate" data-page="report">Report</button>',
+      state.referenceOnly ? "" : '      <button class="text-button report-button" type="button" data-action="navigate" data-page="report">Report</button>',
       // asks first (the "clear" dialog); a phone shows only the icon
       '      <button class="text-button start-over-button" type="button" data-action="start-over" aria-label="Start over" title="Clear this analysis and return to the start page"><svg viewBox="0 0 20 20" aria-hidden="true" class="start-over-icon"><path d="M1.75 4v4.5h4.5"/><path d="M3.63 12.25a6.75 6.75 0 1 0 1.6-7.02L1.75 8.5"/></svg><span class="start-over-label">Start over</span></button>',
       '      <span class="toolbar-divider" aria-hidden="true"></span>',
@@ -1380,22 +1387,49 @@
     ].join("");
   }
 
-  // Which datasets the analysis pages read: every loaded dataset merged, one
-  // condition merged, or one dataset. [{ value: "id,id", label }]
+  // Compare uses two slots. The analysis selection also includes conditions
+  // outside those slots, and samples not assigned to a condition yet.
+  function analysisSamples(datasets) {
+    const comparison = state.comparison || {};
+    const byId = new Map((comparison.datasets || []).map(d => [d.id, d]));
+    return (datasets || state.datasets || []).filter(d => !(comparison.excludedDatasetIds || {})[d.id]).map(function (dataset) {
+      const item = byId.get(dataset.id) || dataset;
+      const condition = state.sampleGroups ? state.sampleGroups[dataset.id] : item.condition;
+      return Object.assign({}, dataset, { label: item.label, condition: condition || "" });
+    });
+  }
+
+  function conditionName(key) {
+    if (state.sampleGroups) return key;
+    return (key === "A" ? state.comparison.conditionALabel : state.comparison.conditionBLabel) || "Condition " + key;
+  }
+
+  function conditionGroups(datasets) {
+    const groups = new Map();
+    datasets.forEach(function (d) {
+      if (!d.condition) return;
+      if (!groups.has(d.condition)) groups.set(d.condition, []);
+      groups.get(d.condition).push(d);
+    });
+    return Array.from(groups, function ([key, members]) {
+      return { kind: "group:" + key, name: conditionName(key), members: members, value: members.map(d => d.id).join(",") };
+    });
+  }
+
   function analysisScopes() {
-    const datasets = (state.comparison && state.comparison.datasets || []).filter(function (dataset) { return dataset && dataset.id; });
+    const datasets = analysisSamples();
     if (datasets.length < 2) {
       return [];
     }
     const ids = function (list) { return list.map(function (dataset) { return dataset.id; }).join(","); };
-    const scopes = [{ value: ids(datasets), kind: "all", label: "All " + datasets.length + " samples merged" }];
-    ["A", "B"].forEach(function (condition) {
-      const members = datasets.filter(function (dataset) { return dataset.condition === condition; });
-      if (members.length > 1 && members.length < datasets.length) {
-        const name = condition === "A" ? state.comparison.conditionALabel : state.comparison.conditionBLabel;
-        scopes.push({ value: ids(members), kind: condition, label: (name || "Condition " + condition) + " · " + members.length + " samples merged" });
+    const scopes = [];
+    const all = { value: ids(datasets), kind: "all", label: "All " + datasets.length + " samples merged" };
+    conditionGroups(datasets).forEach(function (group) {
+      if (group.members.length > 1 && group.members.length < datasets.length) {
+        scopes.push({ value: group.value, kind: group.kind, label: group.name + " · " + group.members.length + " samples merged" });
       }
     });
+    scopes.push(all);
     datasets.forEach(function (dataset) {
       scopes.push({ value: dataset.id, label: dataset.label || dataset.fileName || dataset.id });
     });
@@ -1404,6 +1438,18 @@
 
   function currentScopeValue() {
     return ((state.selection && state.selection.datasetIds) || [PRIMARY_DATASET_ID]).join(",");
+  }
+
+  function conditionButtons() {
+    const samples = analysisSamples();
+    const groups = conditionGroups(samples);
+    if (samples.length < 2 || !groups.length) return "";
+    return '<div class="condition-groups" role="group" aria-label="Select condition">' + groups.map(function (group) {
+      const records = group.members.reduce(function (sum, d) { return sum + d.validRecords; }, 0);
+      return '<button type="button" data-action="select-condition" data-kind="' + escapeAttribute(group.kind) + '" data-scope="' + escapeAttribute(group.value) + '" aria-pressed="' +
+        (group.value === currentScopeValue()) + '"><strong>' + escapeHtml(group.name) +
+        '</strong><span>' + formatNumber(records) + ' records · ' + group.members.length + (group.members.length === 1 ? '&nbsp;sample' : '&nbsp;samples') + '</span></button>';
+    }).join("") + '</div>';
   }
 
   // The scope choices as <option>s, the current one selected; "" with fewer
@@ -1421,13 +1467,17 @@
     }).join("");
   }
 
+  function scopeHelp() {
+    return "Overview, Interactions, Contact map, Viewpoint, Region explorer and Report use this selection. RNA structure and Compare have separate controls.";
+  }
+
   // With several datasets loaded the header chooses what the pages analyse.
   function renderHeaderDatasets() {
     const options = scopeOptionsMarkup();
     if (!options) {
       return "";
     }
-    return '        <label class="header-scope"><span class="visually-hidden">Selected samples</span><select id="analysis-scope" title="Samples merged by Overview, Interactions, Viewpoint, Region explorer and the Report; Contact map, RNA structure and Compare keep their own choice.">' +
+    return '        <label class="header-scope"><span class="visually-hidden">Selected samples</span><select id="analysis-scope" title="' + scopeHelp() + '">' +
       options + "</select></label>";
   }
 
@@ -1439,8 +1489,38 @@
     if (!options) {
       return "";
     }
+    const fields = analysisSamples().map(function (d) {
+      return '<label class="control-field"><span>' + escapeHtml(d.label || d.fileName) + '</span><input type="text" data-group-sample="' + escapeAttribute(d.id) + '" value="' + escapeAttribute(d.condition ? conditionName(d.condition) : "") + '" placeholder="Unassigned"></label>';
+    }).join("");
     return drawerSection("Selected samples", '<label class="control-field drawer-scope"><span class="visually-hidden">Selected samples</span><select id="analysis-scope-drawer">' + options + "</select></label>" +
-      "<p>Overview, Interactions, Viewpoint, Region explorer and Report use this selection. Contact map, RNA structure and Compare have separate controls.</p>");
+      "<p>" + scopeHelp() + "</p>") + drawerSection("Conditions", '<p>Use the same name for replicates. Choose two groups on Compare.</p><div class="condition-editor">' + fields + '<button type="button" class="button" data-action="save-groups">Apply conditions</button></div>');
+  }
+
+  function compareGroupPicker() {
+    if (!state.sampleGroups) return "";
+    const names = conditionGroups(analysisSamples()).map(group => group.name);
+    if (names.length < 2) return "";
+    return '<div class="comparison-control-grid">' + state.compareGroups.map(function (chosen, i) {
+      return '<label class="control-field"><span>Condition ' + (i ? 'B' : 'A') + '</span><select data-group-slot="' + i + '">' + names.map(function (name) {
+        return '<option' + (name === chosen ? ' selected' : '') + '>' + escapeHtml(name) + '</option>';
+      }).join("") + '</select></label>';
+    }).join("") + '</div>';
+  }
+
+  function updateGroups(preferred) {
+    const comparison = state.comparison;
+    const names = conditionGroups(analysisSamples()).map(group => group.name);
+    const keep = (preferred || []).filter(name => names.includes(name));
+    const pair = keep.concat(names.filter(name => !keep.includes(name))).slice(0, 2);
+    state.compareGroups = pair;
+    comparison.conditionALabel = pair[0] || "Condition A";
+    comparison.conditionBLabel = pair[1] || "Condition B";
+    comparison.rnaBX = comparison.rnaBY = "";
+    comparison.result = comparison.selection = null;
+    window.Hyb2PageData.syncComparisonDatasets(state);
+    pageData.invalidate();
+    analyseAllLoaded();
+    render();
   }
 
   // The header's scope list while the page keeps its old markup during a data
@@ -1465,18 +1545,18 @@
   // need one to draw), then page state that keeps what still applies
   // (carryScopeSettings); Compare, the arc-map files and the Structure setup
   // carry over.
-  async function applyAnalysisScope(value, chosen) {
+  async function applyAnalysisScope(value, chosen, kind) {
     const ids = String(value || "").split(",").filter(Boolean);
-    if (!ids.length || !provider || ids.join(",") === currentScopeValue()) {
-      return;
-    }
+    if (!ids.length || !provider) return;
+    const request = state.scopeRequest = {};
     if (chosen) {
       state.analysisScopeChosen = true;
-      state.analysisScopeKind = scopeKind(ids.join(","));
+      state.analysisScopeKind = kind || scopeKind(ids.join(","));
     }
+    if (ids.join(",") === currentScopeValue() && !state.contact.datasetId) return;
     const selection = { datasetIds: ids };
     const results = await Promise.all([provider.getSummary(selection), provider.listDatasets()]);
-    if (!results[0]) {
+    if (state.scopeRequest !== request || !results[0]) {
       return;
     }
     const kept = { comparison: state.comparison, arcMap: state.arcMap, structure: state.structure };
@@ -1499,7 +1579,7 @@
     pageData.setSelection(selection, { keepState: true });
     render();
     updateInteractionHash();
-    showToast("Analysing " + (ids.length === 1 ? "one sample" : ids.length + " samples merged") + ".");
+    showToast(state.contact.missingRna || "Analysing " + (ids.length === 1 ? "one sample" : ids.length + " samples merged") + ".");
   }
 
   // A scope change keeps each page's settings while its RNA is still in the
@@ -1527,9 +1607,13 @@
       if (!inScope(state.filters.partner)) state.filters.partner = "";
     }
     if (previous.contact) {
-      const datasetKept = !previous.contact.datasetId || (state.datasets || []).some(function (dataset) { return dataset.id === previous.contact.datasetId; });
+      const old = previous.contact;
+      const missing = [old.rnaX, old.rnaY].find(rna => !inScope(rna));
+      const keepAxes = old.axesChosen && !missing;
       state.contact = Object.assign({}, previous.contact, {
-        datasetId: datasetKept ? previous.contact.datasetId : "",
+        datasetId: "", axesChosen: keepAxes,
+        rnaX: keepAxes ? old.rnaX : state.contact.rnaX, rnaY: keepAxes ? old.rnaY : state.contact.rnaY,
+        missingRna: missing && old.axesChosen ? "No records for " + missing + " in this selection. Showing the most frequent pair." : "",
         matrix: null, selection: null, overviewSelection: null, zoomSelection: null, overviewView: null, zoomView: null, detailView: null
       });
     }
@@ -1603,27 +1687,24 @@
     return match && match.kind || null;
   }
 
-  // Re-applies an "All merged" or condition scope after datasets are added,
-  // removed or reassigned: every loaded file stays analysed.
+  // Follow the chosen group as files arrive. Single samples stay selected.
   function analyseAllLoaded() {
-    const kind = state.analysisScopeChosen ? state.analysisScopeKind : "all";
-    if (!kind || !provider || typeof provider.listDatasets !== "function") {
+    if ((state.analysisScopeChosen && !state.analysisScopeKind) || !provider || typeof provider.listDatasets !== "function") {
       return null;
     }
     // resolves true when the scope was re-applied
+    const request = state.scopeRequest;
     return provider.listDatasets().then(function (datasets) {
-      const excluded = state.comparison && state.comparison.excludedDatasetIds || {};
-      const conditions = {};
-      (state.comparison && state.comparison.datasets || []).forEach(function (dataset) { conditions[dataset.id] = dataset.condition; });
-      const ids = (datasets || []).filter(function (dataset) {
-        return !excluded[dataset.id] && (kind === "all" || (dataset.id in conditions ? conditions[dataset.id] : dataset.condition) === kind);
-      }).map(function (dataset) { return dataset.id; });
-      const kindNow = state.analysisScopeChosen ? state.analysisScopeKind : "all";
-      if (kindNow === kind && ids.length && (kind !== "all" || ids.length > 1) && ids.join(",") !== currentScopeValue()) {
-        return applyAnalysisScope(ids.join(","), false).then(function () { return true; });
+      if (request !== state.scopeRequest) return false;
+      const samples = analysisSamples(datasets);
+      const groups = conditionGroups(samples);
+      const group = state.analysisScopeChosen ? groups.find(g => g.kind === state.analysisScopeKind) : groups.length > 1 && groups[0];
+      const value = group ? group.value : samples.map(d => d.id).join(",");
+      if (value && value !== currentScopeValue()) {
+        return applyAnalysisScope(value, false).then(function () { return true; });
       }
       return false;
-    }).catch(function () { return false; });
+    }).catch(function (error) { showToast("Could not update samples: " + error.message); return false; });
   }
 
   function renderSidebarDatasets() {
@@ -1655,18 +1736,18 @@
       '    <div class="sidebar-file">',
       '      <span class="sidebar-label">Data</span>',
       '      <span class="sidebar-file-name" title="' + escapeAttribute(summary.fileName) + '">' + escapeHtml(scopeName) + "</span>",
-      '      <span class="sidebar-file-info">' + formatBytes(summary.fileSize) + " · " + formatNumber(summary.validRecords) + " records</span>",
+      '      <span class="sidebar-file-info">' + formatBytes(summary.fileSize) + " · " + (state.referenceOnly ? formatNumber(state.fasta.sequences.length) + " sequences" : formatNumber(summary.validRecords) + " records") + "</span>",
       renderSidebarDatasets(),
       "    </div>",
       '    <nav class="sidebar-nav" aria-label="Analysis">',
       '      <span class="nav-label">Analysis</span>',
-      analysisPages.map(renderNavButton).join(""),
+      analysisPages.filter(page => !state.referenceOnly || page.id === "structure").map(renderNavButton).join(""),
       "    </nav>",
       '    <nav class="sidebar-nav" aria-label="Session">',
       '      <span class="nav-label">Session</span>',
       renderActionNavButton("open-files", "Data", "DA"),
-      renderNavButton({ id: "validation", label: "Import check", shortLabel: "IC" }),
-      renderNavButton(reportPage),
+      state.referenceOnly ? "" : renderNavButton({ id: "validation", label: "Import check", shortLabel: "IC" }),
+      state.referenceOnly ? "" : renderNavButton(reportPage),
       "    </nav>",
       '    <nav class="sidebar-nav" aria-label="Reference">',
       '      <span class="nav-label">Reference</span>',
@@ -1681,7 +1762,7 @@
   function renderMobileNav() {
     return [
       '<nav class="mobile-nav" aria-label="Analysis">',
-      workspacePages.map(renderNavButton).join(""),
+      workspacePages.filter(page => !state.referenceOnly || page.id === "structure").map(renderNavButton).join(""),
       "</nav>"
     ].join("");
   }
@@ -1735,7 +1816,7 @@
 
   function renderPage() {
     if (state.activePage === "overview") {
-      return window.Hyb2Overview.render(state);
+      return window.Hyb2Overview.render(state, conditionButtons(), analysisSamples().map(d => Object.assign({}, d, { conditionLabel: d.condition && conditionName(d.condition) })));
     }
 
     if (state.activePage === "validation") {
@@ -1759,7 +1840,7 @@
     }
 
     if (state.activePage === "contact-map") {
-      return window.Hyb2Pages.renderContactMap(state);
+      return window.Hyb2Pages.renderContactMap(state, conditionButtons(), scopeOptionsMarkup());
     }
 
     if (state.activePage === "viewpoint") {
@@ -1771,7 +1852,7 @@
     }
 
     if (state.activePage === "compare") {
-      return window.Hyb2Pages.renderComparison(state);
+      return window.Hyb2Pages.renderComparison(state, compareGroupPicker());
     }
 
     if (state.activePage === "structure") {
@@ -1852,6 +1933,10 @@
     }
 
     if (state.dialog === "files" && state.summary) {
+      if (state.referenceOnly) {
+        return renderDrawer("files", "Data", "Sequence only. No HYB samples loaded.",
+          drawerSection("Reference FASTA", '<div class="reference-session"><span>' + escapeHtml(state.fasta.fileName) + ' · ' + formatNumber(state.fasta.sequences.length) + ' sequences</span><button class="button button-secondary" type="button" data-action="choose-fasta">Replace FASTA</button><button class="button" type="button" data-action="choose-hyb">Add HYB data</button></div>'));
+      }
       return renderDrawer("files", "Data", "Review files, match RNA names and check analysis settings.",
         renderDrawerScope() +
         window.Hyb2Pages.getFilesDialogBody(state) +
@@ -2081,6 +2166,33 @@
 
     const action = actionNode.dataset.action;
 
+    if (action === "explore-rna") {
+      state.filters = window.Hyb2Data.defaultInteractionFilters();
+      state.filters.rna = actionNode.dataset.rna;
+      state.selectedRecordIndex = null;
+      state.interactionScrollTop = 0;
+      navigate("interactions");
+      return;
+    }
+
+    if (action === "save-groups") {
+      const groups = Object.create(null);
+      app.querySelectorAll("[data-group-sample]").forEach(input => { groups[input.dataset.groupSample] = input.value.trim(); });
+      state.sampleGroups = groups;
+      state.dialog = null;
+      if (state.analysisScopeKind && state.analysisScopeKind.startsWith("group:") &&
+          !conditionGroups(analysisSamples()).some(group => group.kind === state.analysisScopeKind)) state.analysisScopeChosen = false;
+      updateGroups(state.compareGroups);
+      return;
+    }
+
+    if (action === "select-condition") {
+      applyAnalysisScope(actionNode.dataset.scope, true, actionNode.dataset.kind).catch(function (error) {
+        showToast("Could not change the sample selection: " + error.message);
+      });
+      return;
+    }
+
     if (action === "choose-hyb") {
       const input = document.getElementById("hyb-file-input");
       if (input) {
@@ -2094,6 +2206,10 @@
       return;
     }
 
+    if (action === "fold-fasta" && state.landingFastaFile) {
+      loadFasta(state.landingFastaFile, true);
+      return;
+    }
     if (action === "choose-fasta" || action === "add-fasta") {
       chooseFasta(action === "add-fasta");
       return;
@@ -2420,7 +2536,28 @@
     if (changed && changed.tagName === "SELECT" && changed.hasAttribute("title") && changed.selectedOptions && changed.selectedOptions[0]) {
       changed.title = changed.selectedOptions[0].text;
     }
-    if (event.target.id === "analysis-scope" || event.target.id === "analysis-scope-drawer") {
+    if (changed.dataset && changed.dataset.groupSlot !== undefined) {
+      const i = Number(changed.dataset.groupSlot);
+      const pair = state.compareGroups.slice();
+      if (pair[1 - i] === changed.value) pair[1 - i] = pair[i];
+      pair[i] = changed.value;
+      updateGroups(pair);
+      return;
+    }
+    if (changed.dataset && changed.dataset.feature === "comparison-dataset") {
+      const id = changed.dataset.datasetId;
+      const key = changed.dataset.key;
+      if (state.sampleGroups && key === "condition") {
+        const slot = changed.value === "A" ? 0 : 1;
+        state.sampleGroups[id] = state.compareGroups[slot] || "Condition " + changed.value;
+        const pair = state.compareGroups.slice();
+        pair[slot] = state.sampleGroups[id];
+        updateGroups(pair);
+        return;
+      }
+      if (key === "condition" || key === "label") provider.updateDataset(id, { [key]: changed.value });
+    }
+    if (event.target.id === "analysis-scope" || event.target.id === "analysis-scope-drawer" || event.target.id === "analysis-scope-map") {
       applyAnalysisScope(event.target.value, true).catch(function (error) {
         showToast("Could not change the sample selection: " + (error && error.message ? error.message : "unknown error"));
       });
@@ -2450,7 +2587,7 @@
       if (files.length) {
         if (state.summary) {
           const file = fastaUpload(files, append);
-          if (file) loadFasta(file);
+          if (file) loadFasta(file, state.referenceOnly);
         } else {
           const file = combineFastaFiles(files, files.map(function (item) { return item.name; }));
           state.landingFastaFile = file;
@@ -3065,6 +3202,7 @@
   }
 
   function startParsing(file, options) {
+    state.referenceOnly = false;
     terminateWorker();
     cancelComparisonLoads();
     invalidateFastaLoad();
@@ -3362,6 +3500,13 @@
       followAnalysisScope: analyseAllLoaded,
       removeDataset: function (datasetId) {
         if (provider && typeof provider.removeDataset === "function") provider.removeDataset(datasetId);
+        if (state.sampleGroups) {
+          const removed = state.sampleGroups[datasetId];
+          delete state.sampleGroups[datasetId];
+          if (removed && state.compareGroups.includes(removed) && !Object.values(state.sampleGroups).includes(removed)) {
+            updateGroups(state.compareGroups);
+          }
+        }
         // A removed dataset leaves the analysis scope at once.
         const scope = currentScopeValue().split(",").filter(Boolean);
         if (scope.indexOf(datasetId) !== -1) {
@@ -3420,6 +3565,9 @@
       return;
     }
     provider.clear();
+    state.scopeRequest = null;
+    state.sampleGroups = null;
+    state.compareGroups = null;
     state.analysisScopeChosen = false;
     state.analysisScopeKind = null;
     state.scopeParked = null;
@@ -3595,7 +3743,7 @@
     render();
   }
 
-  async function loadFasta(file) {
+  async function loadFasta(file, standalone) {
     const primaryFile = state.file;
     const primarySummary = state.summary;
     const fastaLoadSession = { file: file, primaryFile: primaryFile, primarySummary: primarySummary };
@@ -3607,7 +3755,7 @@
         state.summary === primarySummary;
     }
 
-    if (!primaryFile || !primarySummary) {
+    if (!standalone && (!primaryFile || !primarySummary)) {
       invalidateFastaLoad();
       return;
     }
@@ -3637,8 +3785,9 @@
       })));
 
       const manualMapping = file.manualMapping || Object.create(null);
-      const mapping = window.Hyb2Data.buildFastaMapping(primarySummary.rnaNames || [], sequences, manualMapping);
-      const mappingEditorRna = (primarySummary.rnaNames || []).find(function (rna) { return !mapping[rna]; }) || (primarySummary.rnaNames || [])[0] || "";
+      const names = standalone ? [] : primarySummary.rnaNames || [];
+      const mapping = window.Hyb2Data.buildFastaMapping(names, sequences, manualMapping);
+      const mappingEditorRna = names.find(function (rna) { return !mapping[rna]; }) || names[0] || "";
       loadedFasta = {
         fileName: file.name || "reference.fasta",
         fileSize: file.size,
@@ -3659,6 +3808,21 @@
       state.fasta = loadedFasta;
       mapDatasetReferences(loadedDatasetRnaNames());
       setProviderReference(loadedFasta);
+      if (standalone) {
+        resetAnalysisModules();
+        state.referenceOnly = true;
+        state.analysisEntered = true;
+        state.landingFastaFile = state.dialog = null;
+        state.summary = { fileName: file.name, fileSize: file.size, rnaNames: [], validRecords: 0 };
+        state.reference = provider.referenceInfo([]);
+        state.structure = window.Hyb2Data.defaultStructureState();
+        const first = sequences[0];
+        Object.assign(state.structure, { rna: first.id, start: 1, end: first.sequence.length, defaultRegionEnd: first.sequence.length });
+        window.Hyb2Data.setStructureSteps(state.structure, { evidence: "sequence" });
+        state.view = window.Hyb2PageData.freshView();
+        pendingRouteHash = "";
+        navigate("structure");
+      }
       if (state.viewpoint) {
         state.viewpoint.results = null;
         if (state.viewpoint.rangeMode === "reference" &&
@@ -3666,7 +3830,7 @@
           state.viewpoint.rangeMode = "coordinates";
         }
       }
-      if (state.structure && state.structure.source === "reference" && window.Hyb2Structure) {
+      if (!standalone && state.structure && state.structure.source === "reference" && window.Hyb2Structure) {
         window.Hyb2Structure.reset(state, { clearConstraints: true });
       }
       render();
@@ -3819,7 +3983,7 @@
     const message = failures.length
       ? "Added " + added + " of " + files.length + (files.length === 1 ? " file" : " files") + ". Could not add " + failures.join(" · ")
       : (files.length === 1 ? "Comparison file parsed." : "Comparison files parsed.");
-    Promise.resolve(analyseAllLoaded()).then(function (scopeApplied) {
+    return Promise.resolve(analyseAllLoaded()).then(function (scopeApplied) {
       const scope = scopeApplied && analysisScopes().find(function (item) { return item.value === currentScopeValue(); });
       showToast(scope ? message + " Analysing: " + scope.label + "." : message);
     });
@@ -4220,6 +4384,9 @@
 
   // Website shell: forget every registered dataset and the selection.
   function releaseProviderData() {
+    state.referenceOnly = false;
+    state.scopeRequest = null;
+    state.sampleGroups = state.compareGroups = null;
     if (canRegisterDatasets()) {
       provider.clear();
     }

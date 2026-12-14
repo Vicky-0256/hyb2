@@ -544,11 +544,45 @@ assert.equal(mergedInputs[0].sha256Status, "not_computed");
 assert.deepEqual(mergedInputs[0].files, [
   { fileName: "sample.hyb", bytes: 10, sha256: "11".repeat(32), sha256Status: "computed", records: 120 },
   { fileName: "other.hyb", bytes: 20, sha256: "22".repeat(32), sha256Status: "computed", records: 80 }]);
-const mergedCompare = mergedInputs.find(function (i) { return i.role === "compare_dataset"; });
-assert.deepEqual([mergedCompare.sha256, mergedCompare.sha256Status], ["22".repeat(32), "computed"]);
+const mergedCompare = mergedInputs.filter(i => i.role === "compare_dataset");
+assert.equal(mergedCompare.length, 2);
+for (const [file, digest] of [["sample.hyb", "11"], ["other.hyb", "22"]]) {
+  const input = mergedCompare.find(i => i.fileName === file);
+  assert.deepEqual([input.sha256, input.sha256Status], [digest.repeat(32), "computed"], file);
+}
 const mergedMd = byPath(mergedFiles, "report.md").text;
 assert.match(mergedMd, /\*\*I01\*\* primary_hyb: [^\n]*SHA-256 not_computed for the merged set; one digest per file:\n  - `sample\.hyb`, 120 valid records, SHA-256 `(11){32}`\n  - `other\.hyb`, 80 valid records, SHA-256 `(22){32}`\n/);
 assert.doesNotMatch(mergedMd, /SHA-256 pending/);
+{
+  const third = JSON.parse(JSON.stringify(mergedState));
+  third.selection.datasetIds = ["d3"];
+  third.summary = { ...third.summary, fileName: "unused.hyb", datasetIds: ["d3"], validRecords: 5 };
+  third.datasets[2].label = "Recovery 1";
+  third.sampleGroups = { primary: "Control", d2: "Treated", d3: "Recovery" };
+  third.contact.datasetId = "d2";
+  third.reference.mapping.RNA_B = "target_B";
+  Object.assign(third.comparison, { rnaX: "RNA_A", rnaY: "RNA_A" });
+  third.comparison.result.rnaPairs = [{ id: "d2", rnaX: "RNA_B", rnaY: "RNA_B" }];
+  Object.assign(third.structure.result, { engine: "CPLfold", evidence: { source: "hyb-block-intervals" }, evidenceDatasetIds: ["d3"] });
+  const files = R.files(R.build(third));
+  const provenance = JSON.parse(byPath(files, "provenance.json").text);
+  const summary = JSON.parse(byPath(files, "summary.json").text);
+  for (const [name, data] of [["summary", summary], ["provenance", provenance]]) {
+    assert.deepEqual(schemaCheck.validate(R.SCHEMAS["schema/" + name + ".schema.json"], data), []);
+  }
+  const step = key => provenance.steps.find(s => s.key === key);
+  assert.match(step("parse").scope, /across all RNAs.*Recovery 1 \(Recovery\)/);
+  assert.equal(step("contact_map").parameters.samples[0].conditionLabel, "Treated");
+  assert.equal(step("contact_map").parameters.currentReference.mapping[1].referenceId, "target_B");
+  assert.deepEqual(step("comparison").parameters.samples.map(d => [d.conditionLabel, d.rnaX, d.rnaY]),
+    [["Control", "RNA_A", "RNA_A"], ["Treated", "RNA_B", "RNA_B"]]);
+  assert.deepEqual(step("comparison").inputs.map(id => provenance.inputs.find(i => i.id === id).fileName), ["sample.hyb", "other.hyb"]);
+  assert.doesNotMatch(byPath(files, "tables/compare_datasets.tsv").text, /Recovery|unused\.hyb/);
+  assert.equal(step("structure").parameters.evidenceSamples[0].conditionLabel, "Recovery");
+  assert.match(byPath(files, "report.md").text, /Recovery 1 \(Recovery\)/);
+  third.sampleGroups.d3 = "";
+  assert.match(R.build(third).steps[0].scope, /Recovery 1 \(Unassigned\)/);
+}
 // merged records: interactions.tsv gets the Interactions CSV's dataset columns
 {
   const H = context.window.Hyb2Data;

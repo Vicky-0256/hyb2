@@ -82,6 +82,25 @@ class AnalysisBridgeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call(operation="analysis_summary", sample_ids=["S1"], arm_lengths="yes")
 
+    def test_explore_counts_hybrids_once_and_combines_both_arm_orders(self):
+        request = dict(operation="analysis_summary", sample_ids=["S1", "S2"])
+        full = self.call(**request)["result"]
+        result = self.call(**request, pairs=False, explore=True)["result"]
+        self.assertNotIn("indexes", result)
+        merged = result["merged"]
+        self.assertNotIn("pairs", merged)
+        pairs, genes = {}, {}
+        for part in full["indexes"]:
+            for row in part["pairs"]:
+                key = tuple(sorted((row["gene1"], row["gene2"])))
+                pairs[key] = pairs.get(key, 0) + row["records"]
+                for name in set(key):
+                    genes[name] = genes.get(name, 0) + row["records"]
+        x, y = min(pairs, key=lambda pair: (-pairs[pair], pair))
+        self.assertEqual(merged["top_pair"], {"gene1": x, "gene2": y, "records": pairs[x, y]})
+        self.assertEqual([(row["name"], row["records"]) for row in merged["genes"]],
+                         sorted(genes.items(), key=lambda item: (-item[1], item[0])))
+
     def test_contact_bins(self):
         single = self.call(operation="analysis_contact_bins", sample_ids=["S1"], gene="18S_rRNA", bin_size=10)["result"]
         merged = self.call(operation="analysis_contact_bins", sample_ids=["S1", "S2"], gene="18S_rRNA", bin_size=10)["result"]

@@ -43,9 +43,9 @@ const reference = process.env.HYB2_EXAMPLE_REFERENCE || "";
 
 // R / hyb2 on the subsets (see the header)
 const EXPECTED = {
-  records: { ZAFR_REP1: 22416, ZAFR_REP2: 34939, ZILM_REP2: 57636, ZILM_REP3: 18466 },
+  records: { ZAFR_REP1: 22416, ZAFR_REP2: 34939, ZASI_REP2: 57636, ZASI_REP3: 18466 },
   // plot_hybrids_3.awk 10-nt cells per replicate
-  cells: { ZAFR_REP1: 378442, ZAFR_REP2: 432622, ZILM_REP2: 412893, ZILM_REP3: 429777 },
+  cells: { ZAFR_REP1: 378442, ZAFR_REP2: 432622, ZASI_REP2: 412893, ZASI_REP3: 429777 },
   similarity: { cells: 20958, cap: 45, floor: 10 },
   // the card as it runs: target-RNA library sizes (each replicate's records
   // on its lineage's genome), the same as python -m hyb2analysis compare with
@@ -394,7 +394,8 @@ async function main() {
     });
   });
   const listed = await provider.listDatasets();
-  same(listed.map(function (d) { return d.label; }), ["ZAFR_REP1", "ZAFR_REP2", "ZILM_REP2", "ZILM_REP3"]);
+  same(listed.map(function (d) { return d.label; }), ["ZAFR_REP1", "ZAFR_REP2", "ZASI_REP2", "ZASI_REP3"]);
+  same(listed.slice(2).map(function (d) { return d.fileName; }), ["ZILM_REP2_1in10.hyb.gz", "ZILM_REP3_1in10.hyb.gz"]);
 
   // Compare page state as app.js continueExample() leaves it
   const comparison = data.defaultComparisonState(parsed[0].summary, null);

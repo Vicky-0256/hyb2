@@ -24,6 +24,7 @@
     directory: directory,
     title: "ZIKV virion: ZAFR vs ZASI",
     labels: { A: "ZAFR", B: "ZASI" },
+    rnaLabels: { "ZIKV_African_KX377335-1_virusRNA": "ZAFR", "ZIKV_FrenchPolynesian_KJ776791-2_virusRNA": "ZASI" },
     comparison: { binSize: "10", similarityMinimum: "10" },
     // the primary dataset (Overview, Interactions, Contact Map, ...) is also
     // the first replicate of condition A on the Compare page
@@ -34,8 +35,8 @@
     extraReferences: [{ file: "ZILM.fasta" }],
     replicates: [
       { file: "ZAFR_REP2_1in10.hyb.gz", label: "ZAFR_REP2", condition: "A", records: 34939 },
-      { file: "ZILM_REP2_1in10.hyb.gz", label: "ZILM_REP2", condition: "B", records: 57636 },
-      { file: "ZILM_REP3_1in10.hyb.gz", label: "ZILM_REP3", condition: "B", records: 18466 }
+      { file: "ZILM_REP2_1in10.hyb.gz", label: "ZASI_REP2", condition: "B", records: 57636 },
+      { file: "ZILM_REP3_1in10.hyb.gz", label: "ZASI_REP3", condition: "B", records: 18466 }
     ],
     arcMap: { a: "ZAFR.dbn", b: "ZILM.dbn", annotation: "NC_035889.gb" },
     // shown on the landing page, in this order

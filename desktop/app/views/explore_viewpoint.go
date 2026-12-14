@@ -178,7 +178,7 @@ func (p *explorePage) viewpointView(c *ui.Context) {
 		width := p.pageWidth()
 		ui.Column(c).Gap(Space4).Children(func() {
 			filterGrid(c, width, 8, 2, func() {
-				rnaField(c, "vp-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), nil)
+				p.rnaField(c, "vp-partner", "Partner", &s.partner, withAll(allPartners, p.genes()), nil)
 				modes := rangeModes[:1]
 				if p.geneLength(p.gene) > 0 {
 					modes = rangeModes

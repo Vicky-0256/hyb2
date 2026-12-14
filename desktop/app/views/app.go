@@ -378,10 +378,59 @@ type SelectionOption struct {
 // web's "All N samples merged" scope).
 const AllSelection = "all"
 
-// SelectionOptions: every analysed sample merged (two or more), the
-// conditions merging some of them, then analysed samples. As the web's
-// scopes (app.js analysisScopes), a condition of one sample is left to that
-// sample and one holding every sample to "All".
+// Only the intact Try example gets lineage shortcuts. Ordinary imports can
+// have the same filenames, conditions and references.
+func (a *App) zikvExample() bool {
+	p := a.Project
+	if p == nil || len(p.Samples) != 4 || len(p.Conditions) != 2 ||
+		p.Conditions[0].Name != "ZAFR" || p.Conditions[1].Name != "ZASI" ||
+		len(p.Conditions[0].SampleIDs) != 2 || len(p.Conditions[1].SampleIDs) != 2 {
+		return false
+	}
+	for _, s := range p.Samples {
+		if s.Metadata["bundled_example"] != "zikv-virion" {
+			return false
+		}
+	}
+	return true
+}
+
+// Follow an unambiguous reference when switching groups. All and mixed
+// references keep the current axes, as does a manual RNA or reference.
+func (a *App) followSelection() {
+	if a.Selected.Key == AllSelection || a.Selected.Gene != "" && a.autoGene != a.Selected.Gene {
+		return
+	}
+	ids := a.SelectionIDs(a.Selected.Key)
+	if len(ids) == 0 {
+		return
+	}
+	first := a.Project.Sample(ids[0])
+	ref := a.Project.Reference(first.ReferenceID)
+	if ref == nil {
+		return
+	}
+	gene := first.GeneID
+	for _, id := range ids[1:] {
+		s := a.Project.Sample(id)
+		if s.ReferenceID != ref.ID {
+			return
+		}
+		if s.GeneID != gene {
+			gene = ""
+		}
+	}
+	if ref.ID != a.Selected.ReferenceID {
+		a.Selected.ReferenceID, a.Selected.Gene = ref.ID, ""
+	}
+	for _, g := range ref.RNAs() {
+		if a.Selected.Gene == "" || g.Name == gene {
+			a.Selected.Gene, a.autoGene = g.Name, g.Name
+		}
+	}
+}
+
+// Keep condition keys available even when only one replicate is ready.
 func (a *App) SelectionOptions() []SelectionOption {
 	return a.selectionOptions(false)
 }
@@ -394,17 +443,22 @@ func (a *App) selectionOptions(groups bool) []SelectionOption {
 	}
 	var out []SelectionOption
 	all := len(a.SelectionIDs(AllSelection))
-	if all > 1 && !groups {
+	if !groups && (all > 1 || all == 1 && a.Selected.Key == AllSelection) {
 		out = append(out, SelectionOption{Key: AllSelection, Label: a.SelectionLabel(AllSelection), Group: "All"})
 	}
 	for _, cond := range a.Project.Conditions {
 		key := "c:" + cond.Name
 		n := len(a.SelectionIDs(key))
-		if n == 0 || !groups && (n == 1 || all > 1 && n == all) {
+		if n == 0 {
 			continue
 		}
 		out = append(out, SelectionOption{Key: key, Label: a.SelectionLabel(key), Group: "Conditions"})
 	}
+	return append(out, a.sampleOptions()...)
+}
+
+func (a *App) sampleOptions() []SelectionOption {
+	var out []SelectionOption
 	for _, s := range a.Project.Samples {
 		if !s.IsReady() {
 			continue
@@ -485,7 +539,11 @@ func (a *App) SelectionIDs(key string) []string {
 func (a *App) SelectionLabel(key string) string {
 	switch {
 	case key == AllSelection:
-		return fmt.Sprintf("All %d samples merged", len(a.SelectionIDs(key)))
+		n := len(a.SelectionIDs(key))
+		if n == 1 {
+			return "All samples · 1 analysed"
+		}
+		return fmt.Sprintf("All %d samples merged", n)
 	case strings.HasPrefix(key, "c:"):
 		n := len(a.SelectionIDs(key))
 		if n == 1 {
@@ -537,22 +595,29 @@ func (a *App) normalizeSelection() {
 		}
 		a.autoGene = a.Selected.Gene
 	}
-	options := a.SelectionOptions()
-	found = false
-	for _, o := range options {
-		found = found || o.Key == a.Selected.Key
+	// Only automatic choices follow newly indexed groups. An explicit All
+	// still means All when just one sample temporarily remains ready.
+	if a.Selected.Key != a.autoKey && len(a.SelectionIDs(a.Selected.Key)) > 0 {
+		return
 	}
-	// every analysed sample merged when there are several, as the web
-	// analyses all loaded datasets until a scope is chosen (app.js
-	// analyseAllLoaded); else the one sample. A key chosen here gives way to
-	// "All" once a second sample is analysed.
-	auto := a.Selected.Key != "" && a.Selected.Key == a.autoKey
-	if !found || auto && len(options) > 0 && options[0].Key == AllSelection {
-		a.Selected.Key = ""
-		if len(options) > 0 {
-			a.Selected.Key = options[0].Key
+	ids := a.SelectionIDs(AllSelection)
+	key := ""
+	if len(ids) == 1 {
+		key = "s:" + ids[0]
+	} else if len(ids) > 1 {
+		key = AllSelection
+	}
+	if len(p.Conditions) > 1 {
+		for _, cond := range p.Conditions {
+			if len(a.SelectionIDs("c:"+cond.Name)) > 0 {
+				key = "c:" + cond.Name
+				break
+			}
 		}
-		a.autoKey = a.Selected.Key
+	}
+	if a.Selected.Key != key {
+		a.Selected.Key, a.autoKey = key, key
+		a.followSelection()
 	}
 }
 

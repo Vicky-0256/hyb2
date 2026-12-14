@@ -231,9 +231,12 @@ class ExampleDataTest(unittest.TestCase):
         self.assertEqual(rows, [
             ("ZAFR_REP1", "ZAFR", 1, "hyb", "copied", "ZIKV_African_KX377335-1_virusRNA"),
             ("ZAFR_REP2", "ZAFR", 2, "hyb", "copied", "ZIKV_African_KX377335-1_virusRNA"),
-            ("ZILM_REP2", "ZASI", 2, "hyb", "copied", "ZIKV_FrenchPolynesian_KJ776791-2_virusRNA"),
-            ("ZILM_REP3", "ZASI", 3, "hyb", "copied", "ZIKV_FrenchPolynesian_KJ776791-2_virusRNA")])
+            ("ZASI_REP2", "ZASI", 2, "hyb", "copied", "ZIKV_FrenchPolynesian_KJ776791-2_virusRNA"),
+            ("ZASI_REP3", "ZASI", 3, "hyb", "copied", "ZIKV_FrenchPolynesian_KJ776791-2_virusRNA")])
         for sample in manifest["samples"]:
+            source = sample["name"].replace("ZASI", "ZILM") + "_1in10.hyb.gz"
+            self.assertEqual(sample["metadata"], {"bundled_example": "zikv-virion", "source_file": source})
+            self.assertTrue(sample["reads"]["path"].endswith(source))
             self.assertTrue((self.project / sample["reads"]["path"]).is_file())
             self.assertTrue(sample["reads"]["path"].startswith("inputs/"))
         # Nothing is linked from outside the project.
@@ -246,7 +249,7 @@ class ExampleDataTest(unittest.TestCase):
     def test_example_sample_indexes_with_the_web_record_count(self):
         self.assertTrue(self.call("add_example_data")["ok"])
         sample = next(s for s in json.loads((self.project / "project.json").read_text(encoding="utf-8"))["samples"]
-                      if s["name"] == "ZILM_REP3")
+                      if s["name"] == "ZASI_REP3")
         run_dir = self.project / "runs" / "example-index"
         run_dir.mkdir(parents=True)
         result = handle({"operation": "sample_pipeline_run", "project_path": str(self.project), "sample_id": sample["id"],

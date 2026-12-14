@@ -84,6 +84,8 @@ type contactState struct {
 	dataset     string
 	stamp       string
 	gene2       string // partner gene on Y (the selected gene by default)
+	explicitY   bool
+	choosePair  bool // apply a new summary once, on entering the map
 	bin         string
 	measure     string
 	orientation string
@@ -160,11 +162,32 @@ func (s *contactState) resetMap() {
 }
 
 func (s *contactState) selectionChanged(gene string, geneChanged bool) {
-	if geneChanged || s.gene2 == "" {
+	if geneChanged && !s.explicitY || s.gene2 == "" {
 		s.gene2 = gene
 	}
+	s.data, s.focus = nil, nil
+	s.load.reset()
 	s.cmap.Reset()
 	s.hover = ""
+}
+
+func (p *explorePage) useTopPair() {
+	x, y := p.summary.topX, p.summary.topY
+	if x == "" || y == "" {
+		return
+	}
+	// Either order gives the same contacts. Prefer a mapped RNA on X
+	// so the top bar and the downstream sequence tools can follow it.
+	if ref, _ := p.referenceFor(x); ref == "" {
+		if ref, _ := p.referenceFor(y); ref != "" {
+			x, y = y, x
+		}
+	}
+	if p.selectGene(x) {
+		p.cm.gene2, p.cm.explicitY = y, false
+		p.a.autoGene = x
+		p.a.saveUIState()
+	}
 }
 
 func (p *explorePage) contactGene2() string {
@@ -232,15 +255,7 @@ func (p *explorePage) contactStamp() string {
 
 // sampleLabels are the samples' names for a picker and the sample of each.
 func (p *explorePage) sampleLabels(ids []string) ([]string, map[string]string) {
-	return p.samplePickerLabels(ids, 0)
-}
-
-// Reserve the merged option before disambiguating any sample names.
-func (p *explorePage) samplePickerLabels(ids []string, merged int) ([]string, map[string]string) {
-	options := make([]SelectionOption, 0, len(ids)+1)
-	if merged > 1 {
-		options = append(options, SelectionOption{Label: contactMergedLabel(merged)})
-	}
+	options := make([]SelectionOption, 0, len(ids))
 	for _, id := range ids {
 		label := id
 		if s := p.a.Project.Sample(id); s != nil {
@@ -309,7 +324,11 @@ func (p *explorePage) loadContact() {
 	s.stamp = p.contactStamp() // a dataset chosen here is the one drawn
 	path, gene, gene2 := p.a.Project.Path, p.gene, p.contactGene2()
 	bin, measure, orientation, typ, homodimer := s.bin, s.measure, s.orientation, patternCode(s.typ, p.summary.types), s.homodimer
-	p.ensure(&s.load, p.contactKey(), func() (func(), error) {
+	key := p.contactKey()
+	if s.load.shown != key {
+		s.data = nil
+	}
+	p.ensure(&s.load, key, func() (func(), error) {
 		var size int
 		fmt.Sscanf(bin, "%d", &size)
 		payload := contactPayload(gene, gene2, measure, orientation, typ, homodimer)
@@ -574,11 +593,19 @@ func (p *explorePage) contactView(c *ui.Context) {
 		s.dark = t.Dark
 		p.recolor()
 	}
-	p.loadContact()
 	ui.Scroll(c).Grow(1).Children(func() {
 		ui.Column(c).Gap(Space4).Children(func() {
 			ui.Text(c, "Each cell shows contacts between two RNA regions.").FontSize(FontSmall).TextColor(t.TextMuted)
 			p.contactControls(c)
+			if p.sumLoad.busy() || p.cm.choosePair {
+				loadingLine(c, &p.sumLoad, "the sample summary")
+				return
+			}
+			if p.sumLoad.err == "" && p.summary.records == 0 && len(p.summary.genes) == 0 {
+				ui.Text(c, "No HYB records in these samples. Choose another sample or check the import.").TextColor(t.TextMuted)
+				return
+			}
+			p.loadContact()
 			loadingLine(c, &s.load, "the contact map")
 			d := s.data
 			if d == nil {
@@ -589,7 +616,15 @@ func (p *explorePage) contactView(c *ui.Context) {
 					FormatNumber(int64(d.requested)), FormatNumber(int64(d.bin))))
 			}
 			if len(d.count) == 0 {
-				ui.Text(c, "No records between these RNAs with these settings.").TextColor(t.TextMuted)
+				note := "No records between these RNAs with these settings."
+				if y := p.contactGene2(); y != p.gene && p.summary.records > 0 && p.summary.geneRecords[y] == 0 {
+					note = p.samplesLabel() + " has no records on RNA Y (" + y + ")."
+				}
+				ui.Text(c, note).TextColor(t.TextMuted)
+				if p.summary.topX != "" && ui.Button(c, "Show pair with most HYB records").Clicked() {
+					s.resetMap()
+					p.useTopPair()
+				}
 				return
 			}
 			// the map card hugs the map; the side column takes the rest of
@@ -623,25 +658,29 @@ func (p *explorePage) contactControls(c *ui.Context) {
 	genes := p.genes()
 	Card(c, "Data", func() {
 		FieldGrid(c, p.pageWidth()-contactCardInset, func() {
-			if datasets := p.contactDatasets(); len(datasets) > 1 {
-				labels, byLabel := p.samplePickerLabels(datasets, len(p.ids))
-				chosen := ""
-				if p.contactMerged() {
-					chosen = labels[0]
-				}
-				if ids := p.contactDatasetIDs(); chosen == "" && len(ids) == 1 {
-					for _, label := range labels {
-						if byLabel[label] == ids[0] {
-							chosen = label
-						}
-					}
-				}
-				picker(c, "cm-dataset", "Sample", &chosen, labels, 0).OnChange(func() { s.dataset = byLabel[chosen] })
+			options, key := p.a.SelectionOptions(), p.key
+			if p.pinned != nil {
+				options = append(options, SelectionOption{Label: p.samplesLabel()})
+				key = ""
 			}
+			labels := SelectionLabels(options)
+			chosen := ""
+			for i, option := range options {
+				if option.Key == key {
+					chosen = labels[i]
+				}
+			}
+			picker(c, "cm-dataset", "Sample", &chosen, labels, 0).OnChange(func() {
+				if i := slicesIndex(labels, chosen); i >= 0 && options[i].Key != "" {
+					p.pinned, p.pinnedKey, p.pinnedFrom = nil, "", ""
+					p.a.selectKey(options[i].Key)
+					p.track()
+				}
+			})
 			if len(genes) > 0 {
 				gene := p.gene
-				rnaField(c, "cm-gene1", "RNA X", &gene, genes, func() { p.selectGene(gene) })
-				rnaField(c, "cm-gene2", "RNA Y", &s.gene2, genes, nil)
+				p.contactRNAField(c, "cm-gene1", "RNA X", &gene, genes, func() { p.selectGene(gene) })
+				p.contactRNAField(c, "cm-gene2", "RNA Y", &s.gene2, genes, func() { s.explicitY = true })
 			}
 			bins := binOptions
 			if d := s.data; d != nil && d.adjusted && !s.load.busy() {
@@ -681,6 +720,42 @@ func (p *explorePage) contactControls(c *ui.Context) {
 		if note := p.contactScopeNote(); note != "" {
 			ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
 		}
+	})
+}
+
+// Display the lineage alongside the original RNA. Queries always use the RNA name.
+func (p *explorePage) contactRNA(gene string) string {
+	if p.a.zikvExample() {
+		for _, s := range p.a.Project.Samples {
+			if s.GeneID == gene {
+				return s.Condition + " · " + gene
+			}
+		}
+	}
+	return gene
+}
+
+func (p *explorePage) contactRNAField(c *ui.Context, key, label string, gene *string, genes []string, changed func()) {
+	if !p.a.zikvExample() {
+		p.rnaField(c, key, label, gene, genes, changed)
+		return
+	}
+	names := make([]string, len(genes))
+	counts := make(map[string]int64, len(genes))
+	for i, name := range genes {
+		names[i] = p.contactRNA(name)
+		counts[names[i]] = p.summary.geneRecords[name]
+	}
+	current := p.contactRNA(*gene)
+	Field(c, label, func() {
+		rnaPickerWithCounts(c.Key(key), &current, names, counts, label, func() {
+			if i := slicesIndex(names, current); i >= 0 {
+				*gene = genes[i]
+				if changed != nil {
+					changed()
+				}
+			}
+		}).FillWidth().Tooltip(current)
 	})
 }
 
@@ -730,7 +805,7 @@ func (p *explorePage) contactStage(c *ui.Context, d *contactData) {
 		p.contactDisplay(c)
 		const instruction = "Drag to select and zoom in. Click a cell to inspect it."
 		ui.Text(c, instruction).FontSize(FontSmall).TextColor(t.TextMuted)
-		ev := s.cmap.Show(c, side, side, "Contact map of "+d.gene+" × "+d.gene2+". "+instruction)
+		ev := s.cmap.Show(c, side, side, "Contact map of "+p.contactRNA(d.gene)+" × "+p.contactRNA(d.gene2)+". "+instruction)
 		s.hover = ""
 		if ev.Hover {
 			s.hover = d.readout(ev.X, ev.Y)
@@ -805,7 +880,7 @@ func (p *explorePage) recolor() {
 	side := p.contactSide()
 	g := s.cmap.Geometry(side, side)
 	s.cmap.Legend = d.legend(s.capChoice(), s.scale, s.dark, style, g.PlotWidth)
-	s.cmap.XTitle, s.cmap.YTitle = d.gene+" position (nt)", d.gene2+" position (nt)"
+	s.cmap.XTitle, s.cmap.YTitle = p.contactRNA(d.gene)+" position (nt)", p.contactRNA(d.gene2)+" position (nt)"
 }
 
 // cellBins are the bins of the cell at (x, y).
@@ -923,8 +998,8 @@ func (p *explorePage) contactInfoCard(c *ui.Context, d *contactData) {
 		}
 		ui.Text(c, strings.ToUpper(s.style().kicker+" · "+how)).FontSize(FontSmall).Bold().TextColor(t.TextMuted)
 		ui.Row(c).Gap(Space3).Wrap().Children(func() {
-			ui.Text(c, d.gene+" · X axis").FontSize(FontSmall)
-			ui.Text(c, d.gene2+" · Y axis").FontSize(FontSmall)
+			ui.Text(c, p.contactRNA(d.gene)+" · X axis").FontSize(FontSmall)
+			ui.Text(c, p.contactRNA(d.gene2)+" · Y axis").FontSize(FontSmall)
 		})
 		label := "Open data table"
 		if s.showTable {

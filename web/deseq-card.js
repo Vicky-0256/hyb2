@@ -119,6 +119,8 @@
       reason = "The test needs at least three samples (two replicates in one condition); " + assigned.length + " are assigned.";
     } else if (nA < 2 && nB < 2) {
       reason = "At least one condition needs two or more replicates.";
+    } else if (rnaPlan(comparison).some(function (item) { return item.missing; })) {
+      reason = "Resolve the missing or ambiguous RNA mappings before running the test.";
     }
     return { ok: !reason, reason: reason, nA: nA, nB: nB, assigned: assigned };
   }
@@ -147,42 +149,8 @@
     return replicateCaveat(nA, datasets.length - nA, labels.A || "Condition A", labels.B || "Condition B");
   }
 
-  function similarity(left, right) {
-    let prefix = 0;
-    while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) {
-      prefix += 1;
-    }
-    let suffix = 0;
-    while (suffix < left.length - prefix && suffix < right.length - prefix &&
-      left[left.length - 1 - suffix] === right[right.length - 1 - suffix]) {
-      suffix += 1;
-    }
-    return prefix + suffix;
-  }
-
-  // RNA pair used for each dataset.  A homodimer map (RNA X = RNA Y) may use
-  // another RNA in a dataset that lacks it (another strain's genome, as in
-  // ZAFR vs ZILM): the closest name is proposed and can be changed.
   function rnaPlan(comparison) {
-    const deseq = ensure(comparison);
-    const homodimer = comparison.rnaX && comparison.rnaX === comparison.rnaY;
-    return assignedDatasets(comparison).map(function (dataset) {
-      const names = dataset.summary && dataset.summary.rnaNames || [];
-      const has = names.indexOf(comparison.rnaX) >= 0 && names.indexOf(comparison.rnaY) >= 0;
-      if (!homodimer) {
-        return { dataset: dataset, rnaX: comparison.rnaX, rnaY: comparison.rnaY, options: [], substituted: false, missing: !has && names.length > 0 };
-      }
-      let rna = comparison.rnaX;
-      let substituted = false;
-      if (!has && names.length) {
-        const chosen = deseq.rnaByDataset[dataset.id];
-        rna = chosen && names.indexOf(chosen) >= 0 ? chosen : names.slice().sort(function (left, right) {
-          return similarity(right, comparison.rnaX) - similarity(left, comparison.rnaX) || left.localeCompare(right);
-        })[0];
-        substituted = true;
-      }
-      return { dataset: dataset, rnaX: rna, rnaY: rna, options: has ? [] : names, substituted: substituted, missing: false };
-    });
+    return window.Hyb2Data.comparisonRnaPlan(Object.assign({}, comparison, { datasets: assignedDatasets(comparison) }));
   }
 
   // an empty or non-numeric field is NaN (Number("") would be 0)
@@ -279,7 +247,6 @@
     const comparison = state.comparison || {};
     const deseq = ensure(comparison);
     const check = eligibility(comparison);
-    const plan = rnaPlan(comparison);
     const labelA = comparison.conditionALabel || "Condition A";
     const labelB = comparison.conditionBLabel || "Condition B";
     const result = deseq.result;
@@ -317,18 +284,20 @@
           esc(dataset.label || dataset.fileName || dataset.id) + " <span class=\"card-note\">(" + esc(!assigned ? "not in the test" : dataset.condition === "A" ? labelA : labelB) + ")</span></label>";
       }).join("") + "</div>"
     ];
-    const substituted = plan.filter(function (item) { return item.substituted; });
+    const substituted = window.Hyb2Data.comparisonRnaPlan(comparison).filter(function (item) { return item.mapX || item.mapY; });
     if (substituted.length) {
-      out.push('<div class="deseq-rna-map"><p class="card-note">These samples have no ' + esc(comparison.rnaX) + '; their homodimer map uses another RNA (another strain\'s genome, compared on its own coordinates):</p>');
+      out.push('<div class="deseq-rna-map"><p class="card-note">Check the suggested RNA mappings. These choices apply to both the test and the maps.</p>');
       substituted.forEach(function (item) {
-        out.push('<label class="control-field"><span>' + esc(item.dataset.label || item.dataset.fileName || item.dataset.id) + '</span><select data-feature="deseq-rna" data-dataset-id="' + esc(item.dataset.id) + '">' +
-          item.options.map(function (name) { return '<option value="' + esc(name) + '"' + (name === item.rnaX ? " selected" : "") + ">" + esc(name) + "</option>"; }).join("") + "</select></label>");
+        ["X", "Y"].forEach(function (axis) {
+          if (!item["map" + axis]) return;
+          const value = item["rna" + axis];
+          out.push('<label class="control-field"><span>' + esc(item.dataset.condition + " · " + (item.dataset.label || item.dataset.fileName || item.dataset.id)) + ' · RNA ' + axis + '</span><select data-feature="deseq-rna" data-axis="' + axis + '" data-dataset-id="' + esc(item.dataset.id) + '">' +
+            (value ? "" : '<option value="">Ambiguous or missing · choose RNA</option>') +
+            item.options.map(function (name) { return '<option value="' + esc(name) + '"' + (name === value ? " selected" : "") + ">" + esc(name) + "</option>"; }).join("") + "</select></label>");
+        });
       });
       out.push("</div>");
     }
-    plan.filter(function (item) { return item.missing; }).forEach(function (item) {
-      out.push('<p class="notice notice-warning">' + esc(item.dataset.label || item.dataset.fileName) + " has no " + esc(comparison.rnaX) + " × " + esc(comparison.rnaY) + " records; it contributes zero counts.</p>");
-    });
     const params = parameters(deseq);
     params.errors.forEach(function (message) { out.push('<p class="notice notice-error">' + esc(message) + "</p>"); });
     labelIssues(comparison).forEach(function (message) { out.push('<p class="notice notice-error" data-deseq-label-issue>' + esc(message) + " The test needs a distinct label for each condition and sample.</p>"); });
@@ -1052,8 +1021,10 @@
         deseq.excluded[element.dataset.datasetId] = true;
       }
     } else if (feature === "deseq-rna") {
-      deseq.rnaByDataset = Object.assign({}, deseq.rnaByDataset);
-      deseq.rnaByDataset[element.dataset.datasetId] = element.value;
+      const key = element.dataset.axis === "Y" ? "rnaYByDataset" : "rnaByDataset";
+      deseq[key] = Object.assign(Object.create(null), deseq[key]);
+      deseq[key][element.dataset.datasetId] = element.value;
+      state.comparison.selection = state.comparison.result = null;
     } else if (["minCount", "radius", "padjCutoff", "show"].indexOf(element.dataset.key) >= 0) {
       deseq[element.dataset.key] = element.value;
     }

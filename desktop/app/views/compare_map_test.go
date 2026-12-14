@@ -140,12 +140,14 @@ func TestCompareSettingsChanged(t *testing.T) {
 	gene := "X"
 	e := comparisonEntry{SamplesOne: []string{"a1", "a2"}, SamplesTwo: []string{"b1"},
 		Parameters: comparisonParams{MinCount: f(2), Range: f(100), PadjCutoff: f(0.05), GeneID: &gene}}
-	s := cmpSettings{IDsA: []string{"a2", "a1"}, IDsB: []string{"b1"}, MinCount: 2, Range: 100, Padj: 0.05, GeneX: "X"}
+	s := cmpSettings{IDsA: []string{"a2", "a1"}, IDsB: []string{"b1"}, MinCount: 2, Range: 100, Padj: 0.05,
+		Plan: map[string]cmpRNA{"a1": {"X", "X"}, "a2": {"X", "X"}, "b1": {"X", "X"}}}
 	if cmpSettingsChanged(&e, s) {
 		t.Fatal("the test's settings changed")
 	}
 	for _, change := range []func(*cmpSettings){func(s *cmpSettings) { s.MinCount = 3 }, func(s *cmpSettings) { s.Range = 50 },
-		func(s *cmpSettings) { s.Padj = 0.01 }, func(s *cmpSettings) { s.GeneX = "" }, func(s *cmpSettings) { s.GeneY = "Y" }} {
+		func(s *cmpSettings) { s.Padj = 0.01 }, func(s *cmpSettings) { s.Plan = map[string]cmpRNA{"a1": {"Z", "X"}} },
+		func(s *cmpSettings) { s.Plan = map[string]cmpRNA{"b1": {"X", "Y"}} }} {
 		changed := s
 		change(&changed)
 		if !cmpSettingsChanged(&e, changed) {

@@ -286,8 +286,29 @@
     ].join("");
   }
 
+  function conditionName(state, dataset) {
+    if (state.sampleGroups) return String(state.sampleGroups[dataset.id] || "").trim() || "Unassigned";
+    const comparison = state.comparison || {};
+    const condition = dataset.condition;
+    return condition === "A" ? (comparison.conditionALabel || "Condition A")
+      : condition === "B" ? (comparison.conditionBLabel || "Condition B") : "Unassigned";
+  }
+
+  function reportSamples(state, ids, recordedLabels) {
+    const comparison = state.comparison || {};
+    const datasets = new Map([...(state.datasets || []), ...(comparison.datasets || [])].map(d => [d.id, d]));
+    return (ids || []).map(function (id, index) {
+      const d = datasets.get(id);
+      const label = recordedLabels?.[index] || d?.label || d?.fileName;
+      const sample = label && label !== id ? label + " [" + id + "]" : id;
+      if (!d && !state.sampleGroups) return sample;
+      return sample + " (" + conditionName(state, d || { id }) + ")";
+    }).join(", ");
+  }
+
   function renderSummary(context) {
     const summary = context.state.summary || {};
+    const ids = summary.datasetIds?.length ? summary.datasetIds : context.state.selection?.datasetIds;
     const totalRows = number(summary.validRecords) + number(summary.invalidRecords);
     const validRatio = totalRows ? number(summary.validRecords) / totalRows : 0;
     const fasta = context.state.reference;
@@ -301,6 +322,7 @@
       "Session snapshot",
       '<span class="report-status is-ready">Ready</span>',
       [
+        '<div class="report-callout"><strong>Summary samples</strong><span>' + escape(reportSamples(context.state, ids) || summary.fileName || "Not recorded") + '. Counts cover all RNAs in these samples. Compare and RNA structure use their own inputs.</span></div>',
         '<div class="report-metric-grid">',
         metric("Valid HYB records", formatNumber(summary.validRecords), "Rows available for analysis · R01"),
         metric("Valid ratio", formatPercent(validRatio), formatNumber(summary.invalidRecords) + " invalid rows skipped · R02"),
@@ -384,7 +406,8 @@
           ["SHA-256", sourceHyb.datasets ? "Per file, listed below" : sourceHyb.sha256 || sourceHyb.sha256Status, !sourceHyb.datasets],
           ["Valid records", formatNumber(summary.validRecords)]
         ]) + (sourceHyb.datasets ? '<ul class="report-dataset-files">' + sourceHyb.datasets.map(function (dataset) {
-          return '<li><strong>' + escape(dataset.label || dataset.fileName) + '</strong> <span class="is-mono">' + escape(dataset.fileName) + "</span> · " + escape(formatBytes(dataset.fileSize)) + " · " + escape(formatNumber(dataset.validRecords)) + ' records · SHA-256 <span class="is-mono">' + escape(dataset.sha256 || dataset.sha256Status) + "</span></li>";
+          const sample = (dataset.label || dataset.fileName) + " (" + conditionName(state, dataset) + ")";
+          return '<li><strong>' + escape(sample) + '</strong> <span class="is-mono">' + escape(dataset.fileName) + "</span> · " + escape(formatBytes(dataset.fileSize)) + " · " + escape(formatNumber(dataset.validRecords)) + ' records · SHA-256 <span class="is-mono">' + escape(dataset.sha256 || dataset.sha256Status) + "</span></li>";
         }).join("") + "</ul>" : "") + '</div>',
         included(context, "reference") ? '<div class="report-subsection"><h3>Reference FASTA</h3>' + definitionList([
           ["File", sourceFasta ? sourceFasta.fileName : "Not loaded", !!sourceFasta],
@@ -522,15 +545,23 @@
     );
   }
 
+  function axisReferences(context, ...axes) {
+    const fasta = context.state.reference;
+    if (!included(context, "reference") || !fasta || !fasta.mapping) return null;
+    const names = [...new Set(axes.flatMap(pair => [pair.rnaX, pair.rnaY]).filter(Boolean))];
+    return names.length ? ["Current FASTA mapping", names.map(function (name) {
+      const id = Object.prototype.hasOwnProperty.call(fasta.mapping, name) && fasta.mapping[name];
+      return name + " → " + (id || "unmatched");
+    }).join(", ")] : null;
+  }
+
   // which datasets the Contact Map read: the merged scope or one dataset
   function contactDataLabel(state) {
     const data = typeof window !== "undefined" && window.Hyb2Data;
-    if (!data || typeof data.contactDataset !== "function" || !Array.isArray(state.datasets) || !state.datasets.length) return "Primary file";
-    const chosen = data.contactDataset(state);
-    if (chosen.merged) {
-      return chosen.label + " (" + chosen.datasets.map(function (d) { return d.label || d.fileName || d.id; }).join(", ") + ")";
-    }
-    return (chosen.label || "Primary file") + (state.datasets.length > 1 ? " only" : "");
+    const ids = data && typeof data.contactDataset === "function" && state.datasets?.length
+      ? data.contactDataset(state).ids
+      : state.contact?.datasetId ? [state.contact.datasetId] : state.selection?.datasetIds || state.summary?.datasetIds;
+    return reportSamples(state, ids) || state.summary?.fileName || "Not recorded";
   }
 
   function renderContactMap(context) {
@@ -559,9 +590,10 @@
       status,
       [
         '<div class="report-grid report-analysis-grid">',
-        '<div class="report-subsection"><h3>Parameters</h3>' + parameterList(params.parameters) + '</div>',
+        '<div class="report-subsection"><h3>Parameters</h3>' + definitionList([
+          ["Map data", contactDataLabel(state)], axisReferences(context, contact)
+        ]) + parameterList(params.parameters) + '</div>',
         '<div class="report-subsection"><h3>Result</h3>' + (ready ? definitionList([
-          ["Map data", contactDataLabel(state)],
           ["Cells · R10", formatNumber(matrix.cells.length)],
           ["Records used · R11", formatNumber(matrix.recordsUsed)],
           ["Total support", formatNumber(matrix.totalSupport)],
@@ -679,11 +711,12 @@
       similarityMinimum: comparison.similarityMinimum || "1",
       similarityPanel: comparison.similarityPanel === "grey" ? "grey" : "white"
     });
-    const datasetRows = datasets.slice(0, MAX_DATASET_ROWS).map(function (dataset) {
+    const sampleAxes = mapStep?.parameters?.samples || [];
+    const datasetRows = datasets.slice(0, MAX_DATASET_ROWS).map(function (dataset, index) {
       const summary = dataset.summary || {};
-      const condition = dataset.condition === "A" ? (comparison.conditionALabel || "Condition A")
-        : dataset.condition === "B" ? (comparison.conditionBLabel || "Condition B") : "Unassigned";
-      return [escape(dataset.fileName || "Dataset"), escape(dataset.label || ""), escape(condition), formatNumber(summary.validRecords), formatNumber(summary.supportInteractions)];
+      const condition = conditionName(state, dataset);
+      const pair = sampleAxes[index] || comparison;
+      return [escape(dataset.fileName || "Dataset"), escape(dataset.label || ""), escape(condition), escape(pair.rnaX || "—"), escape(pair.rnaY || "—"), formatNumber(summary.validRecords), formatNumber(summary.supportInteractions)];
     });
     const selected = result && comparison.selection ? findComparisonCell(result, comparison.selection) : null;
     const selectedDetail = selected ? definitionList([
@@ -702,14 +735,17 @@
       [
         showMaps ? [
         '<div class="report-subsection report-subsection--table"><div class="report-subsection-heading"><h3>Samples and conditions</h3><span class="report-note-inline">' + formatNumber(datasets.length) + (datasets.length === 1 ? ' sample' : ' samples') + '</span></div>',
-        datasetRows.length ? table([long("File"), "Label", "Condition", num("Valid records"), num("Support")], datasetRows) : '<div class="report-empty">Add a second sample to set up a comparison.</div>',
+        datasetRows.length ? table([long("File"), "Label", "Condition", long("RNA X"), long("RNA Y"), num("Valid records"), num("Support")], datasetRows) : '<div class="report-empty">Add a second sample to set up a comparison.</div>',
         datasets.length > MAX_DATASET_ROWS ? '<p class="report-note" data-cites="S07"><span class="report-cite">S07</span> Only the first ' + formatNumber(MAX_DATASET_ROWS) + ' samples are shown in the printable report.</p>' : "",
         "</div>",
         '<div class="report-grid report-analysis-grid">',
         '<div class="report-subsection"><h3>Parameters</h3>' + parameterList(params.parameters) + '</div>',
         '<div class="report-subsection"><h3>Result</h3>' + (ready ? definitionList([
           ["Condition A datasets · R18", formatNumber((result.groupA || []).length)],
+          ["Compare A samples", reportSamples(state, (result.groupA || []).map(d => d.id))],
           ["Condition B datasets · R19", formatNumber((result.groupB || []).length)],
+          ["Compare B samples", reportSamples(state, (result.groupB || []).map(d => d.id))],
+          axisReferences(context, ...(sampleAxes.length ? sampleAxes : [comparison])),
           ["Comparable bins · R20", formatNumber(result.cells.length)],
           ["Similarity bins · R21", formatNumber((result.conservedCells || []).length)],
           ["Selected bin", selected ? "Included below" : "None"]
@@ -779,8 +815,10 @@
           regions ? ["Region 1 range", range(regions[0].start, regions[0].end)] : ["Range", fromReference && structure.start && structure.end ? range(structure.start, structure.end) : "-"],
           regions ? ["Region 2 RNA", regions[1].rna || "-", true] : null,
           regions ? ["Region 2 range", range(regions[1].start, regions[1].end)] : null,
+          fromReference ? axisReferences(context, { rnaX: regions ? regions[0].rna : structure.rna, rnaY: regions && regions[1].rna }) : null,
           ["Constraint mode", structure.constraintMode || "none"],
           ["HYB evidence", ready ? structureEvidenceLabel(result) : "-"],
+          ready && structureGuidedByReads(result) ? ["Structure evidence samples", reportSamples(state, result.evidenceDatasetIds, result.evidenceDatasets) || (result.evidenceDatasets || []).join(", ") || "Not recorded"] : null,
           ["Pseudoknot search", structure.engine === "cplfold" ? (pk === null ? "Invalid setting" : pk ? "Allowed" : "Disabled") : "Outside ViennaRNA mode"]
         ]) + '</div>',
         '<div class="report-subsection"><h3>Result</h3>' + (ready ? definitionList([

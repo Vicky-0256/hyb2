@@ -117,6 +117,51 @@ func TestReportSummaryFailureIsNotZero(t *testing.T) {
 	}
 }
 
+func TestReportSelectionAndIndependentInputs(t *testing.T) {
+	a, _ := openReport(t)
+	ref := a.Project.Reference(a.Project.Sample("AFR_REP1").ReferenceID)
+	ref.Sequences = []model.Sequence{{Name: "alpha", Length: 80}, {Name: "beta", Length: 70}}
+	a.Selected = Selection{Key: "c:AFR", Gene: "beta", ReferenceID: ref.ID}
+	e := a.PageFor("explore").(*explorePage)
+	e.track()
+	e.cm.gene2, e.cm.dataset = "alpha", "AFR_REP2"
+	tt := ui.NewTester(a.View, 1100, 900)
+	a.Navigate("report", nil)
+	csSettle(a, tt)
+	p := a.PageFor("report").(*reportPage)
+	read := p.exportReader()
+	a.Selected.Key = "c:BRA"
+	data := read()
+	if len(data.Ready) != 6 || data.scope.samples != "AFR_REP1 (AFR), AFR_REP2 (AFR)" || strings.Contains(p.scope().samples, "AFR") {
+		t.Fatalf("scope %+v, ready %v", data.scope, data.Ready)
+	}
+	html, err := renderReportHTML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"All analysed project samples across all RNAs", "AFR_REP1 (AFR) — ZAFR (ZAFR.fasta)", "X “beta” · Y “alpha” · AFR_REP2 (AFR)", "Compare axes", "BRA_REP1 (BRA (2 merged))", "AFR_REP1 + AFR_REP2"} {
+		if !tt.HasText(want) || !strings.Contains(string(html), strings.ReplaceAll(want, "+", "&#43;")) {
+			t.Errorf("display or export lacks %q", want)
+		}
+	}
+}
+
+func TestReportSequenceOnlyFold(t *testing.T) {
+	a, f := openReport(t)
+	f.ops["read_structure"] = core.Obj{"meta": core.Obj{
+		"engine": "CPLcofold", "parameters": core.Obj{"evidence": "none"},
+		"reference": core.Obj{"path": "/private/fold.fa"},
+	}}
+	entry := reportStructureEntry{structureEntry: structureEntry{Mode: "cofold", SampleIDs: []string{"AFR_REP1"},
+		Regions: []core.Region{{GeneID: "X", Start: 3, End: 10}, {GeneID: "Y", Start: 8, End: 20}}}}
+	s := reportReadStructure(f, a.Project, entry, func(id string) string { return id })
+	d := reportData{Structures: []reportStructure{s}}
+	row := strings.Join(d.structureTable().Rows[0], " ")
+	if s.Evidence != "" || !strings.Contains(row, "Sequence only") || !strings.Contains(row, "X:3-10 + Y:8-20") || !strings.Contains(row, "Fold reference · fold.fa") || strings.Contains(row, "private") {
+		t.Fatal(row)
+	}
+}
+
 func TestReportPageSections(t *testing.T) {
 	a, _ := openReport(t)
 	tt := ui.NewTester(a.View, 1100, 2600)
@@ -279,7 +324,7 @@ func TestReportExportHTML(t *testing.T) {
 	}
 	// What to check before reporting, in the export too.
 	for _, want := range []string{"<h2>Before you report these results</h2>",
-		"<li>These results cover the 6 analysed samples of this project;",
+		"<li>Project counts cover the 6 analysed samples of this project.",
 		"<li>Differential tests are DESeq2 on 10-nt contact maps;",
 		"<li>Structures are computational predictions. Verify key helices independently,"} {
 		if !strings.Contains(text, want) {
@@ -424,7 +469,7 @@ func TestReportReviewChecks(t *testing.T) {
 		Settings:   []reportSettings{{Sample: "A1", Note: "changed"}},
 	}
 	got := strings.Join(d.reviewChecks(), "\n")
-	for _, want := range []string{"These results cover the 3 analysed samples", "1 of 4 samples are not analysed",
+	for _, want := range []string{"Project counts cover the 3 analysed samples", "1 of 4 samples are not analysed",
 		"Only one analysed replicate in B", "1 sample's input changed after it was analysed"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("checks lack %q:\n%s", want, got)
@@ -473,6 +518,11 @@ func savePackage(t *testing.T, tt *ui.Tester) {
 func TestReportResultPackage(t *testing.T) {
 	a, f := openReport(t)
 	f.queries["analysis_overview"] = fixture(t, "qc_analysis_overview.json")["result"]
+	a.Selected.Key = "c:AFR"
+	a.followSelection()
+	explore := a.PageFor("explore").(*explorePage)
+	explore.track()
+	explore.cm.dataset = "AFR_REP2"
 	tt := ui.NewTester(a.View, 1100, 6000) // tall enough for the Result package card
 	a.Navigate("report", nil)
 	csSettle(a, tt)
@@ -488,6 +538,23 @@ func TestReportResultPackage(t *testing.T) {
 		t.Fatalf("export completion %q, want %q", lastToast(a), want)
 	}
 	files := unzipExport(t, (*asked)[0])
+	for _, path := range []string{"summary.json", "provenance.json", "manifest.json"} {
+		var doc struct {
+			Scope struct{ Selection map[string]string }
+		}
+		if err := json.Unmarshal([]byte(files[path]), &doc); err != nil {
+			t.Fatal(err)
+		}
+		s := doc.Scope.Selection
+		if s["samples"] != "AFR_REP1 (AFR), AFR_REP2 (AFR)" || s["contactSamples"] != "AFR_REP2 (AFR)" || s["rnaX"] != a.Selected.Gene || s["rnaY"] != a.Selected.Gene || !strings.Contains(s["reference"], "ZAFR.fasta") {
+			t.Fatalf("%s selection %v", path, s)
+		}
+	}
+	for _, text := range []string{"All RNAs in the 6 analysed samples", "Contact map setup", "AFR_REP2 (AFR)", "referenceFile = ZAFR.fasta", "samplesB = [ZBRA_REP1 ZBRA_REP2]"} {
+		if !strings.Contains(files["report.md"], text) {
+			t.Errorf("report.md lacks %q", text)
+		}
+	}
 	if dir := os.Getenv("HYB2_SNAPSHOT_DIR"); dir != "" {
 		raw, _ := os.ReadFile((*asked)[0])
 		_ = os.WriteFile(filepath.Join(dir, "hyb2-result.zip"), raw, 0o644)

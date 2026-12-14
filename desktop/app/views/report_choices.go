@@ -148,12 +148,15 @@ func (p *reportPage) packageView(c *ui.Context, d *reportData) {
 	t := c.Theme()
 	s := &p.choice
 	ch := s.choices()
-	key := fmt.Sprintf("%p|%s|%v", d, ch.purposeText(), sortedKeys(ch.Omit))
+	scope := p.scope()
+	key := fmt.Sprintf("%p|%s|%v|%q", d, ch.purposeText(), sortedKeys(ch.Omit), scope)
 	if key != s.filesKey && !s.filesBusy {
 		s.filesBusy = true
 		a := p.a
+		snapshot := *d
+		snapshot.scope = scope
 		a.Go(func() func() {
-			r := recordFor(d, ch, time.Now())
+			r := recordFor(&snapshot, ch, time.Now())
 			var files []reportPackageFile
 			for _, f := range r.files() {
 				files = append(files, reportPackageFile{Path: f.Path, Description: f.Description, Bytes: len(f.Text)})

@@ -677,10 +677,13 @@ def compare_bins(indexes_a: Sequence[PathLike], indexes_b: Sequence[PathLike], g
                  region: Any = None, *, gene2: Optional[str] = None, types: Optional[Sequence[str]] = None,
                  measure: str = "records", orientation: str = "oriented", max_cells: Optional[int] = None,
                  fixed_bin: bool = False, lengths: Optional[Dict[str, int]] = None,
-                 normalisation: str = "library") -> Dict[str, Any]:
+                 normalisation: str = "library",
+                 rna_pairs: Optional[Sequence[Tuple[str, str, int, int]]] = None) -> Dict[str, Any]:
     """Two conditions on one shared bin grid (descriptive, no statistics),
     as the web Compare page (``computeComparison`` in web/analysis-data.js).
 
+    ``rna_pairs`` gives (X, Y, X length, Y length) for each index in A then B
+    order. Match positions on the shared grid without aligning sequences.
     Each index is one dataset.  With ``normalisation="library"`` a dataset's
     counts are scaled to per million of its own library (its total records,
     cluster support or reads, by ``measure``); a condition's value is the
@@ -706,12 +709,35 @@ def compare_bins(indexes_a: Sequence[PathLike], indexes_b: Sequence[PathLike], g
     _check_measure(measure)
     lengths = _check_lengths(lengths)
     side_a, side_b = _indexes(indexes_a), _indexes(indexes_b)
+    if rna_pairs is not None:
+        if len(rna_pairs) != len(side_a) + len(side_b):
+            raise ValueError("rna_pairs must give one RNA pair per index")
+        for pair in rna_pairs:
+            if (not isinstance(pair, (tuple, list)) or len(pair) != 4 or
+                    not all(isinstance(name, str) and name.strip() for name in pair[:2]) or
+                    not all(type(size) is int and size >= 0 for size in pair[2:])):
+                raise ValueError("rna_pairs needs two RNA names and their lengths per index")
+        gene, gene2 = rna_pairs[0][:2]
+
+    def select(indexes, offset):
+        if rna_pairs is None:
+            return _contact_grid(indexes, gene, gene2, bin_size, region, types, measure, orientation)
+        selections, bounds = [], []
+        length_x = length_y = 0
+        for i, index in enumerate(indexes, offset):
+            x, y, nx, ny = rna_pairs[i]
+            parts, extent, observed = _contact_grid([index], x, y, bin_size, region, types, measure, orientation)
+            selections.extend(parts)
+            bounds.append(extent)
+            length_x, length_y = max(length_x, nx or observed[0]), max(length_y, ny or observed[1])
+        return selections, _union_bounds(*bounds), (length_x, length_y)
+
     libraries_a = [_library(index, measure) for index in side_a]
     libraries_b = [_library(index, measure) for index in side_b]
     requested = bin_size
     while True:
-        sel_a, bounds_a, observed_a = _contact_grid(side_a, gene, gene2, bin_size, region, types, measure, orientation)
-        sel_b, bounds_b, observed_b = _contact_grid(side_b, gene, gene2, bin_size, region, types, measure, orientation)
+        sel_a, bounds_a, observed_a = select(side_a, 0)
+        sel_b, bounds_b, observed_b = select(side_b, len(side_a))
         bounds = _union_bounds(bounds_a, bounds_b)
         if (not fixed_bin and max_cells is not None and bin_size < 100_000 and _grid_size(bounds) > MAX_GRID_CELLS
                 and any(sel is not None and len(sel[0]) for sel in sel_a + sel_b)):
@@ -731,6 +757,8 @@ def compare_bins(indexes_a: Sequence[PathLike], indexes_b: Sequence[PathLike], g
                     raw = grid.copy()
                 else:
                     raw += grid
+                    if rna_pairs is not None and measure != "records" and np.any(raw < 0):
+                        raise ValueError("contact total exceeds the signed 64-bit range")
                 if normalisation == "library":
                     values = grid * (1e6 / max(1, library))
                     if scaled is None:
@@ -758,7 +786,7 @@ def compare_bins(indexes_a: Sequence[PathLike], indexes_b: Sequence[PathLike], g
     pseudocount = 1.0 if normalisation == "library" else 0.5
     effect = np.log2((norm_a + pseudocount) / (norm_b + pseudocount))
     observed = (max(observed_a[0], observed_b[0]), max(observed_a[1], observed_b[1]))
-    length, length2 = _lengths_for(lengths, gene, gene2, observed)
+    length, length2 = observed if rna_pairs is not None else _lengths_for(lengths, gene, gene2, observed)
     return {
         "gene": gene, "gene2": gene2 or gene, "bin_size": bin_size, "requested_bin_size": requested,
         "adjusted": bin_size != requested, "measure": measure, "orientation": orientation,

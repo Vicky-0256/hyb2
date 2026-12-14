@@ -180,6 +180,58 @@ assert.ok((largeRnaHtml.match(/<option/g) || []).length < 800,
   type("RNA_00007", "insertReplacementText");
   assert.equal(searchState.structure.rna, "RNA_00007", "a suggestion picked is chosen at once");
   assert.match(search.window.Hyb2Pages.renderStructure(searchState), /list="options-structure-control-rna" value="RNA_00007"/);
+
+  const pages = search.window.Hyb2Pages;
+  const data = search.window.Hyb2Data;
+  searchState.summary.rnaRecordCounts = { RNA_00007: 1, "1234_last": 2310 };
+  pages.renderStructure(searchState);
+  type("");
+  assert.equal(listed().length, 200);
+  assert.deepEqual(listed().slice(0, 2), ["1234_last · 2,310 records", "RNA_00007 · 1 record"]);
+  type("2310");
+  assert.ok(listed().every(name => name.split(" · ")[0].includes("2310")));
+  change("1234_last · 2,310 records");
+  assert.equal(searchState.structure.rna, "1234_last");
+
+  searchState.exampleSetup = true;
+  search.window.Hyb2Example = { rnaLabels: { A: "Alpha", AB: "Alpha Beta" } };
+  searchState.summary = { rnaNames: ["A", "AB"], rnaRecordCounts: { A: 1, AB: 8 } };
+  searchState.fasta = { mapping: { A: "refA", AB: "AB" }, sequences: data.parseFasta(">AB\nGCGCUUCGCC\n>refA\nACGUACGUACGU\n>__proto__\nGGGAAACCCC") };
+  Object.assign(searchState.structure, { rna: "AB", start: 20, end: 40 });
+  data.setStructureSteps(searchState.structure, { evidence: "guided" });
+  assert.match(pages.renderStructure(searchState), /Type to search 3 RNAs/);
+  type("");
+  assert.deepEqual(listed(), ["Alpha Beta · AB · 8 records · HYB evidence", "Alpha · A · 1 record · refA · HYB evidence", "__proto__ · 0 records · Sequence only"]);
+  change("Alpha");
+  assert.equal(searchState.structure.rna, "A");
+  change("AB");
+  assert.equal(searchState.structure.rna, "AB");
+  change("refA");
+  assert.equal(searchState.structure.rna, "A");
+  change("__proto__");
+  assert.equal(data.structureSteps(searchState.structure).evidence, "sequence");
+  assert.equal(pages.getStructureSequence(searchState).sequence, "GGGAAACCCC");
+  assert.deepEqual(searchState.fasta.mapping, { A: "refA", AB: "AB" });
+
+  searchState.fasta.sequences = data.parseFasta(">AB\nGCGCUUCGCC\n>refA\nACGUACGUACGU\n>A\nCCCCAAAGGG");
+  assert.match(pages.renderStructure(searchState), /FASTA · A · 0 records · Sequence only/);
+  change("FASTA · A");
+  assert.equal(pages.getStructureSequence(searchState).sequence, "CCCCAAAGGG");
+  change("A");
+  assert.equal(pages.getStructureSequence(searchState).sequence, "ACGUACGUAC");
+
+  searchState.referenceOnly = true;
+  searchState.summary = { rnaNames: [] };
+  delete searchState.fasta.mapping;
+  const standalone = pages.renderStructure(searchState);
+  assert.match(standalone, /value="guided" disabled/);
+  assert.doesNotMatch(standalone, /HYB record sequence/);
+  change("refA");
+  assert.equal(pages.getStructureSequence(searchState).sequence, "ACGUACGUACGU");
+  data.setStructureSteps(searchState.structure, { regions: "two" });
+  Object.assign(searchState.structure, { secondRna: "AB", secondStart: 1, secondEnd: 10 });
+  assert.match(pages.renderStructure(searchState), /list="options-structure-control-secondRna"/);
+  assert.equal(pages.getStructureSequence(searchState).sequence, "ACGUACGUACGUGCGCUUCGCC");
 }
 
 const fileDialogRnas = Array.from({ length: 2000 }, function (_, index) { return "RNA_" + index; });

@@ -66,6 +66,48 @@ type reportInput struct {
 	now     time.Time
 }
 
+// Capture the top bar on the UI thread. It can change while Report is open,
+// independently of the project-wide counts and saved runs.
+func (p *reportPage) scope() reportScope {
+	a := p.a
+	if a.Project == nil {
+		return reportScope{}
+	}
+	s := reportScope{selection: a.SelectionLabel(a.Selected.Key), gene: a.Selected.Gene}
+	refName := func(id string) string {
+		if r := a.Project.Reference(id); r != nil {
+			name := nameOr(r.Label, r.ID)
+			if r.Path != "" {
+				name += " (" + filepath.Base(r.Path) + ")"
+			}
+			return name
+		}
+		return nameOr(id, "unassigned")
+	}
+	s.reference = refName(a.Selected.ReferenceID)
+	samples := func(ids []string, refs bool) string {
+		var names []string
+		for _, id := range ids {
+			name := id
+			if sample := a.Project.Sample(id); sample != nil {
+				name = sample.Label() + " (" + nameOr(sample.Condition, "unassigned") + ")"
+				if refs {
+					name += " — " + refName(sample.ReferenceID)
+				}
+			}
+			names = append(names, name)
+		}
+		return nameOr(strings.Join(names, ", "), "None analysed")
+	}
+	ids := a.SelectionIDs(a.Selected.Key)
+	s.samples, s.sampleRefs = samples(ids, false), samples(ids, true)
+	if e, ok := a.pages["explore"].(*explorePage); ok && e.opened == a.opened && e.key == a.Selected.Key && e.gene == s.gene && e.gene != "" {
+		s.contactY, s.contactSamples = e.contactGene2(), samples(e.contactDatasetIDs(), false)
+		s.contact = "X “" + s.gene + "” · Y “" + s.contactY + "” · " + s.contactSamples
+	}
+	return s
+}
+
 func (p *reportPage) load() {
 	a := p.a
 	if a.Project == nil {
@@ -420,7 +462,9 @@ func reportReadStructure(b core.Backend, pr *model.Project, e reportStructureEnt
 	}
 	s := reportStructure{ID: e.ID, Gene: e.GeneID, Mode: "whole RNA", Evidence: strings.Join(evidence, " + "), Created: e.CreatedAt,
 		Pairs: e.Summary.Pairs, Pseudoknots: e.Summary.PseudoknotPairs, Energy: e.Summary.Energy, Length: e.Summary.Length}
-	if e.Mode != "genome" {
+	if len(e.Regions) == 2 {
+		s.Mode, s.Windows = "two regions", stRegionsLabel(e.Regions)
+	} else if e.Mode != "genome" {
 		s.Mode = fmt.Sprintf("%d window%s", len(e.Windows), plural(len(e.Windows)))
 		var spans []string
 		for _, w := range e.Windows {
@@ -442,6 +486,10 @@ func reportReadStructure(b core.Backend, pr *model.Project, e reportStructureEnt
 		return s
 	}
 	s.Result = &result
+	// A sequence-only run may still list samples used to resolve the FASTA.
+	if !stUsesHYB(&result) {
+		s.Evidence = ""
+	}
 	s.Pseudoknots = stShownCrossingPairs(result.Records)
 	s.Digests = map[string]string{"all": researchDigest(result.Records)}
 	for _, r := range result.Records {
@@ -469,13 +517,19 @@ func reportReadStructure(b core.Backend, pr *model.Project, e reportStructureEnt
 // exportReader captures the project on the UI thread. During a refresh,
 // its worker-side read gathers current results instead of the old display.
 func (p *reportPage) exportReader() func() *reportData {
+	scope := p.scope()
 	if !p.loading {
-		d := p.data
-		return func() *reportData { return d }
+		d := *p.data
+		d.scope = scope
+		return func() *reportData { return &d }
 	}
 	in := reportInput{project: *p.a.Project, runtime: p.a.start.runtime, now: time.Now()}
 	backend := p.a.B
-	return func() *reportData { return gatherReport(backend, in) }
+	return func() *reportData {
+		d := gatherReport(backend, in)
+		d.scope = scope
+		return d
+	}
 }
 
 func (p *reportPage) export() {
@@ -537,6 +591,7 @@ func (p *reportPage) View(c *ui.Context) {
 			}
 			full := d
 			d = d.withChoices(p.choice.choices())
+			d.scope = p.scope()
 			left := func(section string, body func()) func() {
 				if !d.Left[section] {
 					return body
@@ -608,6 +663,7 @@ func (p *reportPage) testsView(c *ui.Context, d *reportData) {
 		ui.Column(c.Key("test-"+x.ID)).Gap(Space2).Padding(Space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				ui.Text(c, x.LabelA+" vs "+x.LabelB).FontSize(FontTitle).Bold()
+				reportFacts(c, x.Scope())
 				if diff {
 					ui.Text(c, strings.Join(x.Genes, ", ")+" · "+x.Params+" · log₂ fold change (A/B) · "+FormatTime(x.Created)).FontSize(FontSmall).TextColor(t.TextMuted)
 				}

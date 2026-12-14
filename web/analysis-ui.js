@@ -1799,10 +1799,14 @@
   function comparisonLengths(state) {
     const read = window.Hyb2PageData && window.Hyb2PageData.referenceLength;
     const comparison = state && state.comparison || {};
-    return {
-      x: read && comparison.rnaX ? read(state, comparison.rnaX) || 0 : 0,
-      y: read && comparison.rnaY ? read(state, comparison.rnaY) || 0 : 0
-    };
+    const lengths = { x: 0, y: 0 };
+    if (!read) return lengths;
+    const pairs = comparison.result && comparison.result.rnaPairs || [];
+    for (const pair of [comparison].concat(pairs)) {
+      if (pair.rnaX) lengths.x = Math.max(lengths.x, read(state, pair.rnaX) || 0);
+      if (pair.rnaY) lengths.y = Math.max(lengths.y, read(state, pair.rnaY) || 0);
+    }
+    return lengths;
   }
 
   function comparisonAxisMarks(result, geometry, lengths) {
@@ -2261,6 +2265,23 @@
     } else {
       state.structure[key] = value;
     }
+    if ((key === "rna" || key === "secondRna") && state.fasta && state.fasta.sequences) {
+      const counts = window.Hyb2Pages.structureCounts(state);
+      const hasRecords = counts ? Object.hasOwn(counts, value) && counts[value] > 0 : (state.summary.rnaNames || []).includes(value);
+      if (!hasRecords) {
+        // A FASTA-only strand needs neither the old RNA's bounds nor its HYB evidence.
+        const id = window.Hyb2Pages.structureReferenceId(state.fasta, value);
+        const entry = globalThis.Hyb2FoldText.indexFasta(state.fasta.sequences).byId.get(id);
+        if (entry) {
+          const structure = state.structure;
+          structure[key === "rna" ? "start" : "secondStart"] = 1;
+          structure[key === "rna" ? "end" : "secondEnd"] = globalThis.Hyb2FoldText.reference(entry).length;
+          delete structure.evidenceFallback;
+          structure.homodimerOnly = false;
+          window.Hyb2Data.setStructureSteps(structure, { evidence: "sequence" });
+        }
+      }
+    }
     window.Hyb2Data.normaliseStructureSetup(state.structure);
   }
 
@@ -2365,6 +2386,10 @@
     }
 
     if (feature === "contact-control") {
+      if (key === "rnaX" || key === "rnaY") {
+        state.contact.axesChosen = true;
+        state.contact.missingRna = "";
+      }
       state.contact[key] = element.value;
       // Most bins hold one or two records, so a percentile cap saturates the
       // map at a few records and log1p barely changes it. Until a cap is
@@ -3716,6 +3741,9 @@
         conditionBLabel: comparison.conditionBLabel || "Condition B",
         rnaX: comparison.rnaX || "",
         rnaY: comparison.rnaY || "",
+        rnaBX: comparison.rnaBX || "",
+        rnaBY: comparison.rnaBY || "",
+        rnaPairs: result.rnaPairs || [],
         binSize: nullableNumber(comparison.binSize),
         measure: comparison.measure === "support" ? "cluster-support" : "record-count",
         normalisation: normalise,

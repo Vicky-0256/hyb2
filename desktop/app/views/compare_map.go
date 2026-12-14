@@ -272,7 +272,8 @@ func cmpConditionSide(pr *model.Project, ids []string) bool {
 type cmpSettings struct {
 	IDsA, IDsB            []string
 	MinCount, Range, Padj float64
-	GeneX, GeneY          string
+	Plan                  map[string]cmpRNA
+	Project               *model.Project
 }
 
 // cmpSettingsChanged: the A / B pickers name the test's samples but the
@@ -297,8 +298,21 @@ func cmpSettingsChanged(e *comparisonEntry, s cmpSettings) bool {
 		return *v
 	}
 	q := e.Parameters
+	for id, pair := range s.Plan {
+		saved, ok := q.RNABySample[id]
+		if !ok {
+			saved.X = text(q.GeneID)
+			if saved.X == "" {
+				saved.X = s.Project.Sample(id).GeneID
+			}
+			saved.Y = nameOr(text(q.Gene2), saved.X)
+		}
+		if saved != pair {
+			return true
+		}
+	}
 	return number(q.MinCount, 2) != math.Trunc(s.MinCount) || number(q.Range, 100) != math.Trunc(s.Range) ||
-		number(q.PadjCutoff, 0.05) != s.Padj || text(q.GeneID) != s.GeneX || text(q.Gene2) != s.GeneY
+		number(q.PadjCutoff, 0.05) != s.Padj
 }
 
 // inputsCurrent is the Compare page's "current" of a test: cmpInputsCurrent,
@@ -308,8 +322,16 @@ func (p *comparePage) inputsCurrent(e *comparisonEntry) bool {
 	if a.Project == nil || !cmpInputsCurrent(a.Project, e) {
 		return false
 	}
-	return !cmpSettingsChanged(e, cmpSettings{IDsA: a.SelectionIDs(p.keyA), IDsB: a.SelectionIDs(p.keyB),
-		MinCount: p.minCount, Range: p.mergeRange, Padj: p.padj, GeneX: p.geneX, GeneY: p.geneY})
+	idsA, idsB := a.SelectionIDs(p.keyA), a.SelectionIDs(p.keyB)
+	if len(idsA) != len(e.SamplesOne) || len(idsB) != len(e.SamplesTwo) || !cmpSameSet(idsA, e.SamplesOne) || !cmpSameSet(idsB, e.SamplesTwo) {
+		return true
+	}
+	plan, problem := p.rnaPlan(idsA, idsB)
+	if problem != "" {
+		return false
+	}
+	return !cmpSettingsChanged(e, cmpSettings{IDsA: idsA, IDsB: idsB, MinCount: p.minCount, Range: p.mergeRange, Padj: p.padj,
+		Plan: plan, Project: a.Project})
 }
 
 // cmpCurrentText is the report's "Current inputs" value.

@@ -553,6 +553,26 @@ def _analysis_index_paths(request: dict[str, Any]) -> tuple[list[str], list[Path
     return ids, _existing(paths), lengths
 
 
+def _explore_summary(merged: dict[str, Any], indexes: list[Any]) -> dict[str, Any]:
+    # Contact maps combine both arm orders. Aggregate the small indexed
+    # counts by name (gene IDs are local to each index), never the HYB rows.
+    pairs: dict[tuple[str, str], int] = {}
+    for index in indexes:
+        for g1, g2, records in index.con.execute("SELECT g1, g2, records FROM pairs"):
+            x, y = index.gene_names[g1], index.gene_names[g2]
+            pair = (x, y) if x <= y else (y, x)
+            pairs[pair] = pairs.get(pair, 0) + records
+    if pairs:
+        x, y = min(pairs, key=lambda pair: (-pairs[pair], pair))
+        merged["top_pair"] = {"gene1": x, "gene2": y, "records": pairs[x, y]}
+    # The index counts arms. Count an intra-RNA hybrid once for the picker.
+    for gene in merged["genes"]:
+        name = gene["name"]
+        gene["records"] -= pairs.get((name, name), 0)
+    merged["genes"].sort(key=lambda gene: (-gene["records"], gene["name"]))
+    return {"merged": merged}
+
+
 def _analysis_op(operation: str, request: dict[str, Any], repo_root: Path | None) -> dict[str, Any]:
     analysis = _analysis_module(repo_root)
     query = analysis.query
@@ -593,21 +613,35 @@ def _analysis_op(operation: str, request: dict[str, Any], repo_root: Path | None
         ids_b, paths_b = _sample_index_paths(project, manifest, request.get("sample_ids_b"), "sample_ids_b")
         if not ids_a or not ids_b:
             raise ValueError("sample_ids_a and sample_ids_b must each name at least one sample")
-        result = query.compare_bins(_existing(paths_a), _existing(paths_b), required_gene(), opt_int("bin_size", 10),
-                                    request.get("region"), gene2=opt_str("gene2"), types=opt_types(),
+        pairs = None
+        if "rna_by_sample" in request:
+            from .compare import mapped_rnas
+            pairs = mapped_rnas(manifest, ids_a + ids_b, request["rna_by_sample"])
+            gene, partner = pairs[0][:2]
+            if opt_str("gene") not in (None, gene) or opt_str("gene2") not in (None, partner):
+                raise ValueError("gene and gene2 must agree with the first sample in rna_by_sample")
+        else:
+            gene, partner = required_gene(), opt_str("gene2")
+        result = query.compare_bins(_existing(paths_a), _existing(paths_b), gene, opt_int("bin_size", 10),
+                                    request.get("region"), gene2=partner, types=opt_types(), rna_pairs=pairs,
                                     measure=opt_str("measure") or "records", orientation=opt_str("orientation") or "oriented",
                                     max_cells=opt_int("max_cells", None), fixed_bin=opt_bool("fixed_bin"),
-                                    lengths=_reference_lengths(manifest, ids_a + ids_b),
+                                    lengths=None if pairs else _reference_lengths(manifest, ids_a + ids_b),
                                     normalisation=opt_str("normalisation") or "library")
+        if pairs:
+            result["rna_by_sample"] = request["rna_by_sample"]
         return {"ok": True, "operation": "compare_bins", "sample_ids_a": ids_a, "sample_ids_b": ids_b,
                 "indexes_a": [str(p) for p in paths_a], "indexes_b": [str(p) for p in paths_b], "result": result}
 
     sample_ids, paths, lengths = _analysis_index_paths(request)
     if operation == "analysis_summary":
-        with_pairs = request.get("pairs", True)
+        explore = opt_bool("explore")
+        with_pairs = request.get("pairs", not explore)
         if not isinstance(with_pairs, bool):
             raise ValueError("pairs must be a boolean")
         result = query.summary(paths, lengths=lengths, pairs=with_pairs, arm_lengths=opt_bool("arm_lengths"))
+        if explore:
+            result = _explore_summary(result["merged"], query._indexes(paths))
     elif operation == "analysis_overview":
         result = query.overview(paths, limit=opt_int("limit", None))
         # The Import check names the sample each invalid line came from.

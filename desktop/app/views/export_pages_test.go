@@ -180,17 +180,21 @@ func TestExploreContactDrillDownExports(t *testing.T) {
 
 func TestExploreContactMergedNameCollision(t *testing.T) {
 	a, f, p, tt := openExplore(t)
-	a.Project.Sample("AFR_REP1").Name = "2 samples merged"
-	a.Project.Sample("AFR_REP2").Name = "2 samples merged (2)"
+	merged := a.SelectionLabel("c:SUB")
+	one, two := a.Project.Sample("AFR_REP1"), a.Project.Sample("AFR_REP2")
+	one.Name, one.Condition = merged, ""
+	two.Name, two.Condition = merged+" (2)", ""
+	// Exercise the map picker independently of the identically labelled header.
+	controls := ui.NewTester(p.contactControls, 1200, 800)
 	settle(a, tt)
-	mustClick(t, tt, "2 samples merged")
-	mustClick(t, tt, "2 samples merged (3)")
+	mustClick(t, controls, merged)
+	mustClick(t, controls, merged+" (3)")
 	settle(a, tt)
 	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[AFR_REP1]" {
 		t.Fatalf("sample selected %s", got)
 	}
-	mustClick(t, tt, "2 samples merged (3)")
-	mustClick(t, tt, "2 samples merged")
+	mustClick(t, controls, merged+" (3)")
+	mustClick(t, controls, merged)
 	settle(a, tt)
 	if got := fmt.Sprint(f.mapQuery()["sample_ids"]); got != "[SUB_REP1 SUB_REP2]" || !p.contactMerged() {
 		t.Fatalf("merged selected %s", got)

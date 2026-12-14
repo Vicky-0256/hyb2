@@ -29,8 +29,8 @@ ANNOTATION = "NC_035889.gb"
 SAMPLES = (
     ("ZAFR_REP1_1in10.hyb.gz", "ZAFR_REP1", "ZAFR", 1, "ZAFR"),
     ("ZAFR_REP2_1in10.hyb.gz", "ZAFR_REP2", "ZAFR", 2, "ZAFR"),
-    ("ZILM_REP2_1in10.hyb.gz", "ZILM_REP2", "ZASI", 2, "ZASI"),
-    ("ZILM_REP3_1in10.hyb.gz", "ZILM_REP3", "ZASI", 3, "ZASI"),
+    ("ZILM_REP2_1in10.hyb.gz", "ZASI_REP2", "ZASI", 2, "ZASI"),
+    ("ZILM_REP3_1in10.hyb.gz", "ZASI_REP3", "ZASI", 3, "ZASI"),
 )
 
 
@@ -59,5 +59,6 @@ def add_example_data(root: Path, repo_root: Path) -> Dict[str, Any]:
     added = []
     for name, sample_name, condition, replicate, reference in SAMPLES:
         added.append(_samples.add_sample(root, folder / name, name=sample_name, condition=condition, replicate=replicate,
-                                         reference_id=references[reference]["id"], mode="copied"))
+                                         reference_id=references[reference]["id"], mode="copied",
+                                         metadata={"bundled_example": "zikv-virion", "source_file": name}))
     return {"title": TITLE, "description": DESCRIPTION, "references": list(references.values()), "samples": added}

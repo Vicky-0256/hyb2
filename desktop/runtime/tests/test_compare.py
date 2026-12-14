@@ -189,6 +189,39 @@ class CompareRunTests(unittest.TestCase):
                 self.assertEqual(summary[key], web["summary"][web_key], key)
         self.assertEqual(stale.read_bytes(), original)
 
+    def test_mapped_homodimers_match_cli_gene_column(self):
+        from desktop.runtime.samples import add_reference, update_sample
+
+        base = Path(self.tmp.name)
+        ref = base / "other.fa"
+        ref.write_text(">decoy\nACGU\n>targetB\n" + "A" * LENGTH + "\n")
+        other = add_reference(self.project, ref, mode="linked")["reference"]
+        mapping = {}
+        rows = []
+        for i, sample in enumerate(load_manifest(self.project)["samples"]):
+            source = self.project / sample["reads"]["path"]
+            gene = GENE if i < 3 else "targetB"
+            if i >= 3:
+                source.write_text(source.read_text().replace(GENE, gene))
+                update_sample(self.project, sample["id"], {"reference_id": other["id"], "gene_id": "decoy"})
+            mapping[sample["id"]] = {"gene_id": gene, "gene2": gene}
+            rows.append(f"{source}\t-\t{'one' if i < 3 else 'two'}\t{gene}\n")
+        result = handle(self._request(parameters={"rna_by_sample": mapping}), repo_root=ROOT)
+        self.assertTrue(result["ok"], result)
+        out = self.project / "comparisons" / "cmp1"
+        table = base / "mapped.tsv"
+        table.write_text("hyb\tcontact\tcondition\tgene\n" + "".join(rows))
+        cli_out = base / "cli"
+        cli = subprocess.run([sys.executable, "-B", "-m", "hyb2analysis", "compare", "-i", str(table),
+                              "-o", str(cli_out)], cwd=ROOT, text=True, capture_output=True,
+                             env={**os.environ, "PYTHONPATH": str(ROOT / "pipeline")})
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        for folder in (out, cli_out):
+            summary = json.loads((folder / "summary.json").read_text())
+            self.assertEqual(summary["library_sizes"], [3300, 3280, 3320, 3000, 3000])
+        for name in ("results.tsv", "significant.tsv", "interactions.tsv", "similarity.tsv"):
+            self.assertEqual((out / name).read_bytes(), (cli_out / name).read_bytes(), name)
+
     def test_gzipped_hyb_compares_as_plain(self):
         # A .hyb.gz sample that the index stage has not decompressed yet is
         # counted from its records, as the CLI counts it.
@@ -354,6 +387,82 @@ class InterRnaCompareTests(unittest.TestCase):
         result = handle(request, repo_root=ROOT)
         self.assertTrue(result["ok"], result)
         return self.project / "comparisons" / task
+
+    def test_mapped_inter_rna_quick_test_registration_and_exports(self):
+        from desktop.runtime.name_matching import set_reference_match
+        from desktop.runtime.samples import add_reference, set_sample_stage, update_sample
+        sys.path.insert(0, str(ROOT / "pipeline"))
+        from hyb2analysis import index, query
+
+        baseline = self._run(task="shared")
+        ref = Path(self.tmp.name) / "other.fa"
+        ref.write_text(">physicalX\n" + "A" * 1400 + "\n>partnerB\n" + "G" * 920 + "\n>decoy\n" + "U" * 3000 + "\n")
+        other = add_reference(self.project, ref, mode="linked")["reference"]
+        set_reference_match(self.project, other["id"], "targetB", "physicalX")
+        mapping = {}
+        for i, (sample_id, path) in enumerate(zip(self.ids, self.paths)):
+            x, y = (GENE_X, GENE_Y) if i < 2 else ("targetB", "partnerB")
+            if i >= 2:
+                # Decoys affect only whole-library CPM. Half the pair rows have reversed arms.
+                path.write_text(path.read_text().replace(GENE_X, x).replace(GENE_Y, y) +
+                                _rows(i, 0).replace(GENE, "decoy"))
+                update_sample(self.project, sample_id, {"reference_id": other["id"], "gene_id": "decoy"})
+            mapping[sample_id] = {"gene_id": x, "gene2": y}
+            relative = f"samples/{sample_id}/idx.hyb2idx"
+            index.build(path, self.project / relative)
+            set_sample_stage(self.project, sample_id, "index", "succeeded", task_id="idx", outputs={"index": relative})
+        mapping = dict(reversed(list(mapping.items())))
+        request = {"operation": "compare_bins", "project_path": str(self.project), "sample_ids_a": self.ids[:2],
+                   "sample_ids_b": self.ids[2:], "gene": GENE_X, "gene2": GENE_Y, "orientation": "both",
+                   "rna_by_sample": mapping, "bin_size": 10}
+        try:
+            quick = handle(request, repo_root=ROOT)["result"]
+            self.assertEqual((quick["length"], quick["length2"]), (1400, 920))
+            self.assertEqual(quick["libraries_a"] + quick["libraries_b"], [1761, 1741, 4501, 4501])
+            self.assertEqual(quick["rna_by_sample"], mapping)
+            self.assertTrue(any(quick["b_count"]))
+            self.assertEqual(quick["b"], [round(c * 1e6 / 4501 / 2, 6) for c in quick["b_count"]])
+            coarse = handle({**request, "max_cells": 80}, repo_root=ROOT)["result"]
+            self.assertLessEqual(coarse["cells"], 80)
+            self.assertTrue(any(coarse["b_count"]))
+            raw = handle({**request, "normalisation": "none"}, repo_root=ROOT)["result"]
+            self.assertEqual(raw["b"], [c / 2 for c in quick["b_count"]])
+            with self.assertRaisesRegex(ValueError, "agree"):
+                handle({**request, "gene": "targetB"}, repo_root=ROOT)
+            invalid = [None, {}, {**mapping, "extra": mapping[self.ids[0]]},
+                       {**mapping, self.ids[-1]: mapping[self.ids[0]]}]
+            for pair in ([], {"gene_id": GENE_X}, {"gene_id": GENE_X, "gene2": False},
+                         {"gene_id": " ", "gene2": GENE_Y}, {"gene_id": GENE_X, "gene2": "missing"}):
+                invalid.append({**mapping, self.ids[0]: pair})
+            for bad in invalid:
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "rna_by_sample"):
+                    handle({**request, "rna_by_sample": bad}, repo_root=ROOT)
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "rna_by_sample"):
+                    self._run(task="invalid", gene2=None, rna_by_sample=bad)
+            with self.assertRaisesRegex(ValueError, "cannot be combined"):
+                self._run(task="invalid", rna_by_sample=mapping)
+            self.assertFalse((self.project / "comparisons" / "invalid").exists())
+        finally:
+            query.close_all()
+        out = self._run(task="mapped", gene2=None, rna_by_sample=mapping)
+        for name in ("counts.table.txt", "names.table", "results.tsv", "significant.tsv", "interactions.tsv", "similarity.tsv"):
+            self.assertEqual((out / name).read_bytes(), (baseline / name).read_bytes(), name)
+        counts = (out / "counts.table.txt").read_text().splitlines()[1:]
+        expected = {}
+        for line in counts:
+            key, a1, a2, b1, b2 = line.split("\t")
+            expected[tuple(map(int, key.split("_")))] = (int(a1) + int(a2), int(b1) + int(b2))
+        self.assertEqual(dict(zip(zip(quick["x"], quick["y"]), zip(quick["a_count"], quick["b_count"]))), expected)
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertEqual(summary["library_sizes"], [1761, 1741, 1501, 1501])
+        maps = json.loads((out / "top_maps.json").read_text())
+        self.assertEqual([(s["rna_x"], s["rna_y"]) for s in maps["samples"]],
+                         [(GENE_X, GENE_Y)] * 2 + [("targetB", "partnerB")] * 2)
+        status = self.project / "runs" / "mapped" / "status.json"
+        status.write_text(json.dumps({"task_id": "mapped", "kind": "compare", "status": "succeeded"}))
+        register_task_run(self.project, "mapped")
+        entry = handle({"operation": "list_comparisons", "path": str(self.project)})["comparisons"][0]
+        self.assertEqual(entry["parameters"]["rna_by_sample"], mapping)
 
     def test_pair_cells_by_hand(self):
         from desktop.runtime import compare

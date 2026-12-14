@@ -381,6 +381,26 @@
     const s = state || {};
     const o = options || {};
     const summary = s.summary || {};
+    // Compare is already filtered by page-data. The summary, map and fold
+    // may use samples outside that pair. Keep session IDs out of the record.
+    const comparison = s.comparison || {};
+    const datasets = Array.isArray(comparison.datasets) ? comparison.datasets : [];
+    const labelA = comparison.conditionALabel || "Condition A";
+    const labelB = comparison.conditionBLabel || "Condition B";
+    const conditionName = d => s.sampleGroups ? String(s.sampleGroups[d.id] || "").trim() || "Unassigned"
+      : d.condition === "A" ? labelA : d.condition === "B" ? labelB : "Unassigned";
+    const byId = new Map([...(s.datasets || []), ...datasets].map(d => [d.id, d]));
+    const scopeIds = summary.datasetIds?.length ? summary.datasetIds : s.selection?.datasetIds || [];
+    const singleId = scopeIds.length > 1 ? null : scopeIds[0] || "primary";
+    const primarySelected = scopeIds.length ? singleId === "primary" : !s.primarySummary || s.primarySummary.fileName === summary.fileName;
+    const digestOf = d => d.sha256 || d.summary?.sha256 || ((d.primary || d.id === "primary") && s.primarySummary?.sha256) || null;
+    const sampleInfo = (ids, labels) => ids.map((id, i) => {
+      const d = byId.get(id);
+      return { fileName: d?.fileName || null, label: labels?.[i] || d?.label || null, conditionLabel: d ? conditionName(d) : null,
+        sha256: d ? digestOf(d) : null };
+    });
+    const sampleText = samples => samples.map(d => (d.label || d.fileName || "Unknown sample") + (d.conditionLabel ? " (" + d.conditionLabel + ")" : "")
+      + (d.rnaX && d.rnaY ? " · " + d.rnaX + " × " + d.rnaY : "")).join(", ");
     const record = {
       schema: SCHEMA,
       application: { name: "HYB2 Web Lite", version: APP_VERSION, buildCommit: root.HYB2_BUILD && root.HYB2_BUILD.commit || "unknown" },
@@ -389,8 +409,8 @@
         kind: "session_snapshot",
         label: "Session report",
         description: "All steps for " +
-          ((summary.datasetIds || []).length > 1 ? summary.datasetIds.length + " merged samples (" + summary.fileName + ")"
-            : (!s.primarySummary || s.primarySummary.fileName === summary.fileName ? "the primary HYB file" : "one sample (" + summary.fileName + ")")) +
+          (scopeIds.length > 1 ? scopeIds.length + " merged samples (" + summary.fileName + ")"
+            : primarySelected ? "the primary HYB file" : "one sample (" + summary.fileName + ")") +
           ((s.comparison && s.comparison.datasets || []).length > 1 ? " and the samples in Compare" : "") +
           ". Steps that did not run are marked “Not run”.",
         primaryDataset: (s.primarySummary || summary).fileName || null,
@@ -462,15 +482,16 @@
       // Several datasets merged: there is no single file to fingerprint, so
       // the merged set's digest is not_computed (it would stay "pending" for
       // ever) and each file is listed with its own.
-      const scopeIds = s.selection && Array.isArray(s.selection.datasetIds) ? s.selection.datasetIds : [];
+      if (scopeIds.length) steps.parse.parameters.samples = sampleInfo(scopeIds);
       const scopeFiles = scopeIds.length > 1 ? (s.datasets || []).filter(function (d) { return scopeIds.indexOf(d.id) !== -1; }).map(function (d) {
         const own = d.primary ? s.primarySummary || {} : {};
-        const digest = d.sha256 || own.sha256 || null;
+        const digest = digestOf(d);
         return { fileName: d.fileName || null, bytes: number(d.fileSize), sha256: digest,
           sha256Status: digest ? "computed" : (d.sha256Unavailable || own.sha256Unavailable ? "unavailable" : "pending"), records: number(d.validRecords) };
       }) : [];
       const primary = addInput({ role: "primary_hyb", fileName: summary.fileName || null, bytes: number(summary.fileSize), sha256: summary.sha256 || null,
         sha256Status: summary.sha256 ? "computed" : scopeFiles.length ? "not_computed" : (summary.sha256Unavailable ? "unavailable" : "pending"), records: number(summary.validRecords),
+        ...(scopeIds.length === 1 && byId.has(scopeIds[0]) ? { label: byId.get(scopeIds[0]).label || null, conditionLabel: conditionName(byId.get(scopeIds[0])) } : {}),
         ...(scopeFiles.length ? { files: scopeFiles } : {}) });
       steps.parse.inputs.push(primary);
       setStatus("parse", "ok");
@@ -511,6 +532,12 @@
 
     // S02 reference
     const reference = s.reference || null;
+    const currentMapping = names => {
+      if (!reference?.mapping) return {};
+      const mapping = [...new Set(names.filter(Boolean))].map(rna => ({ rna,
+        referenceId: Object.hasOwn(reference.mapping, rna) && reference.mapping[rna] || null }));
+      return mapping.length ? { currentReference: { fileName: reference.fileName || null, mapping } } : {};
+    };
     if (reference) {
       steps.reference.inputs.push(addInput({ role: "reference_fasta", fileName: reference.fileName || null, bytes: number(reference.fileSize), sha256: reference.sha256 || null,
         sha256Status: reference.sha256 ? "computed" : "pending" }));
@@ -556,8 +583,12 @@
     // S04 contact map
     const contact = s.contact || {};
     const matrix = contact.matrix;
+    const contactChoice = root.Hyb2Data && typeof root.Hyb2Data.contactDataset === "function" && s.datasets ? root.Hyb2Data.contactDataset(s) : null;
+    const contactIds = contactChoice?.ids || (contact.datasetId ? [contact.datasetId] : scopeIds);
     steps.contact_map.parameters = { rnaX: contact.rnaX || null, rnaY: contact.rnaY || null, requestedBinSize: number(contact.binSize), measure: contact.measure || "records",
       scale: contact.scale || "linear", orientation: contact.orientation || "normalised", chimeraType: contact.chimeraType || "all", homodimer: contact.homodimer || "all" };
+    if (contactIds.length) steps.contact_map.parameters.samples = sampleInfo(contactIds);
+    Object.assign(steps.contact_map.parameters, currentMapping([contact.rnaX, contact.rnaY]));
     if (matrix && matrix.limitExceeded) {
       setStatus("contact_map", "failed", matrix.reason || "The contact map exceeded the browser limits.");
     } else if (matrix && matrix.ready !== false && Array.isArray(matrix.cells)) {
@@ -623,29 +654,33 @@
     }
 
     // S07 comparison
-    const comparison = s.comparison || {};
-    const datasets = Array.isArray(comparison.datasets) ? comparison.datasets : [];
-    const labelA = comparison.conditionALabel || "Condition A";
-    const labelB = comparison.conditionBLabel || "Condition B";
-    const conditionName = d => d.condition === "A" ? labelA : d.condition === "B" ? labelB : "Unassigned";
+    const plan = root.Hyb2Data?.comparisonRnaPlan?.(comparison) || [];
+    const pairs = new Map(plan.map(pair => [pair.dataset.id, pair]));
+    (comparison.result?.rnaPairs || []).forEach(pair => pairs.set(pair.id, pair));
     steps.comparison.parameters = { conditionA: labelA, conditionB: labelB, rnaX: comparison.rnaX || null, rnaY: comparison.rnaY || null, binSize: number(comparison.binSize),
       measure: comparison.measure || "records", normalise: comparison.normalise || "library", similarityMinimum: number(comparison.similarityMinimum || 1) };
     // Include the primary sample too. Session-local IDs are lookup keys only,
     // never part of the parameters hashed for the run or saved in provenance.
     steps.comparison.parameters.samples = datasets.map(function (dataset) {
-      return { fileName: dataset.fileName || null, sha256: dataset.sha256 || dataset.summary?.sha256 || null,
+      const b = dataset.condition === "B";
+      const x = b && comparison.rnaBX || comparison.rnaX;
+      const pair = pairs.get(dataset.id) || { rnaX: x, rnaY: b && comparison.rnaBY || (comparison.rnaY === comparison.rnaX ? x : comparison.rnaY) };
+      return { fileName: dataset.fileName || null, sha256: digestOf(dataset),
+        label: dataset.label || null, conditionLabel: conditionName(dataset), rnaX: pair.rnaX || null, rnaY: pair.rnaY || null,
         condition: dataset.condition || null, rnaOverride: comparison.deseq?.rnaByDataset?.[dataset.id] || null,
         excludedFromTest: !!comparison.deseq?.excluded?.[dataset.id] };
     });
+    Object.assign(steps.comparison.parameters, currentMapping(steps.comparison.parameters.samples.flatMap(d => [d.rnaX, d.rnaY])));
     datasets.forEach(function (dataset) {
-      if (dataset.id === "primary") {
+      if (singleId && singleId === dataset.id && steps.parse.inputs.length) {
+        steps.comparison.inputs.push(...steps.parse.inputs);
         return;
       }
       const ds = dataset.summary || {};
       // the digest is kept on the dataset entry (page-data.js), not its summary
-      const digest = dataset.sha256 || ds.sha256 || null;
+      const digest = digestOf(dataset);
       steps.comparison.inputs.push(addInput({ role: "compare_dataset", fileName: dataset.fileName || null, bytes: number(dataset.fileSize || ds.fileSize), sha256: digest,
-        sha256Status: digest ? "computed" : (dataset.sha256Unavailable ? "unavailable" : "not_computed"), records: number(ds.validRecords), label: dataset.label || null, condition: dataset.condition || null }));
+        sha256Status: digest ? "computed" : (dataset.sha256Unavailable ? "unavailable" : "not_computed"), records: number(ds.validRecords), label: dataset.label || null, condition: dataset.condition || null, conditionLabel: conditionName(dataset) }));
     });
     if (datasets.length) {
       addTable("comparison", {
@@ -699,6 +734,11 @@
       const dr = deseq.result;
       if (dr && deseq.status !== "running" && deseq.status !== "error") {
         const sm = dr.summary || {};
+        if (Array.isArray(dr.datasets)) {
+          steps.differential_test.parameters.samples = dr.datasets.map(d => ({ fileName: d.fileName || null, label: d.label || null,
+            condition: d.condition || null, conditionLabel: dr.labels?.[d.condition] || conditionName(d), sha256: d.sha256 || null,
+            rnaX: d.rnaX || null, rnaY: d.rnaY || null }));
+        }
         steps.differential_test.parameters.normalization = sm.normalization || "median-of-ratios";
         steps.differential_test.parameters.librarySizes = sm.librarySizes || null;
         values.cells_tested = number(sm.cellsTested);
@@ -846,6 +886,13 @@
       constraintMode: structure.constraintMode || "none", hybEvidence: sres && sres.sequence ? structureEvidenceLabel(sres) : null,
       pseudoknots: structure.engine === "cplfold" ? structure.cplfoldAllowPseudoknot : null };
     if (sres && sres.sequence) {
+      if (structure.source === "reference") {
+        Object.assign(steps.structure.parameters, currentMapping([steps.structure.parameters.rna, steps.structure.parameters.secondRna]));
+      }
+      if (structureGuidedByReads(sres)) {
+        steps.structure.parameters.evidenceSamples = sres.evidenceDatasetIds?.length ? sampleInfo(sres.evidenceDatasetIds, sres.evidenceDatasets)
+          : (sres.evidenceDatasets || []).map(label => ({ label }));
+      }
       values.structure_length = sres.sequence.length;
       values.structure_energy = number(sres.energy);
       values.structure_pairs = count(sres.pairs);
@@ -919,21 +966,20 @@
 
     // what each step's numbers cover
     const file = summary.fileName || "the primary HYB file";
-    const conditionText = datasets.length ? datasets.map(function (d) { return (d.label || d.fileName) + " (" + conditionName(d) + ")"; }).join(", ") : null;
-    steps.parse.scope = "All rows of " + file;
+    const conditionText = sampleText(steps.comparison.parameters.samples);
+    steps.parse.scope = "All rows of " + file + " across all RNAs" + (steps.parse.parameters.samples ? " · " + sampleText(steps.parse.parameters.samples) : "");
     steps.reference.scope = reference ? (reference.fileName || "the FASTA") + " against the RNA names of " + file : null;
     steps.interactions.scope = "Valid records of " + file + " matching the S03 filters";
     // the Contact Map draws the merged scope, or the one dataset picked on its page
-    const contactChoice = root.Hyb2Data && typeof root.Hyb2Data.contactDataset === "function" && s.datasets ? root.Hyb2Data.contactDataset(s) : null;
     const contactFile = contactChoice && contactChoice.merged
       ? contactChoice.datasets.length + " datasets merged (" + contactChoice.datasets.map(function (d) { return d.fileName || d.label; }).join(", ") + ")"
-      : contactChoice && contactChoice.dataset ? contactChoice.dataset.fileName || contactChoice.dataset.label || file : file;
+      : contactChoice && contactChoice.dataset ? contactChoice.dataset.fileName || contactChoice.dataset.label || file : byId.get(contact.datasetId)?.fileName || file;
     steps.contact_map.scope = contact.rnaX ? contactFile + ": " + contact.rnaX + " × " + contact.rnaY + (values.contact_bin_size ? ", " + values.contact_bin_size + "-nt bins" : "") : null;
     steps.viewpoint.scope = viewpoint.rna ? file + ": " + viewpoint.rna + (vr && vr.start ? " " + vr.start + "-" + vr.end : "") : null;
     steps.region.scope = region.rna ? file + ": " + region.rna + " " + (region.start || "?") + "-" + (region.end || "?") : null;
     steps.comparison.scope = conditionText ? "Datasets " + conditionText : null;
-    steps.differential_test.scope = deseq && deseq.result && Array.isArray(deseq.result.datasets)
-      ? "Datasets " + deseq.result.datasets.map(function (d) { return (d.label || d.fileName) + " (" + (d.condition === "A" ? labelA : labelB) + ")"; }).join(", ") + "; 10-nt cells"
+    steps.differential_test.scope = steps.differential_test.parameters.samples
+      ? "Datasets " + sampleText(steps.differential_test.parameters.samples) + "; 10-nt cells"
       : steps.comparison.scope;
     steps.arc_map.scope = arcMap && arcMap.a ? "Structure A " + (arcMap.a.name || "") + (arcMap.b ? ", structure B " + (arcMap.b.name || "") + " on A's coordinates" : "") + (arcMap.interactions ? "; interactions " + (arcMap.interactions.name || "") : "") : null;
     steps.region_structures.scope = steps.arc_map.scope ? "Interactions of S09 with padj below the region cutoff; A coordinates" : null;
@@ -981,7 +1027,7 @@
         // Some steps reuse files registered by another step. Keep their
         // provenance even if the upstream results themselves were unticked.
         const inputIds = new Set(record.steps.flatMap(step => step.inputs));
-        if (keep.S04 || keep.S05 || keep.S06 || keep.S12) steps.reference.inputs.forEach(id => inputIds.add(id));
+        if (keep.S04 || keep.S05 || keep.S06 || keep.S07 || keep.S12) steps.reference.inputs.forEach(id => inputIds.add(id));
         if (keep.S04 || keep.S06 || keep.S08 || keep.S12) steps.comparison.inputs.forEach(id => inputIds.add(id));
         if (keep.S10 || keep.S11) steps.arc_map.inputs.forEach(id => inputIds.add(id));
         record.inputs = record.inputs.filter(input => inputIds.has(input.id));
@@ -1213,7 +1259,7 @@
     lines.push("");
     record.inputs.forEach(function (input) {
       lines.push("- **" + input.id + "** " + input.role + ": `" + (input.fileName || "unnamed") + "`" + (input.records !== undefined && input.records !== null ? ", " + input.records.toLocaleString("en-US") + " valid records" : "") +
-        (input.sha256 ? ", SHA-256 `" + input.sha256 + "`" : input.sha256Status ? ", SHA-256 " + input.sha256Status : "") + (input.condition ? ", condition " + input.condition + (input.label ? " (" + input.label + ")" : "") : "") +
+        (input.sha256 ? ", SHA-256 `" + input.sha256 + "`" : input.sha256Status ? ", SHA-256 " + input.sha256Status : "") + (input.conditionLabel ? ", condition " + input.conditionLabel + (input.label ? " (" + input.label + ")" : "") : "") +
         (Array.isArray(input.files) ? " for the merged set; one digest per file:" : ""));
       (input.files || []).forEach(function (file) {
         lines.push("  - `" + (file.fileName || "unnamed") + "`" + (file.records !== null ? ", " + file.records.toLocaleString("en-US") + " valid records" : "") +

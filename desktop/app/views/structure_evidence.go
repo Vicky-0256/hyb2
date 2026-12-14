@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"hyb2desktop/model"
@@ -14,13 +15,136 @@ import (
 // followed selection that mixes references) only the samples mapped to
 // that RNA's reference are used. A prefill's "sampleIds" are used exactly.
 
+func (p *structurePage) selectedSampleIDs() []string {
+	if p.pinned != nil {
+		return p.pinned
+	}
+	return p.a.SelectionIDs(p.evidence)
+}
+
+type stRNAKey struct{ name, reference string }
+
+// The preview bridge takes one name. Tag literal FASTA lookups with a
+// control character that cannot occur in a task's gene ID. The picker also
+// uses this key when a manual alias shadows a physical ID of the same name.
+const stFASTAPrefix = "\x00fasta:"
+
+// Both arms share the formatted list. Projects replace reference slices on
+// refresh. The matching query has its own lifetime and selection key.
+type stRNAChoices struct {
+	refs    []model.Reference
+	matches *refMatchData
+	labels  []string
+	byLabel map[string]stRNAKey
+	byRNA   map[stRNAKey]string
+	hyb     map[stRNAKey]bool
+	length  map[stRNAKey]int
+	raw     map[stRNAKey]bool
+}
+
+func stSameSequences(a, b []model.Sequence) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+func (p *structurePage) rnaChoices() *stRNAChoices {
+	refs := p.a.Project.References
+	ids := p.selectedSampleIDs()
+	var matches *refMatchData
+	if len(ids) == 0 {
+		matches = &stNoSamples
+	} else if q := qcFor(p.a); q != nil {
+		// Never show stale evidence while reloading a changed mapping.
+		matches = q.match.data[refMatchKey(p.a, ids)]
+	}
+	c := &p.setup.choices
+	if c.matches == matches && slices.EqualFunc(c.refs, refs, func(a, b model.Reference) bool {
+		return a.ID == b.ID && a.Label == b.Label && stSameSequences(a.Sequences, b.Sequences) && stSameSequences(a.RNAs(), b.RNAs())
+	}) {
+		return c
+	}
+	*c = stRNAChoices{refs: slices.Clone(refs), matches: matches, byLabel: map[string]stRNAKey{}, byRNA: map[stRNAKey]string{}, hyb: map[stRNAKey]bool{},
+		length: map[stRNAKey]int{}, raw: map[stRNAKey]bool{}}
+	if matches != nil {
+		for _, ref := range matches.References {
+			for _, row := range ref.RNAs {
+				if row.Match != nil && *row.Match != "" {
+					c.hyb[stRNAKey{row.Name, ref.ReferenceID}] = true
+				}
+			}
+		}
+	}
+	counts := map[string]int{}
+	sequences := make([][]model.Sequence, len(refs))
+	for i, r := range refs {
+		sequences[i] = r.RNAs()
+		for _, s := range r.RNAs() {
+			c.length[stRNAKey{s.Name, r.ID}] = s.Length
+			counts[s.Name]++
+		}
+		// A manual exclusion applies to HYB matching, not to the FASTA inventory.
+		if r.RNASequences != nil {
+			sequences[i] = slices.Clip(sequences[i])
+			for _, s := range r.Sequences {
+				if target := r.Matches[s.Name]; target != "" && target != s.Name {
+					s.Name = stFASTAPrefix + s.Name
+				}
+				key := stRNAKey{s.Name, r.ID}
+				if _, ok := c.length[key]; !ok {
+					sequences[i] = append(sequences[i], s)
+					c.length[key], c.raw[key] = s.Length, true
+					counts[s.Name]++
+				}
+			}
+		}
+	}
+	for i, r := range refs {
+		for _, s := range sequences[i] {
+			key := stRNAKey{s.Name, r.ID}
+			label := strings.TrimPrefix(s.Name, stFASTAPrefix) + " · " + FormatNumber(int64(s.Length)) + " nt"
+			if strings.HasPrefix(s.Name, stFASTAPrefix) {
+				label += " · FASTA"
+			} else if target := r.Matches[s.Name]; target != "" && target != s.Name {
+				label += " → " + target
+			}
+			if counts[s.Name] > 1 {
+				label += " · " + stReferenceName(&r)
+				if r.Label != "" && r.Label != r.ID {
+					label += " (" + r.ID + ")"
+				}
+			}
+			switch {
+			case c.hyb[key]:
+				label += " · HYB"
+			case matches != nil || c.raw[key]:
+				label += " · Reference only"
+			}
+			c.labels = append(c.labels, label)
+			c.byLabel[label], c.byRNA[key] = key, label
+		}
+	}
+	return c
+}
+
+var stNoSamples refMatchData
+
+func (c *stRNAChoices) referenceOnly(name, ref string) bool {
+	key := stRNAKey{name, ref}
+	return c.raw[key] || (c.matches != nil && !c.hyb[key])
+}
+
+// Resolve aliases once when submitting a sample-free task. A literal ID
+// stays literal even when it is also a manually remapped HYB name.
+func (p *structurePage) fastaID(name, ref string) string {
+	if r := p.a.Project.Reference(ref); r != nil && r.Matches[name] != "" {
+		return r.Matches[name]
+	}
+	return strings.TrimPrefix(name, stFASTAPrefix)
+}
+
 // selectedReferenceID is the common reference of the unfiltered evidence.
 // Do not use evidenceIDs here: filtering already depends on the chosen RNA.
 func (p *structurePage) selectedReferenceID() string {
-	ids := p.pinned
-	if ids == nil {
-		ids = p.a.SelectionIDs(p.evidence)
-	}
+	ids := p.selectedSampleIDs()
 	ref := ""
 	for _, id := range ids {
 		s := p.a.Project.Sample(id)
@@ -41,22 +165,29 @@ func (p *structurePage) rnaReference(second bool) (*model.Reference, int) {
 	if pr == nil {
 		return nil, 0
 	}
+	choices := p.rnaChoices()
+	lookup := func(name, ref string) (*model.Reference, int) {
+		if n, ok := choices.length[stRNAKey{name, ref}]; ok {
+			return pr.Reference(ref), n
+		}
+		return nil, 0
+	}
 	gene, ref := p.gene, p.referenceID
 	if second && p.gene2 != "" {
 		gene, ref = p.gene2, p.referenceID2
 		if ref == "" {
 			if first, _ := p.rnaReference(false); first != nil {
-				if r, n := pr.GeneReference(gene, first.ID); r != nil {
+				if r, n := lookup(gene, first.ID); r != nil {
 					return r, n
 				}
 			}
 		}
 	}
 	if ref != "" {
-		return pr.GeneReference(gene, ref)
+		return lookup(gene, ref)
 	}
 	if ref = p.selectedReferenceID(); ref != "" {
-		if r, n := pr.GeneReference(gene, ref); r != nil {
+		if r, n := lookup(gene, ref); r != nil {
 			return r, n
 		}
 	}
@@ -66,14 +197,11 @@ func (p *structurePage) rnaReference(second bool) (*model.Reference, int) {
 	length := 0
 	for i := range pr.References {
 		r := &pr.References[i]
-		for _, s := range r.RNAs() {
-			if s.Name == gene {
-				if found != nil {
-					return nil, 0
-				}
-				found, length = r, s.Length
-				break
+		if n, ok := choices.length[stRNAKey{gene, r.ID}]; ok {
+			if found != nil {
+				return nil, 0
 			}
+			found, length = r, n
 		}
 	}
 	return found, length

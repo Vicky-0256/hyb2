@@ -293,7 +293,7 @@ func TestReferenceChangeAndRefreshSave(t *testing.T) {
 		f.mu.Lock()
 		desktop, _ := f.uiState["desktop"].(map[string]any)
 		f.mu.Unlock()
-		if desktop["selection"] == AllSelection {
+		if desktop["selection"] == "c:SUB" && desktop["selection_auto"] == true && desktop["reference_id"] == "ZBRA" {
 			break
 		}
 		if time.Now().After(deadline) {

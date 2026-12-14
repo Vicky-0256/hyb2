@@ -489,8 +489,8 @@ func (p *explorePage) interactionsView(c *ui.Context) {
 			if s.applied.oriented() {
 				one, two = "Arm 1 RNA", "Arm 2 RNA"
 			}
-			rnaField(c, "ix-gene1", one, &s.gene1, genes, s.applyPickers)
-			rnaField(c, "ix-gene2", two, &s.gene2, genes, s.applyPickers)
+			p.rnaField(c, "ix-gene1", one, &s.gene1, genes, s.applyPickers)
+			p.rnaField(c, "ix-gene2", two, &s.gene2, genes, s.applyPickers)
 			picker(c, "ix-scope", "Interaction type", &s.scope, scopeLabels, 0).OnChange(s.applyPickers)
 			p.patternPicker(c, "ix-type", &s.typ, 0, s.applyPickers)
 			picker(c, "ix-order", "Sort by", &s.order, orderLabels, 0)
@@ -1032,6 +1032,7 @@ func (p *explorePage) recordContact(r hybridRow) {
 	// the samples listed, the record's among them, not a dataset chosen on
 	// the map before
 	s.dataset = ""
+	s.explicitY = true
 	s.gene2, s.typ, s.homodimer = r.Gene2, allPattern, cmHomodimerOptions[0]
 	// the record's cell, selected on the full extent (the web's)
 	s.focus = &[2]int{r.Start1, r.Start2}

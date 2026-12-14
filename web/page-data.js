@@ -177,9 +177,11 @@
     const previous = Object.create(null);
     (comparison.datasets || []).forEach(function (dataset) { previous[dataset.id] = dataset; });
     const next = (state.datasets || []).filter(function (dataset) {
-      return !excluded[dataset.id];
+      const name = state.sampleGroups && state.sampleGroups[dataset.id];
+      return !excluded[dataset.id] && (!name || state.compareGroups.includes(name));
     }).map(function (dataset) {
       const prior = previous[dataset.id];
+      const group = state.sampleGroups && state.sampleGroups[dataset.id];
       return {
         id: dataset.id,
         fileName: dataset.fileName,
@@ -193,7 +195,8 @@
           supportInteractions: dataset.supportInteractions,
           rnaNames: dataset.rnaNames || []
         },
-        condition: prior ? prior.condition : (dataset.condition || (dataset.primary ? "A" : null)),
+        condition: state.sampleGroups ? (group ? (group === state.compareGroups[0] ? "A" : "B") : null)
+          : prior ? prior.condition : (dataset.condition || (dataset.primary ? "A" : null)),
         label: prior ? prior.label : (dataset.label || data().datasetLabel(dataset.fileName, dataset.primary ? "Primary" : ""))
       };
     });
@@ -749,6 +752,11 @@
     // steps between frames.  The result equals buildComparisonResults().
     function comparisonInWorker(comparison) {
       cancelComparisonJob();
+      setComparisonProgress(comparison, null);
+      // Validation can throw before a worker is started. Never leave an old
+      // progress indicator or job attached to the new selection.
+      const prepared = data().prepareComparison(comparison, function () { return true; });
+      if (!prepared.ready) return Promise.resolve(prepared.result);
       const job = { worker: null, reject: null };
       comparisonJob = job;
       const current = function () { return comparisonJob === job && !destroyed; };
@@ -759,7 +767,6 @@
         return value;
       };
       // every assigned dataset gets bins from the provider (as comparisonInThread)
-      const prepared = data().prepareComparison(comparison, function () { return true; });
       const datasets = prepared.allDatasets;
       const sources = [];
       setComparisonProgress(comparison, "Reading samples…", 0);

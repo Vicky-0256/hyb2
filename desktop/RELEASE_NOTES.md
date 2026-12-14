@@ -3,25 +3,28 @@ RNA structure, on your own computer. Your data is not uploaded anywhere. The
 only network use is the optional RNAcentral lookup, which is off until you
 turn it on in Preferences.
 
-## Changes in 0.1.9
+## Changes in 0.1.10
 
-- Structure: the choice of one region or two now sits at the top of the
-  Sequence column, above the region inputs it decides, instead of under
-  Method next to them. In What to fold, "Regions (windows)" is now called
-  "Windows of the RNA".
-- Explore, contact map: "Fold this region" now opens Structure with both
-  sequences of the picked cell, as Region 1 and Region 2, when its two arms
-  lie apart. Arms that overlap or meet still open as one window. The
-  separate "Fold both arms (CPLcofold)" button is gone; to fold overlapping
-  arms as two strands, use Explore region, then "Send both regions to
-  CPLcofold".
-- Explore: the five views (Interactions, Contact map, Viewpoint, Region and
-  Binding energies) are now large tabs on a bar under the page title, with
-  the current view in blue, so they are easier to find.
+- Contact map selects the full area you drag. Region explorer keeps the
+  filters you used on the map.
+- QC reports chimeric reads as a fraction of all mapped reads (single plus
+  chimeric). For imported HYB files, you can enter the counts manually.
+- Reports distinguish missing read counts from zero and label partial totals.
+  QC and sample TSV exports include a new `records_with_reads` column.
+- Compare checks for duplicate input files and reports count overflow before
+  writing results. Resumed runs check file contents and rebuild missing SAM
+  files you chose to keep.
+- Structure checks strand boundaries and evidence values more strictly.
+  IRIS requires at least two candidates, even for a single ensemble member.
+  COMRADES asks for confirmation before folding regions longer than 3,000 nt.
+- You can adjust motion in Preferences again.
 
-Nothing else in the app changes. The changes in
-[0.1.8](https://github.com/Vicky-0256/hyb2/releases/tag/v0.1.8) and earlier
-releases are listed on their release pages.
+## Signing status
+
+The macOS app has no Apple Developer ID signature or notarization. The Windows
+installer has no Microsoft developer certificate signature. Gatekeeper or
+SmartScreen may block the first launch. Verify the download against
+`SHA256SUMS.txt` before opening it.
 
 ## Download
 

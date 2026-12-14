@@ -205,7 +205,7 @@ state.view.structureSelectedRecord = { index: 500, record: state.records[500] };
 const distantRecordHtml = context.window.Hyb2Pages.renderStructure(state);
 assert.match(distantRecordHtml, /value="500" selected>record_500/,
   "a record opened from beyond the first 500 rows must remain visible in the selector");
-assert.match(distantRecordHtml, /A HYB record's sequence is one chimeric read, both arms joined: not necessarily a whole RNA or a region of it\./);
+assert.match(distantRecordHtml, /A HYB record joins both arms of one chimeric read\. It may not match a continuous RNA sequence\./);
 state.records = [];
 state.view = null;
 state.structure.source = "paste";

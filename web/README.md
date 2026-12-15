@@ -296,12 +296,17 @@ The vendored CPLfold snapshot has an unresolved combined-distribution licence
 boundary. Review `third_party/cplfold/THIRD_PARTY_NOTICES.md` and obtain the
 necessary permission or exception before publishing this branch publicly.
 
-A structure result opens on the VARNA view: the drawing editor's radiate
-drawing without its tools, each paired base coloured by log2(count + 1) on
-Lau's VARNA scale when the result has chimera counts. The page shows that
-colour scale above the drawing at text size; exported images keep it inside
-the drawing, as the editor draws it. Folded, Arc and Matrix are the other
-views; a two-strand result opens on Arc.
+A structure result opens on the VARNA view: VARNA's own drawing, the one
+HYB2 Desktop shows. `varna-render.js` ports VARNA 3.9's radiate layout and
+drawing (GPL-3.0, `third_party/varna/`) and runs VARNAcmd's steps with
+`plot_VARNA`'s options: simple pair lines, 0.6 spacing, the bases numbered
+from the window's first position and, when the result has chimera counts,
+each paired base coloured by log2(count + 1) on Lau's scale. The drawing is in
+the pixels of the desktop's PNG, 2400 px on its longer side with 24 px of white
+around it, and Download PNG saves it at that size. The page also shows the
+colour scale above the drawing at text size. Edits made with Edit drawing stay
+in the editor and its exports. Folded, Arc and Matrix are the other views; a
+two-strand result opens on Arc.
 
 The molecule-like RNA secondary-structure view uses the locally vendored
 `fornac` 1.2.0 renderer from ViennaRNA (Apache-2.0) with D3 3.5.17. The pinned

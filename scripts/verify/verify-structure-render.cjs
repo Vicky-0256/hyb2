@@ -353,6 +353,53 @@ if (longResultHtml) {
   }
 }
 
+// The VARNA view is VARNA 3.9's own drawing (varna-render.js). Its bases sit
+// where VARNAcmd puts them with plot_VARNA's options (the centres in VARNA's
+// SVG of this structure, up to VARNA's scale and offset), as large as VARNA
+// draws them (radius 5 there), coloured on Lau's scale (0 white, the 0.2 stop
+// blue, the top dark red) and numbered from the window's first position.
+{
+  const varna = vm.createContext({ window: {} });
+  vm.runInContext(fs.readFileSync(path.join(repository, "web", "varna-render.js"), "utf8"), varna, { filename: "varna-render.js" });
+  const dbn = "((((..((((....))))...((((...))))..((((....)))).))))";
+  const pairs = [], open = [];
+  for (let i = 1; i <= dbn.length; i += 1) {
+    if (dbn[i - 1] === "(") open.push(i);
+    if (dbn[i - 1] === ")") pairs.push({ left: open.pop(), right: i });
+  }
+  const values = Array(dbn.length).fill(0);
+  values[0] = values[50] = 5.17;
+  values[6] = values[17] = 1.03;
+  const svg = varna.window.Hyb2Varna.svg("AUCCGCGAAGGCAAUCCGCGCAUCAUAGAGCGGGGCAACAGAACCAUACGC", pairs, values, 101);
+  const bases = [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="([\d.]+)" fill="(#[0-9a-f]{6})"/g)];
+  const expected = [[85.94, 155.83], [85.94, 143.83], [85.94, 131.83], [85.94, 119.83], [76.54, 115.14], [69.12, 107.72], [64.42, 98.32],
+    [52.42, 98.32], [40.42, 98.32], [28.42, 98.32], [18.14, 100.45], [10, 93.82], [10, 83.32], [18.14, 76.69], [28.42, 78.82], [40.42, 78.82],
+    [52.42, 78.82], [64.42, 78.82], [69.12, 69.43], [76.54, 62.01], [85.94, 57.31], [96.33, 55.83], [100.13, 44.45], [103.93, 33.07],
+    [107.72, 21.68], [111.58, 11.92], [121.9, 10], [129.01, 17.73], [126.22, 27.86], [122.42, 39.24], [118.63, 50.62], [114.83, 62.01],
+    [122.25, 69.43], [126.95, 78.82], [128.42, 89.22], [139.81, 93.02], [151.19, 96.81], [162.57, 100.61], [173, 101.85], [178.63, 110.71],
+    [175.3, 120.67], [165.48, 124.38], [156.4, 119.11], [145.02, 115.31], [133.64, 111.51], [122.25, 107.72], [114.83, 115.14],
+    [105.44, 119.83], [105.44, 131.83], [105.44, 143.83], [105.44, 155.83]];
+  assert.equal(bases.length, expected.length);
+  const scales = [1, 2].map(function (axis) {
+    const mine = bases.map(function (base) { return Number(base[axis]); });
+    const theirs = expected.map(function (centre) { return centre[axis - 1]; });
+    const meanMine = mine.reduce(function (a, b) { return a + b; }) / mine.length;
+    const meanTheirs = theirs.reduce(function (a, b) { return a + b; }) / theirs.length;
+    let products = 0, squares = 0;
+    mine.forEach(function (value, i) { products += (value - meanMine) * (theirs[i] - meanTheirs); squares += (value - meanMine) ** 2; });
+    const scale = products / squares;
+    mine.forEach(function (value, i) {
+      assert.ok(Math.abs(meanTheirs + scale * (value - meanMine) - theirs[i]) < 0.02, "base " + (i + 1) + " sits where VARNA puts it");
+    });
+    return scale;
+  });
+  assert.ok(scales[0] > 0 && Math.abs(scales[0] - scales[1]) < 1e-3 * scales[0], "one scale for both axes");
+  assert.ok(Math.abs(Number(bases[0][3]) * scales[0] - 5) < 0.01, "the bases are as large as VARNA draws them");
+  assert.deepEqual([0, 6, 2].map(function (i) { return bases[i][4]; }), ["#b64747", "#4747ff", "#ffffff"]);
+  assert.deepEqual([...svg.matchAll(/font-weight="bold" fill="#404040">(\d+)</g)].map(function (m) { return m[1]; }),
+    ["101", "110", "120", "130", "140", "150", "151"]);
+}
+
 const report = context.window.Hyb2StructureUI.structureReport(state, state.structure.result);
 assert.equal(report.visualization.viewMode, "arc");
 assert.equal(report.prediction.constraintMode, "hard-base-pairs");

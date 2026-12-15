@@ -8,6 +8,8 @@
   const revealedResults = typeof WeakSet === "function" ? new WeakSet() : null;
   let diagramObserver = null;
   let fornaContainer = null;
+  // The VARNA drawing last shown: its inputs, SVG and colour scale.
+  let lastVarna = null;
   // When the current fold started (UI only): Cancel asks first once a fold
   // has run this long.
   const LONG_RUN_MS = 10000;
@@ -186,29 +188,49 @@
     diagramObserver.observe(target);
   }
 
-  // The default view: the drawing editor's VARNA-style picture of this
-  // prediction, with any edits made to it. Bases are coloured by
-  // log2(count + 1) on Lau's scale when the result has chimera counts.
+  // The default view: VARNA's own drawing of this prediction, as HYB2
+  // Desktop's VARNA view shows it (varnaDrawing). Edits made in the drawing
+  // editor stay in the editor.
   function renderVarnaDiagram(target, state) {
-    const editor = window.Hyb2StructureEditor;
-    if (!editor) {
+    const drawing = varnaDrawing(state.structure.result);
+    if (!drawing) {
       const unavailable = document.createElement("p");
       unavailable.className = "structure-render-error";
       unavailable.textContent = "The VARNA drawing is unavailable. Select Folded, Arc or Matrix to inspect this structure.";
       target.replaceChildren(unavailable);
       return;
     }
-    const drawing = editor.session(state).data;
-    // The colour scale drawn inside the drawing (kept in the exported
-    // images) shrinks with it; here it is shown above it at text size.
-    target.innerHTML = editor.svg(Object.assign({}, drawing, { evidence: null }), null);
+    target.innerHTML = drawing.svg;
     // its height follows the drawing's proportions (fix-structure.css)
     const svg = target.querySelector("svg");
     svg.removeAttribute("width");
     svg.removeAttribute("height");
+    // VARNA's colour scale shrinks with the drawing; the page also shows it
+    // above the drawing at text size.
     if (drawing.evidence) {
-      target.insertBefore(varnaLegend(editor, drawing.evidence), svg);
+      target.insertBefore(varnaLegend(window.Hyb2StructureEditor, drawing.evidence), svg);
     }
+  }
+
+  // VARNA's drawing of a one-strand result (varna-render.js): VARNAcmd with
+  // plot_VARNA's options, the bases numbered from the window's first
+  // position and, when they have chimera counts, coloured by
+  // log2(count + 1) on Lau's scale. The last drawing is kept (lastVarna),
+  // since every render of the page shows it again.
+  function varnaDrawing(result) {
+    if (!window.Hyb2Varna) {
+      return null;
+    }
+    const editor = window.Hyb2StructureEditor;
+    const evidence = editor ? editor.evidenceFor(result) : null;
+    const values = evidence && evidence.maximum > 0 ? evidence.values : null;
+    const first = Number.isInteger(result.sourceStart) ? result.sourceStart : 1;
+    const pairs = result.pairs || [];
+    const key = [result.sequence, pairs.map(function (pair) { return pair.left + "-" + pair.right; }).join(","), values ? values.join(",") : "", first].join("\n");
+    if (!lastVarna || lastVarna.key !== key) {
+      lastVarna = { key: key, svg: window.Hyb2Varna.svg(result.sequence, pairs, values, first), evidence: values ? evidence : null };
+    }
+    return lastVarna;
   }
 
   // What the base colours measure, and the colours from the lowest value to
@@ -1216,8 +1238,8 @@
 
   // The diagram for an image export, light whatever the page theme: the
   // drawn views (arc, matrix) are drawn again with the
-  // light colours; the VARNA view and the editor export the editor's
-  // drawing; the folded view (fornac) carries its own colours and is
+  // light colours; the VARNA view exports VARNA's drawing and the editor
+  // its own; the folded view (fornac) carries its own colours and is
   // copied.  All get a white background (the page's is transparent).
   function lightExportSvg(state) {
     const shown = document.querySelector("[data-structure-diagram] svg");
@@ -1226,11 +1248,14 @@
       return null;
     }
     const viewMode = resultViewMode(result, state.structure.viewMode);
-    let svg = null;
-    if ((state.structure.editorEnabled || viewMode === "varna") && window.Hyb2StructureEditor) {
-      const source = window.Hyb2StructureEditor.svg(window.Hyb2StructureEditor.session(state).data, null);
-      svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+    let source = null;
+    if (state.structure.editorEnabled && window.Hyb2StructureEditor) {
+      source = window.Hyb2StructureEditor.svg(window.Hyb2StructureEditor.session(state).data, null);
+    } else if (viewMode === "varna") {
+      const drawing = varnaDrawing(result);
+      source = drawing && drawing.svg;
     }
+    let svg = source ? new DOMParser().parseFromString(source, "image/svg+xml").documentElement : null;
     if (!svg && viewMode !== "folded") {
       exportColors = LIGHT_EXPORT_COLORS;
       try {
@@ -1292,7 +1317,8 @@
 
     try {
       const dimensions = svgDimensions(svg);
-      const scale = 2;
+      // VARNA's drawing is already in the pixels of the desktop's PNG
+      const scale = Number(svg.getAttribute("data-png-scale")) || 2;
       // a light export copy is already a copy; the page's diagram is cloned
       const exportSvg = exportSource ? svg : svg.cloneNode(true);
       exportSvg.setAttribute("width", String(dimensions.width * scale));

@@ -2045,7 +2045,7 @@
 
   function structureViewCopy(viewMode, cplfold, allowPseudoknot, manualConstrained, algorithm, counted) {
     const descriptions = {
-      varna: "A VARNA-style drawing in the radiate layout. " + (counted
+      varna: "VARNA's drawing. " + (counted
         ? "Each paired base is coloured by log2(count + 1) of the chimeras supporting its pair, on Lau's scale; white bases have none."
         : "This result has no chimera counts, so its bases are not coloured by support."),
       folded: "Paired bases form stems; unpaired bases open into hairpin and internal loops.",
@@ -2066,12 +2066,14 @@
       matrix: "Base-pair matrix"
     };
     const labels = {
-      varna: "VARNA-style RNA secondary-structure drawing",
+      varna: "VARNA drawing of the RNA secondary structure",
       folded: "Folded RNA secondary-structure diagram",
       arc: "RNA secondary-structure arc diagram",
       matrix: "RNA secondary-structure base-pair matrix"
     };
-    const counted = activeView === "varna" && window.Hyb2StructureEditor && window.Hyb2StructureEditor.evidenceFor(result);
+    // VARNA colours the bases only when some have a count (structure-ui.js varnaDrawing)
+    const evidence = activeView === "varna" && window.Hyb2StructureEditor && window.Hyb2StructureEditor.evidenceFor(result);
+    const counted = !!evidence && evidence.maximum > 0;
     const options = [
       ["varna", "VARNA"],
       ["folded", "Folded"],

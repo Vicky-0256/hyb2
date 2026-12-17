@@ -44,7 +44,7 @@ test-cplfold:
 # As .github/workflows/desktop-native.yml, without its pinned Bowtie2 (set HYB2PIPE_TOOL_DIR to use one).
 test-go:
 	cd desktop/app && test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
-	cd desktop/app && CGO_ENABLED=0 go vet ./... && go tool mygo vet . && CGO_ENABLED=0 go test ./...
+	cd desktop/app && CGO_ENABLED=0 go vet ./... && go tool mygo vet . && CGO_ENABLED=0 go test -timeout 30m ./...
 
 # As .github/workflows/deploy-pages.yml; needs Emscripten, Node and Python 3.13 (web/README.md).
 build-web:

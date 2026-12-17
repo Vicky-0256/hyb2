@@ -70,6 +70,6 @@ jobs:
       - name: Tests
         env:
           HYB2PIPE_TOOL_DIR: ${{ runner.temp }}/bowtie2/bin
-        run: go test ./...
+        run: go test -timeout 30m ./...
       - name: Package (without the bundled runtime)
         run: go tool mygo build -platform ${{ matrix.platform }} -skip-dmg

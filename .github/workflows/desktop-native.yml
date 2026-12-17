@@ -1,6 +1,9 @@
 name: Desktop app (MyGo, Windows, Linux, macOS)
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     paths:
       - "desktop/app/**"

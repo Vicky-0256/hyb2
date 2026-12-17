@@ -1,6 +1,9 @@
 name: Native runtime release contract
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     paths:
       - ".gitattributes"

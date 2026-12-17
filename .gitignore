@@ -1,4 +1,5 @@
 # Local CPLfold environments and generated Python/Numba caches.
+.DS_Store
 .venv-cplfold/
 .build-tools/
 __pycache__/

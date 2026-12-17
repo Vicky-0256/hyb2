@@ -3,21 +3,27 @@ RNA structure, on your own computer. Your data is not uploaded anywhere. The
 only network use is the optional RNAcentral lookup, which is off until you
 turn it on in Preferences.
 
-## Changes in 0.1.10
+## Changes in 0.1.11
 
-- Contact map selects the full area you drag. Region explorer keeps the
-  filters you used on the map.
-- QC reports chimeric reads as a fraction of all mapped reads (single plus
-  chimeric). For imported HYB files, you can enter the counts manually.
-- Reports distinguish missing read counts from zero and label partial totals.
-  QC and sample TSV exports include a new `records_with_reads` column.
-- Compare checks for duplicate input files and reports count overflow before
-  writing results. Resumed runs check file contents and rebuild missing SAM
-  files you chose to keep.
-- Structure checks strand boundaries and evidence values more strictly.
-  IRIS requires at least two candidates, even for a single ensemble member.
-  COMRADES asks for confirmation before folding regions longer than 3,000 nt.
-- You can adjust motion in Preferences again.
+- Multi-RNA and multi-condition projects now use the same workflow as the
+  bundled example. Projects with multiple conditions open on the first
+  condition merged; single-condition projects merge all samples. You can
+  switch between all samples, any condition or an individual sample.
+- Searchable RNA pickers handle large reference FASTA files (tested up to
+  50,000 sequences) and rank RNAs by distinct HYB record count without
+  double-counting same-RNA records.
+- QC shows per-condition totals and lets you click a top RNA to open it in
+  Explore. Contact map defaults to the highest-count RNA pair, preserves
+  manual selections across scope changes and warns when a chosen RNA has no
+  records in the new scope.
+- Compare lets you choose independent X and Y RNAs per condition for both
+  Quick view and differential testing, including manual FASTA matches.
+- RNA structure separates HYB-guided folds from sequence-only folds and
+  supports folding reference FASTA sequences without any HYB samples
+  (single region, two strands or windows).
+- Reports and machine-readable result packages record the active condition,
+  sample scope, RNA pair and reference provenance without tagging
+  sequence-only folds as HYB-guided.
 
 ## Signing status
 

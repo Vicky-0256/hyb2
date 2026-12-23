@@ -709,7 +709,7 @@ func (p *comparePage) exportSimilaritySVG() {
 	render := func() ([]byte, error) {
 		svg, _, _ := heatSVG{Cells: cells, View: view, Size: 520, Title: title, MaxCells: svgMaxCells, Panel: panel,
 			XLabel: "Arm 1 · " + gene, YLabel: "Arm 2",
-			Note: fmt.Sprintf("Green: the smaller summed count of %s and %s (hyb2 plot_similarity_map), capped at the 95%% quantile (%g).",
+			Note: fmt.Sprintf("Teal: the smaller summed count of %s and %s (hyb2 plot_similarity_map), capped at the 95%% quantile (%g).",
 				ctx.LabelA, ctx.LabelB, result.Summary.SimilarityCap)}.SVG()
 		return svgFile(svg), nil
 	}

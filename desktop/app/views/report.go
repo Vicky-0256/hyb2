@@ -439,7 +439,7 @@ func reportReadTest(b core.Backend, pr *model.Project, e comparisonEntry, label 
 		x.SignificantFile = filepath.Join(pr.Path, filepath.FromSlash(rel))
 	}
 	x.CellsTotal = max(result.CellsTotal, int64(len(x.Cells)))
-	x.SimCells = cmpSimilarityCells(&result)
+	x.SimCells = cmpSimilarityCells(&result, cmpSimMin(&e))
 	// the folding energies, when computed (an older runtime may not know the operation)
 	if raw, err := b.ProjectOp(pr.Path, "read_energy", core.Obj{"comparison_id": e.ID}); err == nil {
 		var energy energyResult

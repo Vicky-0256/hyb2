@@ -8,10 +8,18 @@
 
 "use strict";
 
-importScripts(new URL("./support-kernels.js", self.location.href).href);
+const BUILD_QUERY = self.location && self.location.search ? self.location.search : "";
+function withBuildQuery(href) {
+  if (!BUILD_QUERY) return href;
+  const url = new URL(href);
+  if (!url.search) url.search = BUILD_QUERY;
+  return url.href;
+}
+
+importScripts(withBuildQuery(new URL("./support-kernels.js", self.location.href).href));
 const MAX_SEQUENCE_LENGTH = 3000;
 const ENGINE_DIRECTORY = new URL("./vendor/viennarna/", self.location.href).href;
-const ENGINE_GLUE_URL = new URL("vienna-rna.js", ENGINE_DIRECTORY).href;
+const ENGINE_GLUE_URL = withBuildQuery(new URL("vienna-rna.js", ENGINE_DIRECTORY).href);
 
 let enginePromise = null;
 
@@ -58,7 +66,10 @@ self.onmessage = async function (event) {
 
 async function getEngine() {
   if (!enginePromise) {
-    enginePromise = initialiseEngine();
+    enginePromise = initialiseEngine().catch(function (error) {
+      enginePromise = null;
+      throw error;
+    });
   }
   return enginePromise;
 }
@@ -83,7 +94,7 @@ async function initialiseEngine() {
   try {
     module = await factory({
       locateFile: function (file) {
-        return new URL(file, ENGINE_DIRECTORY).href;
+        return withBuildQuery(new URL(file, ENGINE_DIRECTORY).href);
       },
       print: function () {},
       printErr: function () {},

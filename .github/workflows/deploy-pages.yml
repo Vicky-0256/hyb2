@@ -14,6 +14,7 @@ on:
       - "data/**"
       - "requirements/**"
       - "scripts/**"
+      - "spec/**"
       - ".github/workflows/**"
   workflow_dispatch:
   workflow_call:

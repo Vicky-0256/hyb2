@@ -515,7 +515,12 @@ def _duplex_offsets(one: str, two: str):
     """RNAduplex returns a local interaction; offsets are relative to each full arm."""
     import RNA
 
-    hit = RNA.duplexfold(one, two)
+    prev_temp = RNA.cvar.temperature
+    RNA.cvar.temperature = 37.0
+    try:
+        hit = RNA.duplexfold(one, two)
+    finally:
+        RNA.cvar.temperature = prev_temp
     left, _, right = hit.structure.partition("&")
     opens = [k for k, ch in enumerate(left) if ch == "("]
     closes = [k for k, ch in enumerate(right) if ch == ")"]

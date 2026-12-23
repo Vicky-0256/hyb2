@@ -422,13 +422,21 @@ type energySummary struct {
 		Mismatches int     `json:"mismatches"`
 		Gaps       int     `json:"gaps"`
 	} `json:"alignment"`
-	Interactions    int                   `json:"interactions"`
-	Folded          int                   `json:"folded"`
-	Skipped         int                   `json:"skipped"`
-	ExcludedMissing int                   `json:"excluded_missing"`
-	Sides           map[string]energySide `json:"sides"`
-	Files           map[string]string     `json:"files"`
-	CreatedAt       string                `json:"created_at"`
+	Interactions     int                   `json:"interactions"`
+	Folded           int                   `json:"folded"`
+	Skipped          int                   `json:"skipped"`
+	SkippedAmbiguous int                   `json:"skipped_ambiguous"`
+	ExcludedMissing  int                   `json:"excluded_missing"`
+	Sides            map[string]energySide `json:"sides"`
+	Files            map[string]string     `json:"files"`
+	CreatedAt        string                `json:"created_at"`
+}
+
+func (s *energySummary) skippedNote() string {
+	if s.SkippedAmbiguous > 0 {
+		return fmt.Sprintf("%d skipped: %d ran off an end, %d ambiguous bases", s.Skipped, max(s.Skipped-s.SkippedAmbiguous, 0), s.SkippedAmbiguous)
+	}
+	return fmt.Sprintf("%d ran off an end", s.Skipped)
 }
 
 func (s *energySummary) model() string {
@@ -682,8 +690,8 @@ func energySVG(r *energyResult, labels [2]string, title string) string {
 		fig.svg(&b, left+float64(side)*(panelW+gap), top, 1)
 	}
 	s := r.Summary
-	note := fmt.Sprintf("%s of %s interactions with padj < %g folded (%d ran off an end); ViennaRNA %s %s, default model, 37 °C; %s fragments at the aligned positions.",
-		FormatNumber(int64(s.Folded)), FormatNumber(int64(s.Interactions)), s.Parameters.Padj, s.Skipped, nameOr(s.ViennaVersion, "?"), s.model(), labels[1])
+	note := fmt.Sprintf("%s of %s interactions with padj < %g folded (%s); ViennaRNA %s %s, default model, 37 °C; %s fragments at the aligned positions.",
+		FormatNumber(int64(s.Folded)), FormatNumber(int64(s.Interactions)), s.Parameters.Padj, s.skippedNote(), nameOr(s.ViennaVersion, "?"), s.model(), labels[1])
 	for i, line := range wrapText(note, 130) {
 		fmt.Fprintf(&b, `<text x="%s" y="%s" font-size="10" fill="%s">%s</text>`, svgNum(left), svgNum(height-26+float64(i)*13), svgMuted, svgText(line))
 	}

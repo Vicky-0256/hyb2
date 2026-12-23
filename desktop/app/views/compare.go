@@ -101,6 +101,7 @@ type comparisonSummary struct {
 	SizeFactors      []float64 `json:"size_factors"`
 	SimilarityCells  int64     `json:"similarity_cells"`
 	SimilarityCap    float64   `json:"similarity_cap"`
+	SimilarityFloor  float64   `json:"similarity_floor"`
 	// Normalization made the size factors: "hyb-target-rna" from
 	// LibrarySizes (each sample's .hyb records on its RNA), else
 	// median-of-ratios ("" in results saved before target-RNA sizes).
@@ -1265,24 +1266,21 @@ func (p *comparePage) similarityCard(c *ui.Context, e *comparisonEntry, result *
 			ui.Text(c, "This test was run before the similarity heatmap existed; run it again to get one.").TextColor(t.TextMuted)
 			return
 		}
+		minimum := cmpSimMin(e)
 		key := e.ID
 		if key != p.simKey {
 			p.simKey = key
 			length := float64(p.mapLength(e, result))
-			p.simHeat.SetCells(cmpSimilarityCells(result), length, length)
-		}
-		minimum := 1.0
-		if e.Parameters.SimMin != nil {
-			minimum = *e.Parameters.SimMin
+			p.simHeat.SetCells(cmpSimilarityCells(result, minimum), length, length)
 		}
 		note := fmt.Sprintf("Cells in both %s and %s", ctx.LabelA, ctx.LabelB)
 		if minimum > 1 {
 			note += fmt.Sprintf(" (count ≥ %g in each)", minimum)
 		}
-		note += fmt.Sprintf("; green = the smaller of the two summed counts, capped at the 95%% quantile (%g).", result.Summary.SimilarityCap)
+		note += fmt.Sprintf("; teal = the smaller of the two summed counts, capped at the 95%% quantile (%g).", result.Summary.SimilarityCap)
 		ui.Text(c, note).FontSize(FontSmall).TextColor(t.TextMuted)
 		TileGrid(c, 3, func() {
-			cmpStat(c, "Similar cells", FormatNumber(result.Summary.SimilarityCells), cmpGreen)
+			cmpStat(c, "Similar cells", FormatNumber(result.Summary.SimilarityCells), cmpTeal)
 			cmpStat(c, "Colour cap", fmt.Sprintf("%g", result.Summary.SimilarityCap), t.Text)
 		})
 		if n := int64(len(result.Similarity.X)); n < result.Summary.SimilarityCells {
@@ -1300,7 +1298,7 @@ func (p *comparePage) similarityCard(c *ui.Context, e *comparisonEntry, result *
 		default:
 			p.simHeat.Background = ui.Color{}
 		}
-		p.simHeat.Show(c.Key("cmp-sim-heat"), p.mapSide(), "Similarity heatmap: cells in both groups, green by the smaller count")
+		p.simHeat.Show(c.Key("cmp-sim-heat"), p.mapSide(), "Similarity heatmap: cells in both groups, white to teal by the smaller count")
 		ui.Row(c).Gap(Space2).Children(func() {
 			if ui.Button(c, "Export SVG…").Tooltip("Save the similarity heatmap as shown").Clicked() {
 				p.exportSimilaritySVG()
@@ -1309,29 +1307,7 @@ func (p *comparePage) similarityCard(c *ui.Context, e *comparisonEntry, result *
 	})
 }
 
-// cmpGreen is similarity_heatmap.R's forestgreen.
-var cmpGreen = ui.RGB(34, 139, 34)
-
-// cmpSimilarityCells colours the similar cells forestgreen by count / cap
-// (white at 0 on a light surface); weakest first so strong cells stay on top.
-func cmpSimilarityCells(result *comparisonResult) []widgets.Cell {
-	sim := result.Similarity
-	if sim == nil {
-		return nil
-	}
-	limit := math.Max(1, result.Summary.SimilarityCap)
-	out := make([]widgets.Cell, 0, len(sim.X))
-	for i := len(sim.X) - 1; i >= 0; i-- {
-		if i >= len(sim.Y) || i >= len(sim.Count) {
-			continue
-		}
-		ratio := math.Min(1, float64(sim.Count[i])/limit)
-		out = append(out, widgets.Cell{X: float64(sim.X[i]), Y: float64(sim.Y[i]), W: 10, H: 10,
-			Color: cmpGreen.Alpha(float32(0.06 + 0.94*ratio))})
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Color.A < out[j].Color.A })
-	return out
-}
+// Similarity colour scale and cell builder live in compare_similarity.go.
 
 // cmpTitleButton is a list item's title that selects it.
 func cmpTitleButton(c *ui.Context, title string) ui.Element {

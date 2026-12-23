@@ -114,14 +114,30 @@ def _fold_unique(folder: Folder, pairs: Sequence[Tuple[str, str]], cache: Dict[T
 
 def _vienna_chunk(pairs: Sequence[Tuple[str, str]]) -> List[float]:
     import RNA  # type: ignore
-    return [RNA.fold_compound(a + "&" + b).mfe_dimer()[1] for a, b in pairs]
+    saved = RNA.cvar.temperature
+    try:
+        RNA.cvar.temperature = 37.0
+        return [
+            RNA.fold_compound(a.upper().replace("T", "U") + "&" + b.upper().replace("T", "U")).mfe_dimer()[1]
+            for a, b in pairs
+        ]
+    finally:
+        RNA.cvar.temperature = saved
 
 
 def _cofold_cli_chunk(executable: str, pairs: Sequence[Tuple[str, str]]) -> List[Optional[float]]:
     if not pairs:
         return []
-    text = "".join(">p%d\n%s&%s\n" % (i, a, b) for i, (a, b) in enumerate(pairs))
-    done = subprocess.run([executable, "--noconv", "--noPS"], input=text, capture_output=True, text=True, check=True)
+    text = "".join(
+        ">p%d\n%s&%s\n" % (i, a.upper().replace("T", "U"), b.upper().replace("T", "U"))
+        for i, (a, b) in enumerate(pairs)
+    )
+    try:
+        done = subprocess.run([executable, "--noconv", "--noPS"], input=text, capture_output=True, text=True, check=True)
+    except OSError as error:
+        raise EnergyUnavailable("RNAcofold could not be started (%s): %s" % (executable, error)) from error
+    except subprocess.CalledProcessError as error:
+        raise EnergyUnavailable("RNAcofold failed with exit status %d." % error.returncode) from error
     values = [float(m) for m in re.findall(r"\(\s*(-?\d+\.\d+)\)\s*$", done.stdout, re.M)]
     if len(values) != len(pairs):
         raise EnergyUnavailable("RNAcofold returned %d energies for %d pairs" % (len(values), len(pairs)))
@@ -215,12 +231,17 @@ def _duplex_chunk(pairs: Sequence[Tuple[str, str]]) -> List[Optional[float]]:
     import RNA  # type: ignore
 
     values: List[Optional[float]] = []
-    for a, b in pairs:
-        if not a or not b:
-            values.append(None)
-            continue
-        hit = RNA.duplexfold(a.upper().replace("T", "U"), b.upper().replace("T", "U"))
-        values.append(_duplex_value(hit.energy, hit.structure))
+    saved = RNA.cvar.temperature
+    try:
+        RNA.cvar.temperature = 37.0
+        for a, b in pairs:
+            if not a or not b:
+                values.append(None)
+                continue
+            hit = RNA.duplexfold(a.upper().replace("T", "U"), b.upper().replace("T", "U"))
+            values.append(_duplex_value(hit.energy, hit.structure))
+    finally:
+        RNA.cvar.temperature = saved
     return values
 
 

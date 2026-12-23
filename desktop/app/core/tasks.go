@@ -1264,17 +1264,39 @@ func (s *Scheduler) Cancel(id, project string) (Obj, error) {
 		case <-e.exited:
 			// Already exited: the monitor finalizes it.
 		default:
-			if err := killTree(e.cmd.Process.Pid); err != nil {
+			if e.status != "cancelling" {
+				prevStatus, prevErr := e.status, e.err
+				cmd, pid, exited := e.cmd, e.cmd.Process.Pid, e.exited
+				// Mark cancelling before releasing the lock so monitor() classifies
+				// a process killed during killTree as cancelled (or succeeded if it
+				// already wrote result.json and exited 0), never as failed.
+				e.status = "cancelling"
+				e.err = &message
 				s.mu.Unlock()
-				return nil, err
-			}
-			// Active until the monitor has reaped the child and chosen
-			// between cancelled and succeeded.
-			e.status = "cancelling"
-			e.err = &message
-			if err := s.persist(e, id); err != nil {
-				s.mu.Unlock()
-				return nil, err
+				killErr := killTree(pid)
+				s.mu.Lock()
+				if killErr != nil {
+					stillActive := e.cmd == cmd
+					if stillActive {
+						select {
+						case <-exited:
+							stillActive = false
+						default:
+						}
+					}
+					if stillActive {
+						e.status, e.err = prevStatus, prevErr
+						s.mu.Unlock()
+						return nil, killErr
+					}
+				} else if e.cmd == cmd && e.status == "cancelling" {
+					// Active until the monitor has reaped the child and chosen
+					// between cancelled and succeeded.
+					if err := s.persist(e, id); err != nil {
+						s.mu.Unlock()
+						return nil, err
+					}
+				}
 			}
 		}
 	}
@@ -1303,6 +1325,7 @@ func (s *Scheduler) ShutdownAll() {
 	type taken struct {
 		id     string
 		e      *taskState
+		pid    int
 		exited chan struct{}
 		output any
 	}
@@ -1346,10 +1369,10 @@ func (s *Scheduler) ShutdownAll() {
 			if e.onFinish != nil {
 				finishes = append(finishes, finish{e.project, id, s.trackFinishLocked(e.onFinish)})
 			}
-			_ = killTree(e.cmd.Process.Pid)
+			pid := e.cmd.Process.Pid
 			// Taken from the monitor, which now only reaps the child.
 			e.cmd = nil
-			running = append(running, &taken{id: id, e: e, exited: e.exited})
+			running = append(running, &taken{id: id, e: e, pid: pid, exited: e.exited})
 		case e.afterSave != nil:
 			// Still unsaved: the next open registers what the next reader
 			// finds on disk once this process (the lock owner) exits.
@@ -1358,8 +1381,11 @@ func (s *Scheduler) ShutdownAll() {
 		}
 	}
 	s.mu.Unlock()
-	// Every child was killed at once; wait for them together (5 s in all),
-	// without the lock, so status reads and cancels still answer.
+	// Kill and wait for every child outside the lock so status reads and
+	// cancels still answer while process trees exit.
+	for _, r := range running {
+		_ = killTree(r.pid)
+	}
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	expired := false

@@ -327,6 +327,7 @@ def compare(contacts: Sequence[PathLike], names: Sequence[str], condition_one: S
         "interactions_down": len(interactions) - up,
         "similarity_cells": int(len(sim["x"])),
         "similarity_cap": sim["cap"],
+        "similarity_floor": sim["floor"],
         "normalization": normalization or ("median-of-ratios" if library_sizes is None else "supplied-target-rna"),
         "library_sizes": None if library_sizes is None else library_sizes.tolist(),
         "size_factors": [float(v) for v in res["sizeFactors"]],
@@ -361,7 +362,8 @@ def similarity(keys: np.ndarray, table: np.ndarray, condition_one: np.ndarray, m
     k = keys[keep]
     return {"x": (k // _SHIFT).astype(np.int64), "y": (k % _SHIFT).astype(np.int64), "count": count,
             "count_one": count_one[keep], "count_two": count_two[keep],
-            "cap": float(np.quantile(count, 0.95)) if len(count) else 0.0}
+            "cap": float(np.quantile(count, 0.95)) if len(count) else 0.0,
+            "floor": float(count.min()) if len(count) else 0.0}
 
 
 def read_similarity(path: PathLike, *, limit: Optional[int] = None) -> Dict[str, List[int]]:

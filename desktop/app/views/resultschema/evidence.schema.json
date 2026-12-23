@@ -96,7 +96,8 @@
           "contentKind": {
             "enum": [
               "database_metadata",
-              "literature_index"
+              "literature_index",
+              "external_ai_summary"
             ]
           },
           "query": {

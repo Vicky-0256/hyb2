@@ -25,7 +25,12 @@ from hyb2analysis.hybfile import raw_read_count  # noqa: E402
 from hyb2pipe import Options, awk, blast, collapse, energy, extsort, finalize, hybrids, inputs, run, sam, sam2hyb  # noqa: E402
 
 
+TESTDATA_SAM = ROOT / "data/testData.sam"
+HAS_TESTDATA_SAM = TESTDATA_SAM.is_file()
+
+
 class GoldenTest(unittest.TestCase):
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_testdata_sam_matches_legacy_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as tmp:
             packed = Path(tmp) / "testData.sam.gz"
@@ -162,13 +167,15 @@ class StageTest(unittest.TestCase):
                     source.write_bytes(text.encode())
                     self.assertTrue(inputs.needs_formatting(source))
                     self.assertEqual(inputs.format_reference(inputs.iter_lines(source)), expected)
+            dummy_sam = base / "reads.sam"
+            dummy_sam.write_text("@SQ\tSN:a\tLN:10\n")
             for name, text, error in (("comment", ">a|x\nAC\n#note\nGU\n", "comment"),
                                       ("duplicate", ">a|x\nAC\n>a|x\nGU\n", "duplicate FASTA ID")):
                 with self.subTest(name=name):
                     source = base / (name + ".fa")
                     source.write_text(text)
                     with self.assertRaises(ValueError) as caught:
-                        run(ROOT / "data/testData.sam", source, base / name)
+                        run(dummy_sam, source, base / name)
                     self.assertIn(error, str(caught.exception))
             with self.assertRaises(ValueError):
                 inputs.needs_formatting(base / "duplicate.fa")
@@ -470,7 +477,9 @@ class DuplexEnergyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, {"RNA": None}), \
                 mock.patch.object(energy.shutil, "which", lambda name: None):
             path = Path(tmp) / "in.sam"
-            path.write_text((ROOT / "data/testData.sam").read_text()[:20000])
+            sample_sam = (TESTDATA_SAM.read_text()[:20000] if HAS_TESTDATA_SAM
+                          else "@SQ\tSN:toy\tLN:160\nread_1\t0\ttoy\t1\t60\t20M\t*\t0\t0\t" + "ACGT" * 5 + "\t*\n")
+            path.write_text(sample_sam)
             with self.assertRaises(energy.EnergyUnavailable) as caught:
                 sam2hyb(path, ROOT / "data/Zika_18S_formatted.fasta", Path(tmp) / "out/x", Options(energy=True))
             self.assertIn("RNAduplex", str(caught.exception))
@@ -778,6 +787,7 @@ class DuplexRunTest(unittest.TestCase):
             import RNA
             self.assertEqual(record["version"], RNA.__version__)
 
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_energy_settings_resume_earlier_stages(self):
         from unittest import mock
         from hyb2pipe import pipeline as pipeline_module
@@ -829,6 +839,7 @@ class DuplexRunTest(unittest.TestCase):
             self.assertIn("blast", stages)
             self.assertIn("hybrids", stages)
 
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_resume_past_energy_needs_no_vienna(self):
         from unittest import mock
         from hyb2pipe import energy_stage_pending
@@ -881,7 +892,7 @@ class StreamingTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.filtered = list(sam.sam_filt(inputs.iter_lines(ROOT / "data/testData.sam")))
+        cls.filtered = list(sam.sam_filt(inputs.iter_lines(TESTDATA_SAM))) if HAS_TESTDATA_SAM else None
         cls.reference = list(inputs.iter_lines(ROOT / "data/Zika_18S_formatted.fasta"))
 
     def _compare(self, lines, options=Options(), folder=None):
@@ -898,6 +909,7 @@ class StreamingTest(unittest.TestCase):
         self.assertEqual(got[2], expected[2])
         return result
 
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_reads_out_of_order(self):
         # interleave blocks so reads reappear after their hybrids were called
         body = [line for line in self.filtered if not line.startswith("@")]
@@ -906,6 +918,7 @@ class StreamingTest(unittest.TestCase):
         shuffled = header + [line for pair in zip(blocks[::2], blocks[1::2] + [[]]) for block in pair for line in block[::-1]]
         self._compare(shuffled[:40000], Options(memory_mb=1))
 
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_energy_in_chunks_with_repeated_ids(self):
         body = [line for line in self.filtered if not line.startswith("@")][:30000]
         header = [line for line in self.filtered if line.startswith("@")]
@@ -960,6 +973,7 @@ class StreamingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(list(extsort.sort_records(iter(records), Path(tmp), 0.001)), sorted(records))
 
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_resume_skips_finished_stages(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out/testData"
@@ -991,6 +1005,7 @@ class StreamingTest(unittest.TestCase):
                 progress=lambda stage, detail: stages.append(stage))
             self.assertIn("blast", stages)
 
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_keep_sam_options(self):
         with tempfile.TemporaryDirectory() as tmp:
             none = run(ROOT / "data/testData.sam", ROOT / "data/Zika_18S_formatted.fasta", Path(tmp) / "a")
@@ -1075,7 +1090,13 @@ class CliTest(unittest.TestCase):
     def test_truncated_gzip_is_an_input_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             packed = Path(tmp) / "reads.sam.gz"
-            packed.write_bytes(gzip.compress((ROOT / "data/testData.sam").read_bytes())[:5000])
+            raw = (TESTDATA_SAM.read_bytes() if HAS_TESTDATA_SAM
+                   else b"@SQ\tSN:toy\tLN:160\n" + b"".join(
+                       f"read_{i}_1\t0\ttoy\t1\t60\t20M\t*\t0\t0\t{'ACGT' * 5}\t*\tAS:i:40\tNM:i:0\n".encode()
+                       for i in range(1, 500)
+                   ))
+            compressed = gzip.compress(raw)
+            packed.write_bytes(compressed[:min(5000, max(20, len(compressed) // 2))])
             status, err = self._main("-i", packed, "-d", ROOT / "data/Zika_18S_formatted.fasta", "-o", Path(tmp) / "o")
             self.assertEqual(status, 2)
             self.assertIn("error: %s: Compressed file ended" % packed, err)
@@ -1088,7 +1109,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertIn("warning: no hybrids found in", err)
 
-    @unittest.skipUnless(energy._vienna_version(), "ViennaRNA not installed")
+    @unittest.skipUnless(HAS_TESTDATA_SAM and energy._vienna_version(), "needs data/testData.sam and ViennaRNA")
     def test_warns_when_reference_lacks_a_gene_for_dg(self):
         with tempfile.TemporaryDirectory() as tmp:
             reads = Path(tmp) / "reads.sam"
@@ -1181,6 +1202,7 @@ class CliTest(unittest.TestCase):
                         self.assertIn(option, detail)
                         self.assertIn("from 4 to 31" if option == "--seed-length" else "positive integer", detail)
 
+    @unittest.skipUnless(HAS_TESTDATA_SAM, "data/testData.sam fixture not present")
     def test_scientific_blast_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out"
@@ -1226,7 +1248,7 @@ class CliTest(unittest.TestCase):
                     self.assertIn(message, err)
                     self.assertFalse(Path(str(out) + ".hyb").exists())
 
-    @unittest.skipUnless(inputs._tool("bowtie2-align-s", "bowtie2") and inputs._tool("bowtie2-build-s", "bowtie2-build"), "Bowtie2 not installed")
+    @unittest.skipUnless(HAS_TESTDATA_SAM and inputs._tool("bowtie2-align-s", "bowtie2") and inputs._tool("bowtie2-build-s", "bowtie2-build"), "needs data/testData.sam and Bowtie2")
     def test_fasta_reads_are_collapsed_and_counted_unless_already_collapsed(self):
         # Raw FASTA reads have no <rank>_<count> name, so they are collapsed and
         # renamed as FASTQ reads are; a read named >@... (as solexa2fasta.awk
@@ -1264,8 +1286,8 @@ class CliTest(unittest.TestCase):
         self.assertLessEqual(kept, set(names))
 
     # trim_adapters runs the cutadapt package of this Python, else cutadapt on the PATH
-    @unittest.skipUnless(inputs._tool("bowtie2-align-s", "bowtie2") and inputs._tool("bowtie2-build-s", "bowtie2-build")
-                         and (importlib.util.find_spec("cutadapt") or inputs._tool("cutadapt")), "needs Bowtie2 and cutadapt")
+    @unittest.skipUnless(HAS_TESTDATA_SAM and inputs._tool("bowtie2-align-s", "bowtie2") and inputs._tool("bowtie2-build-s", "bowtie2-build")
+                         and (importlib.util.find_spec("cutadapt") or inputs._tool("cutadapt")), "needs data/testData.sam, Bowtie2 and cutadapt")
     def test_reads_are_adapter_trimmed_before_collapsing(self):
         # Reads ending in the 3' adapter give the same .hyb as the same reads
         # trimmed by hand and mapped without trimming; reads under 18 nt
@@ -1288,7 +1310,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(result.counts["reads"], len(reads))  # the short read is gone
             self.assertIn("Reads written (passing filters):", (base / "py/out.cutadapt.log").read_text())
 
-    @unittest.skipUnless(inputs._tool("bowtie2-align-s", "bowtie2") and inputs._tool("bowtie2-build-s", "bowtie2-build"), "Bowtie2 not installed")
+    @unittest.skipUnless(HAS_TESTDATA_SAM and inputs._tool("bowtie2-align-s", "bowtie2") and inputs._tool("bowtie2-build-s", "bowtie2-build"), "needs data/testData.sam and Bowtie2")
     def test_fastq_path_maps_with_bowtie2(self):
         with tempfile.TemporaryDirectory() as tmp:
             reads = Path(tmp) / "reads.fastq"

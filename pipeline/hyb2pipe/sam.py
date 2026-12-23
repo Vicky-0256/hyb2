@@ -232,6 +232,8 @@ def _blast_line(arr: List[str], flag: str, dblen: int) -> str:
     else:
         align_start, align_end = len_read, 0
     len_align = align_end - align_start
+    if len_align <= 0:
+        raise ValueError("SAM alignment has zero aligned length (CIGAR: %s)" % cigar)
     ref_start = int(arr[3])
     if flag == "f":
         ref_end = ref_start + ref_len - 1
@@ -239,9 +241,15 @@ def _blast_line(arr: List[str], flag: str, dblen: int) -> str:
         ref_end = ref_start
         ref_start = ref_start + ref_len - 1
         align_start, align_end = len_read - align_end, len_read - align_start
-    mismatches = int([x for x in arr if x.startswith("NM:i:")][0].split("NM:i:")[1])
+    nm_tag = next((x for x in arr[11:] if x.startswith("NM:i:")), None)
+    if nm_tag is None:
+        raise ValueError("SAM record %s is missing required NM:i: tag" % arr[0])
+    mismatches = int(nm_tag.split("NM:i:", 1)[1])
     identity = ((abs(align_end - align_start) - mismatches) / float(len_align)) * 100
-    align_score = int(re.split(r"AS:i:", [x for x in arr if x.startswith("AS:i:")][0])[1])
+    as_tag = next((x for x in arr[11:] if x.startswith("AS:i:")), None)
+    if as_tag is None:
+        raise ValueError("SAM record %s is missing required AS:i: tag" % arr[0])
+    align_score = int(as_tag.split("AS:i:", 1)[1])
     n, m = dblen, len_read
     np_ = n - log(0.46 * n * m) / 0.85
     mp = m - log(0.46 * n * m) / 0.85

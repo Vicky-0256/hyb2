@@ -267,7 +267,11 @@ def fold(sequence: str, params: Dict[str, Any], hard_pairs: Sequence[Tuple[int, 
         # every table: another temperature recomputes them from the .dh/.dg files (newtemp)
         for table in tables.iterdir():
             if table.is_file():
-                os.symlink(table, directory / table.name)
+                dest = directory / table.name
+                try:
+                    os.symlink(table, dest)
+                except OSError:
+                    shutil.copy2(table, dest)
         # 60 per line: nafold (Fortran) finds no folding in a long single line
         lines = "".join(sequence[k:k + 60] + "\n" for k in range(0, len(sequence), 60))
         (directory / "s.seq").write_text(">s\n" + lines)

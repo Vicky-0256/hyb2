@@ -197,22 +197,19 @@ func barPicker(e ui.Element, width, maxWidth float32) ui.Element {
 }
 
 func (a *App) referencePicker(c *ui.Context) {
-	var labels []string
-	ids := map[string]string{}
+	refs := a.Project.References
+	if len(refs) == 0 {
+		return
+	}
+	labels := dataRefLabels(refs)
+	ids := make(map[string]string, len(refs))
 	current := ""
-	for _, r := range a.Project.References {
-		label := r.Label
-		if label == "" {
-			label = r.ID
-		}
-		labels = append(labels, label)
+	for i, r := range refs {
+		label := labels[i]
 		ids[label] = r.ID
 		if r.ID == a.Selected.ReferenceID {
 			current = label
 		}
-	}
-	if len(labels) == 0 {
-		return
 	}
 	width, _, _, showLabel := a.barWidths()
 	if showLabel {

@@ -21,6 +21,7 @@ import numpy as np
 
 BAND = 300
 MAX_LENGTH = 400_000
+MAX_TRACE_CELLS = 256_000_000
 MATCH, MISMATCH, GAP = 2, -1, -3
 _NEG = -(1 << 40)
 _VALID = _NEG // 2
@@ -74,8 +75,15 @@ def align(source: str, target: str) -> Map:
         return identity_map(n)
     if n > MAX_LENGTH or m > MAX_LENGTH:
         raise ValueError("sequences longer than 400,000 nt are not aligned")
+    if not a.isascii() or not b.isascii():
+        raise ValueError("sequences must contain ASCII characters only")
     w = BAND + abs(n - m)
     width = 2 * w + 2
+    if (n + 1) * width > MAX_TRACE_CELLS:
+        raise ValueError(
+            f"sequences are too different in length for banded alignment "
+            f"({n:,} nt vs {m:,} nt requires {(n + 1) * width:,} DP cells, limit {MAX_TRACE_CELLS:,})"
+        )
 
     def lo(i: int) -> int:
         return max(0, i * m // n - w)

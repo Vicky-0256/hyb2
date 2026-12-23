@@ -381,7 +381,7 @@ func TestCompareSimilarityHeatmap(t *testing.T) {
 	a.Navigate("compare", nil)
 	csSettle(a, tt)
 	for _, text := range []string{"Similarity heatmap", "Similar cells", "40",
-		"(count ≥ 10 in each); green = the smaller of the two summed counts, capped at the 95% quantile (40)."} {
+		"(count ≥ 10 in each); teal = the smaller of the two summed counts, capped at the 95% quantile (40)."} {
 		if !tt.HasText(text) && !strings.Contains(strings.Join(tt.Texts(), "\n"), text) {
 			t.Fatalf("lacks %q: %q", text, tt.Texts())
 		}
@@ -390,12 +390,33 @@ func TestCompareSimilarityHeatmap(t *testing.T) {
 	if len(cells) != 3 {
 		t.Fatalf("similarity cells %d", len(cells))
 	}
-	// weakest first; capped at the 95% quantile, so 80 and 40 are equally strong
-	if cells[0].X != 20 || cells[0].Color.A >= cells[1].Color.A || cells[1].Color.A != cells[2].Color.A {
+	// weakest first (white at floor); capped at the 95% quantile, so 80 and 40 are equally strong (cmpTeal)
+	if cells[0].X != 20 || cells[0].Color != ui.RGB(255, 255, 255) || cells[1].Color != cells[2].Color {
 		t.Fatalf("cells %+v", cells)
 	}
-	if cells[2].Color.R != cmpGreen.R || cells[2].Color.G != cmpGreen.G {
-		t.Fatalf("colour %+v", cells[2].Color)
+	if cells[2].Color != cmpTeal {
+		t.Fatalf("colour %+v, want %+v", cells[2].Color, cmpTeal)
+	}
+	// Truncated top-N view (as in Report): all returned counts are at/above cap,
+	// so the full-data floor (or similarity_min fallback) keeps them at cmpTeal.
+	truncated := &comparisonResult{
+		Summary: comparisonSummary{SimilarityCells: 500, SimilarityCap: 40, SimilarityFloor: 10},
+		Similarity: &struct {
+			X     []int `json:"x"`
+			Y     []int `json:"y"`
+			Count []int `json:"count"`
+		}{X: []int{100, 200}, Y: []int{300, 400}, Count: []int{80, 40}},
+	}
+	for _, cell := range cmpSimilarityCells(truncated, 10) {
+		if cell.Color != cmpTeal {
+			t.Fatalf("truncated cell %+v, want %+v", cell, cmpTeal)
+		}
+	}
+	truncated.Summary.SimilarityFloor = 0 // legacy summary without similarity_floor
+	for _, cell := range cmpSimilarityCells(truncated, 10) {
+		if cell.Color != cmpTeal {
+			t.Fatalf("legacy truncated cell %+v, want %+v", cell, cmpTeal)
+		}
 	}
 	snapshot(t, tt, "compare-similarity")
 }

@@ -15,6 +15,7 @@ on:
       - "scripts/build/fold-text.js"
       - "scripts/build/cplfold-settings.js"
       - "pipeline/hyb2analysis/**"
+      - "spec/**"
       - ".github/workflows/desktop-native.yml"
   workflow_dispatch:
 

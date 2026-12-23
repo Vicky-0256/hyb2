@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from typing import BinaryIO, Iterable, List, Optional, Tuple, Union
+from typing import BinaryIO, Dict, Iterable, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -106,12 +106,14 @@ def bwk_order(hashes: np.ndarray) -> np.ndarray:
 # fast path
 
 
-def _iter_matching(handle: BinaryIO, gene: bytes):
+def _iter_matching(handle: BinaryIO, gene: bytes, skipped: Optional[Dict[str, int]] = None):
     """Yield validated (s1, e1, s2, e2), as the web and index readers do."""
     for line in hybfile.lines(handle):
         try:
             rec = hybfile.parse(line)
         except ValueError:
+            if skipped is not None:
+                skipped["invalid"] = skipped.get("invalid", 0) + 1
             continue
         if rec is None or rec.gene1 != gene or rec.gene2 != gene:
             continue
@@ -123,7 +125,7 @@ def _iter_matching(handle: BinaryIO, gene: bytes):
         yield rec.start1, rec.end1, rec.start2, rec.end2
 
 
-def _count_dense(path: PathLike, gene: bytes):
+def _count_dense(path: PathLike, gene: bytes, skipped: Optional[Dict[str, int]] = None):
     """Return (x, y, count, first_touch) arrays for the touched cells, in bin units."""
     rows = cols = 0
     counts = np.zeros((0, 0), dtype=np.int64)
@@ -174,7 +176,7 @@ def _count_dense(path: PathLike, gene: bytes):
     batch: List[Tuple[int, int, int, int]] = []
     cells = 0
     with open(path, "rb") as handle:
-        for s1, e1, s2, e2 in _iter_matching(handle, gene):
+        for s1, e1, s2, e2 in _iter_matching(handle, gene, skipped):
             size = (e1 // BIN_SIZE - s1 // BIN_SIZE + 1) * (e2 // BIN_SIZE - s2 // BIN_SIZE + 1)
             if batch and (len(batch) >= _CHUNK or cells + size > _BATCH_CELLS):
                 flush(batch)
@@ -188,8 +190,8 @@ def _count_dense(path: PathLike, gene: bytes):
     return x, y, counts.reshape(-1)[touched], first.reshape(-1)[touched]
 
 
-def _contact_lines_fast(path: PathLike, gene: bytes) -> Iterable[bytes]:
-    x, y, count, first = _count_dense(path, gene)
+def _contact_lines_fast(path: PathLike, gene: bytes, skipped: Optional[Dict[str, int]] = None) -> Iterable[bytes]:
+    x, y, count, first = _count_dense(path, gene, skipped)
     insertion = np.argsort(first, kind="stable")
     x, y, count = x[insertion] * BIN_SIZE, y[insertion] * BIN_SIZE, count[insertion]
     keys = [b"%d\t%d" % pair for pair in zip(x.tolist(), y.tolist())]
@@ -202,10 +204,10 @@ def _contact_lines_fast(path: PathLike, gene: bytes) -> Iterable[bytes]:
 # exact fallback: line-by-line port of plot_hybrids_3.awk
 
 
-def _contact_lines_reference(path: PathLike, gene: bytes) -> Iterable[bytes]:
+def _contact_lines_reference(path: PathLike, gene: bytes, skipped: Optional[Dict[str, int]] = None) -> Iterable[bytes]:
     order: dict = {}
     with open(path, "rb") as handle:
-        for arms in _iter_matching(handle, gene):
+        for arms in _iter_matching(handle, gene, skipped):
             a, b, e, f = (value // BIN_SIZE * BIN_SIZE for value in arms)
             for i in range(a, b + 1, BIN_SIZE) if b >= a else ():
                 for j in range(e, f + 1, BIN_SIZE) if f >= e else ():
@@ -215,15 +217,26 @@ def _contact_lines_reference(path: PathLike, gene: bytes) -> Iterable[bytes]:
     return (keys[k] + b"\t%d" % order[keys[k]] for k in bwk_order(_hash_keys(keys)).tolist())
 
 
-def contact_lines(hyb: PathLike, gene_id: str, *, exact_fallback_only: bool = False) -> Iterable[bytes]:
+def contact_lines(
+    hyb: PathLike,
+    gene_id: str,
+    *,
+    exact_fallback_only: bool = False,
+    skipped: Optional[Dict[str, int]] = None,
+) -> Iterable[bytes]:
     """The ``x<TAB>y<TAB>count`` lines of contact.txt, in legacy order."""
     gene = gene_id.encode("utf-8")
     if not exact_fallback_only:
+        fast_skipped: Optional[Dict[str, int]] = {} if skipped is not None else None
         try:
-            return _contact_lines_fast(hyb, gene)
+            lines = _contact_lines_fast(hyb, gene, fast_skipped)
+            if skipped is not None and fast_skipped:
+                for key, value in fast_skipped.items():
+                    skipped[key] = skipped.get(key, 0) + value
+            return lines
         except _Fallback:
             pass
-    return _contact_lines_reference(hyb, gene)
+    return _contact_lines_reference(hyb, gene, skipped)
 
 
 def _atomic_writer(out: Path):
@@ -232,7 +245,13 @@ def _atomic_writer(out: Path):
     return os.fdopen(fd, "wb", buffering=1 << 20), Path(tmp)
 
 
-def write_contact(hyb: PathLike, gene_id: str, out: Optional[PathLike] = None) -> Path:
+def write_contact(
+    hyb: PathLike,
+    gene_id: str,
+    out: Optional[PathLike] = None,
+    *,
+    skipped: Optional[Dict[str, int]] = None,
+) -> Path:
     """Write contact.txt in legacy order, counting only valid HYB records."""
     target = Path(out) if out is not None else contact_path(hyb, gene_id)
     handle, tmp = _atomic_writer(target)
@@ -240,7 +259,7 @@ def write_contact(hyb: PathLike, gene_id: str, out: Optional[PathLike] = None) -
         with handle:
             handle.write(b"# hybrids between %s and %s\n" % (gene_id.encode("utf-8"), gene_id.encode("utf-8")))
             first = True
-            for line in contact_lines(hyb, gene_id):
+            for line in contact_lines(hyb, gene_id, skipped=skipped):
                 if first:  # sed '2s/^/x\ty\tcount\n/' only fires when there is a line 2
                     handle.write(b"x\ty\tcount\n")
                     first = False

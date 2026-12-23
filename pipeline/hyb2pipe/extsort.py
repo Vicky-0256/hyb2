@@ -73,6 +73,7 @@ class SortedRecords:
             self._runs.append(_write_run(self._run_dir(), chunk, len(self._runs)))
         del chunk
         # keep the final merge's fan-in bounded (open files, heap size)
+        next_run = len(self._runs)
         while len(self._runs) > _FAN_IN:
             merged: List[Path] = []
             for start in range(0, len(self._runs), _FAN_IN):
@@ -80,8 +81,8 @@ class SortedRecords:
                 if len(group) == 1:
                     merged.append(group[0])
                     continue
-                target = _write_run(self._run_dir(), heapq.merge(*[_read_run(p) for p in group]),
-                                    10 ** 5 + len(merged) + start)
+                target = _write_run(self._run_dir(), heapq.merge(*[_read_run(p) for p in group]), next_run)
+                next_run += 1
                 for path in group:
                     path.unlink()
                 merged.append(target)

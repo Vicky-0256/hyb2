@@ -28,14 +28,14 @@ def main():
 
     try:
         gene, sequence = reference_sequence(args.reference.resolve(strict=True), args.gene)
+        if not sequence:
+            raise ValueError('empty reference sequence')
         start = 1 if args.start is None else args.start
         end = len(sequence) if args.end is None else args.end
         if args.start is not None or args.end is not None:
             validate_window(start, end, len(sequence))
         if end - start + 1 > iris.MAX_IRIS_NT:
             raise ValueError(f'IRIS region exceeds {iris.MAX_IRIS_NT} nt')
-        if not sequence:
-            raise ValueError('empty reference sequence')
         params = iris.parameters(dict(K=args.K, C=args.C, fraction=args.fraction, kRange=' '.join(args.stem_lengths or [])))
         arms, diagnosis = iris.region_arms([path.resolve(strict=True) for path in args.hyb], gene, sequence, start, end)
         if not arms:

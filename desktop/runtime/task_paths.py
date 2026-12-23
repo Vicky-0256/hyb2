@@ -165,7 +165,8 @@ def evidence_inputs(project: Path, request: Dict[str, Any]) -> Dict[str, Any]:
     if entry is None:
         # An explicit file uses its own registered matches, never those of a
         # different reference that happens to be assigned to the samples.
-        same_file = [r for r in references.values() if project / r["path"] == reference_path]
+        same_file = [r for r in references.values()
+                     if r.get("path") and (project / Path(r["path"]).expanduser()).resolve() == reference_path]
         choices = [r for r in same_file if r["id"] in reference_ids] or same_file
         if len(choices) > 1:
             raise ValueError("the FASTA is registered as several references; select samples of one reference")

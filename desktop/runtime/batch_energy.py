@@ -179,22 +179,27 @@ def fold_pairs(pairs: List[Tuple[str, str]], engine: str = "rnaduplex"
         raise ValueError(ENGINES[engine]["name"] + " needs the ViennaRNA Python package") from error
 
     results = []
-    for one, two in pairs:
-        if engine == "rnaduplex":
-            hit = RNA.duplexfold(one, two)
-            left, _, right = hit.structure.partition("&")
-            opens = [i for i, base in enumerate(left) if base == "("]
-            closes = [j for j, base in enumerate(right) if base == ")"]
-            offsets = [(hit.i - len(left) + i + 1, hit.j + j) for i, j in zip(opens, reversed(closes))]
-            energy = None if not offsets and math.isfinite(hit.energy) else round(float(hit.energy), 2)
-        else:
-            structure, value = RNA.cofold(one + "&" + two)
-            energy = round(float(value), 2)
-            # ViennaRNA returns an empty structure for two single nucleotides.
-            partner = RNA.ptable(structure.replace("&", "")) if structure else []
-            offsets = [(i, partner[i] - len(one)) for i in range(1, len(one) + 1)
-                       if partner and partner[i] > len(one)]
-        results.append((energy, offsets))
+    saved = RNA.cvar.temperature
+    RNA.cvar.temperature = 37.0
+    try:
+        for one, two in pairs:
+            if engine == "rnaduplex":
+                hit = RNA.duplexfold(one, two)
+                left, _, right = hit.structure.partition("&")
+                opens = [i for i, base in enumerate(left) if base == "("]
+                closes = [j for j, base in enumerate(right) if base == ")"]
+                offsets = [(hit.i - len(left) + i + 1, hit.j + j) for i, j in zip(opens, reversed(closes))]
+                energy = None if not offsets and math.isfinite(hit.energy) else round(float(hit.energy), 2)
+            else:
+                structure, value = RNA.cofold(one + "&" + two)
+                energy = round(float(value), 2)
+                # ViennaRNA returns an empty structure for two single nucleotides.
+                partner = RNA.ptable(structure.replace("&", "")) if structure else []
+                offsets = [(i, partner[i] - len(one)) for i in range(1, len(one) + 1)
+                           if partner and partner[i] > len(one)]
+            results.append((energy, offsets))
+    finally:
+        RNA.cvar.temperature = saved
     return results
 
 

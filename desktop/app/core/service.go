@@ -1,14 +1,10 @@
 package core
 
-// Service implements Backend: the request building, validation and lane of
-// the Tauri commands of desktop/src-tauri/src/main.rs that views use.
-//
-// Intentionally dropped with the webview: the asset-protocol scope that
-// project_open granted (views read project files directly) and
-// file_save_dialog's base64 payload (views write files themselves after
-// mygo.Dialog.Save). Native dialogs are the views' business. Commands no
-// view called are not served: project_validate, project_import_input_dialog,
-// project_read_input, project_save_analysis_run and cplfold_predict.
+// Service implements Backend: request building, operation allowlists,
+// sidecar lane routing, and background task scheduling for the native
+// desktop views. Native file dialogs and direct project-file reads belong
+// to the views; the bridge serves only the allowlisted project, analysis,
+// and task operations.
 
 import (
 	"errors"
@@ -42,8 +38,10 @@ var AnalysisOperations = []string{
 	"analysis_reference_matching",
 }
 
-// ProjectOperations are the short control-lane operations on project.json;
-// Python validates the rest.
+// ProjectOperations are the allowlisted operations on a project; Python
+// validates the payload. Fast metadata/mutation operations run on the
+// control lane, while heavy read-only operations in ComputeProjectOperations
+// run on the compute lane so they do not block short UI queries.
 var ProjectOperations = []string{
 	"add_reference",
 	"update_reference",
@@ -84,6 +82,27 @@ var ProjectOperations = []string{
 	// The bundled example data set, copied into an empty project
 	// (desktop/runtime/example.py).
 	"add_example_data",
+}
+
+// ComputeProjectOperations is the read-only subset of ProjectOperations that
+// can parse large result files, compute 2-D layouts, align sequences, or walk
+// data folders. Routing them to the compute sidecar keeps the control lane
+// responsive for manifest reads and writes.
+var ComputeProjectOperations = []string{
+	"read_comparison",
+	"read_structure",
+	"read_energy",
+	"structure_regions",
+	"structure_layout",
+	"seqmap_align",
+	"scan_data_folder",
+}
+
+func projectOpLane(operation string) Lane {
+	if slices.Contains(ComputeProjectOperations, operation) {
+		return Compute
+	}
+	return Control
 }
 
 // ServiceOptions configures a Service.
@@ -206,7 +225,7 @@ func (s *Service) CreateProject(path, name, description string) (Obj, error) {
 	return s.call(Control, Obj{"operation": "create_project", "path": path, "name": name, "description": description})
 }
 
-// OpenProject is project_open (without the asset scope, see above).
+// OpenProject opens a project manifest and recovers any pending task registrations.
 func (s *Service) OpenProject(path string) (Obj, error) {
 	request := Obj{"operation": "open_project", "path": path, "check_files": false}
 	opened, err := s.call(Control, request)
@@ -266,7 +285,7 @@ func (s *Service) ProjectOp(path, operation string, payload Obj) (Obj, error) {
 	if request, err = projectOpRequest(request); err != nil {
 		return nil, err
 	}
-	return s.call(Control, request)
+	return s.call(projectOpLane(operation), request)
 }
 
 // taskEnv is a task process's environment beyond the app's own: the

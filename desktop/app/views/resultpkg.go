@@ -503,9 +503,20 @@ func buildResultRecord(d *reportData, now time.Time) *rpRecord {
 		steps["literature_search"].Scope = strPtr("Cards added to the report by the researcher")
 	}
 	for i, e := range d.Evidence {
-		r.Evidence = append(r.Evidence, map[string]any{"id": fmt.Sprintf("E%02d", i+1), "source": e.Title, "contentKind": "database_metadata",
+		kind := e.ContentKind
+		if kind != "database_metadata" && kind != "literature_index" && kind != "external_ai_summary" {
+			kind = "database_metadata"
+		}
+		nature := "database annotation (background, not validation)"
+		switch kind {
+		case "external_ai_summary":
+			nature = "external AI literature summary (background, not validation)"
+		case "literature_index":
+			nature = "literature index (a mention, not evidence)"
+		}
+		r.Evidence = append(r.Evidence, map[string]any{"id": fmt.Sprintf("E%02d", i+1), "source": e.Title, "contentKind": kind,
 			"query": e.Query, "status": e.Status, "retrievedAt": e.Retrieved, "review": map[string]any{"state": rpReviewState(e.Review), "note": rpNull(e.Note)},
-			"evidenceNature": "database annotation (background, not validation)", "citationsVerified": false, "sourceUrl": rpNull(e.SourceURL)})
+			"evidenceNature": nature, "citationsVerified": false, "sourceUrl": rpNull(e.SourceURL)})
 	}
 
 	// scopes of the counting steps

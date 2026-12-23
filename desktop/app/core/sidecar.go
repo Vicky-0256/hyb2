@@ -1,7 +1,6 @@
 // Package core is the desktop shell's link to the Python runtime: the two
 // persistent bridge sidecars, the task scheduler, preferences and the
-// operation allowlists. It mirrors desktop/src-tauri (contract C1 and the
-// R6 scheduler) so the Python side is unchanged.
+// operation allowlists (bridge contract C1 and task scheduler R6).
 package core
 
 import (

@@ -729,9 +729,14 @@
         return;
       }
       const rect = host.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        width = 0;
+        height = 0;
+        return;
+      }
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = Math.max(1, rect.width);
-      height = Math.max(1, rect.height);
+      width = rect.width;
+      height = rect.height;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       draw(performance.now());
@@ -765,18 +770,18 @@
     // Geometry ------------------------------------------------------
 
     function geometry() {
-      const padX = 22;
+      const padX = Math.min(22, width * 0.15);
       const base = Math.round(height * 0.5);
-      const step = (width - padX * 2) / (N - 1);
+      const step = Math.max(0, (width - padX * 2) / (N - 1));
       return { padX: padX, base: base, step: step, x: function (i) { return padX + i * step; } };
     }
 
     function arcShape(g, i, j, above) {
       const x1 = g.x(i);
       const x2 = g.x(j);
-      const rx = (x2 - x1) / 2;
-      const room = above ? g.base - 26 : height - g.base - 26;
-      const ry = Math.min(room, rx * (above ? 0.9 : 0.62));
+      const rx = Math.max(0, (x2 - x1) / 2);
+      const room = Math.max(0, above ? g.base - 26 : height - g.base - 26);
+      const ry = Math.max(0, Math.min(room, rx * (above ? 0.9 : 0.62)));
       return { cx: x1 + rx, rx: rx, ry: ry };
     }
 
@@ -787,7 +792,7 @@
     // Drawing --------------------------------------------------------
 
     function draw(now) {
-      if (!ctx || !width) {
+      if (!ctx || width <= 0 || height <= 0) {
         return;
       }
       const reduced = motionReduced();
@@ -800,7 +805,7 @@
       // Hover target: nearest nucleotide and the arc it belongs to.
       let probeIndex = -1;
       let focus = null;
-      if (pointer) {
+      if (pointer && g.step > 0) {
         probeIndex = Math.round((pointer.x - g.padX) / g.step);
         probeIndex = Math.max(0, Math.min(N - 1, probeIndex));
         const below = pointer.y > g.base;
@@ -839,6 +844,9 @@
         }
         arrived += 1;
         const s = arcShape(g, read.i, read.j, false);
+        if (s.rx <= 0 || s.ry * t <= 0) {
+          return;
+        }
         const fresh = Math.max(0, 1 - (elapsed - read.arrive) / 500);
         const supports = focusStem >= 0 && read.stem === focusStem;
         const isFocus = focus && focus.below && focus.arc === read;
@@ -865,6 +873,9 @@
           return;
         }
         const s = arcShape(g, arc.i, arc.j, true);
+        if (s.rx <= 0 || s.ry <= 0) {
+          return;
+        }
         const highlighted = focusStem === arc.stem;
         const dim = focus && !highlighted;
         ctx.globalAlpha = dim ? 0.18 : (arc.outer ? 0.95 : 0.55);

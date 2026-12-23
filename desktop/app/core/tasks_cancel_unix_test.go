@@ -81,7 +81,7 @@ func TestCancelOutcomeNeverChanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if snap["status"] == "cancelled" {
+		if snap["status"] == "cancelled" && !finished(snap) {
 			t.Fatalf("run %d: cancelled before the child was reaped: %v", i, snap)
 		}
 		if snap["status"] == "cancelling" && finished(snap) {

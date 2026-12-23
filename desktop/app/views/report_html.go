@@ -109,7 +109,7 @@ func (d *reportData) withChoices(ch reportChoices) *reportData {
 	for _, x := range d.Tests {
 		if ch.omitted("comparison") {
 			x.SimCells = nil
-			x.Summary.SimilarityCells, x.Summary.SimilarityCap = 0, 0
+			x.Summary.SimilarityCells, x.Summary.SimilarityCap, x.Summary.SimilarityFloor = 0, 0, 0
 		}
 		if ch.omitted("folding_energy") {
 			x.Energy = nil
@@ -121,7 +121,8 @@ func (d *reportData) withChoices(ch reportChoices) *reportData {
 			x = reportTest{ID: x.ID, LabelA: x.LabelA, LabelB: x.LabelB, Length: x.Length,
 				RNAX: x.RNAX, RNAY: x.RNAY, Datasets: x.Datasets,
 				SimCells: x.SimCells, Energy: x.Energy, Summary: comparisonSummary{
-					SimilarityCells: x.Summary.SimilarityCells, SimilarityCap: x.Summary.SimilarityCap}}
+					SimilarityCells: x.Summary.SimilarityCells, SimilarityCap: x.Summary.SimilarityCap,
+					SimilarityFloor: x.Summary.SimilarityFloor}}
 		}
 		out.Tests = append(out.Tests, x)
 	}
@@ -238,7 +239,7 @@ type reportStructure struct {
 type reportEvidence struct {
 	Title, Boundary, Query, Retrieved, Status string
 	Result, Review, Note, Citations, Text     string
-	SourceURL                                 string
+	SourceURL, ContentKind                    string
 }
 
 // Facts are the card's label / value lines.
@@ -261,7 +262,7 @@ const reportEvidenceNote = "Background material from external sources, kept as r
 func newReportEvidence(card *model.EvidenceCard, structures []reportStructure) reportEvidence {
 	e := reportEvidence{Title: card.SourceProvider + " · " + card.SourceTool, Boundary: researchHeading(card),
 		Query: researchQuery(card), Status: researchCardLabel(card), Review: researchReview(card.Review),
-		Text: card.Text(), SourceURL: researchSourceURL(card)}
+		Text: card.Text(), SourceURL: researchSourceURL(card), ContentKind: card.ContentKind}
 	e.Retrieved = "not retrieved"
 	if card.RetrievedAt != nil && *card.RetrievedAt != "" {
 		e.Retrieved = FormatTime(*card.RetrievedAt)
@@ -738,7 +739,7 @@ func (x *reportTest) similarityFigure(id string) (template.HTML, string) {
 	length := float64(max(x.Length, 1))
 	svg, drawn, _ := heatSVG{Cells: x.SimCells, View: widgets.Window{X0: 0, X1: length, Y0: 0, Y1: length}, Size: 360,
 		MaxCells: reportMaxCells, MinCellPx: 2.5, ID: id, XLabel: "Arm 1 (nt)", YLabel: "Arm 2 (nt)"}.SVG()
-	caption := fmt.Sprintf("Similarity heatmap (hyb2 plot_similarity_map): cells in both %s and %s; green = the smaller summed count, capped at the 95%% quantile (%g).",
+	caption := fmt.Sprintf("Similarity heatmap (hyb2 plot_similarity_map): cells in both %s and %s; teal = the smaller summed count, capped at the 95%% quantile (%g).",
 		x.LabelA, x.LabelB, x.Summary.SimilarityCap)
 	if total := max(x.Summary.SimilarityCells, int64(len(x.SimCells))); int64(drawn) < total {
 		caption += fmt.Sprintf(" The %s strongest of %s cells are drawn.", FormatNumber(int64(drawn)), FormatNumber(total))

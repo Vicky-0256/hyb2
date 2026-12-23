@@ -592,8 +592,8 @@ func (p *comparePage) energyCard(c *ui.Context, e *comparisonEntry, ctx cmpConte
 				})
 			}
 		})
-		note := fmt.Sprintf("%s of %s interactions with padj < %g folded (%d ran off an end) · %d nt fragments · ViennaRNA %s",
-			FormatNumber(int64(sum.Folded)), FormatNumber(int64(sum.Interactions)), sum.Parameters.Padj, sum.Skipped, sum.Parameters.Length, nameOr(sum.ViennaVersion, "?"))
+		note := fmt.Sprintf("%s of %s interactions with padj < %g folded (%s) · %d nt fragments · ViennaRNA %s",
+			FormatNumber(int64(sum.Folded)), FormatNumber(int64(sum.Interactions)), sum.Parameters.Padj, sum.skippedNote(), sum.Parameters.Length, nameOr(sum.ViennaVersion, "?"))
 		if sum.Alignment != nil {
 			note += fmt.Sprintf(" · %s positions by alignment (%.1f%% identity)", labels[1], 100*sum.Alignment.Identity)
 		}

@@ -84,7 +84,8 @@ func ResolveBridge(resources string, dev bool, repo string) (*Bridge, error) {
 	return nil, errors.New("Native runtime is not bundled. Rebuild or reinstall HYB2 Desktop with the runtime resources.")
 }
 
-// Lane picks the sidecar: short project operations or analysis queries.
+// Lane picks the sidecar: Control for fast project metadata/mutations,
+// Compute for analysis queries and heavy read-only project operations.
 type Lane int
 
 const (
@@ -149,9 +150,8 @@ func NewRuntimeWith(b Bridge, cacheDir string, env ...string) (*Runtime, error) 
 	}, nil
 }
 
-// Call sends a request on a lane. Like the Tauri shell, a response with
-// ok=false is an error unless its status is "unavailable", which the UI
-// shows itself.
+// Call sends a request on a lane. A response with ok=false is returned as
+// an error unless its status is "unavailable", which the UI displays directly.
 func (r *Runtime) Call(lane Lane, request map[string]any) (map[string]any, error) {
 	sidecar := r.control
 	if lane == Compute {

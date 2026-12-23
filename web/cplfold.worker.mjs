@@ -342,7 +342,10 @@ async function runBonusMatrixExport(message) {
 
 function getRuntime() {
   if (!runtimePromise) {
-    runtimePromise = initialiseRuntime();
+    runtimePromise = initialiseRuntime().catch(function (error) {
+      runtimePromise = null;
+      throw error;
+    });
   }
   return runtimePromise;
 }

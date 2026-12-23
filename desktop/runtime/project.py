@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional
 
+from .migrate import migrate_manifest, schema_major as _schema_major
+
 try:
     import fcntl  # type: ignore[import-not-found]
 except ImportError:  # Windows
@@ -114,35 +116,6 @@ def _mutate_manifest(root: Path, fn: Callable[[Dict[str, Any]], Any]) -> Any:
         result = fn(manifest)
         _atomic_write_json(manifest_path, manifest)
         return result
-
-
-def _schema_major(manifest: Dict[str, Any]) -> Optional[int]:
-    version = manifest.get("schema_version")
-    if not isinstance(version, str) or not _SCHEMA.match(version):
-        return None
-    return int(version.split(".", 1)[0])
-
-
-def migrate_manifest(manifest: Any) -> Any:
-    """Upgrade an older manifest in place (in memory) to schema 2.0.
-
-    1.x -> 2.0 adds empty ``references`` and ``samples`` arrays; ``inputs``,
-    ``runs`` and ``artifacts`` are kept unchanged.  2.0 manifests written
-    before ``structures``/``comparisons`` existed get empty arrays.  The upgraded manifest is
-    written back by the next locked mutation, so opening a read-only project
-    still works.  Unknown or newer versions are returned untouched so that
-    validation can report them.
-    """
-    if not isinstance(manifest, dict):
-        return manifest
-    if _schema_major(manifest) == 1:
-        manifest.setdefault("references", [])
-        manifest.setdefault("samples", [])
-        manifest["schema_version"] = SCHEMA_VERSION
-    if _schema_major(manifest) == 2:
-        manifest.setdefault("structures", [])
-        manifest.setdefault("comparisons", [])
-    return manifest
 
 
 def load_manifest(root: Path) -> Dict[str, Any]:

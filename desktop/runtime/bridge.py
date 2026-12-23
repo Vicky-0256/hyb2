@@ -36,7 +36,7 @@ MAX_BONUS_ENTRIES = 200_000
 def cap_bonus_entries(result: dict[str, Any], limit: int = MAX_BONUS_ENTRIES) -> dict[str, Any]:
     """Keep the ``limit`` largest ``evidence.bonusEntries`` (original order).
 
-    Long sequences give millions of non-zero bonus cells; the WebView only
+    Long sequences give millions of non-zero bonus cells; the desktop UI only
     needs the strongest.  Sets ``evidence.bonusEntriesTruncated`` and
     ``evidence.bonusEntriesTotal`` (and mirrors the flag at the top level).
     """

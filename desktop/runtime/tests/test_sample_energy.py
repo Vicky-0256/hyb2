@@ -40,7 +40,11 @@ class EnergyRecordTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "p.hyb2proj"
             new_project(project, "energy")
-            sample = add_sample(project, SAM, reference=REFERENCE)
+            sam = SAM
+            if not sam.is_file():
+                sam = Path(tmp) / "reads.sam"
+                sam.write_text("@SQ\tSN:toy\tLN:160\nread_1\t0\ttoy\t1\t60\t20M\t*\t0\t0\t" + "ACGT" * 5 + "\t*\n", encoding="utf-8")
+            sample = add_sample(project, sam, reference=REFERENCE)
             read = lambda: json.loads((project / "project.json").read_text(encoding="utf-8"))  # noqa: E731
             set_sample_stage(project, sample["id"], "hyb", "succeeded", task_id="t1",
                              energy=energy_record(SimpleNamespace(energy=DUPLEX)))

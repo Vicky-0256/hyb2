@@ -4,17 +4,19 @@ PYTHON ?= python3
 QUICKSTART_OUT := out/quickstart
 
 .DEFAULT_GOAL := help
-.PHONY: help install quickstart test test-pipeline test-desktop test-cplfold test-go verify build-web clean
+.PHONY: help install quickstart doctor test test-pipeline test-desktop test-cplfold test-go verify verify-specs build-web clean
 
 help:
 	@echo "make install        pip install cplfold and the hyb2pipe/hyb2analysis package"
 	@echo "make quickstart     run hyb2pipe on data/testData.sam into $(QUICKSTART_OUT)"
+	@echo "make doctor         run bin/hyb2 doctor environment & spec diagnostics"
 	@echo "make test           test-pipeline, test-desktop, test-cplfold and test-go"
 	@echo "make test-pipeline  hyb2pipe and hyb2analysis tests, including the golden files"
 	@echo "make test-desktop   desktop Python runtime tests"
 	@echo "make test-cplfold   CPLfold snapshot check, tests and a core-update packaging check"
 	@echo "make test-go        desktop app checks and tests (gofmt, go vet, mygo vet, go test)"
 	@echo "make build-web      build the browser ViennaRNA and CPLfold runtimes into web/vendor/"
+	@echo "make verify-specs   verify shared cross-platform specs (similarity scale, bridge ops, jsconfig)"
 	@echo "make verify         generated-asset check and browser release gate (run make build-web first)"
 	@echo "make clean          remove out/ (quickstart output) and Python caches"
 
@@ -25,6 +27,9 @@ quickstart:
 	mkdir -p $(dir $(QUICKSTART_OUT))
 	PYTHONPATH=pipeline $(PYTHON) -m hyb2pipe -i data/testData.sam -d data/Zika_18S.fasta -o $(QUICKSTART_OUT) -e 1
 	@echo "Wrote $(QUICKSTART_OUT).hyb, $(QUICKSTART_OUT)_homodimers.hyb and $(QUICKSTART_OUT)_hybrids.hyb_stats.txt"
+
+doctor:
+	$(PYTHON) bin/hyb2 doctor
 
 test: test-pipeline test-desktop test-cplfold test-go
 
@@ -51,6 +56,9 @@ build-web:
 	bash scripts/build/build-vienna-wasm.sh
 	HYB2_PYTHON313="$$(command -v python3.13 || command -v python3)" bash scripts/build/build-vienna-pyodide.sh
 	bash scripts/build/build-cplfold-web.sh
+
+verify-specs:
+	node scripts/verify/verify-crossplatform-specs.cjs
 
 verify:
 	$(PYTHON) -B scripts/build/export-support-kernels.py --check

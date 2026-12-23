@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Unified HYB2 command-line dispatcher and environment diagnostics (``hyb2``).
+
+Subcommands:
+  run        Chimeric-read pipeline (``python3 -m hyb2pipe``)
+  compare    Differential contact-map comparison (``python3 -m hyb2analysis compare``)
+  coverage   Contact-map coverage summary/SVG (``python3 -m hyb2analysis coverage``)
+  viewpoint  Viewpoint contact profile/SVG (``python3 -m hyb2analysis viewpoint``)
+  cplfold    Single-strand CPLfold wrapper (``bin/cplfold``)
+  cplcofold  Two-strand CPLfold wrapper (``bin/cplcofold``)
+  comrades   COMRADES clustering/folding wrapper (``bin/comrades``)
+  iris       IRIS interactive-region wrapper (``bin/iris``)
+  doctor     Check Python/CLI/Web/Desktop runtime tools and shared specs
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN_DIR = ROOT / "bin"
+PIPELINE_DIR = ROOT / "pipeline"
+CPLFOLD_DIR = ROOT / "third_party" / "cplfold"
+
+USAGE = """HYB2 unified CLI
+
+Usage:
+  hyb2 <subcommand> [args...]
+
+Subcommands:
+  run         Run chimeric-read mapping & hybrid calling (hyb2pipe)
+  compare     Run differential contact-map comparison (hyb2analysis compare)
+  coverage    Build contact-map coverage & SVG (hyb2analysis coverage)
+  viewpoint   Extract viewpoint profile & SVG (hyb2analysis viewpoint)
+  cplfold     Predict single-strand RNA structure with CPLfold
+  cplcofold   Predict two-strand RNA duplex structure with CPLfold
+  comrades    Run COMRADES clustering & folding
+  iris        Run IRIS region analysis
+  doctor      Inspect environment dependencies and cross-platform specs (--json)
+"""
+
+
+def _check_python_module(name: str, extra_path: Path | None = None) -> Dict[str, Any]:
+    if extra_path is not None and str(extra_path) not in sys.path:
+        sys.path.insert(0, str(extra_path))
+    spec = importlib.util.find_spec(name)
+    return {"name": name, "available": spec is not None, "origin": getattr(spec, "origin", None) if spec else None}
+
+
+def _check_tool(name: str, *candidates: str) -> Dict[str, Any]:
+    for cand in (name, *candidates):
+        found = shutil.which(cand)
+        if found:
+            return {"name": name, "available": True, "path": found}
+    return {"name": name, "available": False, "path": None}
+
+
+def _run_doctor(argv: List[str]) -> int:
+    as_json = "--json" in argv
+    if "-h" in argv or "--help" in argv:
+        print("Usage: hyb2 doctor [--json]\n\nCheck Python modules, external bioinformatics tools, and shared specs.")
+        return 0
+
+    report: Dict[str, Any] = {
+        "repository": str(ROOT),
+        "platform": {
+            "system": platform.system(),
+            "release": platform.release(),
+            "machine": platform.machine(),
+            "python": sys.version.split()[0],
+        },
+        "python_modules": [
+            _check_python_module("hyb2pipe", PIPELINE_DIR),
+            _check_python_module("hyb2analysis", PIPELINE_DIR),
+            _check_python_module("cplfold", CPLFOLD_DIR),
+            _check_python_module("numpy"),
+            _check_python_module("numba"),
+            _check_python_module("RNA"),
+            _check_python_module("cutadapt"),
+        ],
+        "tools": [
+            _check_tool("bowtie2", "bowtie2-align-s"),
+            _check_tool("bowtie2-build", "bowtie2-build-s"),
+            _check_tool("cutadapt"),
+            _check_tool("RNAduplex"),
+            _check_tool("RNAcofold"),
+            _check_tool("mfold"),
+            _check_tool("node"),
+            _check_tool("go"),
+        ],
+        "assets": {
+            "web_entry": (ROOT / "web" / "index.html").is_file(),
+            "web_jsconfig": (ROOT / "jsconfig.json").is_file(),
+            "desktop_bridge": (ROOT / "desktop" / "runtime" / "bridge.py").is_file(),
+            "spec_similarity_scale": (ROOT / "spec" / "similarity_scale.json").is_file(),
+            "spec_bridge_operations": (ROOT / "spec" / "bridge_operations.json").is_file(),
+        },
+    }
+
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    print(f"HYB2 Doctor ({report['platform']['system']} {report['platform']['machine']}, Python {report['platform']['python']})")
+    print(f"Repository: {report['repository']}\n")
+    print("Python modules:")
+    for item in report["python_modules"]:
+        status = "OK" if item["available"] else "missing"
+        print(f"  [{status:7s}] {item['name']}")
+    print("\nExternal tools:")
+    for item in report["tools"]:
+        status = "OK" if item["available"] else "missing"
+        extra = f" ({item['path']})" if item["path"] else ""
+        print(f"  [{status:7s}] {item['name']}{extra}")
+    print("\nWorkspace specs & entry points:")
+    for key, ok in report["assets"].items():
+        print(f"  [{'OK' if ok else 'missing':7s}] {key}")
+    return 0
+
+
+def _exec(cmd: List[str], env: Dict[str, str]) -> int:
+    if os.name == "nt":
+        return subprocess.call(cmd, env=env)
+    os.execvpe(cmd[0], cmd, env)
+    return 0
+
+
+def main(argv: List[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(USAGE.strip())
+        return 0
+
+    subcommand, rest = args[0], args[1:]
+    if subcommand == "doctor":
+        return _run_doctor(rest)
+
+    env = dict(os.environ)
+    existing_py = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{PIPELINE_DIR}{os.pathsep}{existing_py}" if existing_py else str(PIPELINE_DIR)
+
+    if subcommand == "run":
+        return _exec([sys.executable, "-m", "hyb2pipe", *rest], env)
+    if subcommand in ("compare", "coverage", "viewpoint"):
+        if importlib.util.find_spec("numpy") is None:
+            print(
+                f"hyb2: '{subcommand}' requires 'numpy' (install scientific Python dependencies or run 'hyb2 doctor')",
+                file=sys.stderr,
+            )
+            return 1
+        return _exec([sys.executable, "-m", "hyb2analysis", subcommand, *rest], env)
+    if subcommand in ("cplfold", "cplcofold", "comrades", "iris"):
+        script = BIN_DIR / subcommand
+        if not script.is_file():
+            print(f"hyb2: wrapper not found: {script}", file=sys.stderr)
+            return 2
+        return _exec([sys.executable, str(script), *rest], env)
+
+    print(f"hyb2: unknown subcommand {subcommand!r}\n\n{USAGE.strip()}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

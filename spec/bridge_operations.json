@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "description": "Declarative contract between HYB2 Desktop Go sidecar routing (desktop/app/core/service.go) and the Python bridge (desktop/runtime/bridge.py).",
+  "project_operations": [
+    "add_reference",
+    "update_reference",
+    "remove_reference",
+    "set_reference_match",
+    "add_sample",
+    "update_sample",
+    "remove_sample",
+    "import_sample_sheet",
+    "scan_data_folder",
+    "import_sample_rows",
+    "check_inputs",
+    "disk_estimate",
+    "pipeline_energy_check",
+    "list_samples",
+    "list_structures",
+    "read_structure",
+    "read_reference_sequence",
+    "list_comparisons",
+    "read_comparison",
+    "set_reference_annotation",
+    "read_annotation",
+    "structure_regions",
+    "read_energy",
+    "structure_layout",
+    "seqmap_align",
+    "trust_links",
+    "add_example_data"
+  ],
+  "compute_project_operations": [
+    "read_comparison",
+    "read_structure",
+    "read_energy",
+    "structure_regions",
+    "structure_layout",
+    "seqmap_align",
+    "scan_data_folder"
+  ],
+  "analysis_operations": [
+    "analysis_summary",
+    "analysis_contact_bins",
+    "analysis_hybrids",
+    "compare_bins",
+    "analysis_viewpoint",
+    "analysis_region",
+    "analysis_overview",
+    "analysis_iris_region",
+    "analysis_reference_matching"
+  ],
+  "lifecycle_operations": [
+    "detect",
+    "create_project",
+    "open_project",
+    "update_ui_state",
+    "register_task_run",
+    "warmup"
+  ]
+}

@@ -16,6 +16,7 @@ on:
       - 'requirements/**'
       - 'data/**'
       - 'scripts/**'
+      - 'spec/**'
       - 'third_party/**'
       - '.github/workflows/**'
 

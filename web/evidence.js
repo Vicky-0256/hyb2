@@ -309,11 +309,20 @@
   function bindingFor(state) {
     const structure = state && state.structure || {};
     const result = structure.result;
+    const paired = (typeof window !== "undefined" && window.Hyb2Data && typeof window.Hyb2Data.structureSteps === "function")
+      ? window.Hyb2Data.structureSteps(structure).regions === "two"
+      : (structure.cplfoldMode === "cofold" || structure.stepRegions === "two" ||
+        (!!result && Number.isInteger(result.cutpoint) && result.cutpoint > 0));
+    const hasSecond = structure.source === "reference" && paired;
     return {
       source: structure.source || null,
       rna: structure.source === "reference" ? structure.rna || null : null,
       start: structure.source === "reference" ? Number(structure.start) || null : null,
       end: structure.source === "reference" ? Number(structure.end) || null : null,
+      twoRegion: hasSecond,
+      secondRna: hasSecond ? structure.secondRna || null : null,
+      secondStart: hasSecond ? Number(structure.secondStart) || null : null,
+      secondEnd: hasSecond ? Number(structure.secondEnd) || null : null,
       engine: structure.engine || "viennarna",
       resultDigest: result && result.dotBracket ? digest(result.dotBracket) : null
     };
@@ -321,7 +330,11 @@
 
   function sameBinding(a, b) {
     return !!a && !!b && a.source === b.source && a.rna === b.rna && a.start === b.start &&
-      a.end === b.end && a.engine === b.engine && a.resultDigest === b.resultDigest;
+      a.end === b.end && !!a.twoRegion === !!b.twoRegion &&
+      (a.secondRna || null) === (b.secondRna || null) &&
+      (a.secondStart || null) === (b.secondStart || null) &&
+      (a.secondEnd || null) === (b.secondEnd || null) &&
+      a.engine === b.engine && a.resultDigest === b.resultDigest;
   }
 
   function newId() {

@@ -42,6 +42,7 @@ SIDES = ("enriched_in_one", "enriched_in_two")
 DEFAULTS = {"length": 40, "padj": 0.01, "engine": "rnaduplex"}
 ENGINES = {"rnaduplex": "RNAduplex", "rnacofold": "RNAcofold"}
 COLUMNS = ("length", "side", "x", "y", "log2FoldChange", "padj", "dG_one", "dG_two")
+_ACGU = frozenset("ACGU")
 
 
 # ---------------------------------------------------------------------------
@@ -131,10 +132,15 @@ def fragment(sequence: str, centre: int, length: int) -> Optional[str]:
 
 
 def cofold(a: str, b: str) -> float:
-    """MFE of the dimer a&b (RNAcofold defaults), rounded as RNAcofold prints it."""
+    """MFE of the dimer a&b (RNAcofold at 37 C), rounded as RNAcofold prints it."""
     import RNA
 
-    _, mfe = RNA.cofold(a + "&" + b)
+    saved = RNA.cvar.temperature
+    try:
+        RNA.cvar.temperature = 37.0
+        _, mfe = RNA.cofold(a + "&" + b)
+    finally:
+        RNA.cvar.temperature = saved
     return round(float(mfe), 2)
 
 
@@ -178,8 +184,20 @@ def forward(amap: Any, position: int, length_two: int) -> int:
     return 1
 
 
-def fragment_jobs(rows: Sequence[Dict[str, Any]], one: str, two: str, amap: Any, length: int) -> Tuple[List[Tuple], int]:
-    """``(jobs, skipped)``; a job is (side, x, y, lfc, padj, (one_a, one_b), (two_a, two_b))."""
+def fragment_jobs(
+    rows: Sequence[Dict[str, Any]],
+    one: str,
+    two: str,
+    amap: Any,
+    length: int,
+    *,
+    skipped_reasons: Optional[Dict[str, int]] = None,
+) -> Tuple[List[Tuple], int]:
+    """``(jobs, skipped)``; a job is (side, x, y, lfc, padj, (one_a, one_b), (two_a, two_b)).
+
+    Fragments that run off either reference end or contain ambiguous (non-ACGU)
+    bases are skipped so Desktop Compare Folding Energy matches Web Lite.
+    """
     jobs, skipped = [], 0
     for row in rows:
         x, y = row["x"], row["y"]
@@ -190,9 +208,17 @@ def fragment_jobs(rows: Sequence[Dict[str, Any]], one: str, two: str, amap: Any,
         ob = fragment(two, oy - 1, length) if oy else None
         if None in (qa, qb, oa, ob):
             skipped += 1
+            if skipped_reasons is not None:
+                skipped_reasons["out_of_range"] = skipped_reasons.get("out_of_range", 0) + 1
+            continue
+        qa_u, qb_u, oa_u, ob_u = (s.upper().replace("T", "U") for s in (qa, qb, oa, ob))
+        if not all(set(frag) <= _ACGU for frag in (qa_u, qb_u, oa_u, ob_u)):
+            skipped += 1
+            if skipped_reasons is not None:
+                skipped_reasons["ambiguous"] = skipped_reasons.get("ambiguous", 0) + 1
             continue
         side = "enriched_in_one" if row["direction"] == "up" else "enriched_in_two"
-        jobs.append((side, x, y, row.get("log2FoldChange"), row["padj"], (qa, qb), (oa, ob)))
+        jobs.append((side, x, y, row.get("log2FoldChange"), row["padj"], (qa_u, qb_u), (oa_u, ob_u)))
     return jobs, skipped
 
 
@@ -267,7 +293,11 @@ def _energy_run(request: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any
     rows = [r for r in interactions if r.get("padj") is not None and r["padj"] < params["padj"]
             and r.get("direction") in ("up", "down")]
     rows.sort(key=lambda r: r["direction"] != "up")  # enriched in one first, table order within
-    jobs, skipped = fragment_jobs(rows, aligner.sequences[gene_one], aligner.sequences[gene_two], amap, params["length"])
+    skipped_reasons: Dict[str, int] = {}
+    jobs, skipped = fragment_jobs(
+        rows, aligner.sequences[gene_one], aligner.sequences[gene_two], amap, params["length"],
+        skipped_reasons=skipped_reasons,
+    )
 
     results: List[Dict[str, Any]] = []
     total = len(jobs)
@@ -296,6 +326,7 @@ def _energy_run(request: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any
         "vienna_version": vienna_version(),
         "alignment": map_note(gene_one, gene_two, amap),
         "interactions": len(rows), "folded": len(results), "skipped": skipped,
+        "skipped_ambiguous": skipped_reasons.get("ambiguous", 0),
         "excluded_missing": sum(r["dG_one"] is None or r["dG_two"] is None for r in results),
         "sides": side_stats(results),
         "files": {"tsv": f"{entry.get('path') or 'comparisons/' + comparison_id}/{stem}.tsv"},
@@ -372,9 +403,10 @@ def read_energy(project: Path, comparison_id: str, length: Any = None, engine: A
     chosen = length if length in lengths else (40 if 40 in lengths else (lengths[0] if lengths else None))
     if chosen is None:
         return {"comparison_id": comparison_id, "lengths": [], "summary": None, "rows": None}
+    from .migrate import migrate_energy_summary
+
     meta, model = files[chosen]
-    summary = json.loads(meta.read_text(encoding="utf-8"))
-    summary.setdefault("parameters", {}).setdefault("engine", model)
+    summary = migrate_energy_summary(json.loads(meta.read_text(encoding="utf-8")), inferred_engine=model)
     rows: Dict[str, List[Any]] = {"side": [], "x": [], "y": [], "log2FoldChange": [], "padj": [], "dG_one": [], "dG_two": []}
     tsv = meta.with_suffix(".tsv")
     if tsv.is_file():

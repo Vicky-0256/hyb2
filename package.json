@@ -1,0 +1,15 @@
+{
+  "name": "hyb2-web-lite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HYB2 Web Lite static preview server",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js",
+    "lint": "node --check server.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

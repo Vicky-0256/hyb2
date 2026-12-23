@@ -426,7 +426,7 @@ def _compare_run(request: Dict[str, Any], repo_root: Optional[Path], state: Dict
     genes = sorted({item["gene_id"] for item in inputs})
     compact = {key: summary[key] for key in ("cells_tested", "significant", "significant_up", "significant_down",
                                              "interactions", "interactions_up", "interactions_down", "max_coordinate",
-                                             "similarity_cells", "similarity_cap")}
+                                             "similarity_cells", "similarity_cap", "similarity_floor")}
     compact["timings"] = summary["timings"]
     comparison = {
         "id": task_id, "task_id": task_id, "samples_one": one, "samples_two": two,
@@ -509,19 +509,16 @@ def read_comparison(project: Path, comparison_id: str, *, limit: Optional[int] =
         raise ValueError("comparison files are missing: %s" % comparison_id)
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
         raise ValueError("limit must be a positive integer")
+    from .migrate import migrate_comparison_summary
+
     summary: Dict[str, Any] = {}
     summary_path = _comparison_file(project, entry, "summary")
     if summary_path is not None:
         try:
             loaded = json.loads(summary_path.read_text(encoding="utf-8"))
-            summary = loaded if isinstance(loaded, dict) else {}
+            summary = migrate_comparison_summary(loaded)
         except ValueError:
             summary = {}
-    normalization = summary.get("normalization")
-    if isinstance(normalization, dict):
-        # earlier builds wrote {"method": "median_of_ratios", "library_sizes": ...}
-        summary["library_sizes"] = normalization.get("library_sizes")
-        summary["normalization"] = str(normalization.get("method") or "").replace("_", "-")
     cells = differential.read_significant(significant, limit=limit)
     total = int(summary.get("significant", len(cells["x"])))
     similarity_path = _comparison_file(project, entry, "similarity")

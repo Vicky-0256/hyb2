@@ -218,7 +218,7 @@
         $schema: { type: "string" }, schema: { const: SCHEMA }, run: RUN_SCHEMA, note: { type: "string" },
         literature_search: { type: "object", required: ["status", "lookups", "includedInReport", "hit_count"], properties: { status: { enum: STATUS_VALUES }, lookups: { type: "integer" }, includedInReport: { type: "integer" }, hit_count: nullable("integer") } },
         sources: { type: "array", items: { type: "object", required: ["id", "source", "contentKind", "query", "status", "review", "evidenceNature", "citationsVerified"],
-          properties: { id: { type: "string", pattern: "^E[0-9]{2}$" }, source: { type: "string" }, contentKind: { enum: ["database_metadata", "literature_index"] }, query: { type: "string" }, status: { type: "string" },
+          properties: { id: { type: "string", pattern: "^E[0-9]{2}$" }, source: { type: "string" }, contentKind: { enum: ["database_metadata", "literature_index", "external_ai_summary"] }, query: { type: "string" }, status: { type: "string" },
             hitCount: nullable("integer"), review: { type: "object", required: ["state"], properties: { state: { enum: ["unreviewed", "reviewed", "rejected"] }, note: nullable("string") } },
             evidenceNature: { type: "string" }, citationsVerified: { const: false }, entries: { type: "array" } } } }
       }
@@ -958,7 +958,11 @@
         source: card.source_provider, tool: card.source_tool, contentKind: card.content_kind, query: card.query_identifier, taxon: card.taxon || null,
         identityConfirmation: card.identity_confirmation, retrievedAt: card.retrieved_at, status: card.status, hitCount: card.hit_count,
         review: { state: card.review && card.review.state || "unreviewed", note: card.review && card.review.note || null },
-        evidenceNature: card.content_kind === "database_metadata" ? "database annotation (background, not validation)" : "literature index (a mention, not evidence)",
+        evidenceNature: card.content_kind === "database_metadata"
+          ? "database annotation (background, not validation)"
+          : card.content_kind === "external_ai_summary"
+            ? "external AI literature summary (background, not validation)"
+            : "literature index (a mention, not evidence)",
         citationsVerified: false, sourceUrl: card.source_url,
         entries: (card.entries || []).map(function (e) { return { id: e.id || null, description: e.description || null, title: e.title || null, year: e.year || null, pmid: e.pmid || null }; })
       });

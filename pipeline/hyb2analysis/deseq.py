@@ -1362,9 +1362,9 @@ def deseq_two_conditions(counts: np.ndarray, condition_one: Sequence[bool], *, a
         # The original counts and Cook's distances stay for results().
         with np.errstate(invalid="ignore"):
             over = cooks > cutoff
-        replaced = over.any(axis=1)
+        replaceable = np.isin(group, replace_cells)
+        replaced = (over & replaceable).any(axis=1)
         if replaced.any():
-            replaceable = np.isin(group, replace_cells)
             replacement = np.trunc(_trimmed_mean(norm, 0.2)[:, None] * sf)
             refit_counts = np.where(over & replaceable, replacement, y)
             base_mean = base_mean.copy()

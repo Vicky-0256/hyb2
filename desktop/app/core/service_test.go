@@ -48,6 +48,32 @@ func TestProjectOpAllowlist(t *testing.T) {
 	}
 }
 
+func TestProjectOpLaneRouting(t *testing.T) {
+	allowed := make(map[string]bool, len(ProjectOperations))
+	for _, op := range ProjectOperations {
+		allowed[op] = true
+	}
+	compute := make(map[string]bool, len(ComputeProjectOperations))
+	for _, op := range ComputeProjectOperations {
+		if !allowed[op] {
+			t.Fatalf("compute project op %q is missing from ProjectOperations", op)
+		}
+		compute[op] = true
+		if lane := projectOpLane(op); lane != Compute {
+			t.Fatalf("%s routed to %v, want Compute", op, lane)
+		}
+	}
+	for _, op := range ProjectOperations {
+		want := Control
+		if compute[op] {
+			want = Compute
+		}
+		if got := projectOpLane(op); got != want {
+			t.Fatalf("%s routed to %v, want %v", op, got, want)
+		}
+	}
+}
+
 // pipeline_energy_check goes through the project allowlist, and an answer
 // that leaves a sample out (or an older runtime without the operation)
 // is an error, never a pass.
